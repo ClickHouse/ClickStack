@@ -17,6 +17,17 @@ describe('Drain', () => {
     expect(model.clusterCount).toBe(2);
   });
 
+  it('test_get_content_as_tokens_drops_empty_tokens', () => {
+    const model = new Drain(4, 0.4, 100, null, ['[', ']', '(', ')']);
+    expect(model.getContentAsTokens('[INFO] cache miss (ttl 30s)')).toEqual([
+      'INFO',
+      'cache',
+      'miss',
+      'ttl',
+      '30s',
+    ]);
+  });
+
   it('test_add_log_message', () => {
     const model = new Drain();
     const entries = `
