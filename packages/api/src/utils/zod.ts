@@ -216,11 +216,10 @@ const externalPromqlLabelFilterShape = PromqlLabelDashboardFilterSchema.omit({
 });
 
 // `connectionId`/`sourceId` rather than `connection`/`source`, matching raw SQL
-// tiles. `allowAll` is held back until SQL query filters expand "All".
+// tiles.
 const externalSqlQueryFilterShape = SqlQueryDashboardFilterSchema.omit({
   connection: true,
   source: true,
-  allowAll: true,
 }).extend({
   connectionId: objectIdOrVariableReferenceSchema,
   sourceId: objectIdOrVariableReferenceSchema.optional(),

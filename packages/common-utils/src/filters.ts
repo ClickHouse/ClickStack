@@ -1,3 +1,4 @@
+import type { ClickHouseSettings } from '@clickhouse/client-common';
 import * as SQLParser from 'node-sql-parser';
 
 import { escapeSqlString, replaceJsonExpressions } from '@/core/utils';
@@ -1013,6 +1014,25 @@ export function renderSqlQueryFilterValuesQuery({
     expandedSql,
   };
 }
+
+/**
+ * Settings a SQL query filter's values query runs with. On timeout it returns
+ * the values read so far instead of failing.
+ */
+export const SQL_QUERY_FILTER_VALUES_SETTINGS = {
+  max_execution_time: 30,
+  timeout_overflow_mode: 'break',
+} satisfies ClickHouseSettings;
+
+/** Rows from the values query, without nulls or repeats, in query order. */
+export const toSqlQueryFilterValues = (
+  rows: { value: string | null }[],
+): string[] =>
+  Array.from(
+    new Set(
+      rows.map(row => row.value).filter((value): value is string => !!value),
+    ),
+  );
 
 /** Derive the default `variableName` for a filter from its display name. */
 export function deriveVariableName(filterName: string): string {

@@ -248,7 +248,7 @@ export async function getReferenceTargets(
  * Each variable's selection for a tile run: the caller's variableValues
  * first, then the dashboard's saved selection.
  */
-function getVariableSelections(
+export function getVariableSelections(
   variableValues: McpVariableValues | undefined,
   savedFilterValues: ExternalDashboard['savedFilterValues'] | undefined,
 ): Map<string, string[]> {

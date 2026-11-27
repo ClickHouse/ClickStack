@@ -15,6 +15,7 @@ import {
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { objectIdSchema } from '@/utils/zod';
 
+import { expandSqlQueryAllVariables } from './sqlQueryAllValues';
 import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
@@ -224,7 +225,19 @@ export function registerQueryTiles({
       if ('error' in resolved) {
         return mcpUserError(resolved.error);
       }
-      const { variables } = resolved;
+      const expanded = await expandSqlQueryAllVariables(
+        context,
+        externalDashboard,
+        {
+          variables: resolved.variables,
+          variableValues,
+          dateRange: [startDate, endDate],
+        },
+      );
+      if ('error' in expanded) {
+        return mcpUserError(expanded.error);
+      }
+      const { variables } = expanded;
 
       // Resolve the target tiles. An explicit `tileIds` array is honored
       // whenever the field is present — including an empty array, which

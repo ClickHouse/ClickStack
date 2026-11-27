@@ -3017,6 +3017,16 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             `$__filters` need a `sourceId`; `$__filters` expands to the
  *             dashboard's broadcast filter selections for that source.
  *           example: "SELECT DISTINCT env FROM default.envs ORDER BY env"
+ *         allowAll:
+ *           type: boolean
+ *           description: |
+ *             Adds an "All" choice to the dropdown, which selects every option
+ *             the query returns, up to 1,000; tiles show an error above that, so
+ *             add a LIMIT if the query can return more. Only allowed on
+ *             multi-select filters (not with maxSelections 1). With "All"
+ *             selected, `$variableName` and `$__filter` use every option, and
+ *             `$__conditionalAll` expands to 1=1.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]
