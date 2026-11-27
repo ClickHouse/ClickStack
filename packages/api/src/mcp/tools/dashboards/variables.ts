@@ -13,12 +13,14 @@ import {
   isSourceOfferedByVariable,
   parseVariableReference,
 } from '@hyperdx/common-utils/dist/referenceVariables';
-import type {
-  ChartVariable,
-  SavedChartConfig,
-  SourceKind,
+import {
+  type ChartVariable,
+  DashboardFilterSchema,
+  type SavedChartConfig,
+  type SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import { isFilterSingleSelect } from '@hyperdx/common-utils/dist/variables';
+import { omit } from 'lodash';
 import { z } from 'zod/v3';
 
 import type { McpContext } from '@/mcp/tools/types';
@@ -375,5 +377,32 @@ export function withResolvedFilterVariableNames(
     isFilterVariableEnabled(filter)
       ? { ...filter, variableName: getFilterVariableName(filter) }
       : filter,
+  );
+}
+
+/**
+ * Fields each filter type pins to one value, such as the mode flags of every
+ * type but QUERY_EXPRESSION. The MCP filter schemas don't accept them, and
+ * saving fills them in. REST responses keep them for existing clients.
+ */
+const FIXED_FILTER_FIELDS_BY_TYPE = new Map(
+  DashboardFilterSchema.options.map(({ shape }) => [
+    shape.type.value,
+    Object.entries(shape)
+      .filter(
+        ([key, schema]) => key !== 'type' && schema instanceof z.ZodLiteral,
+      )
+      .map(([key]) => key),
+  ]),
+);
+
+/**
+ * Filters as MCP tools return them: valid input to clickstack_save_dashboard,
+ * with variable names resolved.
+ */
+export function toMcpOutputFilters(filters: ExternalDashboardFilterWithId[]) {
+  // Fixed fields go last: name resolution reads isVariableEnabled.
+  return withResolvedFilterVariableNames(filters).map(filter =>
+    omit(filter, FIXED_FILTER_FIELDS_BY_TYPE.get(filter.type) ?? []),
   );
 }

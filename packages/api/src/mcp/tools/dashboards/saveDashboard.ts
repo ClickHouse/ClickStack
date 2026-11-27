@@ -43,7 +43,7 @@ import {
   getSavedFilterValueWarnings,
   getTileVariableWarnings,
 } from './validation';
-import { withResolvedFilterVariableNames } from './variables';
+import { toMcpOutputFilters } from './variables';
 
 export function registerSaveDashboard({
   context,
@@ -244,9 +244,7 @@ async function createDashboard({
         text: JSON.stringify(
           {
             ...externalDashboard,
-            filters: withResolvedFilterVariableNames(
-              externalDashboard.filters ?? [],
-            ),
+            filters: toMcpOutputFilters(externalDashboard.filters ?? []),
             ...(frontendUrl
               ? { url: `${frontendUrl}/dashboards/${newDashboard._id}` }
               : {}),
@@ -460,9 +458,7 @@ async function updateDashboard({
         text: JSON.stringify(
           {
             ...externalDashboard,
-            filters: withResolvedFilterVariableNames(
-              externalDashboard.filters ?? [],
-            ),
+            filters: toMcpOutputFilters(externalDashboard.filters ?? []),
             ...(frontendUrl
               ? { url: `${frontendUrl}/dashboards/${updatedDashboard._id}` }
               : {}),
