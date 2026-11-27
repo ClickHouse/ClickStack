@@ -10,10 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 
-import {
-  toFilterValues,
-  useSqlQueryFilterValues,
-} from '@/hooks/useSqlQueryFilterValues';
+import { useSqlQueryFilterValues } from '@/hooks/useSqlQueryFilterValues';
 
 const mockQuery = jest.fn();
 const mockRenderSourceFiltersToSql = jest.fn();
@@ -336,19 +333,5 @@ describe('useSqlQueryFilterValues', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(mockQuery).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('toFilterValues', () => {
-  it('drops nulls, empty strings, and repeats, keeping query order', () => {
-    expect(
-      toFilterValues([
-        { value: 'b' },
-        { value: null },
-        { value: 'a' },
-        { value: '' },
-        { value: 'b' },
-      ]),
-    ).toEqual(['b', 'a']);
   });
 });

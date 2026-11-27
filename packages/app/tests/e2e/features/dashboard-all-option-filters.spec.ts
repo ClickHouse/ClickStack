@@ -1,10 +1,11 @@
 /**
- * A static list filter with "Include "All" option" offers "All" in its
- * dropdown. Picking it stores `all: true` in the `filters=` param and hands
- * tiles every option.
+ * Static list and SQL query filters with "Include "All" option" offer "All" in
+ * their dropdown. Picking it stores `all: true` in the `filters=` param and
+ * hands tiles every option.
  */
 import { DashboardPage } from '../page-objects/DashboardPage';
 import { expect, test } from '../utils/base-test';
+import { DEFAULT_CONNECTION_NAME } from '../utils/constants';
 import { expectFiltersParam } from '../utils/filters-param';
 
 const ENVIRONMENTS = ['prod', 'staging', 'dev'];
@@ -65,6 +66,71 @@ test.describe(
       await expectFiltersParam(page, [
         { type: 'variable', name: 'env', values: ['prod'] },
       ]);
+    });
+  },
+);
+
+test.describe(
+  'Dashboard SQL query filter "All" option',
+  { tag: ['@dashboard', '@full-stack'] },
+  () => {
+    const addRegionFilter = async (
+      dashboardPage: DashboardPage,
+      sql: string,
+    ) => {
+      await dashboardPage.goto();
+      await dashboardPage.createNewDashboard();
+      await dashboardPage.addMarkdownTile('Regions', 'Regions: $region');
+      await dashboardPage.openEditFiltersModal();
+      await dashboardPage.addSqlQueryFilterToDashboard({
+        name: 'Region',
+        connectionName: DEFAULT_CONNECTION_NAME,
+        sql,
+        variableName: 'region',
+        allowAll: true,
+      });
+      await dashboardPage.closeFiltersModal();
+      await dashboardPage.openFilterDropdown('Region');
+      await dashboardPage.getFilterOption('All').click();
+    };
+
+    test('selects every option the query returns for tiles', async ({
+      page,
+    }) => {
+      const dashboardPage = new DashboardPage(page);
+      await addRegionFilter(
+        dashboardPage,
+        "SELECT arrayJoin(['us-west', 'eu-west'])",
+      );
+
+      await expectFiltersParam(page, [
+        { type: 'variable', name: 'region', values: [], all: true },
+      ]);
+      await expect(dashboardPage.getTile(0)).toContainText(
+        'Regions: eu-west, us-west',
+      );
+      await dashboardPage.editTile(0);
+      await expect(page.getByTestId('tile-editor-form')).toContainText(
+        'Regions: eu-west, us-west',
+      );
+    });
+
+    test('shows an error on tiles and editor previews when the query returns over 1,000 options', async ({
+      page,
+    }) => {
+      const dashboardPage = new DashboardPage(page);
+      await addRegionFilter(
+        dashboardPage,
+        'SELECT toString(number) FROM numbers(1001)',
+      );
+
+      await expect(dashboardPage.getTile(0)).toContainText(
+        'covers more than 1,000 options',
+      );
+      await dashboardPage.editTile(0);
+      await expect(page.getByTestId('preview-blocked')).toContainText(
+        'covers more than 1,000 options',
+      );
     });
   },
 );

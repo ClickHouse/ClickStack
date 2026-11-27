@@ -10,8 +10,10 @@ import { FilterFormControl } from './filterFormState';
  */
 export const AllOptionCheckbox = ({
   control,
+  description,
 }: {
   control: FilterFormControl;
+  description: string;
 }) => {
   const isSingleSelect = useWatch({ control, name: 'isSingleSelect' });
   if (isSingleSelect) return null;
@@ -22,7 +24,7 @@ export const AllOptionCheckbox = ({
       name="allowAll"
       size="xs"
       label='Include "All" option'
-      description="Selects every option at once. $variable references get every option, and $__conditionalAll expands to 1=1."
+      description={description}
       data-testid="filter-allow-all-checkbox"
     />
   );

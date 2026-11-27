@@ -33,6 +33,7 @@ import {
   resolvePromqlLabelFilterMatch,
   serializeFilterState,
   SQL_QUERY_FILTER_VALUES_LIMIT,
+  toSqlQueryFilterValues,
   validateDashboardFilterQueries,
   validateSavedFilterValues,
   validateSavedQuery,
@@ -1421,6 +1422,20 @@ describe('filters', () => {
           dateRange,
         }),
       ).toThrow(/unknown variable/);
+    });
+  });
+
+  describe('toSqlQueryFilterValues', () => {
+    it('drops nulls, empty strings, and repeats, keeping query order', () => {
+      expect(
+        toSqlQueryFilterValues([
+          { value: 'b' },
+          { value: null },
+          { value: 'a' },
+          { value: '' },
+          { value: 'b' },
+        ]),
+      ).toEqual(['b', 'a']);
     });
   });
 

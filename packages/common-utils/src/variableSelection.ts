@@ -1,4 +1,7 @@
-import type { ChartVariable } from '@/types';
+import {
+  type ChartVariable,
+  DASHBOARD_STATIC_FILTER_MAX_OPTIONS,
+} from '@/types';
 
 /**
  * A dashboard variable's selection: an explicit list of values, or the
@@ -44,3 +47,16 @@ export function expandAllSelections(
     return options ? { ...variable, values: [...options].sort() } : variable;
   });
 }
+
+/**
+ * Most options "All" on a SQL query filter expands to, the same cap as a static
+ * list's options. Keeps the expanded `IN (...)` list well within ClickHouse's
+ * query size limit.
+ */
+export const ALL_SELECTION_MAX_OPTIONS = DASHBOARD_STATIC_FILTER_MAX_OPTIONS;
+
+/** Why "All" isn't expanded for a filter with more than the capped options. */
+export const tooManyOptionsForAllMessage = (filterName: string) =>
+  `"All" on ${filterName} covers more than ` +
+  `${ALL_SELECTION_MAX_OPTIONS.toLocaleString('en-US')} options. Add a LIMIT ` +
+  `to the filter's query, or narrow it, to use "All".`;

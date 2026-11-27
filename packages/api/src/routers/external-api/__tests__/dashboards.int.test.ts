@@ -6420,21 +6420,20 @@ describe('External API v2 Dashboards - new format', () => {
         );
       });
 
-      // Held back until SQL query filters expand "All".
-      it('rejects allowAll on a SQL query filter', async () => {
-        await expectFilters(
-          [
-            {
-              id: new ObjectId().toString(),
-              type: 'SQL_QUERY' as const,
-              name: 'Environment',
-              connectionId: connection._id.toString(),
-              sqlTemplate: 'SELECT DISTINCT env FROM envs',
-              allowAll: true,
-            },
-          ],
-          400,
-        );
+      it('accepts allowAll on a SQL query filter', async () => {
+        const response = await sendFilters([
+          {
+            id: new ObjectId().toString(),
+            type: 'SQL_QUERY' as const,
+            name: 'Environment',
+            connectionId: connection._id.toString(),
+            sqlTemplate: 'SELECT DISTINCT env FROM envs',
+            allowAll: true,
+          },
+        ]);
+
+        expect(response.status).toBe(200);
+        expect(response.body.data.filters[0].allowAll).toBe(true);
       });
     });
 

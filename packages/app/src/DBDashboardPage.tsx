@@ -218,6 +218,11 @@ import SearchWhereInput, {
 import { Tags } from './components/Tags';
 import useDashboardFilters from './hooks/useDashboardFilters';
 import { useDashboardRefresh } from './hooks/useDashboardRefresh';
+import {
+  getUnavailableVariablesMessage,
+  UnavailableVariable,
+  useExpandedSqlQueryVariables,
+} from './hooks/useExpandedSqlQueryVariables';
 import useTileSelection from './hooks/useTileSelection';
 import { parseAsJsonEncoded, parseAsStringEncoded } from './utils/queryParsers';
 import { usePageTitle } from './brand';
@@ -518,6 +523,7 @@ const Tile = ({
   onTimeRangeSelect,
   filters,
   variables,
+  unavailableVariables,
   unsatisfiedRequiredFilters,
   referenceVariableNames,
   showAlertAnnotations,
@@ -557,6 +563,8 @@ const Tile = ({
   onTimeRangeSelect: (start: Date, end: Date) => void;
   filters?: BroadcastFilter[];
   variables?: ChartVariable[];
+  /** Variables whose "All" can't be expanded yet, keyed by variable name. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** The dashboard's required filters that have nothing selected. */
   unsatisfiedRequiredFilters?: DashboardFilter[];
   /**
@@ -811,6 +819,12 @@ const Tile = ({
   const isBlockedByRequiredFilters =
     missingRequiredFilterNames.length > 0 &&
     displayTypeRequiresSource(chart.config.displayType);
+  // Unlike required filters, also blocks markdown, which would render the
+  // variable empty
+  const unavailableVariablesMessage = useMemo(
+    () => getUnavailableVariablesMessage(tileVariables, unavailableVariables),
+    [tileVariables, unavailableVariables],
+  );
 
   const sqlFilters = useMemo(
     () => (filters ? getSqlFilters(filters) : undefined),
@@ -1354,11 +1368,12 @@ const Tile = ({
 
       // The fullscreen view is always visible, so it should always load.
       // In the tile (grid) view, gate data fetching on viewport visibility.
-      const chartEnabled = isBlockedByRequiredFilters
-        ? false
-        : isFullscreenView
-          ? true
-          : hasBeenVisible;
+      const chartEnabled =
+        isBlockedByRequiredFilters || unavailableVariablesMessage
+          ? false
+          : isFullscreenView
+            ? true
+            : hasBeenVisible;
 
       // Use the fullscreen-local date range and granularity when rendering
       // inside the fullscreen modal so that changing them does not affect
@@ -1398,6 +1413,14 @@ const Tile = ({
               {`Missing required filters or variables: ${missingRequiredFilterNames.join(
                 ', ',
               )}. Select a value for each to load this tile.`}
+            </TilePlaceholder>
+          ) : unavailableVariablesMessage ? (
+            <TilePlaceholder
+              title={title}
+              toolbarItems={toolbar}
+              data-testid="tile-unavailable-variables"
+            >
+              {unavailableVariablesMessage}
             </TilePlaceholder>
           ) : isSourceMissing ? (
             <TilePlaceholder title={title} toolbarItems={toolbar}>
@@ -1664,6 +1687,7 @@ const Tile = ({
       isSourceKindUnsupported,
       isBlockedByRequiredFilters,
       missingRequiredFilterNames,
+      unavailableVariablesMessage,
       hasBeenVisible,
       annotations,
       isLive,
@@ -1787,6 +1811,7 @@ const EditTileModal = ({
   isSaving,
   dateRange,
   variables,
+  unavailableVariables,
   getDashboardFilters,
   unsatisfiedRequiredFilters,
 }: {
@@ -1798,6 +1823,7 @@ const EditTileModal = ({
   isSaving?: boolean;
   onSave: (chart: Tile) => void;
   variables?: ChartVariable[];
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   getDashboardFilters: (sourceId: string | undefined) => BroadcastFilter[];
   unsatisfiedRequiredFilters?: DashboardFilter[];
 }) => {
@@ -1865,6 +1891,7 @@ const EditTileModal = ({
                   dashboardId={dashboardId}
                   chartConfig={chart.config}
                   variables={variables}
+                  unavailableVariables={unavailableVariables}
                   getDashboardFilters={getDashboardFilters}
                   unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
                   dateRange={dateRange}
@@ -2319,6 +2346,16 @@ function DBDashboardPage({
     setDisplayedTimeInputValue,
   });
 
+  // Tiles get "All" on SQL query filters expanded; the filter bar keeps it as is
+  const { variables: expandedVariables, unavailableVariables } =
+    useExpandedSqlQueryVariables({
+      filters: resolvedFilters,
+      unresolvedReferenceVariablesByFilterId,
+      variables,
+      dateRange: searchedTimeRange,
+      getDashboardFilters: getFilterQueriesForSource,
+    });
+
   const {
     granularityOverride,
     isRefreshEnabled,
@@ -2679,7 +2716,8 @@ function DBDashboardPage({
           }
           filters={getTileFilters(tileSourceId)}
           onFilter={tileFilterHandlers.get(chart.id)}
-          variables={variables}
+          variables={expandedVariables}
+          unavailableVariables={unavailableVariables}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           onTimeRangeSelect={onTimeRangeSelect}
           showAlertAnnotations={showAlertAnnotations}
@@ -2797,7 +2835,8 @@ function DBDashboardPage({
       showReleaseAnnotations,
       getTileFilters,
       tileFilterHandlers,
-      variables,
+      expandedVariables,
+      unavailableVariables,
       unsatisfiedRequiredFilters,
       moveTargetContainers,
       handleMoveTileToGroup,
@@ -3572,7 +3611,8 @@ function DBDashboardPage({
             if (!isSaving) setEditedTile(undefined);
           }}
           dateRange={searchedTimeRange}
-          variables={variables}
+          variables={expandedVariables}
+          unavailableVariables={unavailableVariables}
           getDashboardFilters={getTileFilters}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           isSaving={isSaving}
