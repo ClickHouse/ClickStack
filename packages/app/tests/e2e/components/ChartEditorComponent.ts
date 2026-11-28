@@ -71,18 +71,21 @@ export class ChartEditorComponent {
    * Set chart type
    */
   async setChartType(name: DisplayType) {
-    // Line, StackedBar, and StackedLine share the "Time Series" tab, and
-    // EventPatterns' tab is labelled just "Patterns"; the rest match their tab
-    // label by name (case-insensitive substring).
-    const tabName =
+    // Line, StackedBar, and StackedLine share the "Time Series" option, and
+    // EventPatterns' option is labelled just "Patterns"; the rest are their
+    // display type capitalized (e.g. table -> Table).
+    const optionName =
       name === DisplayType.Line ||
       name === DisplayType.StackedBar ||
       name === DisplayType.StackedLine
         ? 'Time Series'
         : name === DisplayType.EventPatterns
           ? 'Patterns'
-          : name;
-    await this.chartTypeInput.getByRole('tab', { name: tabName }).click();
+          : name.charAt(0).toUpperCase() + name.slice(1);
+    await this.chartTypeInput.click();
+    await this.page
+      .getByRole('option', { name: optionName, exact: true })
+      .click();
   }
 
   /** Pick the heatmap's mode in its segmented control. */
@@ -996,8 +999,7 @@ export class ChartEditorComponent {
     // Wait for data sources to load before interacting
     await this.waitForDataToLoad();
 
-    const tableButton = this.page.getByRole('tab', { name: 'Table' });
-    await tableButton.click();
+    await this.setChartType(DisplayType.Table);
 
     await this.setChartName(chartName);
     await this.selectSource(sourceName);

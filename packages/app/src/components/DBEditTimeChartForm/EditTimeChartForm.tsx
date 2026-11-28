@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { isEqual } from 'lodash';
 import {
   Controller,
@@ -45,7 +52,7 @@ import {
   Box,
   Flex,
   SegmentedControl,
-  Tabs,
+  Select,
   Text,
   Textarea,
 } from '@mantine/core';
@@ -181,7 +188,29 @@ type EditTimeChartFormProps = {
   isAlertRequired?: boolean;
   /** Whether to offer "Save to dashboard". Defaults to "outside a dashboard". */
   showSaveToDashboard?: boolean;
+  /** Extra controls rendered in the header row, next to the config type toggle. */
+  headerActions?: ReactNode;
 };
+
+const CHART_TYPE_OPTIONS: {
+  value: DisplayType;
+  label: string;
+  Icon: typeof IconChartLine;
+}[] = [
+  { value: DisplayType.Line, label: 'Time Series', Icon: IconChartLine },
+  { value: DisplayType.Table, label: 'Table', Icon: IconTable },
+  { value: DisplayType.Number, label: 'Number', Icon: IconNumbers },
+  { value: DisplayType.Bar, label: 'Bar', Icon: IconChartBar },
+  { value: DisplayType.Pie, label: 'Pie', Icon: IconChartPie },
+  { value: DisplayType.Search, label: 'Search', Icon: IconList },
+  { value: DisplayType.Heatmap, label: 'Heatmap', Icon: IconGrid3x3 },
+  {
+    value: DisplayType.EventPatterns,
+    label: 'Patterns',
+    Icon: IconBracketsContain,
+  },
+  { value: DisplayType.Markdown, label: 'Markdown', Icon: IconMarkdown },
+];
 
 const zodChartFormResolver = zodResolver(zSavedChartConfig);
 
@@ -282,6 +311,7 @@ export default function EditTimeChartForm({
   isSavingAlert,
   isAlertRequired = false,
   showSaveToDashboard,
+  headerActions,
 }: EditTimeChartFormProps) {
   const formValue: ChartEditorFormState = useMemo(
     () => convertSavedChartConfigToFormState(chartConfig),
@@ -1357,6 +1387,61 @@ export default function EditTimeChartForm({
                 </Flex>
               )}
             </Flex>
+            <Controller
+              control={control}
+              name="displayType"
+              render={({ field: { onChange, value } }) => {
+                const selectedType = isTimeSeriesDisplayType(value)
+                  ? DisplayType.Line
+                  : value;
+                // Markdown tiles are a dashboard feature; the explorer has no
+                // place to save one, so only offer it on dashboard forms (or
+                // keep it when the current value already is markdown).
+                const options = CHART_TYPE_OPTIONS.filter(
+                  option =>
+                    option.value !== DisplayType.Markdown ||
+                    isDashboardForm ||
+                    value === DisplayType.Markdown,
+                );
+                const selectedOption = CHART_TYPE_OPTIONS.find(
+                  option => option.value === selectedType,
+                );
+                const SelectedIcon = selectedOption?.Icon;
+                return (
+                  <Select
+                    aria-label="Chart type"
+                    data-testid="chart-type-input"
+                    size="sm"
+                    w={180}
+                    allowDeselect={false}
+                    checkIconPosition="right"
+                    data={options.map(({ value, label }) => ({ value, label }))}
+                    value={selectedType}
+                    onChange={v => {
+                      if (!v) return;
+                      if (
+                        v === DisplayType.Line &&
+                        isTimeSeriesDisplayType(value)
+                      )
+                        return;
+                      onChange(v);
+                    }}
+                    leftSection={SelectedIcon && <SelectedIcon size={16} />}
+                    renderOption={({ option }) => {
+                      const OptionIcon = CHART_TYPE_OPTIONS.find(
+                        o => o.value === option.value,
+                      )?.Icon;
+                      return (
+                        <Flex align="center" gap="xs">
+                          {OptionIcon && <OptionIcon size={16} />}
+                          {option.label}
+                        </Flex>
+                      );
+                    }}
+                  />
+                );
+              }}
+            />
             {configTypeOptions.length > 1 && (
               <Controller
                 control={control}
@@ -1374,6 +1459,7 @@ export default function EditTimeChartForm({
                 )}
               />
             )}
+            {headerActions}
             <ChartSaveActions
               handleSubmit={handleSubmit}
               handleSave={handleSave}
@@ -1382,84 +1468,6 @@ export default function EditTimeChartForm({
               isSaving={isSaving}
             />
           </Flex>
-          <Controller
-            control={control}
-            name="displayType"
-            render={({ field: { onChange, value } }) => (
-              <Tabs
-                // Stacked variants are picked from the preview's display
-                // switcher and live under the Time Series tab.
-                value={
-                  isTimeSeriesDisplayType(value) ? DisplayType.Line : value
-                }
-                onChange={v => {
-                  if (v === DisplayType.Line && isTimeSeriesDisplayType(value))
-                    return;
-                  onChange(v);
-                }}
-                radius={'xs'}
-                mb="md"
-                data-testid="chart-type-input"
-              >
-                <Tabs.List>
-                  <Tabs.Tab
-                    value={DisplayType.Line}
-                    leftSection={<IconChartLine size={16} />}
-                  >
-                    Time Series
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Table}
-                    leftSection={<IconTable size={16} />}
-                  >
-                    Table
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Number}
-                    leftSection={<IconNumbers size={16} />}
-                  >
-                    Number
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Bar}
-                    leftSection={<IconChartBar size={16} />}
-                  >
-                    Bar
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Pie}
-                    leftSection={<IconChartPie size={16} />}
-                  >
-                    Pie
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Search}
-                    leftSection={<IconList size={16} />}
-                  >
-                    Search
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Heatmap}
-                    leftSection={<IconGrid3x3 size={16} />}
-                  >
-                    Heatmap
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.EventPatterns}
-                    leftSection={<IconBracketsContain size={16} />}
-                  >
-                    Patterns
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Markdown}
-                    leftSection={<IconMarkdown size={16} />}
-                  >
-                    Markdown
-                  </Tabs.Tab>
-                </Tabs.List>
-              </Tabs>
-            )}
-          />
           {activeTab === 'markdown' ? (
             <div>
               <Textarea

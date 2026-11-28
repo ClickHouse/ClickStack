@@ -168,22 +168,6 @@ function DBChartExplorerPage() {
       <ChartAssistantUnavailableAlert aiAssistantEnabled={aiAssistantEnabled} />
       <Flex align="flex-start" gap="md">
         <Box flex={1} miw={0}>
-          {aiAssistantEnabled && (
-            <Group justify="flex-end" mb="sm">
-              <Button
-                onClick={() => setAssistantOpened(o => !o)}
-                size="xs"
-                variant="subtle"
-                leftSection={<IconLayoutSidebarRight size={14} />}
-                aria-expanded={assistantOpened}
-              >
-                <Group gap="xs">
-                  <Text size="xxs">AI assistant</Text>
-                  <Kbd size="xs">A</Kbd>
-                </Group>
-              </Button>
-            </Group>
-          )}
           {/* Held back until an `alertId` seed resolves: the form auto-runs once
               on mount, and mounting it early would run the default config and
               then swap the query out from under the result. */}
@@ -211,6 +195,22 @@ function DBChartExplorerPage() {
               onSaveAlert={onSaveAlert}
               saveAlertLabel="Create alert"
               isSavingAlert={createAlert.isPending}
+              headerActions={
+                aiAssistantEnabled ? (
+                  <Button
+                    onClick={() => setAssistantOpened(o => !o)}
+                    size="xs"
+                    variant="subtle"
+                    leftSection={<IconLayoutSidebarRight size={14} />}
+                    aria-expanded={assistantOpened}
+                  >
+                    <Group gap="xs">
+                      <Text size="xxs">AI assistant</Text>
+                      <Kbd size="xs">A</Kbd>
+                    </Group>
+                  </Button>
+                ) : undefined
+              }
             />
           )}
         </Box>

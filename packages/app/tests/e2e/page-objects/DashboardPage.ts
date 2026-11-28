@@ -2001,11 +2001,11 @@ export class DashboardPage {
     return this.page.locator('.cm-content').filter({ hasText: text });
   }
 
-  getChartTypeTab(type: SeriesType) {
-    if (type === 'time') {
-      return this.page.getByRole('tab', { name: /time series/i });
-    }
-    return this.page.getByRole('tab', { name: new RegExp(type, 'i') });
+  /** Matches the label the chart type select shows for a series type. */
+  getChartTypeLabel(type: SeriesType): RegExp {
+    if (type === 'time') return /time series/i;
+    if (type === 'event_patterns') return /patterns/i;
+    return new RegExp(type, 'i');
   }
 
   /**
@@ -2078,8 +2078,9 @@ export class DashboardPage {
         expect(content).toContain(seriesData.content);
       }
 
-      const chartTypeTab = this.getChartTypeTab(seriesData.type);
-      await expect(chartTypeTab).toHaveAttribute('aria-selected', 'true');
+      await expect(this.page.getByTestId('chart-type-input')).toHaveValue(
+        this.getChartTypeLabel(seriesData.type),
+      );
 
       // Verify source selector for charts with sources
       if (seriesData.sourceId && expectedSourceName) {
