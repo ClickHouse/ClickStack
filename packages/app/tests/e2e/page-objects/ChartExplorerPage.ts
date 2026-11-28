@@ -134,6 +134,29 @@ export class ChartExplorerPage {
     return (await cells.allTextContents()).map(c => c.trim());
   }
 
+  /** The "Save to dashboard" button in the chart action bar. */
+  get saveToDashboardButton() {
+    return this.page.getByTestId('chart-save-to-dashboard-button');
+  }
+
+  /** Save the current chart as the first tile of a new dashboard. */
+  async saveToNewDashboard(dashboardName: string) {
+    await this.saveToDashboardButton.click();
+    const dialog = this.page.getByRole('dialog');
+    await dialog.getByPlaceholder('Select a dashboard').click();
+    await this.page
+      .getByRole('option', { name: 'Create New Dashboard' })
+      .click();
+    await dialog.getByPlaceholder('Enter dashboard name').fill(dashboardName);
+    await dialog.getByRole('button', { name: 'Save to dashboard' }).click();
+  }
+
+  /** Open the dashboard linked from the "Chart saved to dashboard" notification. */
+  async openSavedDashboard(dashboardName: string) {
+    await this.page.getByRole('link', { name: dashboardName }).click();
+    await this.page.waitForURL('**/dashboards/**');
+  }
+
   // Getters for assertions
 
   get form() {

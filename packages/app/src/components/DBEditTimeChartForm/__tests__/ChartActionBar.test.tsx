@@ -307,4 +307,29 @@ describe('ChartActionBar', () => {
     expect(screen.getByTestId('chart-run-query-button')).toBeInTheDocument();
     expect(screen.getByTestId('granularity-picker')).toBeInTheDocument();
   });
+
+  describe('save to dashboard', () => {
+    const saveButton = () =>
+      screen.queryByRole('button', { name: 'Save to dashboard' });
+
+    it('is offered outside a dashboard and opens the save modal', async () => {
+      const { setSaveToDashboardModalOpen } = renderActionBar();
+
+      expect(saveButton()).toBeInTheDocument();
+      await userEvent.click(saveButton()!);
+
+      expect(setSaveToDashboardModalOpen).toHaveBeenCalledWith(true);
+    });
+
+    it('is absent on a dashboard tile', () => {
+      renderActionBar({ dashboardId: 'dashboard-1' });
+
+      expect(saveButton()).not.toBeInTheDocument();
+    });
+
+    it('follows showSaveToDashboard when it is set', () => {
+      renderActionBar({ showSaveToDashboard: false });
+      expect(saveButton()).not.toBeInTheDocument();
+    });
+  });
 });

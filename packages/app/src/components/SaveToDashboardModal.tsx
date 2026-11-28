@@ -204,7 +204,7 @@ export default function SaveToDashboardModal({
     <Modal
       opened={opened}
       onClose={onClose}
-      title="Save to Dashboard"
+      title="Save to dashboard"
       size="lg"
     >
       <form onSubmit={onSubmit}>
@@ -281,7 +281,7 @@ export default function SaveToDashboardModal({
               Cancel
             </Button>
             <Button type="submit" loading={isLoading}>
-              Save to Dashboard
+              Save to dashboard
             </Button>
           </Group>
         </Stack>

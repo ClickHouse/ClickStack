@@ -1,20 +1,8 @@
 import { Control, useWatch } from 'react-hook-form';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { isRangeQuery } from '@hyperdx/common-utils/dist/core/promql';
-import {
-  ActionIcon,
-  Box,
-  Button,
-  Flex,
-  Menu,
-  Switch,
-  Tooltip,
-} from '@mantine/core';
-import {
-  IconDotsVertical,
-  IconLayoutGrid,
-  IconPlayerPlay,
-} from '@tabler/icons-react';
+import { Box, Button, Flex, Switch, Tooltip } from '@mantine/core';
+import { IconLayoutGrid, IconPlayerPlay } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
 import { isPromqlDisplayType } from '@/components/ChartEditor/utils';
@@ -180,21 +168,15 @@ export function ChartActionBar({
           </Button>
         )}
         {!IS_LOCAL_MODE && (showSaveToDashboard ?? !dashboardId) && (
-          <Menu width={250}>
-            <Menu.Target>
-              <ActionIcon variant="secondary" size="input-sm">
-                <IconDotsVertical size={16} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<IconLayoutGrid size={16} />}
-                onClick={() => setSaveToDashboardModalOpen(true)}
-              >
-                Save to Dashboard
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
+          <Button
+            data-testid="chart-save-to-dashboard-button"
+            variant="secondary"
+            onClick={() => setSaveToDashboardModalOpen(true)}
+            leftSection={<IconLayoutGrid size={16} />}
+            style={{ flexShrink: 0 }}
+          >
+            Save to dashboard
+          </Button>
         )}
       </Flex>
     </Flex>

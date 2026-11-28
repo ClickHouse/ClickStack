@@ -1,6 +1,7 @@
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
 
 import { ChartExplorerPage } from '../page-objects/ChartExplorerPage';
+import { DashboardPage } from '../page-objects/DashboardPage';
 import { expect, test } from '../utils/base-test';
 import {
   DEFAULT_LOGS_SOURCE_NAME,
@@ -579,3 +580,38 @@ test.describe(
     });
   },
 );
+
+test.describe('Chart Explorer save to dashboard', { tag: ['@charts'] }, () => {
+  test(
+    'saves the chart to a new dashboard',
+    { tag: '@full-stack' },
+    async ({ page }) => {
+      const chartExplorerPage = new ChartExplorerPage(page);
+      const dashboardPage = new DashboardPage(page);
+      const ts = Date.now();
+      const chartName = `E2E Explorer Chart ${ts}`;
+      const dashboardName = `E2E Explorer Dashboard ${ts}`;
+
+      await test.step('Open the explorer and run a named chart', async () => {
+        await chartExplorerPage.goto();
+        await expect(chartExplorerPage.form).toBeVisible();
+        await chartExplorerPage.chartEditor.setChartName(chartName);
+        await chartExplorerPage.chartEditor.runQuery();
+      });
+
+      await test.step('Save the chart to a new dashboard', async () => {
+        await expect(chartExplorerPage.saveToDashboardButton).toBeVisible();
+        await chartExplorerPage.saveToNewDashboard(dashboardName);
+      });
+
+      await test.step('Open the dashboard and find the chart on it', async () => {
+        await chartExplorerPage.openSavedDashboard(dashboardName);
+        await dashboardPage.waitForLoaded();
+        await expect(
+          dashboardPage.getDashboardHeading(dashboardName),
+        ).toBeVisible();
+        await expect(dashboardPage.getTile(0)).toContainText(chartName);
+      });
+    },
+  );
+});
