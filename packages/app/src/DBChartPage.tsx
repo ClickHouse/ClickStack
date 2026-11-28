@@ -3,46 +3,37 @@ import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
 import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
-import { useForm } from 'react-hook-form';
 import { useHotkeys } from 'react-hotkeys-hook';
-import { Separator } from '@clickhouse/click-ui';
-import { SavedChartConfig, SourceKind } from '@hyperdx/common-utils/dist/types';
+import { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
 import {
-  Alert,
   Anchor,
   Box,
   Button,
-  Collapse,
-  Divider,
+  Flex,
   Group,
   Kbd,
-  Loader,
   Skeleton,
   Stack,
   Text,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import {
-  IconChevronDown,
-  IconChevronUp,
-  IconInfoCircle,
-} from '@tabler/icons-react';
+import { IconLayoutSidebarRight } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import api from '@/api';
-import { useBrandDisplayName, usePageTitle } from '@/brand';
+import { usePageTitle } from '@/brand';
 import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
+import {
+  ChartAssistantPanel,
+  ChartAssistantUnavailableAlert,
+} from '@/components/ChartAssistant/ChartAssistant';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
-import { InputControlled } from '@/components/InputControlled';
-import { SourceSelectControlled } from '@/components/SourceSelect';
 import { IS_ALERT_DETAILS_ENABLED } from '@/config';
-import { useChartAssistant } from '@/hooks/ai';
 import { useAlertSeededChartConfig } from '@/hooks/useAlertSeededChartConfig';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
 import { withAppNavForSurface } from '@/layout';
 import { useSources } from '@/source';
 import { useDefaultTimeRange, useNewTimeQuery } from '@/timeQuery';
-import { useLocalStorage } from '@/utils';
 import { buildInlineAlertPayload } from '@/utils/alerts';
 import { getApiErrorMessage } from '@/utils/apiErrors';
 
@@ -51,162 +42,6 @@ import OnboardingModal from './components/OnboardingModal';
 // Autocomplete can focus on column/map keys
 
 // Sampled field discovery and full field discovery
-
-function AIAssistant({
-  setConfig,
-  onTimeRangeSelect,
-  submitRef,
-  aiAssistantEnabled,
-}: {
-  setConfig: (config: SavedChartConfig) => void;
-  onTimeRangeSelect: (start: Date, end: Date) => void;
-  submitRef: React.RefObject<(() => void) | undefined>;
-  aiAssistantEnabled: boolean;
-}) {
-  const brandName = useBrandDisplayName();
-  const [opened, setOpened] = useState(false);
-  const [alertDismissed, setAlertDismissed] = useLocalStorage(
-    'ai-assistant-alert-dismissed',
-    false,
-  );
-  const { control, handleSubmit } = useForm<{
-    text: string;
-    source: string;
-  }>({
-    defaultValues: {
-      text: '',
-      source: '',
-    },
-  });
-
-  const chartAssistant = useChartAssistant();
-
-  const onSubmit = (data: { text: string; source: string }) => {
-    chartAssistant.mutate(
-      {
-        sourceId: data.source,
-        text: data.text,
-      },
-      {
-        onSuccess(data) {
-          setConfig({ ...data, where: '' });
-          onTimeRangeSelect(
-            new Date(data.dateRange[0]),
-            new Date(data.dateRange[1]),
-          );
-
-          // FIXME: This is a hack to submit after the form has been updated
-          setTimeout(() => {
-            if (submitRef.current) {
-              submitRef.current();
-            }
-          }, 100);
-
-          notifications.show({
-            color: 'green',
-            message: 'Chart generated successfully',
-            autoClose: 2000,
-          });
-        },
-        onError(err) {
-          notifications.show({
-            color: 'red',
-            title: 'Error Generating Chart',
-            message: err.message,
-            autoClose: 2000,
-          });
-        },
-      },
-    );
-  };
-
-  useHotkeys(
-    'a',
-    () => {
-      setOpened(v => !v);
-    },
-    {
-      preventDefault: true,
-    },
-  );
-
-  if (!aiAssistantEnabled && !alertDismissed) {
-    return (
-      <Box mb="sm">
-        <Alert
-          color="dark"
-          icon={<IconInfoCircle size={16} />}
-          variant="outline"
-          withCloseButton
-          onClose={() => setAlertDismissed(true)}
-          p="xxs"
-        >
-          <Text size="xs" pt="2px">
-            New AI Assistant available, enable with configuring the{' '}
-            <code>ANTHROPIC_API_KEY</code> environment variable on the{' '}
-            {brandName} server.
-          </Text>
-        </Alert>
-        <Divider mt="sm" />
-      </Box>
-    );
-  } else if (!aiAssistantEnabled) {
-    return null;
-  }
-
-  return (
-    <Box mb="sm">
-      <Group gap="md" align="center" mb="sm">
-        <Button onClick={() => setOpened(o => !o)} size="xs" variant="subtle">
-          <Group gap="xs">
-            {opened ? (
-              <IconChevronUp size={14} />
-            ) : (
-              <IconChevronDown size={14} />
-            )}
-            <Text size="xxs">AI assistant</Text>
-            <Kbd size="xs">A</Kbd>
-          </Group>
-        </Button>
-      </Group>
-      <Collapse expanded={opened}>
-        {opened && (
-          // eslint-disable-next-line react-hooks/refs
-          <form onSubmit={handleSubmit(onSubmit)}>
-            <Group mb="md">
-              <SourceSelectControlled
-                size="xs"
-                control={control}
-                name="source"
-                data-testid="source-selector"
-                allowedSourceKinds={[SourceKind.Log, SourceKind.Trace]}
-              />
-              <Box style={{ flexGrow: 1, minWidth: 100 }}>
-                <InputControlled
-                  autoFocus
-                  placeholder="ex. Error counts by service over last 2 hours"
-                  data-testid="save-search-name-input"
-                  control={control}
-                  name="text"
-                  rules={{ required: true }}
-                  size="xs"
-                />
-              </Box>
-              {chartAssistant.isPending ? (
-                <Loader size="xs" type="dots" />
-              ) : (
-                <Button type="submit" size="xs" variant="primary">
-                  Generate
-                </Button>
-              )}
-            </Group>
-          </form>
-        )}
-      </Collapse>
-      <Separator size="xs" />
-    </Box>
-  );
-}
 
 const DEFAULT_INTERVAL = 'Past 1h';
 
@@ -230,6 +65,16 @@ function DBChartExplorerPage() {
   const { data: me } = api.useMe();
   const queryClient = useQueryClient();
   const createAlert = api.useCreateAlert();
+  const aiAssistantEnabled = me?.aiAssistantEnabled ?? false;
+  const [assistantOpened, setAssistantOpened] = useState(false);
+
+  useHotkeys(
+    'a',
+    () => {
+      if (aiAssistantEnabled) setAssistantOpened(v => !v);
+    },
+    { preventDefault: true },
+  );
 
   const [rawChartConfig, setChartConfig] = useQueryState(
     'config',
@@ -320,40 +165,65 @@ function DBChartExplorerPage() {
         <title>{title}</title>
       </Head>
       <OnboardingModal />
-      <AIAssistant
-        setConfig={setChartConfig}
-        onTimeRangeSelect={onTimeRangeSelect}
-        submitRef={submitRef}
-        aiAssistantEnabled={me?.aiAssistantEnabled ?? false}
-      />
-      {/* Held back until an `alertId` seed resolves: the form auto-runs once
-          on mount, and mounting it early would run the default config and
-          then swap the query out from under the result. */}
-      {isSeedingFromAlert ? (
-        <Stack gap="md" data-testid="chart-explorer-loading">
-          <Skeleton h={32} w="40%" />
-          <Skeleton h={320} w="100%" />
-        </Stack>
-      ) : (
-        <EditTimeChartForm
-          data-testid="chart-explorer-form"
-          chartConfig={chartConfig}
-          setChartConfig={config => {
-            setChartConfig(config);
-          }}
-          dateRange={searchedTimeRange}
-          setDisplayedTimeInputValue={setDisplayedTimeInputValue}
-          displayedTimeInputValue={displayedTimeInputValue}
-          onTimeRangeSearch={onSearch}
-          onTimeRangeSelect={onTimeRangeSelect}
-          submitRef={submitRef}
-          autoRun
-          enableAlerts
-          onSaveAlert={onSaveAlert}
-          saveAlertLabel="Create alert"
-          isSavingAlert={createAlert.isPending}
-        />
-      )}
+      <ChartAssistantUnavailableAlert aiAssistantEnabled={aiAssistantEnabled} />
+      <Flex align="flex-start" gap="md">
+        <Box flex={1} miw={0}>
+          {aiAssistantEnabled && (
+            <Group justify="flex-end" mb="sm">
+              <Button
+                onClick={() => setAssistantOpened(o => !o)}
+                size="xs"
+                variant="subtle"
+                leftSection={<IconLayoutSidebarRight size={14} />}
+                aria-expanded={assistantOpened}
+              >
+                <Group gap="xs">
+                  <Text size="xxs">AI assistant</Text>
+                  <Kbd size="xs">A</Kbd>
+                </Group>
+              </Button>
+            </Group>
+          )}
+          {/* Held back until an `alertId` seed resolves: the form auto-runs once
+              on mount, and mounting it early would run the default config and
+              then swap the query out from under the result. */}
+          {isSeedingFromAlert ? (
+            <Stack gap="md" data-testid="chart-explorer-loading">
+              <Skeleton h={32} w="40%" />
+              <Skeleton h={320} w="100%" />
+            </Stack>
+          ) : (
+            <EditTimeChartForm
+              data-testid="chart-explorer-form"
+              chartConfig={chartConfig}
+              setChartConfig={config => {
+                setChartConfig(config);
+              }}
+              dateRange={searchedTimeRange}
+              setDisplayedTimeInputValue={setDisplayedTimeInputValue}
+              displayedTimeInputValue={displayedTimeInputValue}
+              onTimeRangeSearch={onSearch}
+              onTimeRangeSelect={onTimeRangeSelect}
+              submitRef={submitRef}
+              autoRun
+              enableAlerts
+              onSaveAlert={onSaveAlert}
+              saveAlertLabel="Create alert"
+              isSavingAlert={createAlert.isPending}
+            />
+          )}
+        </Box>
+        {assistantOpened && aiAssistantEnabled && (
+          <ChartAssistantPanel
+            currentConfig={rawChartConfig}
+            searchedTimeRange={searchedTimeRange}
+            setConfig={setChartConfig}
+            onTimeRangeSelect={onTimeRangeSelect}
+            submitRef={submitRef}
+            onClose={() => setAssistantOpened(false)}
+          />
+        )}
+      </Flex>
     </Box>
   );
 }
