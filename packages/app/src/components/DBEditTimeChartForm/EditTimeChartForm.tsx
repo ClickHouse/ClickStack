@@ -155,6 +155,11 @@ type EditTimeChartFormProps = {
   'data-testid'?: string;
   submitRef?: React.MutableRefObject<(() => void) | undefined>;
   isDashboardForm?: boolean;
+  /**
+   * Whether to show the chart name field. The explorer hides it: a name typed
+   * there has no saved object to live on until the chart is saved as a tile.
+   */
+  showChartName?: boolean;
   autoRun?: boolean;
   /**
    * Whether the editor offers an alert. Defaults to "inside a dashboard",
@@ -269,6 +274,7 @@ export default function EditTimeChartForm({
   'data-testid': dataTestId,
   submitRef,
   isDashboardForm = false,
+  showChartName = true,
   autoRun = false,
   enableAlerts,
   onSaveAlert,
@@ -1308,18 +1314,20 @@ export default function EditTimeChartForm({
               direction={{ base: 'column', lg: 'row' }}
               align={{ base: 'stretch', lg: 'center' }}
             >
-              <Flex align="center" gap="sm" flex={1}>
-                <InlineNameInputControlled
-                  name="name"
-                  control={control}
-                  size="sm"
-                  placeholder={
-                    isDashboardForm ? 'Untitled tile' : 'Untitled chart'
-                  }
-                  aria-label={isDashboardForm ? 'Tile name' : 'Chart name'}
-                  data-testid="chart-name-input"
-                />
-              </Flex>
+              {showChartName && (
+                <Flex align="center" gap="sm" flex={1}>
+                  <InlineNameInputControlled
+                    name="name"
+                    control={control}
+                    size="sm"
+                    placeholder={
+                      isDashboardForm ? 'Untitled tile' : 'Untitled chart'
+                    }
+                    aria-label={isDashboardForm ? 'Tile name' : 'Chart name'}
+                    data-testid="chart-name-input"
+                  />
+                </Flex>
+              )}
               {isDashboardForm && (
                 <Flex align="center" gap="sm" flex={1}>
                   <Text size="sm" className="text-nowrap">

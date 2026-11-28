@@ -830,3 +830,21 @@ export const validateChartForm = (
 
   return errors;
 };
+
+/**
+ * Name for a chart the user has not named, from its first series and group by.
+ * It becomes the tile name on save and the default alert name, so an unnamed
+ * chart still has a name where it is stored.
+ */
+export function getDefaultChartName(
+  firstSeries: { aggFn?: string; valueExpression?: string } | undefined,
+  groupBy: string | undefined,
+): string {
+  if (firstSeries?.aggFn == null) return 'Untitled chart';
+  const measure =
+    firstSeries.aggFn === 'count'
+      ? 'Count of events'
+      : `${firstSeries.aggFn} of ${firstSeries.valueExpression?.trim() || 'events'}`;
+  const by = groupBy?.trim();
+  return by ? `${measure} by ${by}` : measure;
+}

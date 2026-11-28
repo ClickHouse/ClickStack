@@ -205,6 +205,7 @@ function DBChartExplorerPage() {
               onTimeRangeSearch={onSearch}
               onTimeRangeSelect={onTimeRangeSelect}
               submitRef={submitRef}
+              showChartName={false}
               autoRun
               enableAlerts
               onSaveAlert={onSaveAlert}

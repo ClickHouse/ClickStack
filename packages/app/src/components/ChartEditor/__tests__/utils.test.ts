@@ -24,6 +24,7 @@ import {
   convertFormStateToSavedChartConfig,
   convertSavedChartConfigToFormState,
   getAllowedSourceKinds,
+  getDefaultChartName,
   getInterchangeableSourceKind,
   promqlExpressionPlaceholder,
   validateChartForm,
@@ -2804,4 +2805,31 @@ describe('getInterchangeableSourceKind', () => {
       expect(getInterchangeableSourceKind(kinds)).toBe(expected);
     },
   );
+});
+
+describe('getDefaultChartName', () => {
+  it('names a count without a group by', () => {
+    expect(getDefaultChartName({ aggFn: 'count' }, undefined)).toBe(
+      'Count of events',
+    );
+  });
+
+  it('adds the group by', () => {
+    expect(getDefaultChartName({ aggFn: 'count' }, 'ServiceName')).toBe(
+      'Count of events by ServiceName',
+    );
+  });
+
+  it('names a measure after its column', () => {
+    expect(
+      getDefaultChartName(
+        { aggFn: 'avg', valueExpression: 'Duration' },
+        'ServiceName',
+      ),
+    ).toBe('avg of Duration by ServiceName');
+  });
+
+  it('falls back when there is no series', () => {
+    expect(getDefaultChartName(undefined, undefined)).toBe('Untitled chart');
+  });
 });

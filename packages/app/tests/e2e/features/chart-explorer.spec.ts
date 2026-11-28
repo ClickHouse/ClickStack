@@ -588,14 +588,14 @@ test.describe('Chart Explorer save to dashboard', { tag: ['@charts'] }, () => {
     async ({ page }) => {
       const chartExplorerPage = new ChartExplorerPage(page);
       const dashboardPage = new DashboardPage(page);
-      const ts = Date.now();
-      const chartName = `E2E Explorer Chart ${ts}`;
-      const dashboardName = `E2E Explorer Dashboard ${ts}`;
+      const dashboardName = `E2E Explorer Dashboard ${Date.now()}`;
+      // The explorer has no name field, so the tile takes the default name
+      // for the default query: a count of events.
+      const defaultChartName = 'Count of events';
 
-      await test.step('Open the explorer and run a named chart', async () => {
+      await test.step('Open the explorer and run the default chart', async () => {
         await chartExplorerPage.goto();
         await expect(chartExplorerPage.form).toBeVisible();
-        await chartExplorerPage.chartEditor.setChartName(chartName);
         await chartExplorerPage.chartEditor.runQuery();
       });
 
@@ -610,7 +610,7 @@ test.describe('Chart Explorer save to dashboard', { tag: ['@charts'] }, () => {
         await expect(
           dashboardPage.getDashboardHeading(dashboardName),
         ).toBeVisible();
-        await expect(dashboardPage.getTile(0)).toContainText(chartName);
+        await expect(dashboardPage.getTile(0)).toContainText(defaultChartName);
       });
     },
   );

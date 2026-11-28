@@ -26,6 +26,7 @@ import {
   SavedChartConfigWithSelectArray,
 } from '@/components/ChartEditor/types';
 import {
+  getDefaultChartName,
   isFormulaDisplayType,
   isFormulaSourceKind,
 } from '@/components/ChartEditor/utils';
@@ -516,7 +517,12 @@ export function ChartEditorControls({
                   onAddAlert={() =>
                     setValue('alert', {
                       ...DEFAULT_TILE_ALERT,
-                      ...(chartName && { displayName: chartName }),
+                      displayName:
+                        chartName ||
+                        getDefaultChartName(
+                          series?.[0],
+                          typeof groupBy === 'string' ? groupBy : undefined,
+                        ),
                     })
                   }
                 />
