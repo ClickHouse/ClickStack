@@ -6,7 +6,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { Group, Text } from '@mantine/core';
+import { Group } from '@mantine/core';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
 import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
@@ -35,11 +35,9 @@ export function ChartDataSource({
 
   return (
     <Group gap="xs" wrap="nowrap">
-      <Text pe="md" size="sm">
-        Data Source
-      </Text>
       <SourceSelectControlled
         size="xs"
+        aria-label="Data source"
         control={control}
         name="source"
         data-testid="source-selector"
