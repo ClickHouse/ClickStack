@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   Control,
   FieldArrayWithId,
@@ -10,9 +10,7 @@ import {
 } from 'react-hook-form';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { displayTypeSupportsBuilderAlerts } from '@hyperdx/common-utils/dist/core/utils';
-import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
-  ChartConfigWithOptTimestamp,
   DisplayType,
   HeatmapMode,
   SourceKind,
@@ -31,12 +29,7 @@ import {
   isFormulaSourceKind,
 } from '@/components/ChartEditor/utils';
 import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
-import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
 import SearchWhereInput from '@/components/SearchInput/SearchWhereInput';
-import SourceSchemaPreview, {
-  isSourceSchemaPreviewEnabled,
-} from '@/components/SourceSchemaPreview';
-import { SourceSelectControlled } from '@/components/SourceSelect';
 import { SQLInlineEditorControlled } from '@/components/SQLEditor/SQLInlineEditor';
 import { IS_LOCAL_MODE } from '@/config';
 import { getEventBody, isSingleExpression } from '@/source';
@@ -62,13 +55,11 @@ type ChartEditorControlsProps = {
   duplicateSeries: (index: number) => void;
   tableSource?: TSource;
   tableConnection: TableConnection;
-  allowedSourceKinds: SourceKind[];
   databaseName?: string;
   tableName?: string;
   dateRange: [Date, Date];
   select: ChartEditorFormState['select'];
   displayType: DisplayType;
-  activeTab: string;
   seriesReturnType: ChartEditorFormState['seriesReturnType'];
   ratioMode: ChartEditorFormState['ratioMode'];
   alert: ChartEditorFormState['alert'];
@@ -80,7 +71,6 @@ type ChartEditorControlsProps = {
   isRawSqlInput: boolean;
   dashboardId?: string;
   parentRef: HTMLElement | null;
-  chartConfigForExplanations?: ChartConfigWithOptTimestamp;
   onSubmit: (suppressErrorNotification?: boolean) => void;
   openDisplaySettings: () => void;
   heatmapMode: HeatmapMode;
@@ -99,13 +89,11 @@ export function ChartEditorControls({
   duplicateSeries,
   tableSource,
   tableConnection,
-  allowedSourceKinds,
   databaseName,
   tableName,
   dateRange,
   select,
   displayType,
-  activeTab,
   seriesReturnType,
   ratioMode,
   alert,
@@ -115,7 +103,6 @@ export function ChartEditorControls({
   isRawSqlInput,
   dashboardId,
   parentRef,
-  chartConfigForExplanations,
   onSubmit,
   openDisplaySettings,
   heatmapMode,
@@ -169,9 +156,6 @@ export function ChartEditorControls({
     // ratio mode); Line/Table types remain unbounded. With formulas the
     // series are operands (e.g. A / (A + B + C)), so the cap is lifted.
     !(displayType === DisplayType.Number && fields.length >= 2 && !hasFormulas);
-  const [isSourceSchemaPreviewOpen, setIsSourceSchemaPreviewOpen] =
-    useState(false);
-
   // The chart-level Group By must be valid against every series query. For
   // metric sources (which fan out to per-type tables) this means offering the
   // intersection of each series' fields; see buildGroupByConnectionProps.
@@ -201,42 +185,6 @@ export function ChartEditorControls({
 
   return (
     <>
-      <Flex mb="md" align="center" justify="space-between">
-        <Group>
-          <Text pe="md" size="sm">
-            Data Source
-          </Text>
-          <SourceSelectControlled
-            size="xs"
-            control={control}
-            name="source"
-            data-testid="source-selector"
-            allowedSourceKinds={allowedSourceKinds}
-            allowSourceVariables
-            onSchemaPreview={() => setIsSourceSchemaPreviewOpen(true)}
-            isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(tableSource)}
-          />
-          <SourceSchemaPreview
-            source={tableSource}
-            controlled
-            open={isSourceSchemaPreviewOpen}
-            onClose={() => setIsSourceSchemaPreviewOpen(false)}
-          />
-        </Group>
-        <Group>
-          {tableSource &&
-            activeTab !== 'search' &&
-            activeTab !== 'heatmap' &&
-            activeTab !== 'event_patterns' &&
-            chartConfigForExplanations &&
-            isBuilderChartConfig(chartConfigForExplanations) && (
-              <MVOptimizationIndicator
-                source={tableSource}
-                config={chartConfigForExplanations}
-              />
-            )}
-        </Group>
-      </Flex>
       {displayType === DisplayType.Heatmap && Array.isArray(select) ? (
         <HeatmapSeriesEditor
           key={fields[0]?.id}

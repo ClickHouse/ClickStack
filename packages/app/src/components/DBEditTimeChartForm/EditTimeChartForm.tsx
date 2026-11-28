@@ -123,6 +123,7 @@ import { normalizeNoOpAlertScheduleFields } from '@/utils/alerts';
 
 import { AlertPanelPrimaryAction } from './AlertPanelPrimaryAction';
 import { ChartActionBar, DashboardFiltersToggleProps } from './ChartActionBar';
+import { ChartDataSource } from './ChartDataSource';
 import { ChartEditorControls } from './ChartEditorControls';
 import { ChartPreviewPanel } from './ChartPreviewPanel';
 import { ChartSaveActions } from './ChartSaveActions';
@@ -1337,8 +1338,9 @@ export default function EditTimeChartForm({
     >
       <div ref={setParentRef}>
         <ErrorBoundary>
-          <Flex align="center" gap="sm" mb="sm">
+          {(showChartName || isDashboardForm) && (
             <Flex
+              mb="sm"
               flex={1}
               gap="sm"
               direction={{ base: 'column', lg: 'row' }}
@@ -1387,86 +1389,108 @@ export default function EditTimeChartForm({
                 </Flex>
               )}
             </Flex>
-            <Controller
-              control={control}
-              name="displayType"
-              render={({ field: { onChange, value } }) => {
-                const selectedType = isTimeSeriesDisplayType(value)
-                  ? DisplayType.Line
-                  : value;
-                // Markdown tiles are a dashboard feature; the explorer has no
-                // place to save one, so only offer it on dashboard forms (or
-                // keep it when the current value already is markdown).
-                const options = CHART_TYPE_OPTIONS.filter(
-                  option =>
-                    option.value !== DisplayType.Markdown ||
-                    isDashboardForm ||
-                    value === DisplayType.Markdown,
-                );
-                const selectedOption = CHART_TYPE_OPTIONS.find(
-                  option => option.value === selectedType,
-                );
-                const SelectedIcon = selectedOption?.Icon;
-                return (
-                  <Select
-                    aria-label="Chart type"
-                    data-testid="chart-type-input"
-                    size="sm"
-                    w={180}
-                    allowDeselect={false}
-                    checkIconPosition="right"
-                    data={options.map(({ value, label }) => ({ value, label }))}
-                    value={selectedType}
-                    onChange={v => {
-                      if (!v) return;
-                      if (
-                        v === DisplayType.Line &&
-                        isTimeSeriesDisplayType(value)
-                      )
-                        return;
-                      onChange(v);
-                    }}
-                    leftSection={SelectedIcon && <SelectedIcon size={16} />}
-                    renderOption={({ option }) => {
-                      const OptionIcon = CHART_TYPE_OPTIONS.find(
-                        o => o.value === option.value,
-                      )?.Icon;
-                      return (
-                        <Flex align="center" gap="xs">
-                          {OptionIcon && <OptionIcon size={16} />}
-                          {option.label}
-                        </Flex>
-                      );
-                    }}
-                  />
-                );
-              }}
-            />
-            {configTypeOptions.length > 1 && (
-              <Controller
+          )}
+          <Flex align="center" gap="sm" mb="sm" wrap="wrap">
+            {!isRawSqlInput && !isPromqlInput && (
+              <ChartDataSource
                 control={control}
-                name="configType"
-                render={({ field: { onChange, value } }) => (
-                  <SegmentedControl
-                    value={
-                      configTypeOptions.some(option => option.value === value)
-                        ? value
-                        : 'builder'
-                    }
-                    onChange={onChange}
-                    data={configTypeOptions}
-                  />
-                )}
+                tableSource={tableSource}
+                allowedSourceKinds={allowedSourceKinds}
+                activeTab={activeTab}
+                chartConfigForExplanations={chartConfigForExplanations}
               />
             )}
-            {headerActions}
-            <ChartSaveActions
-              handleSubmit={handleSubmit}
-              handleSave={handleSave}
-              onSave={onSave}
-              onClose={onClose}
-              isSaving={isSaving}
-            />
+            <Flex
+              align="center"
+              gap="sm"
+              ml="auto"
+              wrap="wrap"
+              justify="flex-end"
+            >
+              <Controller
+                control={control}
+                name="displayType"
+                render={({ field: { onChange, value } }) => {
+                  const selectedType = isTimeSeriesDisplayType(value)
+                    ? DisplayType.Line
+                    : value;
+                  // Markdown tiles are a dashboard feature; the explorer has no
+                  // place to save one, so only offer it on dashboard forms (or
+                  // keep it when the current value already is markdown).
+                  const options = CHART_TYPE_OPTIONS.filter(
+                    option =>
+                      option.value !== DisplayType.Markdown ||
+                      isDashboardForm ||
+                      value === DisplayType.Markdown,
+                  );
+                  const selectedOption = CHART_TYPE_OPTIONS.find(
+                    option => option.value === selectedType,
+                  );
+                  const SelectedIcon = selectedOption?.Icon;
+                  return (
+                    <Select
+                      aria-label="Chart type"
+                      data-testid="chart-type-input"
+                      size="sm"
+                      w={180}
+                      allowDeselect={false}
+                      checkIconPosition="right"
+                      data={options.map(({ value, label }) => ({
+                        value,
+                        label,
+                      }))}
+                      value={selectedType}
+                      onChange={v => {
+                        if (!v) return;
+                        if (
+                          v === DisplayType.Line &&
+                          isTimeSeriesDisplayType(value)
+                        )
+                          return;
+                        onChange(v);
+                      }}
+                      leftSection={SelectedIcon && <SelectedIcon size={16} />}
+                      renderOption={({ option }) => {
+                        const OptionIcon = CHART_TYPE_OPTIONS.find(
+                          o => o.value === option.value,
+                        )?.Icon;
+                        return (
+                          <Flex align="center" gap="xs">
+                            {OptionIcon && <OptionIcon size={16} />}
+                            {option.label}
+                          </Flex>
+                        );
+                      }}
+                    />
+                  );
+                }}
+              />
+              {configTypeOptions.length > 1 && (
+                <Controller
+                  control={control}
+                  name="configType"
+                  render={({ field: { onChange, value } }) => (
+                    <SegmentedControl
+                      value={
+                        configTypeOptions.some(option => option.value === value)
+                          ? value
+                          : 'builder'
+                      }
+                      onChange={onChange}
+                      data={configTypeOptions}
+                    />
+                  )}
+                />
+              )}
+              {headerActions}
+              <ChartSaveActions
+                handleSubmit={handleSubmit}
+                handleSave={handleSave}
+                onSave={onSave}
+                onClose={onClose}
+                isSaving={isSaving}
+              />
+            </Flex>
           </Flex>
           {activeTab === 'markdown' ? (
             <div>
@@ -1528,13 +1552,11 @@ export default function EditTimeChartForm({
               duplicateSeries={duplicateSeries}
               tableSource={tableSource}
               tableConnection={tableConnection}
-              allowedSourceKinds={allowedSourceKinds}
               databaseName={databaseName}
               tableName={tableName}
               dateRange={dateRange}
               select={select}
               displayType={displayType}
-              activeTab={activeTab}
               seriesReturnType={seriesReturnType}
               ratioMode={ratioMode}
               alert={activeAlert}
@@ -1544,7 +1566,6 @@ export default function EditTimeChartForm({
               isRawSqlInput={isRawSqlInput}
               dashboardId={dashboardId}
               parentRef={parentRef}
-              chartConfigForExplanations={chartConfigForExplanations}
               onSubmit={onSubmit}
               openDisplaySettings={openDisplaySettings}
               heatmapMode={builderHeatmapMode}
