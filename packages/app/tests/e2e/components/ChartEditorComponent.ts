@@ -1526,7 +1526,7 @@ export class ChartEditorComponent {
 
   /**
    * Select the "Output format" option in whichever number format drawer is
-   * currently open (Display Settings OR Series Display Settings). Both drawers
+   * currently open (Display Settings drawer OR Series display settings popover). Both
    * embed the same NumberFormatForm with a NativeSelect labeled "Output format".
    */
   async setNumberFormatOutput(label: string) {
@@ -1545,50 +1545,50 @@ export class ChartEditorComponent {
 
   /**
    * Click the per-series format icon button (nth by seriesIndex, 0-based) and
-   * wait for the "Series Display Settings" drawer to become visible.
+   * wait for the "Series display settings" popover to become visible.
    */
   async openSeriesNumberFormat(seriesIndex: number) {
     await this.page
       .getByRole('button', { name: 'Edit display format' })
       .nth(seriesIndex)
       .click();
-    await this.seriesDisplaySettingsDrawer().waitFor({
+    await this.seriesDisplaySettingsPopover().waitFor({
       state: 'visible',
       timeout: 5000,
     });
   }
 
-  /** The per-series display settings drawer (number format, legend template). */
-  seriesDisplaySettingsDrawer(): Locator {
-    return this.page.getByRole('dialog', { name: 'Series Display Settings' });
+  /** The per-series display settings popover (number format). */
+  seriesDisplaySettingsPopover(): Locator {
+    return this.page.getByRole('dialog', { name: 'Series display settings' });
   }
 
   /**
    * Click the Inherit or Custom segment inside the open
-   * "Series Display Settings" drawer.
+   * "Series display settings" popover.
    */
   async setSeriesFormatMode(mode: 'Inherit' | 'Custom') {
-    await this.seriesDisplaySettingsDrawer()
+    await this.seriesDisplaySettingsPopover()
       .getByText(mode, { exact: true })
       .click();
   }
 
   /**
-   * Click Apply in the open "Series Display Settings" drawer and wait for
-   * the drawer to close.
+   * Click Apply in the open "Series display settings" popover and wait for
+   * the popover to close.
    */
   async applySeriesNumberFormat() {
-    await this.seriesDisplaySettingsDrawer()
+    await this.seriesDisplaySettingsPopover()
       .getByRole('button', { name: 'Apply', exact: true })
       .click();
-    await this.seriesDisplaySettingsDrawer().waitFor({
+    await this.seriesDisplaySettingsPopover().waitFor({
       state: 'hidden',
       timeout: 5000,
     });
   }
 
   /**
-   * Open the per-series format drawer for seriesIndex, switch to Custom mode,
+   * Open the per-series format popover for seriesIndex, switch to Custom mode,
    * set the output format to `output`, then apply.
    */
   async setSeriesNumberFormat(seriesIndex: number, output: string) {

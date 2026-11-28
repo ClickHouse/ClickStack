@@ -41,7 +41,6 @@ import {
 import { MetricNameSelect } from '@/components/MetricNameSelect';
 import SearchWhereInput from '@/components/SearchInput/SearchWhereInput';
 import SeriesColorDrawer from '@/components/SeriesColorDrawer';
-import SeriesNumberFormatDrawer from '@/components/SeriesNumberFormatDrawer';
 import { SQLInlineEditorControlled } from '@/components/SQLEditor/SQLInlineEditor';
 import { useFetchMetricMetadata } from '@/hooks/useFetchMetricMetadata';
 import {
@@ -274,11 +273,6 @@ export function ChartSeriesEditor({
     name: `${namePrefix}numberFormat`,
   });
 
-  const [
-    isSeriesNumberFormatOpen,
-    { open: openSeriesNumberFormat, close: closeSeriesNumberFormat },
-  ] = useDisclosure(false);
-
   const seriesColor = useWatch({ control, name: `${namePrefix}color` });
   const seriesColorRules = useWatch({
     control,
@@ -303,8 +297,13 @@ export function ChartSeriesEditor({
         onSwap={onSwapSeries}
         onRemove={length > 1 ? onRemoveSeries : undefined}
         onDuplicate={showDuplicate ? onDuplicateSeries : undefined}
-        onOpenNumberFormat={
-          showSeriesNumberFormat ? openSeriesNumberFormat : undefined
+        onNumberFormatChange={
+          showSeriesNumberFormat
+            ? format => {
+                setValue(`${namePrefix}numberFormat`, format.numberFormat);
+                onSubmit();
+              }
+            : undefined
         }
         leadingSection={
           isFormulaSourceKind(tableSource?.kind) ? (
@@ -534,17 +533,6 @@ export function ChartSeriesEditor({
           onAddToGroupBy={showGroupBy ? handleAddToGroupBy : undefined}
         />
       )}
-      <SeriesNumberFormatDrawer
-        opened={isSeriesNumberFormatOpen}
-        numberFormat={seriesNumberFormat}
-        onChange={format => {
-          setValue(`${namePrefix}numberFormat`, format.numberFormat);
-          onSubmit();
-        }}
-        onClose={() => {
-          closeSeriesNumberFormat();
-        }}
-      />
       {showColor && (
         <SeriesColorDrawer
           opened={isSeriesColorOpen}

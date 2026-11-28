@@ -8,11 +8,9 @@ import {
 import { Badge } from '@clickhouse/click-ui';
 import { validateFormula } from '@hyperdx/common-utils/dist/core/formula';
 import { TextInput } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
 
 import { ChartSeriesControls } from '@/components/ChartEditor/ChartSeriesControls';
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
-import SeriesNumberFormatDrawer from '@/components/SeriesNumberFormatDrawer';
 
 type ChartFormulaEditorProps = {
   control: Control<ChartEditorFormState>;
@@ -66,11 +64,6 @@ export function ChartFormulaEditor({
     name: `${namePrefix}numberFormat`,
   });
 
-  const [
-    isNumberFormatOpen,
-    { open: openNumberFormat, close: closeNumberFormat },
-  ] = useDisclosure(false);
-
   return (
     <>
       <ChartSeriesControls
@@ -81,7 +74,10 @@ export function ChartFormulaEditor({
         numberFormat={numberFormat}
         onSubmit={onSubmit}
         onRemove={onRemoveFormula}
-        onOpenNumberFormat={openNumberFormat}
+        onNumberFormatChange={format => {
+          setValue(`${namePrefix}numberFormat`, format.numberFormat);
+          onSubmit();
+        }}
         leadingSection={<Badge size="sm" text="Formula" state="success" />}
       />
       <Controller
@@ -115,15 +111,6 @@ export function ChartFormulaEditor({
             data-testid="formula-expression-input"
           />
         )}
-      />
-      <SeriesNumberFormatDrawer
-        opened={isNumberFormatOpen}
-        numberFormat={numberFormat}
-        onChange={format => {
-          setValue(`${namePrefix}numberFormat`, format.numberFormat);
-          onSubmit();
-        }}
-        onClose={closeNumberFormat}
       />
     </>
   );
