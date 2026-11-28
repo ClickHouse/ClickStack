@@ -435,19 +435,21 @@ export function ChartSeriesEditor({
             className="flex-grow-1 gap-2"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'auto 1fr auto 1fr',
+              gridTemplateColumns: showHaving
+                ? 'auto 1fr auto 1fr'
+                : showWhere && showGroupBy
+                  ? '1fr auto 1fr'
+                  : showWhere
+                    ? '1fr'
+                    : 'auto 1fr',
               alignItems: 'start',
             }}
           >
             {showWhere && (
               <>
-                <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                  <Text size="sm">Where</Text>
-                </Flex>
                 <div
                   style={{
-                    gridColumn:
-                      showHaving === showGroupBy ? 'span 3' : undefined,
+                    gridColumn: showHaving ? 'span 4' : undefined,
                   }}
                 >
                   <SearchWhereInput
@@ -475,8 +477,6 @@ export function ChartSeriesEditor({
                   style={{
                     minWidth: 200,
                     maxWidth: '100%',
-                    gridColumn:
-                      !showHaving && !showWhere ? 'span 3' : undefined,
                   }}
                 >
                   <SQLInlineEditorControlled
