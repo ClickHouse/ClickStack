@@ -16,6 +16,7 @@ import {
   getPreviousDateRange,
   getSelectSeriesColors,
   shouldFillNullsWithZero,
+  type TimeChartSeriesColors,
   useTimeChartSettings,
 } from '@/ChartUtils';
 import { ChartAnnotation } from '@/components/charts/chartAnnotations';
@@ -112,6 +113,11 @@ type DBTimeChartComponentProps = {
    * whose config is built in code, like the trace RED duration percentiles.
    */
   applySelectColors?: boolean;
+  /**
+   * Reports the colors the chart assigned, so an editor can show which series
+   * is which line. Must be referentially stable. Reports undefined on unmount.
+   */
+  onSeriesColorsChange?: (colors: TimeChartSeriesColors | undefined) => void;
 };
 
 function DBTimeChartComponent({
@@ -142,6 +148,7 @@ function DBTimeChartComponent({
   compactXAxisLabels,
   yAxisMaxDomain,
   applySelectColors = false,
+  onSeriesColorsChange,
 }: DBTimeChartComponentProps) {
   const [selectedSeriesSet, setSelectedSeriesSet] = useState<Set<string>>(
     () => new Set(),
@@ -444,6 +451,26 @@ function DBTimeChartComponent({
     previousPeriodOffsetSeconds,
     showAllSeries,
   ]);
+
+  useEffect(() => {
+    if (!onSeriesColorsChange) return;
+    const colorByColumn: Record<string, string> = {};
+    for (const line of lineData) {
+      if (!line.isDashed && colorByColumn[line.valueColumnName] == null) {
+        colorByColumn[line.valueColumnName] = line.color;
+      }
+    }
+    onSeriesColorsChange({
+      valueColumns,
+      colorByColumn,
+      isGrouped: groupColumns.length > 0,
+    });
+  }, [onSeriesColorsChange, lineData, valueColumns, groupColumns]);
+
+  useEffect(
+    () => () => onSeriesColorsChange?.(undefined),
+    [onSeriesColorsChange],
+  );
 
   // To enable backward compatibility, allow non-controlled usage of displayType
   const [displayTypeLocal, setDisplayTypeLocal] = useState(displayTypeProp);

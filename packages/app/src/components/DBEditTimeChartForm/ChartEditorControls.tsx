@@ -40,6 +40,7 @@ import { AlertPanelButton } from './AlertPanelButton';
 import { ChartFormulaEditor } from './ChartFormulaEditor';
 import { ChartSeriesEditor } from './ChartSeriesEditor';
 import { HeatmapSeriesEditor } from './HeatmapSeriesEditor';
+import { type SeriesChartColors } from './seriesChartColors';
 import { TileAlertEditor } from './TileAlertEditor';
 import { buildGroupByConnectionProps } from './utils';
 
@@ -75,6 +76,8 @@ type ChartEditorControlsProps = {
   openDisplaySettings: () => void;
   heatmapMode: HeatmapMode;
   onHeatmapModeChange: (mode: HeatmapMode) => void;
+  /** Line colors from the last run chart, by series and formula position. */
+  seriesChartColors?: SeriesChartColors;
 };
 
 export function ChartEditorControls({
@@ -107,6 +110,7 @@ export function ChartEditorControls({
   openDisplaySettings,
   heatmapMode,
   onHeatmapModeChange,
+  seriesChartColors,
 }: ChartEditorControlsProps) {
   // Formulas (HDX-5080): derived series computed from the chart's series via
   // letter-ref arithmetic expressions. Metric and event (log/trace) sources,
@@ -273,6 +277,11 @@ export function ChartEditorControls({
                   : undefined
               }
               clearErrors={clearErrors}
+              chartColor={
+                seriesChartColors?.series.length === fields.length
+                  ? seriesChartColors.series[index]
+                  : undefined
+              }
             />
           ))}
           {sourceSupportsFormulas &&
@@ -285,6 +294,12 @@ export function ChartEditorControls({
                 onRemoveFormula={handleRemoveFormula}
                 onSubmit={onSubmit}
                 setValue={setValue}
+                chartColor={
+                  seriesChartColors?.series.length === fields.length &&
+                  seriesChartColors.formulas.length === formulaFields.length
+                    ? seriesChartColors.formulas[index]
+                    : undefined
+                }
               />
             ))}
           {fields.length > 1 && displayType !== DisplayType.Number && (

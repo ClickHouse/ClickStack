@@ -640,6 +640,14 @@ export interface LineData {
   isDashed?: boolean;
 }
 
+/** The colors a time chart assigned, keyed by the value column they plot. */
+export interface TimeChartSeriesColors {
+  valueColumns: string[];
+  colorByColumn: Record<string, string>;
+  /** Grouped charts color per group, so a column has no single color. */
+  isGrouped: boolean;
+}
+
 interface LineDataWithOptionalColor extends Omit<LineData, 'color'> {
   color?: string;
 }

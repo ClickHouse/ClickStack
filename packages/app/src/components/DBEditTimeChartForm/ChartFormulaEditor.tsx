@@ -10,6 +10,7 @@ import { validateFormula } from '@hyperdx/common-utils/dist/core/formula';
 import { TextInput } from '@mantine/core';
 
 import { ChartSeriesControls } from '@/components/ChartEditor/ChartSeriesControls';
+import { SeriesCard } from '@/components/ChartEditor/SeriesCard';
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
 
 type ChartFormulaEditorProps = {
@@ -19,6 +20,8 @@ type ChartFormulaEditorProps = {
   onRemoveFormula: (index: number) => void;
   onSubmit: () => void;
   setValue: UseFormSetValue<ChartEditorFormState>;
+  /** The color the chart draws this formula in, when it has a single one. */
+  chartColor?: string;
 };
 
 /**
@@ -36,6 +39,7 @@ export function ChartFormulaEditor({
   onRemoveFormula,
   onSubmit,
   setValue,
+  chartColor,
 }: ChartFormulaEditorProps) {
   const series = useWatch({ control, name: 'series' });
   const seriesCount = Array.isArray(series) ? series.length : 0;
@@ -65,8 +69,10 @@ export function ChartFormulaEditor({
   });
 
   return (
-    <>
+    <SeriesCard color={chartColor}>
       <ChartSeriesControls
+        card
+        color={chartColor}
         control={control}
         aliasName={`${namePrefix}alias`}
         aliasPlaceholder="Formula alias"
@@ -112,6 +118,6 @@ export function ChartFormulaEditor({
           />
         )}
       />
-    </>
+    </SeriesCard>
   );
 }

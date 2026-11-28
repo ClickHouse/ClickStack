@@ -71,7 +71,7 @@ import {
   IconTable,
 } from '@tabler/icons-react';
 
-import { getPreviousDateRange } from '@/ChartUtils';
+import { getPreviousDateRange, TimeChartSeriesColors } from '@/ChartUtils';
 import { AlertPanelLayout } from '@/components/AlertPanel';
 import ChartDisplaySettingsDrawer, {
   ChartConfigDisplaySettings,
@@ -128,6 +128,7 @@ import { ChartEditorControls } from './ChartEditorControls';
 import { ChartPreviewPanel } from './ChartPreviewPanel';
 import { ChartSaveActions } from './ChartSaveActions';
 import { ErrorNotificationMessage } from './ErrorNotificationMessage';
+import { getSeriesChartColors } from './seriesChartColors';
 import { useBuilderToSqlConversion } from './useBuilderToSqlConversion';
 import { useDebouncedFormValues } from './useDebouncedFormValues';
 import {
@@ -706,6 +707,13 @@ export default function EditTimeChartForm({
       variables: previewDashboardFilters?.variables,
     };
   }, [queriedConfig, previewDashboardFilters]);
+
+  const [timeChartSeriesColors, setTimeChartSeriesColors] =
+    useState<TimeChartSeriesColors>();
+  const seriesChartColors = useMemo(
+    () => getSeriesChartColors(previewConfig, timeChartSeriesColors),
+    [previewConfig, timeChartSeriesColors],
+  );
 
   const debouncedForm = useDebouncedFormValues(watch, getValues, 300);
 
@@ -1541,6 +1549,7 @@ export default function EditTimeChartForm({
             />
           ) : (
             <ChartEditorControls
+              seriesChartColors={seriesChartColors}
               control={control}
               setValue={setValue}
               clearErrors={clearErrors}
@@ -1604,6 +1613,7 @@ export default function EditTimeChartForm({
           />
         </ErrorBoundary>
         <ChartPreviewPanel
+          onSeriesColorsChange={setTimeChartSeriesColors}
           queriedConfig={previewConfig}
           tableSource={tableSource}
           dateRange={dateRange}

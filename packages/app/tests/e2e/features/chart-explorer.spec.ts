@@ -36,6 +36,31 @@ test.describe('Chart Explorer Functionality', { tag: ['@charts'] }, () => {
     });
   });
 
+  test('should color each series card like its chart line', async () => {
+    await chartExplorerPage.page.waitForLoadState('networkidle');
+
+    await test.step('Add a second series with its own filter and run', async () => {
+      await chartExplorerPage.chartEditor.addSeries();
+      await chartExplorerPage.chartEditor.setSeriesWhereAt(
+        1,
+        'SeverityText:error',
+      );
+      await chartExplorerPage.chartEditor.runQuery();
+    });
+
+    await test.step('Verify each card shows the color of its line', async () => {
+      await expect
+        .poll(() => chartExplorerPage.getLineColors(), { timeout: 15000 })
+        .toHaveLength(2);
+      const lineColors = await chartExplorerPage.getLineColors();
+      const cardColors =
+        await chartExplorerPage.chartEditor.getSeriesCardColors();
+
+      expect(new Set(cardColors).size).toBe(2);
+      expect([...cardColors].sort()).toEqual([...lineColors].sort());
+    });
+  });
+
   test('should render a bar chart', async () => {
     await test.step('Verify chart configuration form is accessible', async () => {
       await expect(chartExplorerPage.form).toBeVisible();

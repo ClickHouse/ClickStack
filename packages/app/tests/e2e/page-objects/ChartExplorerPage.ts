@@ -46,6 +46,13 @@ export class ChartExplorerPage {
     return this.page.locator('.recharts-responsive-container');
   }
 
+  /** Stroke colors of the time chart's lines, as computed `rgb(...)` values. */
+  async getLineColors(): Promise<string[]> {
+    return this.page
+      .locator('.recharts-line-curve, .recharts-area-curve')
+      .evaluateAll(els => els.map(el => getComputedStyle(el).stroke));
+  }
+
   /**
    * Get the first chart container
    */

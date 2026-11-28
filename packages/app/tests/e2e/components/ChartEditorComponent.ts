@@ -327,6 +327,23 @@ export class ChartEditorComponent {
   }
 
   /**
+   * Set the Lucene filter of the series at `index`, for editors with several
+   * series (the chart explorer, where there is no modal to scope to).
+   */
+  async setSeriesWhereAt(index: number, condition: string) {
+    const input = this.page.getByTestId('series-where-input').nth(index);
+    await input.fill(condition);
+    await input.blur();
+  }
+
+  /** The accent colors of the series cards, as computed `rgb(...)` values. */
+  async getSeriesCardColors(): Promise<string[]> {
+    return this.page
+      .getByTestId('series-card-accent')
+      .evaluateAll(els => els.map(el => getComputedStyle(el).backgroundColor));
+  }
+
+  /**
    * Select a data source
    */
   async selectSource(sourceName: string) {
