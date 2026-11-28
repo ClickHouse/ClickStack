@@ -153,6 +153,7 @@ import {
   type DragHandleProps,
 } from '@/components/DashboardDndContext';
 import { DashboardKioskHeader } from '@/components/DashboardKioskHeader';
+import { DashboardLiveButton } from '@/components/DashboardLiveButton';
 import DashboardTableOfContents from '@/components/DashboardTableOfContents';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
 import DBNumberChart from '@/components/DBNumberChart';
@@ -895,7 +896,7 @@ const Tile = ({
     let tooltip = `Has alert and is in ${alert.state} state`;
     if (alert.silenced?.at) {
       const silencedAt = new Date(alert.silenced.at);
-      // eslint-disable-next-line no-restricted-syntax
+      // eslint-disable-next-line react-hooks/purity
       tooltip += `. Ack'd ${formatRelative(silencedAt, new Date())}`;
     }
     return tooltip;
@@ -2137,6 +2138,9 @@ function DBDashboardPage({
   };
 
   const [isLive, setIsLive] = useState(false);
+  const [selectedRefreshInterval, setSelectedRefreshInterval] = useState<
+    Granularity | undefined
+  >();
 
   const { control, setValue, getValues, handleSubmit } = useForm<{
     granularity: SQLInterval | 'auto';
@@ -2179,11 +2183,23 @@ function DBDashboardPage({
     isRefreshEnabled,
     manualRefreshCooloff,
     refresh,
+    refreshInterval,
+    refreshIntervalOptions,
+    isAutoRefreshInterval,
   } = useDashboardRefresh({
     searchedTimeRange,
     onTimeRangeSelect,
     isLive: isLive || isKioskMode,
+    selectedRefreshInterval,
   });
+
+  const onRefreshIntervalChange = useCallback(
+    (interval: Granularity | undefined) => {
+      setSelectedRefreshInterval(interval);
+      setIsLive(true);
+    },
+    [],
+  );
 
   const onSubmit = useCallback(() => {
     onSearch(displayedTimeInputValue);
@@ -3006,8 +3022,8 @@ function DBDashboardPage({
   const hasTiles = dashboard && dashboard.tiles.length > 0;
   const hasSavedDefaults = Boolean(
     dashboard?.savedQuery ||
-      dashboard?.savedFilterValues?.length ||
-      dashboard?.savedDateRange,
+    dashboard?.savedFilterValues?.length ||
+    dashboard?.savedDateRange,
   );
 
   const dashboardMeta =
@@ -3015,7 +3031,8 @@ function DBDashboardPage({
       <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
         {dashboard.createdBy && (
           <span>
-            Created by {dashboard.createdBy.name || dashboard.createdBy.email}.{' '}
+            Created by {dashboard.createdBy.name || dashboard.createdBy.email}
+            .{' '}
           </span>
         )}
         {dashboard.updatedAt && (
@@ -3305,25 +3322,15 @@ function DBDashboardPage({
         }}
       />
       <GranularityPickerControlled control={control} name="granularity" />
-      <Tooltip
-        withArrow
-        label={
-          isRefreshEnabled
-            ? `Auto-refreshing with ${granularityOverride} interval`
-            : 'Enable auto-refresh'
-        }
-        fz="xs"
-        color="gray"
-      >
-        <Button
-          onClick={() => setIsLive(prev => !prev)}
-          size="sm"
-          variant={isLive ? 'primary' : 'secondary'}
-          title={isLive ? 'Disable auto-refresh' : 'Enable auto-refresh'}
-        >
-          Live
-        </Button>
-      </Tooltip>
+      <DashboardLiveButton
+        isLive={isLive}
+        onToggleLive={() => setIsLive(prev => !prev)}
+        refreshInterval={refreshInterval}
+        isAutoRefreshInterval={isAutoRefreshInterval}
+        defaultRefreshInterval={granularityOverride}
+        refreshIntervalOptions={refreshIntervalOptions}
+        onRefreshIntervalChange={onRefreshIntervalChange}
+      />
       <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
         <ActionIcon
           onClick={refresh}

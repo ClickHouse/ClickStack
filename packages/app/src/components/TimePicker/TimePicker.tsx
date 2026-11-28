@@ -156,7 +156,6 @@ const TimePickerComponent = ({
 
   useHotkeys('d', () => toggle(), { preventDefault: true }, [toggle]);
 
-  // eslint-disable-next-line no-restricted-syntax
   const today = React.useMemo(() => new Date(), []);
 
   const relativeTimeOptions = React.useMemo(() => {
@@ -296,7 +295,11 @@ const TimePickerComponent = ({
       position="bottom-start"
       closeOnEscape
       opened={opened}
-      onClose={close}
+      // A controlled popover reports outside clicks and Escape (closeOnEscape)
+      // only through onChange; onClose fires after `opened` is already false.
+      onChange={next => {
+        if (!next) close();
+      }}
       zIndex={getDefaultZIndex('popover') + 2}
     >
       <Popover.Target>

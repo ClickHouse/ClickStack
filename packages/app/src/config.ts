@@ -1,6 +1,6 @@
 import { env } from 'next-runtime-env';
 
-// eslint-disable-next-line no-restricted-imports -- package.json lives outside src, no @/ alias reaches it
+// Relative import: package.json lives outside src, no @/ alias reaches it
 import packageJson from '../package.json';
 
 // ONLY USED IN LOCAL MODE
@@ -67,7 +67,6 @@ export const BASE_PATH = process.env.NEXT_PUBLIC_HYPERDX_BASE_PATH ?? '';
 export const IS_NOINDEX = process.env.NEXT_PUBLIC_NOINDEX === 'true';
 
 /** Time captured at module load, use this a stable fallback/default time value instead of Date.now() defined in each React component file */
-// eslint-disable-next-line no-restricted-syntax
 export const NOW = Date.now();
 
 // Features in development
@@ -105,3 +104,7 @@ const IS_IAC_HELPERS_ENABLED = true;
 // Terraform provider to talk to. Single definition — the alerts, dashboard,
 // search, and team-settings surfaces all read this one constant.
 export const IS_IAC_EXPORT_ENABLED = IS_IAC_HELPERS_ENABLED && !IS_LOCAL_MODE;
+// Exemplar overlay (trace markers on time charts). Off by default while the
+// feature is being tested; set NEXT_PUBLIC_ENABLE_EXEMPLARS=true to enable.
+export const IS_EXEMPLARS_ENABLED =
+  env('NEXT_PUBLIC_ENABLE_EXEMPLARS') === 'true';
