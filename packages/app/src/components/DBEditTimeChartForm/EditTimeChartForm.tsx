@@ -94,7 +94,7 @@ import {
 } from '@/components/DBHeatmapChart';
 import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { getExemplarToggleState } from '@/components/Exemplars';
-import { InputControlled } from '@/components/InputControlled';
+import { InlineNameInputControlled } from '@/components/InlineNameInput/InlineNameInput';
 import SaveToDashboardModal from '@/components/SaveToDashboardModal';
 import { getStoredLanguage } from '@/components/SearchInput/SearchWhereInput';
 import {
@@ -1309,15 +1309,14 @@ export default function EditTimeChartForm({
               align={{ base: 'stretch', lg: 'center' }}
             >
               <Flex align="center" gap="sm" flex={1}>
-                <Text size="sm" className="text-nowrap">
-                  Chart Name
-                </Text>
-                <InputControlled
+                <InlineNameInputControlled
                   name="name"
                   control={control}
-                  flex={1}
-                  type="text"
-                  placeholder="My Chart Name"
+                  size="sm"
+                  placeholder={
+                    isDashboardForm ? 'Untitled tile' : 'Untitled chart'
+                  }
+                  aria-label={isDashboardForm ? 'Tile name' : 'Chart name'}
                   data-testid="chart-name-input"
                 />
               </Flex>

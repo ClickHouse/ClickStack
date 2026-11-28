@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
 import { useForm } from 'react-hook-form';
 import { useHotkeys } from 'react-hotkeys-hook';
-import { Badge, Separator } from '@clickhouse/click-ui';
+import { Separator } from '@clickhouse/click-ui';
 import { SavedChartConfig, SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
   Alert,
@@ -15,6 +15,7 @@ import {
   Collapse,
   Divider,
   Group,
+  Kbd,
   Loader,
   Skeleton,
   Stack,
@@ -163,10 +164,10 @@ function AIAssistant({
             ) : (
               <IconChevronDown size={14} />
             )}
-            <Text size="xxs">AI Assistant [A]</Text>
+            <Text size="xxs">AI assistant</Text>
+            <Kbd size="xs">A</Kbd>
           </Group>
         </Button>
-        <Badge size="sm" text="Experimental" state="info" />
       </Group>
       <Collapse expanded={opened}>
         {opened && (
@@ -174,7 +175,6 @@ function AIAssistant({
           <form onSubmit={handleSubmit(onSubmit)}>
             <Group mb="md">
               <SourceSelectControlled
-                autoFocus
                 size="xs"
                 control={control}
                 name="source"
@@ -183,6 +183,7 @@ function AIAssistant({
               />
               <Box style={{ flexGrow: 1, minWidth: 100 }}>
                 <InputControlled
+                  autoFocus
                   placeholder="ex. Error counts by service over last 2 hours"
                   data-testid="save-search-name-input"
                   control={control}
