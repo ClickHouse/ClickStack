@@ -11,7 +11,7 @@ import {
 } from './savedSearchTimeRange';
 
 const TOOLTIP =
-  'A saved search opens with the time range selected when you save it. To change it, pick a different range in the time picker and save again. Ranges that end in the past are not saved.';
+  'A saved search opens with the time range selected when you save it, such as the past 1 day. To change it, pick a different range in the time picker and save again. Custom ranges that end in the past are not saved.';
 
 function describeOpensWith(range: RelativeDateRange | null): string {
   if (range == null) return 'Opens in live tail';
@@ -53,12 +53,18 @@ export function useSaveTimeRangeField({
 
 export function SaveTimeRangeField({
   opensWith,
+  customRangeIgnored,
 }: {
   opensWith: RelativeDateRange | null;
+  customRangeIgnored: boolean;
 }) {
   return (
     <Group gap={6} data-testid="save-search-time-range">
-      <Text size="xs">{describeOpensWith(opensWith)}</Text>
+      <Text size="xs">
+        {customRangeIgnored
+          ? `Custom time ranges aren't saved. ${describeOpensWith(opensWith)}.`
+          : describeOpensWith(opensWith)}
+      </Text>
       <Tooltip label={TOOLTIP} multiline w={280} withArrow>
         <IconInfoCircle size={14} aria-label="How the time range is saved" />
       </Tooltip>

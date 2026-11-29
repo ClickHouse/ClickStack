@@ -728,7 +728,10 @@ function SaveSearchModalComponent({
               </Tags>
             </Group>
           </Box>
-          <SaveTimeRangeField opensWith={timeRangeOutcome.opensWith} />
+          <SaveTimeRangeField
+            opensWith={timeRangeOutcome.opensWith}
+            customRangeIgnored={timeRangeOutcome.customRangeIgnored}
+          />
           <Button
             data-testid="save-search-submit-button"
             variant="primary"

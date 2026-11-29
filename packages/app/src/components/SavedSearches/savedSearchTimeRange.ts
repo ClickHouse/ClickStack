@@ -21,7 +21,9 @@ export function hasExplicitTimeParams(search: string): boolean {
 }
 
 const SNAP_TOLERANCE_MS = 1000;
-const ENDS_NOW_MIN_TOLERANCE_MS = 60 * 1000;
+// Slack for re-parse drift and time spent editing before saving. Fixed, so a
+// long custom range that ended days ago never reads as "the past N".
+const ENDS_NOW_TOLERANCE_MS = 5 * 60 * 1000;
 
 /** Durations live tail can stream (the presets with relative support). */
 export function isLiveTailDuration(durationMs: number): boolean {
@@ -65,19 +67,12 @@ export function toDefaultTimeRange(durationMs: number): RelativeDateRange {
   return { type: 'relative', value: Math.round(durationMs / 1000) };
 }
 
-/**
- * A window only reads as "the past N" if it ends about now. The floor absorbs
- * re-parse drift and time spent editing before saving.
- */
+/** A window only reads as "the past N" if it ends about now. */
 export function isRangeEndingNow(
-  [start, end]: [Date, Date],
+  [, end]: [Date, Date],
   nowMs: number,
 ): boolean {
-  const tolerance = Math.max(
-    ENDS_NOW_MIN_TOLERANCE_MS,
-    (end.getTime() - start.getTime()) * 0.1,
-  );
-  return Math.abs(end.getTime() - nowMs) <= tolerance;
+  return Math.abs(end.getTime() - nowMs) <= ENDS_NOW_TOLERANCE_MS;
 }
 
 /** "1 day", "1 hour 30 minutes". Anchored at epoch 0 so DST never shifts it. */
@@ -94,6 +89,7 @@ export type CurrentTimeRange =
  * - `value`: the `defaultTimeRange` to send. A range to store, null to clear,
  *   or undefined to omit the key (the server keeps what is stored on update).
  * - `opensWith`: what the saved search will open with; null means live tail.
+ * - `customRangeIgnored`: the range on screen is custom and is not saved.
  */
 export function getSaveTimeRangeOutcome({
   current,
@@ -108,6 +104,7 @@ export function getSaveTimeRangeOutcome({
 }): {
   value: RelativeDateRange | null | undefined;
   opensWith: RelativeDateRange | null;
+  customRangeIgnored: boolean;
 } {
   if (current.kind === 'live') {
     // Plain live tail is what a search opens with when nothing is stored.
@@ -115,20 +112,22 @@ export function getSaveTimeRangeOutcome({
       return {
         value: isUpdate && stored != null ? null : undefined,
         opensWith: null,
+        customRangeIgnored: false,
       };
     }
     const range = toDefaultTimeRange(current.intervalMs);
-    return { value: range, opensWith: range };
+    return { value: range, opensWith: range, customRangeIgnored: false };
   }
   if (isRangeEndingNow(current.range, nowMs)) {
     const [start, end] = current.range;
     const range = toDefaultTimeRange(end.getTime() - start.getTime());
-    return { value: range, opensWith: range };
+    return { value: range, opensWith: range, customRangeIgnored: false };
   }
   // A window in the past (e.g. brushed on the histogram) doesn't read as
   // "the past N", so it is never saved; an update keeps what is stored.
   return {
     value: undefined,
     opensWith: isUpdate ? (stored ?? null) : null,
+    customRangeIgnored: true,
   };
 }

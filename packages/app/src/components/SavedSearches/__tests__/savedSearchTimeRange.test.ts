@@ -91,18 +91,20 @@ describe('toDefaultTimeRange', () => {
 });
 
 describe('isRangeEndingNow', () => {
-  it('allows at least a minute of slack', () => {
+  it('allows up to five minutes of slack', () => {
     expect(
-      isRangeEndingNow(windowEndingAt(NOW - 59 * SECOND, MINUTE), NOW),
+      isRangeEndingNow(windowEndingAt(NOW - 5 * MINUTE, MINUTE), NOW),
     ).toBe(true);
     expect(
-      isRangeEndingNow(windowEndingAt(NOW - 61 * SECOND, MINUTE), NOW),
+      isRangeEndingNow(windowEndingAt(NOW - 5 * MINUTE - SECOND, MINUTE), NOW),
     ).toBe(false);
   });
 
-  it('allows 10% of the duration for long windows', () => {
-    const twoHoursAgo = NOW - 2 * 60 * MINUTE;
-    expect(isRangeEndingNow(windowEndingAt(twoHoursAgo, DAY), NOW)).toBe(true);
+  it('rejects a long window that ended days ago', () => {
+    const twoDaysAgo = NOW - 2 * DAY;
+    expect(isRangeEndingNow(windowEndingAt(twoDaysAgo, 30 * DAY), NOW)).toBe(
+      false,
+    );
   });
 
   it('rejects a window that ended in the past', () => {
@@ -134,6 +136,7 @@ describe('getSaveTimeRangeOutcome', () => {
     expect(outcome(live(HOUR), null, false)).toEqual({
       value: ONE_HOUR,
       opensWith: ONE_HOUR,
+      customRangeIgnored: false,
     });
   });
 
@@ -141,6 +144,7 @@ describe('getSaveTimeRangeOutcome', () => {
     expect(outcome(window(windowEndingAt(NOW, DAY)), ONE_HOUR, true)).toEqual({
       value: ONE_DAY,
       opensWith: ONE_DAY,
+      customRangeIgnored: false,
     });
   });
 
@@ -148,22 +152,26 @@ describe('getSaveTimeRangeOutcome', () => {
     expect(outcome(live(15 * MINUTE), null, false)).toEqual({
       value: undefined,
       opensWith: null,
+      customRangeIgnored: false,
     });
     expect(outcome(live(15 * MINUTE), ONE_DAY, true)).toEqual({
       value: null,
       opensWith: null,
+      customRangeIgnored: false,
     });
   });
 
-  it('keeps the stored range when an update is made on a window in the past', () => {
+  it('ignores a custom range in the past and keeps the stored range on update', () => {
     const brushed = window(windowEndingAt(NOW - 3 * HOUR, 10 * MINUTE));
     expect(outcome(brushed, ONE_DAY, true)).toEqual({
       value: undefined,
       opensWith: ONE_DAY,
+      customRangeIgnored: true,
     });
     expect(outcome(brushed, ONE_DAY, false)).toEqual({
       value: undefined,
       opensWith: null,
+      customRangeIgnored: true,
     });
   });
 });
