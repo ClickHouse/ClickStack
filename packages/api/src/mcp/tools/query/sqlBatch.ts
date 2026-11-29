@@ -1,8 +1,8 @@
 import PQueue from '@esm2cjs/p-queue';
 import { trace } from '@opentelemetry/api';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-import type { ToolResult } from '@/mcp/tools/types';
+import type { McpContext, ToolResult } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { DeadlineExceededError, withDeadline } from '@/mcp/utils/timeout';
 import { getCounter } from '@/utils/instrumentation';
@@ -124,6 +124,11 @@ function setRows(entry: SqlBatchEntry, rows: unknown[]) {
       ? { ...result, data: rows }
       : rows;
   entry.note = BATCH_TRIM_NOTE;
+  // Replaces the per-query notes: their sizes and counts no longer match the
+  // rows left. Shortened values still carry their own "…(+N chars)".
+  entry.trimNotes = [
+    `Rows cut to ${rows.length} to fit the batch response size budget.`,
+  ];
 }
 
 /**
@@ -153,13 +158,13 @@ function fitToBudget(
 }
 
 export async function runSqlBatch({
-  teamId,
+  context,
   queries,
   defaults,
   startDate,
   endDate,
 }: {
-  teamId: string;
+  context: McpContext;
   queries: SqlBatchQuery[];
   defaults: { connectionId: string; sourceId?: string };
   startDate: Date;
@@ -180,7 +185,7 @@ export async function runSqlBatch({
     SQL_SINGLE_RESPONSE_LIMIT,
     Math.floor(SQL_BATCH_RESPONSE_BUDGET / queries.length),
   );
-  const lookupSource = createSourceLookup(teamId);
+  const lookupSource = createSourceLookup(context);
   const queue = new PQueue({ concurrency: SQL_BATCH_CONCURRENCY });
   // Fixed before anything is queued so every query races the same budget.
   const deadlineAt = Date.now() + SQL_BATCH_DEADLINE_MS;
@@ -217,7 +222,7 @@ export async function runSqlBatch({
         const result: ToolResult = await queue.add(() =>
           withDeadline(
             signal =>
-              runConfigTile(teamId, prepared.tile, startDate, endDate, {
+              runConfigTile(context, prepared.tile, startDate, endDate, {
                 abortSignal: signal,
                 maxResponseChars,
                 lookupSource,
