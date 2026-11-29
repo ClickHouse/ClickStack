@@ -50,8 +50,6 @@ export function parseRelativeTimeQuery(
   const end = startOfSecond(nowMs != null ? new Date(nowMs) : new Date());
   return [subMilliseconds(end, interval), end];
 }
-  return [subMilliseconds(end, interval), end];
-}
 
 function parseTimeQuery(
   timeQuery: string,
