@@ -4,7 +4,6 @@
 const baseConfig = {
   APP_VERSION: '9.9.9',
   BASE_PATH: '',
-  IS_ADHOC_FILTERS_ENABLED: false,
   IS_ALERT_DETAILS_ENABLED: false,
   IS_CLICKHOUSE_BUILD: false,
   IS_LLM_COST_ENABLED: false,
@@ -14,12 +13,14 @@ const baseConfig = {
   IS_PROMQL_ENABLED: false,
 };
 
-function loadHdxDebug(configOverrides: Partial<typeof baseConfig> = {}) {
+function loadHdxDebug(
+  configOverrides: Partial<typeof baseConfig> = {},
+  sessionId: string | null = null,
+) {
   jest.resetModules();
   jest.doMock('@/config', () => ({ ...baseConfig, ...configOverrides }));
-  jest.doMock('@hyperdx/browser', () => ({
-    __esModule: true,
-    default: { getSessionId: () => undefined },
+  jest.doMock('@clickhouse/clickstack-browser', () => ({
+    getSessionId: () => sessionId,
   }));
   jest.doMock('@/utils/clipboard', () => ({
     copyTextToClipboard: jest.fn().mockResolvedValue(true),
@@ -169,6 +170,41 @@ describe('report identity + features', () => {
 
   it('reports "none" when no feature is enabled', () => {
     expect(reportFor(loadHdxDebug())).toContain('features: none');
+  });
+});
+
+describe('report clickhouse lines', () => {
+  it('omits clickhouse lines until versions are set', () => {
+    expect(reportFor(loadHdxDebug())).not.toContain('clickhouse:');
+  });
+
+  it('lists each connection after the backend line', () => {
+    const mod = loadHdxDebug();
+    mod.setHdxClickHouseVersions([
+      { name: 'Local', version: '26.10.3.7' },
+      { name: 'Demo', version: undefined },
+    ]);
+    const lines = reportFor(mod).split('\n');
+
+    expect(lines.slice(1, 4)).toEqual([
+      'backend:  unknown',
+      'clickhouse: Local 26.10.3.7',
+      'clickhouse: Demo unknown',
+    ]);
+  });
+});
+
+describe('report session line', () => {
+  it('reports N/A until the RUM SDK has a session', () => {
+    const report = reportFor(loadHdxDebug());
+    expect(report).toContain('session:  N/A');
+    expect(window.hdx?.sessionId()).toBeUndefined();
+  });
+
+  it('reports the RUM session id once there is one', () => {
+    const report = reportFor(loadHdxDebug({}, 'abc123'));
+    expect(report).toContain('session:  abc123');
+    expect(window.hdx?.sessionId()).toBe('abc123');
   });
 });
 
