@@ -823,6 +823,19 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
       expect(nameInput()).toHaveValue('');
     });
 
+    it('reverts edits closed without updating when opened from a tile alert button', async () => {
+      renderWithExistingAlert(
+        { ...completeAlert, displayName: 'Saved' },
+        { defaultAlertPanelOpened: true },
+      );
+
+      await userEvent.type(nameInput(), ' renamed');
+      await userEvent.click(screen.getByTestId('close-alert-panel-button'));
+      await userEvent.click(screen.getByTestId('alert-button'));
+
+      expect(nameInput()).toHaveValue('Saved');
+    });
+
     it('keeps edits confirmed with Update alert', async () => {
       renderWithExistingAlert(completeAlert);
 
