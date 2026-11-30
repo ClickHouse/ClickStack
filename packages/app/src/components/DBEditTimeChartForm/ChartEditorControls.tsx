@@ -17,11 +17,7 @@ import {
   TSource,
 } from '@hyperdx/common-utils/dist/types';
 import { Button, Divider, Flex, Group, Switch, Text } from '@mantine/core';
-import {
-  IconAdjustmentsHorizontal,
-  IconCirclePlus,
-  IconMathFunction,
-} from '@tabler/icons-react';
+import { IconCirclePlus, IconMathFunction } from '@tabler/icons-react';
 
 import {
   ChartEditorFormState,
@@ -43,6 +39,7 @@ import { OnClickFormButton } from './OnClickForm/OnClickFormButton';
 import { AlertPanelButton } from './AlertPanelButton';
 import { ChartFormulaEditor } from './ChartFormulaEditor';
 import { ChartSeriesEditor } from './ChartSeriesEditor';
+import { DisplaySettingsButton } from './DisplaySettingsButton';
 import { HeatmapSeriesEditor } from './HeatmapSeriesEditor';
 import { type SeriesChartColors } from './seriesChartColors';
 import { TileAlertEditor } from './TileAlertEditor';
@@ -503,16 +500,7 @@ export function ChartEditorControls({
                   }
                 />
               )}
-              <Button
-                variant="subtle"
-                size="sm"
-                color="gray"
-                onClick={openDisplaySettings}
-                data-testid="display-settings-button"
-              >
-                <IconAdjustmentsHorizontal size={14} className="me-2" />
-                Display Settings
-              </Button>
+              <DisplaySettingsButton onClick={openDisplaySettings} />
             </Group>
           </Flex>
         </>

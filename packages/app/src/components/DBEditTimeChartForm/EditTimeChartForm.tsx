@@ -126,6 +126,7 @@ import { ChartActionBar, DashboardFiltersToggleProps } from './ChartActionBar';
 import { ChartDataSource } from './ChartDataSource';
 import { ChartEditorControls } from './ChartEditorControls';
 import { ChartPreviewPanel } from './ChartPreviewPanel';
+import { ChartRawSqlSource } from './ChartRawSqlSource';
 import { ChartSaveActions } from './ChartSaveActions';
 import { ErrorNotificationMessage } from './ErrorNotificationMessage';
 import { getSeriesChartColors } from './seriesChartColors';
@@ -1427,7 +1428,30 @@ export default function EditTimeChartForm({
             </Flex>
           )}
           <Flex align="center" gap="sm" mb="sm" wrap="wrap">
-            {!isRawSqlInput && !isPromqlInput && (
+            {configTypeOptions.length > 1 && (
+              <Controller
+                control={control}
+                name="configType"
+                render={({ field: { onChange, value } }) => (
+                  <SegmentedControl
+                    value={
+                      configTypeOptions.some(option => option.value === value)
+                        ? value
+                        : 'builder'
+                    }
+                    onChange={onChange}
+                    data={configTypeOptions}
+                  />
+                )}
+              />
+            )}
+            {isRawSqlInput ? (
+              <ChartRawSqlSource
+                control={control}
+                allowedSourceKinds={allowedSourceKinds}
+                isDashboardForm={isDashboardForm}
+              />
+            ) : (
               <ChartDataSource
                 control={control}
                 tableSource={tableSource}
@@ -1501,23 +1525,6 @@ export default function EditTimeChartForm({
                   );
                 }}
               />
-              {configTypeOptions.length > 1 && (
-                <Controller
-                  control={control}
-                  name="configType"
-                  render={({ field: { onChange, value } }) => (
-                    <SegmentedControl
-                      value={
-                        configTypeOptions.some(option => option.value === value)
-                          ? value
-                          : 'builder'
-                      }
-                      onChange={onChange}
-                      data={configTypeOptions}
-                    />
-                  )}
-                />
-              )}
               {headerActions}
               <ChartSaveActions
                 handleSubmit={handleSubmit}
@@ -1554,7 +1561,6 @@ export default function EditTimeChartForm({
             <PromqlChartEditor
               control={control}
               getValues={getValues}
-              allowedSourceKinds={allowedSourceKinds}
               onSubmit={onSubmit}
               onOpenDisplaySettings={openDisplaySettings}
               heatmapMode={heatmapMode}
@@ -1564,7 +1570,6 @@ export default function EditTimeChartForm({
             <RawSqlChartEditor
               control={control}
               setValue={setValue}
-              allowedSourceKinds={allowedSourceKinds}
               onOpenDisplaySettings={openDisplaySettings}
               onSubmit={onSubmit}
               isDashboardForm={isDashboardForm}
