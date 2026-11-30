@@ -2,11 +2,11 @@ import {
   PromqlQueryTypeSchema,
   SQLIntervalSchema,
 } from '@hyperdx/common-utils/dist/types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
-import { mcpUserError } from '@/mcp/utils/errors';
+import { mcpUnion, mcpUserError } from '@/mcp/utils/errors';
 import { objectIdSchema } from '@/utils/zod';
 
 import { buildTile, parseTimeRange, runConfigTile } from './helpers';
@@ -17,7 +17,7 @@ import { endTimeSchema, startTimeSchema } from './schemas';
 const promqlSchema = z.object({
   sourceId: objectIdSchema.describe(
     'ID of a source whose kind is "promql". Call clickstack_list_sources to ' +
-      'find it, and clickstack_describe_source for its metric and label names.',
+      "find it, and clickstack_describe_source for its metric names (with metricName, a metric's label names).",
   ),
   expression: z
     .string()
@@ -33,8 +33,7 @@ const promqlSchema = z.object({
       'startTime and endTime and returns time series rows. "instant" evaluates ' +
       'it once at endTime and returns one row per series with a column per label.',
   ),
-  granularity: z
-    .union([SQLIntervalSchema, z.literal('auto')])
+  granularity: mcpUnion([SQLIntervalSchema, z.literal('auto')])
     .optional()
     .describe(
       'Step between points of a range query, and the value of $__interval in ' +
@@ -50,8 +49,6 @@ const promqlSchema = z.object({
 // ─── Tool registration ───────────────────────────────────────────────────────
 
 export function registerPromql({ context, registerTool }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
     'clickstack_promql',
     {
@@ -63,11 +60,13 @@ export function registerPromql({ context, registerTool }: ToolRegistrar) {
         'about Prometheus metrics; the builder tools (clickstack_timeseries, ' +
         'clickstack_table, clickstack_search) do not read PromQL sources.\n\n' +
         'Discovery: clickstack_list_sources lists sources with kind "promql"; ' +
-        'clickstack_describe_source lists their metric names and label names.\n\n' +
+        "clickstack_describe_source lists their metric names, and with metricName that metric's label names.\n\n" +
         'A range query (the default) returns rows { __hdx_time_bucket, ' +
         'series_name, value } plus seriesLabels, which maps each series_name to ' +
         'its labels once. An instant query returns one row per series with a ' +
-        'column per label plus Value, capped at 10,000 series.\n\n' +
+        'column per label plus Value, capped at 10,000 series. Both carry ' +
+        "elapsedMs, the call's wall time; the Prometheus API returns no rows " +
+        'or bytes read.\n\n' +
         'Counters need rate() or increase(), e.g. ' +
         'sum by (job) (rate(http_requests_total[$__rate_interval])). Percentiles ' +
         'from histograms: histogram_quantile(0.95, sum by (le) ' +
@@ -108,7 +107,7 @@ export function registerPromql({ context, registerTool }: ToolRegistrar) {
               granularity: input.granularity,
             });
 
-      return runConfigTile(teamId.toString(), tile, startDate, endDate);
+      return runConfigTile(context, tile, startDate, endDate);
     },
   );
 }

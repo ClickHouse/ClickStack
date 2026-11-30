@@ -3,17 +3,23 @@ import {
   chSql,
   concatChSql,
 } from '@hyperdx/common-utils/dist/clickhouse';
-import { supportsPrometheusHttpApi } from '@hyperdx/common-utils/dist/core/clickhouseVersion';
+import {
+  supportsPrometheusHttpApi,
+  supportsPrometheusLabelsApi,
+  timeSeriesSelectorTakesReturnColumns,
+} from '@hyperdx/common-utils/dist/core/clickhouseVersion';
 import {
   Metadata,
   MetadataCache,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import { promqlSelectorMetricName } from '@hyperdx/common-utils/dist/core/promqlSelector';
 import {
   PrometheusMatrixResult,
   PrometheusVectorResult,
 } from '@hyperdx/common-utils/dist/types';
 
 import { ClickhouseClient } from '@/clickhouse';
+import { getClickHouseErrorType } from '@/utils/clickhouseErrors';
 import logger from '@/utils/logger';
 
 export const PROMETHEUS_MAX_EXECUTION_SEC = 30;
@@ -32,14 +38,21 @@ export type TimeSeriesTagsQueryArgs = {
   signal?: AbortSignal;
 };
 
-// What a table without a time ranges table answers (version 7 or earlier, or
-// store_time_ranges off): servers before 26.10 have no timeSeriesTimeRanges(),
-// newer ones reject the table. Any other error is unexpected.
-const isNoTimeRangesTableError = (e: unknown): boolean =>
-  e instanceof Error &&
-  /Unknown table function timeSeriesTimeRanges|has no TimeRanges target table/.test(
-    e.message,
-  );
+/**
+ * What a table without a time ranges table answers (version 7 or earlier, or
+ * store_time_ranges off): servers before 26.10 have no timeSeriesTimeRanges()
+ * (UNKNOWN_FUNCTION), newer ones reject the table (UNKNOWN_TABLE). Any other
+ * error is unexpected.
+ *
+ * 26.10 also answers UNKNOWN_TABLE when the TimeSeries table itself is
+ * missing. That case already failed, and warned, on the Tags probe that
+ * timeSeriesTimeBounds runs first, so treating it as expected here hides
+ * nothing.
+ */
+export const isNoTimeRangesTableError = (e: unknown): boolean => {
+  const type = getClickHouseErrorType(e);
+  return type === 'UNKNOWN_FUNCTION' || type === 'UNKNOWN_TABLE';
+};
 
 /**
  * Where the given TimeSeries table keeps each series' time range, if anywhere:
@@ -59,6 +72,7 @@ async function timeSeriesTimeBounds({
   database: string;
   table: string;
 }): Promise<'tags' | 'timeRanges' | undefined> {
+  // Tags first: a version 7 table returns there without a second query.
   for (const [innerTableType, bounds] of [
     ['Tags', 'tags'],
     ['TimeRanges', 'timeRanges'],
@@ -94,21 +108,27 @@ const TIMESERIES_MAX_TIME_MS = 10413791999999; // 2299-12-31T23:59:59.999Z
  * Returns a predicate keeping only the series matched by at least one of
  * the given `match` selectors.
  */
-function getSeriesSelectorCondition({
+export function getSeriesSelectorCondition({
   databaseName,
   tableName,
   match,
   startMs,
   endMs,
+  takesReturnColumns,
 }: {
   databaseName: string;
   tableName: string;
   match: string[];
   startMs?: number;
   endMs?: number;
+  /** ClickHouse 26.11+ requires the `return_columns` argument. */
+  takesReturnColumns: boolean;
 }): ChSql {
   const minTime = { Int64: startMs ?? TIMESERIES_MIN_TIME_MS };
   const maxTime = { Int64: endMs ?? TIMESERIES_MAX_TIME_MS };
+  // Only `id` is read. 'samples' matches the bucketed layout that 26.11 tables
+  // use; 'timestamp_and_value' would unfold every bucket with arrayJoin.
+  const returnColumns = takesReturnColumns ? chSql`, 'samples'` : chSql``;
   const idsPerSelector = match.map(
     selector => chSql`
       SELECT id
@@ -117,11 +137,20 @@ function getSeriesSelectorCondition({
         ${{ String: tableName }},
         ${{ String: selector }},
         fromUnixTimestamp64Milli(${minTime}),
-        fromUnixTimestamp64Milli(${maxTime})
+        fromUnixTimestamp64Milli(${maxTime})${returnColumns}
       )`,
   );
 
-  return chSql`id IN (${concatChSql(' UNION DISTINCT ', idsPerSelector)})`;
+  const ids = chSql`id IN (${concatChSql(' UNION DISTINCT ', idsPerSelector)})`;
+  // The tags table is sorted by metric name, so `id IN (...)` alone reads every
+  // tags row. When each selector names its metric, say so: same rows, but only
+  // those metrics' part of the table is read.
+  const names = match
+    .map(promqlSelectorMetricName)
+    .filter((n): n is string => n != null);
+  if (names.length < match.length) return ids;
+  const list = [...new Set(names)].map(n => chSql`${{ String: n }}`);
+  return chSql`metric_name IN (${concatChSql(', ', list)}) AND ${ids}`;
 }
 
 /**
@@ -160,9 +189,10 @@ async function getSeriesFilterConditions({
     // that would answer a different question.
     if (timeBounds == null) {
       throw new Error(
-        'match[] requires a TimeSeries table that stores time ranges (store_time_ranges = 1, or store_min_time_and_max_time = 1 before version 8)',
+        'match[] requires a TimeSeries table that stores time ranges (store_time_ranges = 1, or store_min_time_and_max_time = 1 before version 8), or the prometheus_api_v1 HTTP handler on ClickHouse 26.9+',
       );
     }
+    const version = await metadata.getServerVersion({ connectionId });
     conditions.push(
       getSeriesSelectorCondition({
         databaseName,
@@ -170,6 +200,7 @@ async function getSeriesFilterConditions({
         match: selectors,
         startMs,
         endMs,
+        takesReturnColumns: timeSeriesSelectorTakesReturnColumns(version),
       }),
     );
   }
@@ -290,12 +321,20 @@ export async function queryLabelValues({
  */
 export async function queryLabelNames({
   limit,
+  metricName,
   ...args
-}: TimeSeriesTagsQueryArgs): Promise<string[]> {
+}: TimeSeriesTagsQueryArgs & {
+  /** Only this metric's series; the tags table is sorted by metric name. */
+  metricName?: string;
+}): Promise<string[]> {
   // The engine keeps `__name__` in `metric_name`, not `tags`, so it is folded
   // back in explicitly.
   const value = chSql`arrayJoin(arrayConcat([${{ String: '__name__' }}], mapKeys(${{ Identifier: 'tags' }})))`;
   const conditions = await getSeriesFilterConditions(args);
+  if (metricName != null)
+    conditions.push(
+      chSql`${{ Identifier: 'metric_name' }} = ${{ String: metricName }}`,
+    );
 
   return queryDistinctTagsValues({ ...args, value, conditions, limit });
 }
@@ -441,20 +480,29 @@ export async function queryInstantViaTableFunction({
 }
 
 /**
- * Whether the connection's ClickHouse is new enough for the Prometheus HTTP
- * API. `SELECT version()` runs each call (throwaway cache) so an upgraded
- * server is picked up without a restart; an unknown version is treated as
- * old, matching the other version-gated features.
+ * The parts of ClickHouse's Prometheus HTTP API a server can serve: queries
+ * (26.6+) and label lookups (26.9+).
  */
-export async function connectionSupportsPrometheusHttpApi({
+export type PrometheusHttpApiSupport = { query: boolean; labels: boolean };
+
+/**
+ * Which parts of the Prometheus HTTP API the connection's ClickHouse is new
+ * enough for, or `undefined` when its version could not be read.
+ * `SELECT version()` runs each call (throwaway cache); callers that keep the
+ * answer decide how long to.
+ */
+export async function connectionPrometheusHttpApiSupport({
   client,
   connectionId,
 }: {
   client: ClickhouseClient;
   connectionId: string;
-}): Promise<boolean> {
+}): Promise<PrometheusHttpApiSupport | undefined> {
   const metadata = new Metadata(client, new MetadataCache());
-  return supportsPrometheusHttpApi(
-    await metadata.getServerVersion({ connectionId }),
-  );
+  const version = await metadata.getServerVersion({ connectionId });
+  if (version == null) return undefined;
+  return {
+    query: supportsPrometheusHttpApi(version),
+    labels: supportsPrometheusLabelsApi(version),
+  };
 }

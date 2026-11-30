@@ -1,11 +1,10 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { getSessionId } from '@clickhouse/clickstack-browser';
 
 import {
   APP_VERSION,
   BASE_PATH,
   INSTANCE_LABEL,
-  IS_ADHOC_FILTERS_ENABLED,
   IS_ALERT_DETAILS_ENABLED,
   IS_CLICKHOUSE_BUILD,
   IS_DEV,
@@ -27,6 +26,8 @@ import { copyTextToClipboard } from '@/utils/clipboard';
 // (userId, teamId), the enabled feature set, device/browser info, the RUM
 // session id, and a one-shot `report()` that bundles it all into text to drop
 // straight into a bug report.
+
+type HdxClickHouseVersion = { name: string; version?: string };
 
 // Device Info
 type HdxDevice = {
@@ -78,6 +79,7 @@ let cachedServerVersion: string | null = null;
 let userId: string | undefined;
 let teamId: string | undefined;
 let dynamicFeatures: Record<string, boolean> = {};
+let clickhouseVersions: HdxClickHouseVersion[] = [];
 
 // Only env-configurable flags are worth reporting — the hardcoded-true/false
 // ones (k8s dashboard, metrics, sessions, materialized views) are the same in
@@ -86,7 +88,6 @@ const staticFeatures: Record<string, boolean> = {
   promql: IS_PROMQL_ENABLED,
   llmCost: IS_LLM_COST_ENABLED,
   alertDetails: IS_ALERT_DETAILS_ENABLED,
-  adhocFilters: IS_ADHOC_FILTERS_ENABLED,
   instanceLabel: Boolean(INSTANCE_LABEL),
 };
 
@@ -132,6 +133,11 @@ export function setHdxIdentity(next: {
   userId = next.userId;
   teamId = next.teamId;
   dynamicFeatures = next.features ?? {};
+}
+
+/** Record the ClickHouse server version of each connection (see AppNav). */
+export function setHdxClickHouseVersions(next: HdxClickHouseVersion[]): void {
+  clickhouseVersions = next;
 }
 
 // Null until the RUM SDK has started, which needs /api/config and never happens
@@ -180,6 +186,9 @@ function buildReport(): string {
   const lines = [
     `frontend: ${APP_VERSION}`,
     `backend:  ${cachedServerVersion || 'unknown'}`,
+    ...clickhouseVersions.map(
+      c => `clickhouse: ${c.name} ${c.version ?? 'unknown'}`,
+    ),
     `mode:     ${IS_LOCAL_MODE ? 'local' : isOss ? 'oss' : 'cloud'}${
       IS_CLICKHOUSE_BUILD ? ' (clickstack)' : ''
     }`,

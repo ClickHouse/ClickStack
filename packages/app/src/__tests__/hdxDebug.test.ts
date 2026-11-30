@@ -4,7 +4,6 @@
 const baseConfig = {
   APP_VERSION: '9.9.9',
   BASE_PATH: '',
-  IS_ADHOC_FILTERS_ENABLED: false,
   IS_ALERT_DETAILS_ENABLED: false,
   IS_CLICKHOUSE_BUILD: false,
   IS_LLM_COST_ENABLED: false,
@@ -171,6 +170,27 @@ describe('report identity + features', () => {
 
   it('reports "none" when no feature is enabled', () => {
     expect(reportFor(loadHdxDebug())).toContain('features: none');
+  });
+});
+
+describe('report clickhouse lines', () => {
+  it('omits clickhouse lines until versions are set', () => {
+    expect(reportFor(loadHdxDebug())).not.toContain('clickhouse:');
+  });
+
+  it('lists each connection after the backend line', () => {
+    const mod = loadHdxDebug();
+    mod.setHdxClickHouseVersions([
+      { name: 'Local', version: '26.10.3.7' },
+      { name: 'Demo', version: undefined },
+    ]);
+    const lines = reportFor(mod).split('\n');
+
+    expect(lines.slice(1, 4)).toEqual([
+      'backend:  unknown',
+      'clickhouse: Local 26.10.3.7',
+      'clickhouse: Demo unknown',
+    ]);
   });
 });
 

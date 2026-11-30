@@ -25,7 +25,6 @@ interface OnboardingCompletion {
   steps: OnboardingStep[];
   phaseLabel: string;
   completedCount: number;
-  activeStepId?: string;
   isCelebrating: boolean;
   shouldShow: boolean;
   dismiss: () => void;
@@ -117,7 +116,7 @@ export function useOnboardingCompletion(
         description: 'Set up your database connection',
         isComplete: hasConnections,
         isLoading: isConnectionsLoading,
-        href: hasConnections ? undefined : '/team',
+        href: hasConnections ? undefined : '/team?tab=connections',
       },
       {
         id: 'sources',
@@ -125,7 +124,7 @@ export function useOnboardingCompletion(
         description: 'Configure where your data comes from',
         isComplete: hasSources,
         isLoading: isSourcesLoading,
-        href: hasSources ? undefined : '/team',
+        href: hasSources ? undefined : '/team?tab=sources',
       },
       {
         id: 'data',
@@ -173,8 +172,6 @@ export function useOnboardingCompletion(
     : 'Set up ClickHouse';
   const completedCount = steps.filter(step => step.isComplete).length;
   const isPhaseComplete = completedCount === steps.length;
-  // First incomplete step; rendered as the active call-to-action.
-  const activeStepId = steps.find(step => !step.isComplete)?.id;
 
   // Derived, never persisted: adding a task to ONBOARDING_TASK_IDS reopens the
   // checklist for previously-finished users. isDismissed is the manual opt-out.
@@ -243,7 +240,6 @@ export function useOnboardingCompletion(
     steps,
     phaseLabel,
     completedCount,
-    activeStepId,
     isCelebrating,
     shouldShow,
     dismiss: () => dismissOnboarding.mutate(true),

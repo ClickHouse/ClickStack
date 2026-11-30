@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
@@ -256,8 +256,6 @@ export function defaultOrderBy(
 // ─── Tool registration ───────────────────────────────────────────────────────
 
 export function registerTable({ context, registerTool }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
     'clickstack_table',
     {
@@ -266,12 +264,14 @@ export function registerTable({ context, registerTool }: ToolRegistrar) {
       description:
         'Compute aggregated metrics as a table, single number, pie chart, or bar chart. ' +
         'Use this for grouped aggregations, top-N queries, single-value KPIs, ' +
-        'or proportional breakdowns. For trends over time use clickstack_timeseries.\n\n' +
+        'or proportional breakdowns. For trends over time use clickstack_timeseries.\n' +
+        '"having" filters aggregated groups; groupBy and valueExpression accept ' +
+        'ClickHouse expressions (e.g. JSONExtractString); each select item has its own ' +
+        '"where" for conditional counts or cohort comparisons. Top-level "where" ' +
+        'scopes every select item.\n\n' +
         PREFER_BUILDER_OVER_SQL_NUDGE +
         '\n\n' +
         'Requires sourceId — call clickstack_list_sources then clickstack_describe_source first.\n\n' +
-        'The top-level "where" scopes the whole query. Each select item can add its own ' +
-        '"where" (compiles to <aggFn>If(...)) for per-metric cohort comparisons; both are ANDed.\n\n' +
         'Columns: top-level columns are PascalCase (Duration, StatusCode). ' +
         "Map attributes use brackets, SpanAttributes['http.method'], and work in groupBy " +
         "and valueExpression, e.g. toFloat64OrZero(SpanAttributes['key']).\n\n" +
@@ -338,13 +338,10 @@ export function registerTable({ context, registerTool }: ToolRegistrar) {
           defaultOrderBy(selectItems, groupBy, displayType),
       });
 
-      const result = await runConfigTile(
-        teamId.toString(),
-        tile,
-        startDate,
-        endDate,
-        { having: input.having, limit: input.limit },
-      );
+      const result = await runConfigTile(context, tile, startDate, endDate, {
+        having: input.having,
+        limit: input.limit,
+      });
 
       // Surface language-mismatch warnings so the agent knows the top-level
       // where was not applied to every select item.

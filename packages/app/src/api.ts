@@ -13,13 +13,18 @@ import type {
   AlertEvaluationsApiResponse,
   AlertHistoryRangeApiResponse,
   AlertsApiResponse,
+  CreateOrgApiKeyApiResponse,
+  CreateOrgApiKeyRequest,
   InstallationApiResponse,
   MeApiResponse,
   OnboardingDataApiResponse,
   OnboardingTaskId,
+  OrgApiKeyApiResponse,
+  OrgApiKeysApiResponse,
   PresetDashboard,
   PresetDashboardFilter,
   PrometheusMatrixResult,
+  PrometheusMetric,
   PrometheusVectorResult,
   RotateAccessKeyApiResponse,
   RotateApiKeyApiResponse,
@@ -87,6 +92,8 @@ const server = ky.create({
   },
   timeout: false,
 });
+
+const ORG_API_KEYS_QUERY_KEY = ['team', 'api-keys'];
 
 export const hdxServer = (
   url: string,
@@ -474,6 +481,53 @@ const api = {
       },
     });
   },
+  useOrgApiKeys() {
+    return useQuery<OrgApiKeysApiResponse>({
+      queryKey: ORG_API_KEYS_QUERY_KEY,
+      queryFn: () => hdxServer('team/api-keys').json<OrgApiKeysApiResponse>(),
+    });
+  },
+  useCreateOrgApiKey() {
+    const queryClient = useQueryClient();
+    return useMutation<
+      CreateOrgApiKeyApiResponse,
+      Error | HTTPError,
+      CreateOrgApiKeyRequest
+    >({
+      mutationFn: async json =>
+        hdxServer('team/api-keys', {
+          method: 'POST',
+          json,
+        }).json<CreateOrgApiKeyApiResponse>(),
+      onSuccess: () =>
+        queryClient.invalidateQueries({ queryKey: ORG_API_KEYS_QUERY_KEY }),
+    });
+  },
+  useUpdateOrgApiKey() {
+    const queryClient = useQueryClient();
+    return useMutation<
+      OrgApiKeyApiResponse,
+      Error | HTTPError,
+      { id: string; description: string }
+    >({
+      mutationFn: async ({ id, description }) =>
+        hdxServer(`team/api-keys/${id}`, {
+          method: 'PATCH',
+          json: { description },
+        }).json<OrgApiKeyApiResponse>(),
+      onSuccess: () =>
+        queryClient.invalidateQueries({ queryKey: ORG_API_KEYS_QUERY_KEY }),
+    });
+  },
+  useDeleteOrgApiKey() {
+    const queryClient = useQueryClient();
+    return useMutation<unknown, Error | HTTPError, { id: string }>({
+      mutationFn: async ({ id }) =>
+        hdxServer(`team/api-keys/${id}`, { method: 'DELETE' }),
+      onSuccess: () =>
+        queryClient.invalidateQueries({ queryKey: ORG_API_KEYS_QUERY_KEY }),
+    });
+  },
   useDismissOnboarding() {
     const queryClient = useQueryClient();
     return useMutation<OnboardingDataApiResponse, Error | HTTPError, boolean>({
@@ -841,6 +895,18 @@ type PrometheusLabelsResponse = {
   data?: string[];
   error?: string;
 };
+// Native Prometheus /query_exemplars shape: one entry per series, each with its
+// own exemplar list. `labels` carries the trace/span id (label naming varies by
+// exporter, e.g. trace_id vs traceID — normalized downstream).
+export type PrometheusExemplarsResult = {
+  seriesLabels: PrometheusMetric;
+  exemplars: { labels: PrometheusMetric; value: string; timestamp: number }[];
+};
+type PrometheusQueryExemplarsResponse = {
+  status: 'success' | 'error';
+  data?: PrometheusExemplarsResult[];
+  error?: string;
+};
 
 /** Reports the reason a Prometheus-shaped error body carries, not ky's. */
 async function withPrometheusError<T>(request: () => Promise<T>): Promise<T> {
@@ -880,6 +946,9 @@ const attributionHeaders = (
   return logComment ? { [QUERY_ATTRIBUTION_HEADER]: logComment } : undefined;
 };
 
+// `signal` is forwarded so a superseded or unmounted caller's request is
+// cancelled rather than left running against the API's 90s Prometheus proxy
+// timeout.
 const prometheusFetch = <T>(
   path: string,
   searchParams: Record<string, string>,
@@ -953,6 +1022,32 @@ export const prometheusApi = {
       })
       .json<PrometheusLabelsResponse>()
       .then(uniqueLabels),
+
+  // The exemplar query key includes the chart's dateRange, so live-tail charts
+  // supersede this request on every tick; `signal` cancels the superseded one.
+  queryExemplars: (
+    params: {
+      query: string;
+      start: number;
+      end: number;
+      connectionId: string;
+      database?: string;
+      table?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<PrometheusQueryExemplarsResponse> =>
+    prometheusFetch(
+      'v1/prometheus/query_exemplars',
+      {
+        query: params.query,
+        start: String(params.start),
+        end: String(params.end),
+        connectionId: params.connectionId,
+        ...(params.database ? { database: params.database } : {}),
+        ...(params.table ? { table: params.table } : {}),
+      },
+      signal,
+    ),
 
   labelValues: (params: {
     label: string;
