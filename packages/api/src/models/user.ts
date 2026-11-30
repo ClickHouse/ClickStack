@@ -2,6 +2,7 @@ import {
   ONBOARDING_TASK_IDS,
   type OnboardingData,
   type OrgApiKeySurface,
+  OrgApiKeySurfaceSchema,
 } from '@hyperdx/common-utils/dist/types';
 // @ts-expect-error don't install the @types for this package, as it conflicts with mongoose
 import passportLocalMongoose from '@hyperdx/passport-local-mongoose';
@@ -62,7 +63,7 @@ const UserSchema = new Schema(
     // keeps an unrestricted key indistinguishable from one created before this
     // field existed.
     allowedSurfaces: {
-      type: [{ type: String, enum: ['mcp', 'api'] }],
+      type: [{ type: String, enum: OrgApiKeySurfaceSchema.options }],
       default: undefined,
     },
     onboardingData: {

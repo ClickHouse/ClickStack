@@ -10,12 +10,18 @@ const surfaceDenied = getCounter('hyperdx.org_api_key.surface_denied', {
 
 // Names the surface the key is limited to, as seen from the one it was denied
 // on.
-function deniedMessage(surface: OrgApiKeySurface) {
+function deniedMessage(surface: OrgApiKeySurface): string {
   switch (surface) {
     case 'api':
       return 'This API key is limited to MCP';
     case 'mcp':
       return 'This API key is limited to the External API';
+    default: {
+      // A new surface must decide on its message rather than fall through to
+      // `undefined`.
+      const exhaustive: never = surface;
+      return exhaustive;
+    }
   }
 }
 

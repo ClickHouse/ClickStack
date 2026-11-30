@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Badge } from '@clickhouse/click-ui';
-import type {
-  OrgApiKeyApiResponse,
-  OrgApiKeySurface,
+import {
+  type OrgApiKeyApiResponse,
+  type OrgApiKeySurface,
+  OrgApiKeySurfaceSchema,
 } from '@hyperdx/common-utils/dist/types';
 import { Box, Button, Card, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -24,14 +25,27 @@ const EXPIRY_TICK_MS = 60_000;
 // Only read in a state initialiser and the interval, never during render.
 const currentTime = () => currentDate().getTime();
 
+const SURFACE_LABELS: Record<OrgApiKeySurface, string> = {
+  mcp: 'MCP',
+  api: 'API',
+};
+
 function surfaceLabel(allowedSurfaces: OrgApiKeySurface[] | null) {
-  if (allowedSurfaces == null || allowedSurfaces.length === 2) {
+  if (allowedSurfaces == null) {
     return 'All';
   }
-  if (allowedSurfaces.length === 0) {
+  const unique = [...new Set(allowedSurfaces)];
+  if (unique.length === 0) {
     return 'None';
   }
-  return allowedSurfaces[0] === 'mcp' ? 'MCP' : 'API';
+  // Compare against the full surface set rather than counting, so a key that
+  // covers every surface reads as All and a partial one is spelled out.
+  const coversEverySurface = OrgApiKeySurfaceSchema.options.every(surface =>
+    unique.includes(surface),
+  );
+  return coversEverySurface
+    ? 'All'
+    : unique.map(surface => SURFACE_LABELS[surface]).join(', ');
 }
 
 function useNow() {

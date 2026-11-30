@@ -183,6 +183,23 @@ describe('OrgApiKeysSection', () => {
     expect(screen.getByText('API')).toBeInTheDocument();
   });
 
+  it('labels an explicit full list as All, a stored empty list as None, and dedupes', () => {
+    setKeys([
+      key({
+        id: 'both',
+        description: 'both',
+        allowedSurfaces: ['mcp', 'api'],
+      }),
+      key({ id: 'none', description: 'none', allowedSurfaces: [] }),
+      key({ id: 'dupe', description: 'dupe', allowedSurfaces: ['api', 'api'] }),
+    ]);
+    renderWithMantine(<OrgApiKeysSection />);
+
+    expect(screen.getByText('All')).toBeInTheDocument();
+    expect(screen.getByText('None')).toBeInTheDocument();
+    expect(screen.getByText('API')).toBeInTheDocument();
+  });
+
   it('revokes only after confirming', async () => {
     setKeys([key()]);
     confirmAccepts = false;
