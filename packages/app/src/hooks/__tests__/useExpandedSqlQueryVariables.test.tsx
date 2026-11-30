@@ -196,20 +196,47 @@ describe('useExpandedSqlQueryVariables', () => {
 
     let wrapper: React.ComponentType<{ children: React.ReactNode }>;
 
-    const renderDashboard = (sqlTemplate: string) => {
+    type DashboardProps = {
+      dateRange: [Date, Date];
+      variables?: ChartVariable[];
+    };
+
+    const renderDashboard = (
+      sqlTemplate: string,
+      variables: ChartVariable[] = [allRegion],
+    ) => {
       const filters = [{ ...sqlFilter, sqlTemplate }];
-      const variables = [allRegion];
+      const initialProps: DashboardProps = { dateRange: firstRange };
       return renderHook(
-        ({ dateRange }: { dateRange: [Date, Date] }) => {
-          useSqlQueryFilterValues({ filters, dateRange, variables });
+        (props: DashboardProps) => {
+          const current = props.variables ?? variables;
+          useSqlQueryFilterValues({
+            filters,
+            dateRange: props.dateRange,
+            variables: current,
+          });
           return useExpandedSqlQueryVariables({
             filters,
-            variables,
-            dateRange,
+            variables: current,
+            dateRange: props.dateRange,
           });
         },
-        { wrapper, initialProps: { dateRange: firstRange } },
+        { wrapper, initialProps },
       );
+    };
+
+    // Holds the next options query open until `respond` is called
+    const deferNextResponse = () => {
+      let respond: (values: string[]) => void = () => {};
+      mockQuery.mockReturnValueOnce(
+        new Promise(resolve => {
+          respond = values =>
+            resolve({
+              json: async () => ({ data: values.map(value => ({ value })) }),
+            });
+        }),
+      );
+      return (values: string[]) => respond(values);
     };
 
     const expandedValues = (result: {
@@ -270,6 +297,32 @@ describe('useExpandedSqlQueryVariables', () => {
       rerender({ dateRange: [new Date(1000), new Date(2000)] });
 
       expect(mockQuery).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for new options when a variable the query uses changes', async () => {
+      const cloud = (value: string): ChartVariable => ({
+        name: 'cloud',
+        values: [value],
+      });
+      const { result, rerender } = renderDashboard(
+        'SELECT region FROM regions WHERE $__filter(cloud, $cloud)',
+        [allRegion, cloud('aws')],
+      );
+      await waitFor(() => expect(expandedValues(result)).toEqual(['east']));
+
+      const respond = deferNextResponse();
+      rerender({ dateRange: firstRange, variables: [allRegion, cloud('gcp')] });
+
+      await waitFor(() =>
+        expect(result.current.unavailableVariables.get('region')).toEqual({
+          isLoading: true,
+          message: 'Loading the options for Region…',
+        }),
+      );
+      expect(expandedValues(result)).toEqual([]);
+
+      respond(['west']);
+      await waitFor(() => expect(expandedValues(result)).toEqual(['west']));
     });
   });
 });
