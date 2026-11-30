@@ -1,9 +1,11 @@
+import React from 'react';
 import {
   ChartVariable,
   SqlQueryDashboardFilter,
   StaticListDashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import { renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
 
 import {
   getUnavailableVariablesMessage,
@@ -12,11 +14,26 @@ import {
 } from '@/hooks/useExpandedSqlQueryVariables';
 import { useSqlQueryFilterValues } from '@/hooks/useSqlQueryFilterValues';
 
+const mockQuery = jest.fn();
+
 jest.mock('@/hooks/useSqlQueryFilterValues', () => ({
   useSqlQueryFilterValues: jest.fn(),
 }));
+jest.mock('@/clickhouse', () => ({
+  getClickhouseClient: () => ({ query: mockQuery }),
+}));
+jest.mock('@/source', () => ({
+  useSources: () => ({ data: [], isLoading: false }),
+}));
+jest.mock('@/hooks/useMetadata', () => ({
+  useMetadataWithSettings: () => ({}),
+}));
 
 const mockValues = jest.mocked(useSqlQueryFilterValues);
+const { useSqlQueryFilterValues: realUseSqlQueryFilterValues } =
+  jest.requireActual<typeof import('@/hooks/useSqlQueryFilterValues')>(
+    '@/hooks/useSqlQueryFilterValues',
+  );
 
 const sqlFilter: SqlQueryDashboardFilter = {
   id: 'region-filter',
@@ -163,6 +180,96 @@ describe('useExpandedSqlQueryVariables', () => {
     expect(unavailableVariables.get('region')).toEqual({
       isLoading: false,
       message: 'Select a value for $conn to load the options for Region.',
+    });
+  });
+
+  // The real values hook, with the filter bar's dropdown and the page's
+  // expansion sharing one cache
+  describe('on dashboard refresh', () => {
+    const respondWith = (values: string[]) =>
+      mockQuery.mockResolvedValue({
+        json: async () => ({ data: values.map(value => ({ value })) }),
+      });
+
+    const firstRange: [Date, Date] = [new Date(1000), new Date(2000)];
+    const refreshedRange: [Date, Date] = [new Date(61_000), new Date(62_000)];
+
+    let wrapper: React.ComponentType<{ children: React.ReactNode }>;
+
+    const renderDashboard = (sqlTemplate: string) => {
+      const filters = [{ ...sqlFilter, sqlTemplate }];
+      const variables = [allRegion];
+      return renderHook(
+        ({ dateRange }: { dateRange: [Date, Date] }) => {
+          useSqlQueryFilterValues({ filters, dateRange, variables });
+          return useExpandedSqlQueryVariables({
+            filters,
+            variables,
+            dateRange,
+          });
+        },
+        { wrapper, initialProps: { dateRange: firstRange } },
+      );
+    };
+
+    const expandedValues = (result: {
+      current: { variables: ChartVariable[] | undefined };
+    }) => result.current.variables?.[0].values;
+
+    beforeEach(() => {
+      mockValues.mockImplementation(realUseSqlQueryFilterValues);
+      mockQuery.mockReset();
+      respondWith(['east']);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      wrapper = ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      );
+    });
+
+    it('refetches options that ignore the time range', async () => {
+      const { result, rerender } = renderDashboard(
+        'SELECT region FROM regions',
+      );
+      await waitFor(() => expect(expandedValues(result)).toEqual(['east']));
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+
+      respondWith(['east', 'west']);
+      rerender({ dateRange: refreshedRange });
+
+      await waitFor(() =>
+        expect(expandedValues(result)).toEqual(['east', 'west']),
+      );
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs options that read the time range once per refresh', async () => {
+      const { result, rerender } = renderDashboard(
+        'SELECT region FROM regions WHERE $__timeFilter(ts)',
+      );
+      await waitFor(() => expect(expandedValues(result)).toEqual(['east']));
+
+      respondWith(['east', 'west']);
+      rerender({ dateRange: refreshedRange });
+
+      await waitFor(() =>
+        expect(expandedValues(result)).toEqual(['east', 'west']),
+      );
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+    });
+
+    it("doesn't refetch for an equal time range", async () => {
+      const { result, rerender } = renderDashboard(
+        'SELECT region FROM regions',
+      );
+      await waitFor(() => expect(expandedValues(result)).toEqual(['east']));
+
+      rerender({ dateRange: [new Date(1000), new Date(2000)] });
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
     });
   });
 });
