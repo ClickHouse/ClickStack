@@ -40,6 +40,7 @@ services:
     environment:
       DOCDB_USER: hyperdx
       DOCDB_PASSWORD: hyperdx
+      DOCDB_DISABLE_TTL: 'true'
     ports:
       - '127.0.0.1:${HDX_CI_MONGO_PORT:-39999}:10260'
     networks:

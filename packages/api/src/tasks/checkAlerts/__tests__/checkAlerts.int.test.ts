@@ -2022,8 +2022,11 @@ describe('checkAlerts', () => {
         getMetadata: jest.fn().mockReturnValue(mockMetadata),
       }));
 
+      // clearAllMocks keeps implementations, so reset to stop one test's
+      // mockRejectedValue leaking into the next.
       jest
         .spyOn(slack, 'postMessageToWebhook')
+        .mockReset()
         .mockResolvedValueOnce(fromAny(null));
 
       jest.spyOn(checkAlert, 'handleSendGenericWebhook');
