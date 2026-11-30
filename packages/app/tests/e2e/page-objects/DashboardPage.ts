@@ -2539,4 +2539,79 @@ export class DashboardPage {
       timeout: 5000,
     });
   }
+
+  get fullscreenGranularityPicker() {
+    return this.fullscreenModalBody.getByTestId('granularity-picker');
+  }
+
+  async changeFullscreenGranularity(granularity: string) {
+    await this.fullscreenGranularityPicker.click();
+    // The dashboard's own granularity dropdown keeps its options mounted.
+    await this.page
+      .locator('[role="option"]', { hasText: granularity })
+      .filter({ visible: true })
+      .click();
+  }
+
+  /** Open the dashboard with the given query params already in the URL. */
+  async gotoDashboardWithParams(
+    dashboardId: string,
+    params: Record<string, string>,
+  ) {
+    const query = new URLSearchParams(params).toString();
+    await this.page.goto(`/dashboards/${dashboardId}?${query}`);
+  }
+
+  getTileById(tileId: string): Locator {
+    return this.page.getByTestId(`dashboard-tile-${tileId}`);
+  }
+
+  /** Click the toolbar fullscreen button of the tile with this id. */
+  async openFullscreenForTileId(tileId: string) {
+    const tile = this.getTileById(tileId);
+    await tile.scrollIntoViewIfNeeded();
+    await tile.hover();
+    await this.page.getByTestId(`tile-fullscreen-button-${tileId}`).click();
+    await this.fullscreenTimePickerInput.waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+  }
+
+  /**
+   * The dashboard's own time picker input. The fullscreen modal portals its
+   * picker after the page content, so the first match is the dashboard's.
+   */
+  get dashboardTimePickerInput() {
+    return this.page.getByTestId('time-picker-input').first();
+  }
+
+  /** Press the `f` shortcut while hovering the tile with this id. */
+  async pressFullscreenHotkeyOnTile(tileId: string) {
+    await this.getTileById(tileId).hover();
+    await this.pressFullscreenHotkey();
+  }
+
+  async pressFullscreenHotkey() {
+    await this.page.keyboard.press('f');
+  }
+
+  async goBack() {
+    await this.page.goBack();
+  }
+
+  async goForward() {
+    await this.page.goForward();
+  }
+
+  getFullscreenTileIdParam(): string | null {
+    return new URL(this.page.url()).searchParams.get('fullscreenTileId');
+  }
+
+  /** All query params except `fullscreenTileId`, for comparing URL state. */
+  getUrlParamsExceptFullscreen(): Record<string, string> {
+    const params = new URL(this.page.url()).searchParams;
+    params.delete('fullscreenTileId');
+    return Object.fromEntries(params.entries());
+  }
 }
