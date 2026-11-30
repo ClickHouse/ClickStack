@@ -512,6 +512,8 @@ const Tile = ({
   onTouchEnd,
   children,
   isHighlighted,
+  isFullscreen,
+  onFullscreenChange,
   isSelected,
   onSelect,
   ref,
@@ -555,11 +557,12 @@ const Tile = ({
   onTouchEnd?: (e: React.TouchEvent) => void;
   children?: React.ReactNode; // Resizer tooltip
   isHighlighted?: boolean;
+  isFullscreen: boolean;
+  onFullscreenChange: (isFullscreen: boolean) => void;
   isSelected?: boolean;
   onSelect?: (tileId: string) => void;
   ref?: ForwardedRef<HTMLDivElement>;
 }) => {
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
 
   // A live dashboard's granularity is the coarse refresh interval; heatmaps
@@ -601,16 +604,36 @@ const Tile = ({
     Granularity | 'auto' | undefined
   >(() => (granularity as Granularity | undefined) ?? 'auto');
 
-  const openFullscreen = useCallback(() => {
-    // Reinitialize to the dashboard's current date range and granularity
-    // each time the fullscreen view is opened.
+  // The dashboard values the fullscreen view was last seeded from, or null
+  // while closed. Reseed when the view opens, and when the dashboard's range
+  // or granularity changes underneath it (back/forward, a shared link whose
+  // range resolves after mount). A live dashboard moves its range every
+  // refresh, so there the view keeps the range it opened with.
+  const [fullscreenSeed, setFullscreenSeed] = useState<{
+    dateRange: [Date, Date];
+    granularity: SQLInterval | undefined;
+  } | null>(null);
+  if (!isFullscreen && fullscreenSeed != null) {
+    setFullscreenSeed(null);
+  } else if (
+    isFullscreen &&
+    (fullscreenSeed == null ||
+      (!isLive &&
+        (fullscreenSeed.dateRange !== dateRange ||
+          fullscreenSeed.granularity !== granularity)))
+  ) {
+    setFullscreenSeed({ dateRange, granularity });
     setFullscreenDateRange(dateRange);
     setFullscreenInputValue(dateRangeToString(dateRange, timeZone));
     setFullscreenGranularity(
       (granularity as Granularity | undefined) ?? 'auto',
     );
-    setIsFullscreen(true);
-  }, [dateRange, granularity, timeZone, setFullscreenInputValue]);
+  }
+
+  const openFullscreen = useCallback(
+    () => onFullscreenChange(true),
+    [onFullscreenChange],
+  );
 
   const handleFullscreenSearch = useCallback(
     (value: string) => {
@@ -636,11 +659,7 @@ const Tile = ({
       'f',
       () => {
         if (!isFocused) return;
-        if (isFullscreen) {
-          setIsFullscreen(false);
-        } else {
-          openFullscreen();
-        }
+        onFullscreenChange(!isFullscreen);
       },
     ],
   ]);
@@ -1666,7 +1685,7 @@ const Tile = ({
       {/* Fullscreen Modal */}
       <FullscreenPanelModal
         opened={isFullscreen}
-        onClose={() => setIsFullscreen(false)}
+        onClose={() => onFullscreenChange(false)}
       >
         {isFullscreen && (
           <Flex direction="column" gap="sm" h="100%" w="100%">
@@ -1976,6 +1995,11 @@ function DBDashboardPage({
   const { data: allDashboards } = useDashboards();
 
   const [highlightedTileId] = useQueryState('highlightedTileId');
+  // Pushed (not replaced) so back/forward opens and closes the view.
+  const [fullscreenTileId, setFullscreenTileId] = useQueryState(
+    'fullscreenTileId',
+    parseAsString.withOptions({ history: 'push' }),
+  );
 
   const [granularity, setGranularity] = useQueryState(
     'granularity',
@@ -2555,6 +2579,10 @@ function DBDashboardPage({
           showAlertAnnotations={showAlertAnnotations}
           showReleaseAnnotations={showReleaseAnnotations}
           isHighlighted={highlightedTileId === chart.id}
+          isFullscreen={fullscreenTileId === chart.id}
+          onFullscreenChange={isFullscreen =>
+            setFullscreenTileId(isFullscreen ? chart.id : null)
+          }
           onUpdateChart={
             isKioskMode
               ? undefined
@@ -2647,6 +2675,8 @@ function DBDashboardPage({
       granularityOverride,
       granularity,
       highlightedTileId,
+      fullscreenTileId,
+      setFullscreenTileId,
       confirm,
       setDashboard,
       onTimeRangeSelect,
@@ -2740,6 +2770,37 @@ function DBDashboardPage({
       setUrlExpandedIds,
     ],
   );
+
+  // The fullscreen view renders inside its tile, so a ?fullscreenTileId link
+  // must activate the tile's tab and expand its group for the tile to mount.
+  // A tile ID that matches no tile leaves the dashboard as it is.
+  useEffect(() => {
+    if (!fullscreenTileId || !dashboard) return;
+    const tile = dashboard.tiles.find(t => t.id === fullscreenTileId);
+    const container = tile?.containerId
+      ? containers.find(c => c.id === tile.containerId)
+      : undefined;
+    if (!tile || !container) return;
+    const { tabId } = tile;
+    if (tabId && getActiveTabId(container) !== tabId) {
+      setUrlActiveTabs(prev => ({ ...(prev ?? {}), [container.id]: tabId }));
+    }
+    if (isContainerCollapsed(container)) {
+      addToUrlSet(setUrlExpandedIds, container.id);
+      removeFromUrlSet(setUrlCollapsedIds, container.id);
+    }
+  }, [
+    fullscreenTileId,
+    dashboard,
+    containers,
+    getActiveTabId,
+    isContainerCollapsed,
+    setUrlActiveTabs,
+    addToUrlSet,
+    removeFromUrlSet,
+    setUrlCollapsedIds,
+    setUrlExpandedIds,
+  ]);
 
   // Collapsible-only subset, used both for bulk collapse/expand and for
   // disabling the menu items when nothing can be toggled.
