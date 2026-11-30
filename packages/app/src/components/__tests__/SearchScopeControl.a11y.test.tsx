@@ -11,8 +11,15 @@ const traceSource = {
   connection: 'conn',
   from: { databaseName: 'db', tableName: 'otel_traces' },
   timestampValueExpression: 'Timestamp',
+  defaultTableSelectExpression: 'Timestamp, SpanName',
   traceIdExpression: 'TraceId',
-} as unknown as TSource;
+  spanIdExpression: 'SpanId',
+  parentSpanIdExpression: 'ParentSpanId',
+  spanNameExpression: 'SpanName',
+  spanKindExpression: 'SpanKind',
+  durationExpression: 'Duration',
+  durationPrecision: 9,
+} satisfies TSource;
 
 const logSource = {
   id: 'log-src',
@@ -21,7 +28,8 @@ const logSource = {
   connection: 'conn',
   from: { databaseName: 'db', tableName: 'otel_logs' },
   timestampValueExpression: 'Timestamp',
-} as unknown as TSource;
+  defaultTableSelectExpression: 'Timestamp, Body',
+} satisfies TSource;
 
 const getScope = () => screen.getByRole('radiogroup', { name: 'Search scope' });
 
@@ -78,7 +86,7 @@ describe('SearchScopeControl accessibility', () => {
 
     const describedBy = getScope().getAttribute('aria-describedby');
     expect(describedBy).toBeTruthy();
-    const reason = document.getElementById(describedBy as string);
+    const reason = document.getElementById(describedBy ?? '');
     expect(reason).toHaveTextContent(/isn't available for this source/i);
   });
 

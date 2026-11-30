@@ -119,7 +119,12 @@ export class SearchPage {
   }
 
   async selectTraceScope() {
-    await this.traceScopeOption.click();
+    // Mantine's SegmentedControl keeps the radio input visually hidden, so the
+    // visible label is what takes the click.
+    await this.searchScopeControl
+      .locator('.mantine-SegmentedControl-label')
+      .filter({ hasText: /^Trace$/ })
+      .click();
   }
 
   /**

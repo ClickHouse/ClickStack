@@ -1165,8 +1165,15 @@ describe('SearchScopeControl', () => {
     connection: 'conn',
     from: { databaseName: 'db', tableName: 'otel_traces' },
     timestampValueExpression: 'Timestamp',
+    defaultTableSelectExpression: 'Timestamp, SpanName',
     traceIdExpression: 'TraceId',
-  } as unknown as TSource;
+    spanIdExpression: 'SpanId',
+    parentSpanIdExpression: 'ParentSpanId',
+    spanNameExpression: 'SpanName',
+    spanKindExpression: 'SpanKind',
+    durationExpression: 'Duration',
+    durationPrecision: 9,
+  } satisfies TSource;
 
   const logSource = {
     id: 'log-src',
@@ -1175,12 +1182,13 @@ describe('SearchScopeControl', () => {
     connection: 'conn',
     from: { databaseName: 'db', tableName: 'otel_logs' },
     timestampValueExpression: 'Timestamp',
-  } as unknown as TSource;
+    defaultTableSelectExpression: 'Timestamp, Body',
+  } satisfies TSource;
 
   const traceSourceNoExpr = {
     ...traceSource,
     traceIdExpression: '   ',
-  } as unknown as TSource;
+  } satisfies TSource;
 
   const getScope = () =>
     screen.getByRole('radiogroup', { name: 'Search scope' });
@@ -1306,7 +1314,7 @@ describe('SearchScopeControl', () => {
     const scope = getScope();
     const describedBy = scope.getAttribute('aria-describedby');
     expect(describedBy).toBeTruthy();
-    const description = document.getElementById(describedBy as string);
+    const description = document.getElementById(describedBy ?? '');
     expect(description).toHaveTextContent(/isn't available for this source/i);
   });
 
