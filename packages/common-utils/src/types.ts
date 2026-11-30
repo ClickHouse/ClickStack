@@ -3525,6 +3525,11 @@ export const OnboardingDataSchema = z.object({
 export type OnboardingData = z.infer<typeof OnboardingDataSchema>;
 
 // Me
+// GET /me loads only these Team fields, so a new Team secret can't reach every member.
+export const MeTeamSchema = TeamSchema.pick({ id: true, name: true }).merge(
+  TeamClickHouseSettingsSchema,
+);
+
 export const MeApiResponseSchema = z.object({
   accessKey: z.string(),
   createdAt: z.string(),
@@ -3532,12 +3537,7 @@ export const MeApiResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
   onboardingData: OnboardingDataSchema,
-  team: TeamSchema.pick({
-    id: true,
-    name: true,
-    allowedAuthMethods: true,
-    apiKey: true,
-  }).merge(TeamClickHouseSettingsSchema),
+  team: MeTeamSchema,
   usageStatsEnabled: z.boolean(),
   aiAssistantEnabled: z.boolean(),
 });
