@@ -17,7 +17,6 @@ import { isReducibleRangeQuery } from '@hyperdx/common-utils/dist/core/promql';
 import {
   displayTypeSupportsBuilderAlerts,
   displayTypeSupportsRawSqlAlerts,
-  isTimeSeriesDisplayType,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
   displayTypeRequiresSource,
@@ -46,24 +45,12 @@ import {
   Box,
   Flex,
   SegmentedControl,
-  Select,
   Text,
   Textarea,
 } from '@mantine/core';
 import { useDisclosure, usePrevious } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import {
-  IconAlertTriangle,
-  IconBracketsContain,
-  IconChartBar,
-  IconChartLine,
-  IconChartPie,
-  IconGrid3x3,
-  IconList,
-  IconMarkdown,
-  IconNumbers,
-  IconTable,
-} from '@tabler/icons-react';
+import { IconAlertTriangle } from '@tabler/icons-react';
 
 import { getPreviousDateRange, TimeChartSeriesColors } from '@/ChartUtils';
 import { AlertPanelLayout } from '@/components/AlertPanel';
@@ -127,6 +114,7 @@ import { ChartEditorControls } from './ChartEditorControls';
 import { ChartPreviewPanel } from './ChartPreviewPanel';
 import { ChartRawSqlSource } from './ChartRawSqlSource';
 import { ChartSaveActions } from './ChartSaveActions';
+import { ChartTypeSwitcher } from './ChartTypeSwitcher';
 import { ErrorNotificationMessage } from './ErrorNotificationMessage';
 import { getSeriesChartColors } from './seriesChartColors';
 import { useBuilderToSqlConversion } from './useBuilderToSqlConversion';
@@ -192,36 +180,19 @@ type EditTimeChartFormProps = {
   showSaveToDashboard?: boolean;
   /**
    * Lets a page hoist the form's toolbar into its own header: `leading` takes
-   * the Builder/SQL/PromQL switch and source controls, `actions` takes the
-   * time range, granularity, Run and Save controls. Elements are `null` until
+   * the Builder/SQL/PromQL switch and source controls, `chartType` the chart
+   * type switcher, `save` the Save to dashboard button, and `actions` the time
+   * range, granularity and Run controls. Elements are `null` until
    * the header mounts. Omit to keep the toolbar inside the form, as the tile
    * and inline-alert editors do.
    */
   toolbarTargets?: {
     leading: HTMLElement | null;
+    chartType: HTMLElement | null;
+    save: HTMLElement | null;
     actions: HTMLElement | null;
   };
 };
-
-const CHART_TYPE_OPTIONS: {
-  value: DisplayType;
-  label: string;
-  Icon: typeof IconChartLine;
-}[] = [
-  { value: DisplayType.Line, label: 'Time Series', Icon: IconChartLine },
-  { value: DisplayType.Table, label: 'Table', Icon: IconTable },
-  { value: DisplayType.Number, label: 'Number', Icon: IconNumbers },
-  { value: DisplayType.Bar, label: 'Bar', Icon: IconChartBar },
-  { value: DisplayType.Pie, label: 'Pie', Icon: IconChartPie },
-  { value: DisplayType.Search, label: 'Search', Icon: IconList },
-  { value: DisplayType.Heatmap, label: 'Heatmap', Icon: IconGrid3x3 },
-  {
-    value: DisplayType.EventPatterns,
-    label: 'Patterns',
-    Icon: IconBracketsContain,
-  },
-  { value: DisplayType.Markdown, label: 'Markdown', Icon: IconMarkdown },
-];
 
 const zodChartFormResolver = zodResolver(zSavedChartConfig);
 
@@ -1372,6 +1343,10 @@ export default function EditTimeChartForm({
     </>
   );
 
+  const chartTypeSwitcher = (
+    <ChartTypeSwitcher control={control} isDashboardForm={isDashboardForm} />
+  );
+
   return (
     // The panel opens on request, except where the alert is what is being
     // edited (the inline-alert modal).
@@ -1472,90 +1447,42 @@ export default function EditTimeChartForm({
               )}
             </Flex>
           )}
-          <Flex align="center" gap="sm" mb="sm" wrap="wrap">
-            {toolbarTargets == null && sourceControls}
-            {toolbarTargets?.leading != null &&
-              createPortal(sourceControls, toolbarTargets.leading)}
-            <Flex
-              align="center"
-              gap="sm"
-              ml="auto"
-              wrap="wrap"
-              justify="flex-end"
-            >
-              {toolbarTargets != null &&
-                canSaveToDashboard({ showSaveToDashboard, dashboardId }) && (
+          {toolbarTargets == null ? (
+            <Flex align="center" gap="sm" mb="sm" wrap="wrap">
+              {sourceControls}
+              <Flex
+                align="center"
+                gap="sm"
+                ml="auto"
+                wrap="wrap"
+                justify="flex-end"
+              >
+                {chartTypeSwitcher}
+                <ChartSaveActions
+                  handleSubmit={handleSubmit}
+                  handleSave={handleSave}
+                  onSave={onSave}
+                  onClose={onClose}
+                  isSaving={isSaving}
+                />
+              </Flex>
+            </Flex>
+          ) : (
+            <>
+              {toolbarTargets.leading != null &&
+                createPortal(sourceControls, toolbarTargets.leading)}
+              {toolbarTargets.chartType != null &&
+                createPortal(chartTypeSwitcher, toolbarTargets.chartType)}
+              {toolbarTargets.save != null &&
+                canSaveToDashboard({ showSaveToDashboard, dashboardId }) &&
+                createPortal(
                   <SaveToDashboardButton
                     onClick={() => setSaveToDashboardModalOpen(true)}
-                  />
+                  />,
+                  toolbarTargets.save,
                 )}
-              <Controller
-                control={control}
-                name="displayType"
-                render={({ field: { onChange, value } }) => {
-                  const selectedType = isTimeSeriesDisplayType(value)
-                    ? DisplayType.Line
-                    : value;
-                  // Markdown tiles are a dashboard feature; the explorer has no
-                  // place to save one, so only offer it on dashboard forms (or
-                  // keep it when the current value already is markdown).
-                  const options = CHART_TYPE_OPTIONS.filter(
-                    option =>
-                      option.value !== DisplayType.Markdown ||
-                      isDashboardForm ||
-                      value === DisplayType.Markdown,
-                  );
-                  const selectedOption = CHART_TYPE_OPTIONS.find(
-                    option => option.value === selectedType,
-                  );
-                  const SelectedIcon = selectedOption?.Icon;
-                  return (
-                    <Select
-                      aria-label="Chart type"
-                      data-testid="chart-type-input"
-                      size="sm"
-                      w={180}
-                      allowDeselect={false}
-                      checkIconPosition="right"
-                      data={options.map(({ value, label }) => ({
-                        value,
-                        label,
-                      }))}
-                      value={selectedType}
-                      onChange={v => {
-                        if (!v) return;
-                        if (
-                          v === DisplayType.Line &&
-                          isTimeSeriesDisplayType(value)
-                        )
-                          return;
-                        onChange(v);
-                      }}
-                      leftSection={SelectedIcon && <SelectedIcon size={16} />}
-                      renderOption={({ option }) => {
-                        const OptionIcon = CHART_TYPE_OPTIONS.find(
-                          o => o.value === option.value,
-                        )?.Icon;
-                        return (
-                          <Flex align="center" gap="xs">
-                            {OptionIcon && <OptionIcon size={16} />}
-                            {option.label}
-                          </Flex>
-                        );
-                      }}
-                    />
-                  );
-                }}
-              />
-              <ChartSaveActions
-                handleSubmit={handleSubmit}
-                handleSave={handleSave}
-                onSave={onSave}
-                onClose={onClose}
-                isSaving={isSaving}
-              />
-            </Flex>
-          </Flex>
+            </>
+          )}
           {activeTab === 'markdown' ? (
             <div>
               <Textarea

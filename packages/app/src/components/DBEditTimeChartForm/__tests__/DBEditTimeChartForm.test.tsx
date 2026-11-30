@@ -1592,21 +1592,27 @@ describe('DBEditTimeChartForm - Inline alerts', () => {
   });
 });
 
-describe('DBEditTimeChartForm - Chart type select', () => {
-  it('shows the current chart type as the select value', () => {
+describe('DBEditTimeChartForm - Chart type switcher', () => {
+  const selectedOption = () =>
+    screen
+      .getByTestId('chart-type-input')
+      .querySelector('[data-selected="true"]');
+
+  it('shows the name of the current chart type only', () => {
     renderComponent();
 
-    expect(screen.getByTestId('chart-type-input')).toHaveValue('Time Series');
+    expect(selectedOption()).toHaveTextContent('Time Series');
+    expect(screen.getByTestId('chart-type-option-table')).not.toHaveTextContent(
+      'Table',
+    );
   });
 
   it('omits Markdown from the chart explorer', () => {
     renderComponent();
 
+    expect(screen.getByTestId('chart-type-option-table')).toBeInTheDocument();
     expect(
-      screen.getByRole('option', { name: 'Table', hidden: true }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('option', { name: 'Markdown', hidden: true }),
+      screen.queryByTestId('chart-type-option-markdown'),
     ).not.toBeInTheDocument();
   });
 
@@ -1614,18 +1620,16 @@ describe('DBEditTimeChartForm - Chart type select', () => {
     renderComponent({ isDashboardForm: true });
 
     expect(
-      screen.getByRole('option', { name: 'Markdown', hidden: true }),
+      screen.getByTestId('chart-type-option-markdown'),
     ).toBeInTheDocument();
   });
 
   it('switches the chart type when an option is picked', async () => {
     renderComponent();
 
-    await userEvent.click(
-      screen.getByRole('option', { name: 'Table', hidden: true }),
-    );
+    await userEvent.click(screen.getByTestId('chart-type-option-table'));
 
-    expect(screen.getByTestId('chart-type-input')).toHaveValue('Table');
+    expect(selectedOption()).toHaveTextContent('Table');
   });
 });
 

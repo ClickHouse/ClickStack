@@ -2078,9 +2078,11 @@ export class DashboardPage {
         expect(content).toContain(seriesData.content);
       }
 
-      await expect(this.page.getByTestId('chart-type-input')).toHaveValue(
-        this.getChartTypeLabel(seriesData.type),
-      );
+      await expect(
+        this.page
+          .getByTestId('chart-type-input')
+          .locator('[data-selected="true"]'),
+      ).toHaveText(this.getChartTypeLabel(seriesData.type));
 
       // Verify source selector for charts with sources
       if (seriesData.sourceId && expectedSourceName) {

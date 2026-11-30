@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
-import { Anchor, Box, Flex, Skeleton, Stack } from '@mantine/core';
+import { Anchor, Flex, Skeleton, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -59,6 +59,10 @@ function DBChartExplorerPage() {
   const aiAssistantEnabled = me?.aiAssistantEnabled ?? false;
   const [assistantOpened, setAssistantOpened] = useState(false);
   const [leadingTarget, setLeadingTarget] = useState<HTMLElement | null>(null);
+  const [chartTypeTarget, setChartTypeTarget] = useState<HTMLElement | null>(
+    null,
+  );
+  const [saveTarget, setSaveTarget] = useState<HTMLElement | null>(null);
   const [actionsTarget, setActionsTarget] = useState<HTMLElement | null>(null);
 
   useHotkeys(
@@ -169,17 +173,23 @@ function DBChartExplorerPage() {
       data-testid="chart-explorer-page"
       header={
         <PageHeader growing>
-          <Flex align="flex-start" gap="sm" wrap="wrap" w="100%">
-            <Flex align="flex-start" gap="sm" flex="1 1 auto">
+          <Flex direction="column" gap="sm" w="100%">
+            <Flex align="flex-start" gap="sm" wrap="wrap">
               <Flex ref={setLeadingTarget} align="flex-start" gap="sm" />
-              <Box ml="auto">{aiAssistantButton}</Box>
+              <Flex align="flex-start" gap="sm" ml="auto">
+                <Flex ref={setSaveTarget} align="flex-start" gap="sm" />
+                {aiAssistantButton}
+              </Flex>
             </Flex>
-            <Flex
-              ref={setActionsTarget}
-              align="flex-start"
-              gap="sm"
-              ml="auto"
-            />
+            <Flex align="flex-start" gap="sm" wrap="wrap">
+              <Flex ref={setChartTypeTarget} align="flex-start" gap="sm" />
+              <Flex
+                ref={setActionsTarget}
+                align="flex-start"
+                gap="sm"
+                ml="auto"
+              />
+            </Flex>
           </Flex>
         </PageHeader>
       }
@@ -222,6 +232,8 @@ function DBChartExplorerPage() {
               isSavingAlert={createAlert.isPending}
               toolbarTargets={{
                 leading: leadingTarget,
+                chartType: chartTypeTarget,
+                save: saveTarget,
                 actions: actionsTarget,
               }}
             />

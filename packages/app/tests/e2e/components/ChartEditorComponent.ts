@@ -71,20 +71,13 @@ export class ChartEditorComponent {
    * Set chart type
    */
   async setChartType(name: DisplayType) {
-    // Line, StackedBar, and StackedLine share the "Time Series" option, and
-    // EventPatterns' option is labelled just "Patterns"; the rest are their
-    // display type capitalized (e.g. table -> Table).
-    const optionName =
-      name === DisplayType.Line ||
-      name === DisplayType.StackedBar ||
-      name === DisplayType.StackedLine
-        ? 'Time Series'
-        : name === DisplayType.EventPatterns
-          ? 'Patterns'
-          : name.charAt(0).toUpperCase() + name.slice(1);
-    await this.chartTypeInput.click();
-    await this.page
-      .getByRole('option', { name: optionName, exact: true })
+    // Line, StackedBar, and StackedLine share the "Time Series" option.
+    const optionValue =
+      name === DisplayType.StackedBar || name === DisplayType.StackedLine
+        ? DisplayType.Line
+        : name;
+    await this.chartTypeInput
+      .getByTestId(`chart-type-option-${optionValue}`)
       .click();
   }
 
