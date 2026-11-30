@@ -80,6 +80,24 @@ export function formatRelativeDuration(seconds: number): string {
   return formatDuration(intervalToDuration({ start: 0, end: seconds * 1000 }));
 }
 
+/** The relative range the window on screen came from, e.g. a picked preset. */
+export type WindowPreset = { durationMs: number; endMs: number };
+
+// Covers the gap between recording a preset and the time query parsing it.
+const PRESET_MATCH_TOLERANCE_MS = 2000;
+
+/** The window a time picker preset label (e.g. "Last 1 days") gives now. */
+export function getPresetWindow(
+  label: string,
+  nowMs: number,
+): WindowPreset | null {
+  const option = RELATIVE_TIME_OPTIONS.find(
+    o => o !== 'divider' && o[0] === label,
+  );
+  if (option == null || option === 'divider') return null;
+  return { durationMs: option[1], endMs: nowMs };
+}
+
 export type CurrentTimeRange =
   | { kind: 'live'; intervalMs: number }
   | { kind: 'window'; range: [Date, Date] };
@@ -93,11 +111,14 @@ export type CurrentTimeRange =
  */
 export function getSaveTimeRangeOutcome({
   current,
+  preset,
   stored,
   isUpdate,
   nowMs,
 }: {
   current: CurrentTimeRange;
+  /** Where the window came from; lets an aged preset window still save. */
+  preset?: WindowPreset | null;
   stored: RelativeDateRange | null | undefined;
   isUpdate: boolean;
   nowMs: number;
@@ -118,9 +139,14 @@ export function getSaveTimeRangeOutcome({
     const range = toDefaultTimeRange(current.intervalMs);
     return { value: range, opensWith: range, customRangeIgnored: false };
   }
-  if (isRangeEndingNow(current.range, nowMs)) {
-    const [start, end] = current.range;
-    const range = toDefaultTimeRange(end.getTime() - start.getTime());
+  const [start, end] = current.range;
+  const durationMs = end.getTime() - start.getTime();
+  const fromPreset =
+    preset != null &&
+    Math.abs(end.getTime() - preset.endMs) <= PRESET_MATCH_TOLERANCE_MS &&
+    Math.abs(durationMs - preset.durationMs) <= PRESET_MATCH_TOLERANCE_MS;
+  if (fromPreset || isRangeEndingNow(current.range, nowMs)) {
+    const range = toDefaultTimeRange(durationMs);
     return { value: range, opensWith: range, customRangeIgnored: false };
   }
   // A window in the past (e.g. brushed on the histogram) doesn't read as

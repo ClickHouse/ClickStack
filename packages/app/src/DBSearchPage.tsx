@@ -165,7 +165,11 @@ import { recordAction } from '@/utils/browserTelemetry';
 import ChartSQLPreview, { SQLPreview } from './components/ChartSQLPreview';
 import DBSqlRowTableWithSideBar from './components/DBSqlRowTableWithSidebar';
 import PatternTable from './components/PatternTable';
-import { getSavedSearchLanding } from './components/SavedSearches/savedSearchTimeRange';
+import {
+  getPresetWindow,
+  getSavedSearchLanding,
+  WindowPreset,
+} from './components/SavedSearches/savedSearchTimeRange';
 import {
   SaveTimeRangeField,
   useSaveTimeRangeField,
@@ -498,6 +502,7 @@ function SaveSearchModalComponent({
   isLive,
   liveIntervalMs,
   searchedTimeRange,
+  windowPreset,
   openedAtMs,
 }: {
   searchedConfig: SearchConfig;
@@ -509,6 +514,7 @@ function SaveSearchModalComponent({
   isLive: boolean;
   liveIntervalMs: number;
   searchedTimeRange: [Date, Date];
+  windowPreset: WindowPreset | null;
   openedAtMs: number | null;
 }) {
   const { data: savedSearch } = useSavedSearch(
@@ -523,6 +529,7 @@ function SaveSearchModalComponent({
     isLive,
     liveIntervalMs,
     searchedTimeRange,
+    windowPreset,
     isUpdate,
     stored: savedSearch?.defaultTimeRange,
   });
@@ -1349,6 +1356,9 @@ function DBSearchPageContent() {
     setAppliedTimeInputValue(value);
   }, []);
   const isTimeInputEdited = displayedTimeInputValue !== appliedTimeInputValue;
+  // The preset the window on screen came from. A picked "Last 1 days" stays
+  // frozen until the next search, so its age alone can't say it's relative.
+  const [windowPreset, setWindowPreset] = useState<WindowPreset | null>(null);
 
   const { isReady, searchedTimeRange, onSearch, onTimeRangeSelect } =
     useNewTimeQuery({
@@ -1411,8 +1421,13 @@ function DBSearchPageContent() {
         setInterval(landing.intervalMs, { history: 'replace' });
         onTimeRangeSelect(start, end, null, { history: 'replace' });
         const label = getRelativeTimeOptionLabel(landing.intervalMs);
-        if (label) setDisplayedTimeInputValue(label);
+        if (label) setAppliedTimeInput(label);
       } else if (landing?.kind === 'window') {
+        const [start, end] = landing.range;
+        setWindowPreset({
+          durationMs: end.getTime() - start.getTime(),
+          endMs: end.getTime(),
+        });
         setIsLive(false, { history: 'replace' });
         onTimeRangeSelect(landing.range[0], landing.range[1], undefined, {
           history: 'replace',
@@ -1457,6 +1472,7 @@ function DBSearchPageContent() {
     setIsLive,
     setInterval,
     onTimeRangeSelect,
+    setAppliedTimeInput,
   ]);
 
   const [_queryErrors, setQueryErrors] = useState<{
@@ -2462,6 +2478,9 @@ function DBSearchPageContent() {
   const onTimePickerSearch = useCallback(
     (range: string) => {
       setIsLive(false);
+      setWindowPreset(
+        getPresetWindow(range, performance.timeOrigin + performance.now()),
+      );
       onSearch(range);
     },
     [setIsLive, onSearch],
@@ -2956,6 +2975,7 @@ function DBSearchPageContent() {
           isLive={isLive}
           liveIntervalMs={interval}
           searchedTimeRange={searchedTimeRange}
+          windowPreset={windowPreset}
           openedAtMs={saveSearchModalState?.openedAtMs ?? null}
         />
       )}

@@ -8,6 +8,7 @@ import {
   formatRelativeDuration,
   getSaveTimeRangeOutcome,
   isLiveTailDuration,
+  WindowPreset,
 } from './savedSearchTimeRange';
 
 const TOOLTIP =
@@ -26,6 +27,7 @@ export function useSaveTimeRangeField({
   isLive,
   liveIntervalMs,
   searchedTimeRange,
+  windowPreset,
   stored,
   isUpdate,
 }: {
@@ -34,6 +36,7 @@ export function useSaveTimeRangeField({
   isLive: boolean;
   liveIntervalMs: number;
   searchedTimeRange: [Date, Date];
+  windowPreset: WindowPreset | null;
   stored: RelativeDateRange | null | undefined;
   isUpdate: boolean;
 }) {
@@ -44,11 +47,20 @@ export function useSaveTimeRangeField({
       : { kind: 'window', range: searchedTimeRange };
     return getSaveTimeRangeOutcome({
       current,
+      preset: windowPreset,
       stored,
       isUpdate,
       nowMs: openedAtMs ?? 0,
     });
-  }, [openedAtMs, isLive, liveIntervalMs, searchedTimeRange, stored, isUpdate]);
+  }, [
+    openedAtMs,
+    isLive,
+    liveIntervalMs,
+    searchedTimeRange,
+    windowPreset,
+    stored,
+    isUpdate,
+  ]);
 }
 
 export function SaveTimeRangeField({

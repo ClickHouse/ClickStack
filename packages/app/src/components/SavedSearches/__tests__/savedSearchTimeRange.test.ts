@@ -1,5 +1,6 @@
 import {
   formatRelativeDuration,
+  getPresetWindow,
   getSavedSearchLanding,
   getSaveTimeRangeOutcome,
   hasExplicitTimeParams,
@@ -173,5 +174,45 @@ describe('getSaveTimeRangeOutcome', () => {
       opensWith: null,
       customRangeIgnored: true,
     });
+  });
+});
+
+describe('getPresetWindow', () => {
+  it('maps a preset label to its duration ending now', () => {
+    expect(getPresetWindow('Last 1 days', NOW)).toEqual({
+      durationMs: DAY,
+      endMs: NOW,
+    });
+  });
+
+  it('ignores text that is not a preset', () => {
+    expect(getPresetWindow('Nov 1 00:00 - Nov 2 00:00', NOW)).toBeNull();
+  });
+});
+
+describe('getSaveTimeRangeOutcome with a picked preset', () => {
+  const pickedAt = NOW - HOUR;
+  const preset = { durationMs: DAY, endMs: pickedAt };
+  const saveAt = (range: [Date, Date]) =>
+    getSaveTimeRangeOutcome({
+      current: { kind: 'window', range },
+      preset,
+      stored: null,
+      isUpdate: false,
+      nowMs: NOW,
+    });
+
+  it('still saves "Last 1 days" an hour after it was picked', () => {
+    expect(saveAt(windowEndingAt(pickedAt, DAY))).toEqual({
+      value: ONE_DAY,
+      opensWith: ONE_DAY,
+      customRangeIgnored: false,
+    });
+  });
+
+  it('does not save the window once it is moved back an hour', () => {
+    expect(
+      saveAt(windowEndingAt(pickedAt - HOUR, DAY)).customRangeIgnored,
+    ).toBe(true);
   });
 });
