@@ -1,12 +1,6 @@
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isEqual } from 'lodash';
+import { createPortal } from 'react-dom';
 import {
   Controller,
   type Resolver,
@@ -122,7 +116,12 @@ import {
 import { normalizeNoOpAlertScheduleFields } from '@/utils/alerts';
 
 import { AlertPanelPrimaryAction } from './AlertPanelPrimaryAction';
-import { ChartActionBar, DashboardFiltersToggleProps } from './ChartActionBar';
+import {
+  canSaveToDashboard,
+  ChartActionBar,
+  DashboardFiltersToggleProps,
+  SaveToDashboardButton,
+} from './ChartActionBar';
 import { ChartDataSource } from './ChartDataSource';
 import { ChartEditorControls } from './ChartEditorControls';
 import { ChartPreviewPanel } from './ChartPreviewPanel';
@@ -191,8 +190,17 @@ type EditTimeChartFormProps = {
   isAlertRequired?: boolean;
   /** Whether to offer "Save to dashboard". Defaults to "outside a dashboard". */
   showSaveToDashboard?: boolean;
-  /** Extra controls rendered in the header row, next to the config type toggle. */
-  headerActions?: ReactNode;
+  /**
+   * Lets a page hoist the form's toolbar into its own header: `leading` takes
+   * the Builder/SQL/PromQL switch and source controls, `actions` takes the
+   * time range, granularity, Run and Save controls. Elements are `null` until
+   * the header mounts. Omit to keep the toolbar inside the form, as the tile
+   * and inline-alert editors do.
+   */
+  toolbarTargets?: {
+    leading: HTMLElement | null;
+    actions: HTMLElement | null;
+  };
 };
 
 const CHART_TYPE_OPTIONS: {
@@ -314,7 +322,7 @@ export default function EditTimeChartForm({
   isSavingAlert,
   isAlertRequired = false,
   showSaveToDashboard,
-  headerActions,
+  toolbarTargets,
 }: EditTimeChartFormProps) {
   const formValue: ChartEditorFormState = useMemo(
     () => convertSavedChartConfigToFormState(chartConfig),
@@ -1327,6 +1335,43 @@ export default function EditTimeChartForm({
     [displayType],
   );
 
+  const sourceControls = (
+    <>
+      {configTypeOptions.length > 1 && (
+        <Controller
+          control={control}
+          name="configType"
+          render={({ field: { onChange, value } }) => (
+            <SegmentedControl
+              value={
+                configTypeOptions.some(option => option.value === value)
+                  ? value
+                  : 'builder'
+              }
+              onChange={onChange}
+              data={configTypeOptions}
+            />
+          )}
+        />
+      )}
+      {isRawSqlInput ? (
+        <ChartRawSqlSource
+          control={control}
+          allowedSourceKinds={allowedSourceKinds}
+          isDashboardForm={isDashboardForm}
+        />
+      ) : (
+        <ChartDataSource
+          control={control}
+          tableSource={tableSource}
+          allowedSourceKinds={allowedSourceKinds}
+          activeTab={activeTab}
+          chartConfigForExplanations={chartConfigForExplanations}
+        />
+      )}
+    </>
+  );
+
   return (
     // The panel opens on request, except where the alert is what is being
     // edited (the inline-alert modal).
@@ -1428,38 +1473,9 @@ export default function EditTimeChartForm({
             </Flex>
           )}
           <Flex align="center" gap="sm" mb="sm" wrap="wrap">
-            {configTypeOptions.length > 1 && (
-              <Controller
-                control={control}
-                name="configType"
-                render={({ field: { onChange, value } }) => (
-                  <SegmentedControl
-                    value={
-                      configTypeOptions.some(option => option.value === value)
-                        ? value
-                        : 'builder'
-                    }
-                    onChange={onChange}
-                    data={configTypeOptions}
-                  />
-                )}
-              />
-            )}
-            {isRawSqlInput ? (
-              <ChartRawSqlSource
-                control={control}
-                allowedSourceKinds={allowedSourceKinds}
-                isDashboardForm={isDashboardForm}
-              />
-            ) : (
-              <ChartDataSource
-                control={control}
-                tableSource={tableSource}
-                allowedSourceKinds={allowedSourceKinds}
-                activeTab={activeTab}
-                chartConfigForExplanations={chartConfigForExplanations}
-              />
-            )}
+            {toolbarTargets == null && sourceControls}
+            {toolbarTargets?.leading != null &&
+              createPortal(sourceControls, toolbarTargets.leading)}
             <Flex
               align="center"
               gap="sm"
@@ -1467,6 +1483,12 @@ export default function EditTimeChartForm({
               wrap="wrap"
               justify="flex-end"
             >
+              {toolbarTargets != null &&
+                canSaveToDashboard({ showSaveToDashboard, dashboardId }) && (
+                  <SaveToDashboardButton
+                    onClick={() => setSaveToDashboardModalOpen(true)}
+                  />
+                )}
               <Controller
                 control={control}
                 name="displayType"
@@ -1525,7 +1547,6 @@ export default function EditTimeChartForm({
                   );
                 }}
               />
-              {headerActions}
               <ChartSaveActions
                 handleSubmit={handleSubmit}
                 handleSave={handleSave}
@@ -1643,7 +1664,8 @@ export default function EditTimeChartForm({
             onTimeRangeSearch={onTimeRangeSearch}
             filtersToggle={dashboardFiltersToggleProps}
             setSaveToDashboardModalOpen={setSaveToDashboardModalOpen}
-          />
+            actionsTarget={toolbarTargets?.actions}
+          />{' '}
         </ErrorBoundary>
         <ChartPreviewPanel
           onSeriesColorsChange={setTimeChartSeriesColors}

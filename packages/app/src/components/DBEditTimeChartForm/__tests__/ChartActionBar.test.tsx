@@ -169,6 +169,56 @@ describe('ChartActionBar', () => {
     ).not.toBeInTheDocument();
   });
 
+  describe('actionsTarget', () => {
+    it('renders the controls into the target instead of inline', () => {
+      const target = document.createElement('div');
+      document.body.appendChild(target);
+
+      const { container } = renderActionBar({ actionsTarget: target });
+
+      expect(container).not.toContainElement(
+        screen.getByTestId('chart-run-query-button'),
+      );
+      expect(target).toContainElement(
+        screen.getByTestId('chart-run-query-button'),
+      );
+      target.remove();
+    });
+
+    it('leaves Save to dashboard to the caller', () => {
+      const target = document.createElement('div');
+      document.body.appendChild(target);
+
+      renderActionBar({ actionsTarget: target });
+
+      expect(
+        screen.queryByTestId('chart-save-to-dashboard-button'),
+      ).not.toBeInTheDocument();
+      target.remove();
+    });
+
+    it('renders nothing until the target exists', () => {
+      renderActionBar({ actionsTarget: null });
+
+      expect(
+        screen.queryByTestId('chart-run-query-button'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps ORDER BY with the editor', () => {
+      const target = document.createElement('div');
+      document.body.appendChild(target);
+
+      const { container } = renderActionBar({
+        actionsTarget: target,
+        activeTab: 'table',
+      });
+
+      expect(container).toContainElement(screen.getByTestId('order-by-input'));
+      target.remove();
+    });
+  });
+
   it('should call onSubmit when Run is clicked', async () => {
     const { onSubmit } = renderActionBar();
 

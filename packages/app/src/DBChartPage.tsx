@@ -5,26 +5,15 @@ import Link from 'next/link';
 import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
-import {
-  Anchor,
-  Box,
-  Button,
-  Flex,
-  Group,
-  Kbd,
-  Skeleton,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Anchor, Flex, Skeleton, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconLayoutSidebarRight } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import api from '@/api';
 import { usePageTitle } from '@/brand';
 import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
 import {
-  ChartAssistantPanel,
+  ChartAssistantPopover,
   ChartAssistantUnavailableAlert,
 } from '@/components/ChartAssistant/ChartAssistant';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
@@ -38,6 +27,8 @@ import { buildInlineAlertPayload } from '@/utils/alerts';
 import { getApiErrorMessage } from '@/utils/apiErrors';
 
 import OnboardingModal from './components/OnboardingModal';
+import { PageHeader } from './components/PageHeader';
+import { PageLayout } from './components/PageLayout';
 
 // Autocomplete can focus on column/map keys
 
@@ -67,6 +58,8 @@ function DBChartExplorerPage() {
   const createAlert = api.useCreateAlert();
   const aiAssistantEnabled = me?.aiAssistantEnabled ?? false;
   const [assistantOpened, setAssistantOpened] = useState(false);
+  const [leadingTarget, setLeadingTarget] = useState<HTMLElement | null>(null);
+  const [actionsTarget, setActionsTarget] = useState<HTMLElement | null>(null);
 
   useHotkeys(
     'a',
@@ -159,15 +152,42 @@ function DBChartExplorerPage() {
     [createAlert, queryClient, setChartConfig],
   );
 
+  const aiAssistantButton = aiAssistantEnabled ? (
+    <ChartAssistantPopover
+      currentConfig={rawChartConfig}
+      searchedTimeRange={searchedTimeRange}
+      setConfig={setChartConfig}
+      onTimeRangeSelect={onTimeRangeSelect}
+      submitRef={submitRef}
+      opened={assistantOpened}
+      onOpenChange={setAssistantOpened}
+    />
+  ) : null;
+
   return (
-    <Box data-testid="chart-explorer-page" p="sm">
-      <Head>
-        <title>{title}</title>
-      </Head>
-      <OnboardingModal />
-      <ChartAssistantUnavailableAlert aiAssistantEnabled={aiAssistantEnabled} />
-      <Flex align="flex-start" gap="md">
-        <Box flex={1} miw={0}>
+    <PageLayout
+      data-testid="chart-explorer-page"
+      header={
+        <PageHeader growing>
+          <Flex align="flex-start" gap="sm" wrap="wrap" w="100%">
+            <Flex ref={setLeadingTarget} align="flex-start" gap="sm" />
+            <Flex align="flex-start" gap="sm" ml="auto">
+              {aiAssistantButton}
+              <Flex ref={setActionsTarget} align="flex-start" gap="sm" />
+            </Flex>
+          </Flex>
+        </PageHeader>
+      }
+      padded
+      content={
+        <>
+          <Head>
+            <title>{title}</title>
+          </Head>
+          <OnboardingModal />
+          <ChartAssistantUnavailableAlert
+            aiAssistantEnabled={aiAssistantEnabled}
+          />
           {/* Held back until an `alertId` seed resolves: the form auto-runs once
               on mount, and mounting it early would run the default config and
               then swap the query out from under the result. */}
@@ -195,37 +215,15 @@ function DBChartExplorerPage() {
               onSaveAlert={onSaveAlert}
               saveAlertLabel="Create alert"
               isSavingAlert={createAlert.isPending}
-              headerActions={
-                aiAssistantEnabled ? (
-                  <Button
-                    onClick={() => setAssistantOpened(o => !o)}
-                    size="xs"
-                    variant="subtle"
-                    leftSection={<IconLayoutSidebarRight size={14} />}
-                    aria-expanded={assistantOpened}
-                  >
-                    <Group gap="xs">
-                      <Text size="xxs">AI assistant</Text>
-                      <Kbd size="xs">A</Kbd>
-                    </Group>
-                  </Button>
-                ) : undefined
-              }
+              toolbarTargets={{
+                leading: leadingTarget,
+                actions: actionsTarget,
+              }}
             />
           )}
-        </Box>
-        {assistantOpened && aiAssistantEnabled && (
-          <ChartAssistantPanel
-            currentConfig={rawChartConfig}
-            searchedTimeRange={searchedTimeRange}
-            setConfig={setChartConfig}
-            onTimeRangeSelect={onTimeRangeSelect}
-            submitRef={submitRef}
-            onClose={() => setAssistantOpened(false)}
-          />
-        )}
-      </Flex>
-    </Box>
+        </>
+      }
+    />
   );
 }
 

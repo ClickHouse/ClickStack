@@ -8,26 +8,23 @@ import {
   Button,
   Divider,
   Group,
+  Kbd,
   Loader,
+  Popover,
   Stack,
   Text,
+  Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconInfoCircle, IconX } from '@tabler/icons-react';
+import { IconInfoCircle, IconSparkles } from '@tabler/icons-react';
 
 import { useBrandDisplayName } from '@/brand';
 import { InputControlled } from '@/components/InputControlled';
 import { SourceSelectControlled } from '@/components/SourceSelect';
 import { useChartAssistant } from '@/hooks/ai';
-import useResizable from '@/hooks/useResizable';
 import { useLocalStorage } from '@/utils';
 
-import resizeStyles from '@styles/ResizablePanel.module.scss';
-
-// Widths as percentages of the window, the unit useResizable drags in.
-const DEFAULT_PANEL_WIDTH_PERCENT = 30;
-const MAX_PANEL_WIDTH_PERCENT = 50;
-const MIN_PANEL_WIDTH = 320;
+const POPOVER_WIDTH = 360;
 
 const UNDO_NOTIFICATION_MS = 8000;
 
@@ -70,46 +67,37 @@ export function ChartAssistantUnavailableAlert({
   );
 }
 
-export interface ChartAssistantPanelProps {
+export interface ChartAssistantPopoverProps {
   currentConfig: SavedChartConfig;
   searchedTimeRange: [Date, Date];
   setConfig: (config: SavedChartConfig) => void;
   onTimeRangeSelect: (start: Date, end: Date) => void;
   submitRef: RefObject<(() => void) | undefined>;
-  onClose: () => void;
+  opened: boolean;
+  onOpenChange: (opened: boolean) => void;
 }
 
 /**
- * Generates a chart from a prompt, docked beside the chart explorer. The
- * generated chart replaces the current one, so the notification after a
+ * Generates a chart from a prompt, from a sparkles button in the page header.
+ * The generated chart replaces the current one, so the notification after a
  * successful generation offers to restore the previous chart and time range.
  */
-export function ChartAssistantPanel({
+export function ChartAssistantPopover({
   currentConfig,
   searchedTimeRange,
   setConfig,
   onTimeRangeSelect,
   submitRef,
-  onClose,
-}: ChartAssistantPanelProps) {
-  const { control, handleSubmit } = useForm<ChartAssistantFormValues>({
+  opened,
+  onOpenChange,
+}: ChartAssistantPopoverProps) {
+  const { control, handleSubmit, reset } = useForm<ChartAssistantFormValues>({
     defaultValues: {
       text: '',
       source: '',
     },
   });
   const chartAssistant = useChartAssistant();
-  const { size: widthPercent, startResize } = useResizable(
-    DEFAULT_PANEL_WIDTH_PERCENT,
-    'right',
-    {
-      minPercent:
-        typeof window === 'undefined'
-          ? undefined
-          : (MIN_PANEL_WIDTH / window.innerWidth) * 100,
-      maxPercent: MAX_PANEL_WIDTH_PERCENT,
-    },
-  );
 
   const onSubmit = (data: ChartAssistantFormValues) => {
     const previousConfig = currentConfig;
@@ -122,6 +110,8 @@ export function ChartAssistantPanel({
       },
       {
         onSuccess(generated) {
+          reset();
+          onOpenChange(false);
           setConfig({ ...generated, where: '' });
           onTimeRangeSelect(
             new Date(generated.dateRange[0]),
@@ -175,76 +165,75 @@ export function ChartAssistantPanel({
   };
 
   return (
-    <Box
-      component="aside"
-      data-testid="chart-assistant-panel"
-      style={{
-        flexShrink: 0,
-        width: `${widthPercent}vw`,
-        minWidth: MIN_PANEL_WIDTH,
-        position: 'sticky',
-        top: 0,
-        alignSelf: 'flex-start',
-        maxHeight: 'calc(100vh - 24px)',
-        overflowY: 'auto',
-        borderLeft: '1px solid var(--color-border)',
-      }}
+    <Popover
+      opened={opened}
+      onChange={onOpenChange}
+      position="bottom-end"
+      width={POPOVER_WIDTH}
+      shadow="md"
     >
-      <div
-        className={resizeStyles.resizeHandle}
-        style={{ left: 0, right: 'auto' }}
-        onMouseDown={startResize}
-        data-testid="chart-assistant-resize-handle"
-      />
-      <Stack pl="md" gap="sm">
-        <Group justify="space-between" wrap="nowrap">
+      <Popover.Target>
+        <Tooltip
+          disabled={opened}
+          label={
+            <Group gap="xs">
+              <Text size="xs">AI assistant</Text>
+              <Kbd size="xs">A</Kbd>
+            </Group>
+          }
+        >
+          <ActionIcon
+            variant="secondary"
+            aria-label="AI assistant"
+            aria-expanded={opened}
+            data-testid="chart-assistant-button"
+            onClick={() => onOpenChange(!opened)}
+          >
+            <IconSparkles size={16} />
+          </ActionIcon>
+        </Tooltip>
+      </Popover.Target>
+      <Popover.Dropdown data-testid="chart-assistant-panel">
+        <Stack gap="sm">
           <Text size="sm" fw={600}>
             AI assistant
           </Text>
-          <ActionIcon
-            variant="subtle"
-            size="sm"
-            aria-label="Close AI assistant"
-            onClick={onClose}
-          >
-            <IconX size={16} />
-          </ActionIcon>
-        </Group>
-        <Text size="xs" c="dimmed">
-          Describe the chart you want. It replaces the current chart, and you
-          can undo it.
-        </Text>
-        {/* eslint-disable-next-line react-hooks/refs */}
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <Stack gap="xs">
-            <SourceSelectControlled
-              size="xs"
-              control={control}
-              name="source"
-              data-testid="source-selector"
-              allowedSourceKinds={[SourceKind.Log, SourceKind.Trace]}
-            />
-            <InputControlled
-              autoFocus
-              placeholder="ex. Error counts by service over last 2 hours"
-              data-testid="save-search-name-input"
-              control={control}
-              name="text"
-              rules={{ required: true }}
-              size="xs"
-            />
-            <Group justify="flex-end">
-              {chartAssistant.isPending ? (
-                <Loader size="xs" type="dots" />
-              ) : (
-                <Button type="submit" size="xs" variant="primary">
-                  Generate
-                </Button>
-              )}
-            </Group>
-          </Stack>
-        </form>
-      </Stack>
-    </Box>
+          <Text size="xs" c="dimmed">
+            Describe the chart you want. It replaces the current chart, and you
+            can undo it.
+          </Text>
+          {/* eslint-disable-next-line react-hooks/refs */}
+          <form onSubmit={handleSubmit(onSubmit)}>
+            <Stack gap="xs">
+              <SourceSelectControlled
+                size="xs"
+                control={control}
+                name="source"
+                data-testid="source-selector"
+                allowedSourceKinds={[SourceKind.Log, SourceKind.Trace]}
+              />
+              <InputControlled
+                autoFocus
+                placeholder="ex. Error counts by service over last 2 hours"
+                data-testid="save-search-name-input"
+                control={control}
+                name="text"
+                rules={{ required: true }}
+                size="xs"
+              />
+              <Group justify="flex-end">
+                {chartAssistant.isPending ? (
+                  <Loader size="xs" type="dots" />
+                ) : (
+                  <Button type="submit" size="xs" variant="primary">
+                    Generate
+                  </Button>
+                )}
+              </Group>
+            </Stack>
+          </form>
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
   );
 }

@@ -97,9 +97,18 @@ export class ChartEditorComponent {
       .click();
   }
 
-  /** The editor's own granularity picker, not the dashboard header's. */
+  /**
+   * The editor's own granularity picker, not the dashboard header's. The
+   * explorer renders it in the page header, outside the form.
+   */
   get granularityPicker(): Locator {
-    return this.editorForm().getByTestId('granularity-picker');
+    return this.editorForm()
+      .getByTestId('granularity-picker')
+      .or(
+        this.page
+          .getByTestId('chart-explorer-page')
+          .getByTestId('granularity-picker'),
+      );
   }
 
   async setGranularity(label: string) {
@@ -468,7 +477,13 @@ export class ChartEditorComponent {
 
   /** The raw SQL editor's connection picker input. */
   get connection(): Locator {
-    return this.editorForm().getByTestId('connection-selector');
+    return this.editorForm()
+      .getByTestId('connection-selector')
+      .or(
+        this.page
+          .getByTestId('chart-explorer-page')
+          .getByTestId('connection-selector'),
+      );
   }
 
   /** Pick the raw SQL editor's connection, by option label. */

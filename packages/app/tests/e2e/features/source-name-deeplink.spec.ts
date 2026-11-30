@@ -487,12 +487,11 @@ test.describe('Source name deeplinks', { tag: ['@full-stack'] }, () => {
     await expect(page.getByTestId('chart-explorer-page')).toBeVisible({
       timeout: 15000,
     });
-    // Scoped to the editor: the AI assistant reuses the `source-selector` id.
-    const chartForm = page.getByTestId('chart-explorer-form');
-    await expect(chartForm.getByTestId('source-selector')).toHaveValue(
-      DEFAULT_LOGS_SOURCE_NAME,
-      { timeout: 15000 },
-    );
+    // Scoped to the page: the AI assistant popover reuses the `source-selector`
+    // id, but renders outside it.
+    await expect(
+      page.getByTestId('chart-explorer-page').getByTestId('source-selector'),
+    ).toHaveValue(DEFAULT_LOGS_SOURCE_NAME, { timeout: 15000 });
     // A resolved source means the query can be built and the chart drawn.
     await expect(
       page.locator('.recharts-responsive-container').first(),
