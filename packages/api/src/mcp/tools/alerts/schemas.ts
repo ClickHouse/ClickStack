@@ -4,6 +4,7 @@ import {
   type AlertInterval,
   alertNoteSchema,
   alertNumConsecutiveWindowsSchema,
+  alertRenotifyIntervalMinutesSchema,
   checkAlertChannelSelection,
   isRangeThresholdType,
   MAX_ALERT_CHANNELS,
@@ -234,16 +235,11 @@ export const mcpSaveAlertSchema = z.object({
         'boundary. Must be less than the interval. Ignored when ' +
         'scheduleStartAt is set.',
     ),
-  renotifyIntervalMinutes: z
-    .number()
-    .int()
-    .min(1)
-    .nullish()
-    .describe(
-      'While the alert keeps firing, repeat its notification at most once ' +
-        'every N minutes. null notifies on every evaluation; omitting it ' +
-        'keeps the stored value. A resolve notification is always sent.',
-    ),
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema.describe(
+    'While the alert keeps firing, repeat its notification at most once ' +
+      'every N minutes. null notifies on every evaluation; omitting it ' +
+      'keeps the stored value. A resolve notification is always sent.',
+  ),
   scheduleStartAt: z
     .string()
     .datetime()

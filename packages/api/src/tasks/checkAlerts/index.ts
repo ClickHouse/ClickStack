@@ -1360,6 +1360,19 @@ export const processAlert = async (
       // execution may still send a notification. Subsequent alert checks will
       // respect the silenced state. This trade-off maintains architectural
       // separation from direct database access.
+      // Opt-in re-notify interval: a group that was already firing carries its
+      // last notification time forward, silenced or not, so the previous
+      // evaluation is all this needs to read.
+      const renotifyMinutes =
+        state === AlertState.ALERT ? alert.renotifyIntervalMinutes : undefined;
+      if (renotifyMinutes) {
+        const previous = previousMap.get(computeHistoryMapKey(alert.id, group));
+        getOrCreateHistory(group).lastNotifiedAt =
+          previous?.state === AlertState.ALERT
+            ? previous.lastNotifiedAt
+            : undefined;
+      }
+
       if ((alert.silenced?.until?.getTime() ?? 0) > Date.now()) {
         alertEvaluationsCounter.add(1, { outcome: 'skipped_silenced' });
         logger.info(
@@ -1372,22 +1385,13 @@ export const processAlert = async (
         return false;
       }
 
-      // Opt-in: a group that was already firing re-notifies only once its
-      // interval has passed. Every record carries the time forward, so the
-      // previous evaluation is all this needs to read.
-      if (state === AlertState.ALERT && alert.renotifyIntervalMinutes) {
-        const previous = previousMap.get(computeHistoryMapKey(alert.id, group));
-        const lastNotifiedAt =
-          previous?.state === AlertState.ALERT
-            ? previous.lastNotifiedAt
-            : undefined;
+      if (renotifyMinutes) {
         const history = getOrCreateHistory(group);
         if (
-          lastNotifiedAt &&
+          history.lastNotifiedAt &&
           nowInMinsRoundDown <
-            fns.addMinutes(lastNotifiedAt, alert.renotifyIntervalMinutes)
+            fns.addMinutes(history.lastNotifiedAt, renotifyMinutes)
         ) {
-          history.lastNotifiedAt = lastNotifiedAt;
           alertEvaluationsCounter.add(1, { outcome: 'skipped_renotify' });
           return false;
         }

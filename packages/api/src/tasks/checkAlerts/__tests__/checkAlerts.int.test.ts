@@ -11516,6 +11516,7 @@ describe('checkAlerts', () => {
         evaluations: string[],
         renotifyIntervalMinutes?: number,
         groupBy?: string,
+        silencedEvaluations: number[] = [],
       ) => {
         const {
           team,
@@ -11559,7 +11560,10 @@ describe('checkAlerts', () => {
         );
 
         const notificationCounts: number[] = [];
-        for (const time of evaluations) {
+        for (const [i, time] of evaluations.entries()) {
+          details.alert.silenced = silencedEvaluations.includes(i)
+            ? { at: new Date(), until: new Date(Date.now() + 3600000) }
+            : undefined;
           await processAlertAtTime(
             new Date(`2024-01-01T${time}Z`),
             details,
@@ -11615,6 +11619,20 @@ describe('checkAlerts', () => {
         );
         expect(histories.map(h => h.state)).toEqual(['ALERT', 'OK', 'ALERT']);
         expect(notificationCounts).toEqual([1, 2, 3]);
+      });
+
+      it('keeps the interval across a short silence', async () => {
+        const { notificationCounts, histories } = await runBreaches(
+          SUSTAINED,
+          EVALUATIONS,
+          30,
+          undefined,
+          [1],
+        );
+        expect(notificationCounts).toEqual([1, 1, 1, 1]);
+        expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual(
+          Array(4).fill('2024-01-01T00:10:00.000Z'),
+        );
       });
 
       it('keeps a separate interval for each group', async () => {
