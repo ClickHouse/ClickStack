@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
-import { Anchor, Flex, Skeleton, Stack } from '@mantine/core';
+import { Anchor, Box, Flex, Skeleton, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -170,11 +170,16 @@ function DBChartExplorerPage() {
       header={
         <PageHeader growing>
           <Flex align="flex-start" gap="sm" wrap="wrap" w="100%">
-            <Flex ref={setLeadingTarget} align="flex-start" gap="sm" />
-            <Flex align="flex-start" gap="sm" ml="auto">
-              {aiAssistantButton}
-              <Flex ref={setActionsTarget} align="flex-start" gap="sm" />
+            <Flex align="flex-start" gap="sm" flex="1 1 auto">
+              <Flex ref={setLeadingTarget} align="flex-start" gap="sm" />
+              <Box ml="auto">{aiAssistantButton}</Box>
             </Flex>
+            <Flex
+              ref={setActionsTarget}
+              align="flex-start"
+              gap="sm"
+              ml="auto"
+            />
           </Flex>
         </PageHeader>
       }
