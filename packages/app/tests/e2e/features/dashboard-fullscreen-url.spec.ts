@@ -280,6 +280,37 @@ test.describe(
       });
     });
 
+    test('a live dashboard keeps the fullscreen picker values while the tab is hidden', async () => {
+      // Without a URL granularity, hiding the tab swaps the tiles from the
+      // live auto granularity back to none.
+      await dashboardPage.gotoDashboardWithParams(dashboardId, {
+        from: baseParams.from,
+        to: baseParams.to,
+      });
+      await expect(dashboardPage.getTileById('tile-a')).toBeVisible();
+      await dashboardPage.toggleLiveMode();
+
+      await dashboardPage.openFullscreenForTileId('tile-a');
+      await dashboardPage.selectFullscreenRelativeTime('Last 15 minutes');
+      await dashboardPage.changeFullscreenGranularity('1 Minute Granularity');
+      await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
+        '1 Minute Granularity',
+      );
+      const fullscreenRange =
+        await dashboardPage.fullscreenTimePickerInput.inputValue();
+
+      await dashboardPage.setTabHidden(true);
+      await dashboardPage.setTabHidden(false);
+
+      await expectFullscreenShowing('tile-a');
+      await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
+        '1 Minute Granularity',
+      );
+      await expect(dashboardPage.fullscreenTimePickerInput).toHaveValue(
+        fullscreenRange,
+      );
+    });
+
     test('an unknown tile ID shows the normal dashboard', async () => {
       await dashboardPage.gotoDashboardWithParams(dashboardId, {
         ...baseParams,

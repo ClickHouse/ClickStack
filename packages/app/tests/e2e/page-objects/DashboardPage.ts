@@ -2596,6 +2596,24 @@ export class DashboardPage {
     await this.page.keyboard.press('f');
   }
 
+  /**
+   * Fire `visibilitychange` as if the browser tab were hidden or shown again.
+   * Headless Chromium keeps every page visible, so override the property.
+   */
+  async setTabHidden(hidden: boolean) {
+    await this.page.evaluate(isHidden => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (isHidden ? 'hidden' : 'visible'),
+      });
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => isHidden,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  }
+
   async goBack() {
     await this.page.goBack();
   }
