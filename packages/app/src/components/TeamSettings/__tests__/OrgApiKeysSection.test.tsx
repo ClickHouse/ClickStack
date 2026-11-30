@@ -35,6 +35,7 @@ const key = (overrides = {}) => ({
   expiresAt: '2099-01-01T00:00:00.000Z',
   lastUsedAt: '2026-10-02T00:00:00.000Z',
   createdBy: { id: 'u1', name: 'Ada', email: 'ada@example.com' },
+  allowedSurfaces: null,
   ...overrides,
 });
 
@@ -88,7 +89,7 @@ describe('OrgApiKeysSection', () => {
     expect(screen.getByText('Expired')).toBeInTheDocument();
   });
 
-  it('creates a key expiring in 30 days by default and shows it once', async () => {
+  it('creates an unrestricted key by default', async () => {
     createMutate.mockImplementation((_vars, options) =>
       options?.onSuccess?.({ ...key(), key: 'hdx_org_secret' }),
     );
@@ -101,6 +102,8 @@ describe('OrgApiKeysSection', () => {
       await screen.findByLabelText('Description'),
       'terraform',
     );
+    // The surface picker is opt-in.
+    expect(screen.queryByLabelText('Allowed surfaces')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     expect(createMutate).toHaveBeenCalledWith(
@@ -112,6 +115,72 @@ describe('OrgApiKeysSection', () => {
         "Copy this key now. You won't be able to see it again.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it('restricts a new key to the selected surfaces', async () => {
+    createMutate.mockImplementation((_vars, options) =>
+      options?.onSuccess?.({ ...key(), key: 'hdx_org_secret' }),
+    );
+    renderWithMantine(<OrgApiKeysSection />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Create API key' }),
+    );
+    await userEvent.type(
+      await screen.findByLabelText('Description'),
+      'terraform',
+    );
+    await userEvent.click(
+      screen.getByLabelText('Restrict where this key can be used'),
+    );
+
+    const mcp = screen.getByLabelText('MCP server');
+    const api = screen.getByLabelText('External API');
+    expect(mcp).toBeChecked();
+    expect(api).toBeChecked();
+
+    await userEvent.click(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(createMutate).toHaveBeenCalledWith(
+      {
+        description: 'terraform',
+        expiry: '30d',
+        allowedSurfaces: ['mcp'],
+      },
+      expect.anything(),
+    );
+  });
+
+  it('keeps at least one surface selected', async () => {
+    renderWithMantine(<OrgApiKeysSection />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Create API key' }),
+    );
+    await userEvent.click(
+      await screen.findByLabelText('Restrict where this key can be used'),
+    );
+
+    await userEvent.click(screen.getByLabelText('MCP server'));
+    // Unchecking the last surface is ignored.
+    await userEvent.click(screen.getByLabelText('External API'));
+    expect(screen.getByLabelText('External API')).toBeChecked();
+    expect(screen.getByLabelText('MCP server')).not.toBeChecked();
+  });
+
+  it("shows each key's surfaces in the access column", () => {
+    setKeys([
+      key({ id: 'all', description: 'all', allowedSurfaces: null }),
+      key({ id: 'mcp', description: 'mcp', allowedSurfaces: ['mcp'] }),
+      key({ id: 'api', description: 'api', allowedSurfaces: ['api'] }),
+    ]);
+    renderWithMantine(<OrgApiKeysSection />);
+
+    expect(screen.getByText('Access')).toBeInTheDocument();
+    expect(screen.getByText('All')).toBeInTheDocument();
+    expect(screen.getByText('MCP')).toBeInTheDocument();
+    expect(screen.getByText('API')).toBeInTheDocument();
   });
 
   it('revokes only after confirming', async () => {

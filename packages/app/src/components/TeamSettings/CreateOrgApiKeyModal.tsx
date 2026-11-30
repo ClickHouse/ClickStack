@@ -2,9 +2,12 @@ import { useState } from 'react';
 import {
   type OrgApiKeyExpiry,
   OrgApiKeyExpirySchema,
+  type OrgApiKeySurface,
+  OrgApiKeySurfaceSchema,
 } from '@hyperdx/common-utils/dist/types';
 import {
   Button,
+  Checkbox,
   Group,
   Modal,
   SegmentedControl,
@@ -23,6 +26,13 @@ const EXPIRY_OPTIONS = [
   { value: 'never', label: 'Never' },
 ];
 
+const SURFACE_OPTIONS: { value: OrgApiKeySurface; label: string }[] = [
+  { value: 'mcp', label: 'MCP server' },
+  { value: 'api', label: 'External API' },
+];
+
+const ALL_SURFACES = SURFACE_OPTIONS.map(option => option.value);
+
 export default function CreateOrgApiKeyModal({
   opened,
   onClose,
@@ -33,6 +43,8 @@ export default function CreateOrgApiKeyModal({
   const createKey = api.useCreateOrgApiKey();
   const [description, setDescription] = useState('');
   const [expiry, setExpiry] = useState<OrgApiKeyExpiry>('30d');
+  const [restrictSurfaces, setRestrictSurfaces] = useState(false);
+  const [surfaces, setSurfaces] = useState<OrgApiKeySurface[]>(ALL_SURFACES);
   const [createdKey, setCreatedKey] = useState<string | null>(null);
 
   // Closing mid-request would let the late response reopen on the old key.
@@ -42,13 +54,19 @@ export default function CreateOrgApiKeyModal({
     }
     setDescription('');
     setExpiry('30d');
+    setRestrictSurfaces(false);
+    setSurfaces(ALL_SURFACES);
     setCreatedKey(null);
     onClose();
   };
 
   const onCreate = () => {
     createKey.mutate(
-      { description: description.trim(), expiry },
+      {
+        description: description.trim(),
+        expiry,
+        ...(restrictSurfaces ? { allowedSurfaces: surfaces } : {}),
+      },
       {
         onSuccess: data => setCreatedKey(data.key),
         onError: e => {
@@ -111,6 +129,37 @@ export default function CreateOrgApiKeyModal({
               onChange={value => setExpiry(OrgApiKeyExpirySchema.parse(value))}
             />
           </Stack>
+          <Checkbox
+            label="Restrict where this key can be used"
+            checked={restrictSurfaces}
+            onChange={e => setRestrictSurfaces(e.currentTarget.checked)}
+          />
+          {restrictSurfaces && (
+            <Checkbox.Group
+              aria-label="Allowed surfaces"
+              value={surfaces}
+              onChange={next => {
+                const parsed = next.flatMap(value => {
+                  const surface = OrgApiKeySurfaceSchema.safeParse(value);
+                  return surface.success ? [surface.data] : [];
+                });
+                // At least one must stay selected.
+                if (parsed.length > 0) {
+                  setSurfaces(parsed);
+                }
+              }}
+            >
+              <Stack gap="xs" pl="lg">
+                {SURFACE_OPTIONS.map(option => (
+                  <Checkbox
+                    key={option.value}
+                    value={option.value}
+                    label={option.label}
+                  />
+                ))}
+              </Stack>
+            </Checkbox.Group>
+          )}
           <Group justify="flex-end">
             <Button
               variant="secondary"

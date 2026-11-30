@@ -4,6 +4,7 @@ import omit from 'lodash/omit';
 import { EXTERNAL_API_RATE_LIMIT_MAX } from '@/config';
 import { validateUserAccessKey } from '@/middleware/auth';
 import { parseBody } from '@/middleware/bodyParser';
+import { requireOrgKeySurface } from '@/middleware/orgApiKeySurface';
 import alertsRouter from '@/routers/external-api/v2/alerts';
 import chartsRouter from '@/routers/external-api/v2/charts';
 import connectionsRouter from '@/routers/external-api/v2/connections';
@@ -25,7 +26,12 @@ const defaultRateLimiter = rateLimiter({
   keyGenerator: rateLimiterKeyGenerator,
 });
 
-router.get('/', validateUserAccessKey, (req, res) => {
+// Every v2 route authenticates the same way: resolve the bearer key, then
+// refuse an org key that is not allowed on the External API. Applied per route
+// (not router-wide) so the rate limiter still runs first.
+const authenticate = [validateUserAccessKey, requireOrgKeySurface('api')];
+
+router.get('/', authenticate, (req, res) => {
   const user = req.user?.toJSON();
   res.json({
     version: 'v2',
@@ -37,7 +43,7 @@ router.get('/', validateUserAccessKey, (req, res) => {
 router.use(
   '/alerts',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   alertsRouter,
 );
@@ -45,7 +51,7 @@ router.use(
 router.use(
   '/charts',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   chartsRouter,
 );
@@ -53,7 +59,7 @@ router.use(
 router.use(
   '/connections',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   connectionsRouter,
 );
@@ -61,7 +67,7 @@ router.use(
 router.use(
   '/dashboards',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   dashboardRouter,
 );
@@ -69,7 +75,7 @@ router.use(
 router.use(
   '/sources',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   sourcesRouter,
 );
@@ -77,7 +83,7 @@ router.use(
 router.use(
   '/saved-searches',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   savedSearchesRouter,
 );
@@ -85,7 +91,7 @@ router.use(
 router.use(
   '/search',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   searchRouter,
 );
@@ -93,17 +99,11 @@ router.use(
 router.use(
   '/webhooks',
   defaultRateLimiter,
-  validateUserAccessKey,
+  ...authenticate,
   parseBody,
   webhooksRouter,
 );
 
-router.use(
-  '/team',
-  defaultRateLimiter,
-  validateUserAccessKey,
-  parseBody,
-  teamRouter,
-);
+router.use('/team', defaultRateLimiter, ...authenticate, parseBody, teamRouter);
 
 export default router;

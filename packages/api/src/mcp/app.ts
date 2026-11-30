@@ -4,6 +4,7 @@ import express from 'express';
 
 import { validateUserAccessKey } from '@/middleware/auth';
 import { parseBody } from '@/middleware/bodyParser';
+import { requireOrgKeySurface } from '@/middleware/orgApiKeySurface';
 import { setBusinessContext } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 import rateLimiter, { rateLimiterKeyGenerator } from '@/utils/rateLimiter';
@@ -41,7 +42,12 @@ const methodNotAllowed = (_req: express.Request, res: express.Response) => {
 app.get('/', mcpRateLimiter, methodNotAllowed);
 app.delete('/', mcpRateLimiter, methodNotAllowed);
 
-const authorizePost = [mcpRateLimiter, validateUserAccessKey, ...parseBody];
+const authorizePost = [
+  mcpRateLimiter,
+  validateUserAccessKey,
+  requireOrgKeySurface('mcp'),
+  ...parseBody,
+];
 
 app.post('/', authorizePost, async (req, res) => {
   const transport = new StreamableHTTPServerTransport({

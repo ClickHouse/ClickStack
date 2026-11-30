@@ -1,6 +1,7 @@
 import {
   ONBOARDING_TASK_IDS,
   type OnboardingData,
+  type OrgApiKeySurface,
 } from '@hyperdx/common-utils/dist/types';
 // @ts-expect-error don't install the @types for this package, as it conflicts with mongoose
 import passportLocalMongoose from '@hyperdx/passport-local-mongoose';
@@ -25,6 +26,10 @@ export interface IUser {
   lastUsedAt?: Date | null;
   revokedAt?: Date | null;
   createdBy?: ObjectId;
+  // Only meaningful on an org-key virtual user (isVirtual with createdBy);
+  // requireOrgKeySurface ignores it everywhere else. Absent means every
+  // surface; a list means only those surfaces.
+  allowedSurfaces?: OrgApiKeySurface[];
   team: ObjectId;
 }
 
@@ -52,6 +57,14 @@ const UserSchema = new Schema(
     lastUsedAt: Date,
     revokedAt: Date,
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // Org API keys only; see requireOrgKeySurface. Mongoose defaults array
+    // paths to [], which would read as "no surfaces", so default: undefined
+    // keeps an unrestricted key indistinguishable from one created before this
+    // field existed.
+    allowedSurfaces: {
+      type: [{ type: String, enum: ['mcp', 'api'] }],
+      default: undefined,
+    },
     onboardingData: {
       type: new Schema<OnboardingData>(
         {

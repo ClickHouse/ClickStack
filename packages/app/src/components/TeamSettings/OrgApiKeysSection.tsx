@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Badge } from '@clickhouse/click-ui';
-import type { OrgApiKeyApiResponse } from '@hyperdx/common-utils/dist/types';
+import type {
+  OrgApiKeyApiResponse,
+  OrgApiKeySurface,
+} from '@hyperdx/common-utils/dist/types';
 import { Box, Button, Card, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPlus } from '@tabler/icons-react';
@@ -20,6 +23,16 @@ const EXPIRY_TICK_MS = 60_000;
 
 // Only read in a state initialiser and the interval, never during render.
 const currentTime = () => currentDate().getTime();
+
+function surfaceLabel(allowedSurfaces: OrgApiKeySurface[] | null) {
+  if (allowedSurfaces == null || allowedSurfaces.length === 2) {
+    return 'All';
+  }
+  if (allowedSurfaces.length === 0) {
+    return 'None';
+  }
+  return allowedSurfaces[0] === 'mcp' ? 'MCP' : 'API';
+}
 
 function useNow() {
   const [now, setNow] = useState(currentTime);
@@ -87,6 +100,7 @@ function OrgApiKeyRow({
           ? apiKey.createdBy.name || apiKey.createdBy.email
           : 'Deleted user'}
       </Table.Td>
+      <Table.Td>{surfaceLabel(apiKey.allowedSurfaces)}</Table.Td>
       <Table.Td>{formatDate(apiKey.createdAt)}</Table.Td>
       <Table.Td>
         {apiKey.lastUsedAt ? formatDate(apiKey.lastUsedAt) : 'Never'}
@@ -152,6 +166,7 @@ export default function OrgApiKeysSection() {
                 <Table.Tr>
                   <Table.Th>Description</Table.Th>
                   <Table.Th>Created by</Table.Th>
+                  <Table.Th>Access</Table.Th>
                   <Table.Th>Created</Table.Th>
                   <Table.Th>Last used</Table.Th>
                   <Table.Th>Expires</Table.Th>
