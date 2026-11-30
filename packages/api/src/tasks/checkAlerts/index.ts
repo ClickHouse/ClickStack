@@ -1340,7 +1340,7 @@ export const processAlert = async (
     // Resolves true when a dispatch was attempted (even if delivery later
     // fails — failures surface via executionErrors, mirroring the threshold
     // path which marks history.fired before dispatching), and false when the
-    // send was suppressed entirely (silenced).
+    // send was suppressed entirely (silenced, or inside the re-notify interval).
     const trySendNotification = async ({
       group,
       totalCount,
@@ -1370,6 +1370,28 @@ export const processAlert = async (
           'Skipped firing alert due to silence',
         );
         return false;
+      }
+
+      // Opt-in: a group that was already firing re-notifies only once its
+      // interval has passed. Every record carries the time forward, so the
+      // previous evaluation is all this needs to read.
+      if (state === AlertState.ALERT && alert.renotifyIntervalMinutes) {
+        const previous = previousMap.get(computeHistoryMapKey(alert.id, group));
+        const lastNotifiedAt =
+          previous?.state === AlertState.ALERT
+            ? previous.lastNotifiedAt
+            : undefined;
+        const history = getOrCreateHistory(group);
+        if (
+          lastNotifiedAt &&
+          nowInMinsRoundDown <
+            fns.addMinutes(lastNotifiedAt, alert.renotifyIntervalMinutes)
+        ) {
+          history.lastNotifiedAt = lastNotifiedAt;
+          alertEvaluationsCounter.add(1, { outcome: 'skipped_renotify' });
+          return false;
+        }
+        history.lastNotifiedAt = nowInMinsRoundDown;
       }
 
       alertEvaluationsCounter.add(1, {
@@ -1865,7 +1887,8 @@ export const processAlert = async (
 
       const hitAlertThisRun = latestAlertContext.has(groupKey);
 
-      // If it hit ALERT during this run, send the notification (re-notifying every tick if it continuously breaches)
+      // If it hit ALERT during this run, send the notification (re-notifying every tick
+      // if it continuously breaches, unless renotifyIntervalMinutes spaces them out)
       if (hitAlertThisRun) {
         const context = latestAlertContext.get(groupKey);
         if (context) {
@@ -1959,6 +1982,7 @@ export interface AggregatedAlertHistory {
   state: AlertState;
   group?: string;
   fired?: boolean;
+  lastNotifiedAt?: Date;
   groupValues?: GroupValue[] | null;
 }
 
@@ -2133,6 +2157,7 @@ export const getPreviousAlertHistories = async (
             state: 1,
             createdAt: 1,
             fired: 1,
+            lastNotifiedAt: 1,
             groupValues: 1,
           },
         )
@@ -2153,6 +2178,7 @@ export const getPreviousAlertHistories = async (
               state: row.state,
               group: row.group,
               fired: row.fired,
+              lastNotifiedAt: row.lastNotifiedAt,
               groupValues: row.groupValues,
             });
           }

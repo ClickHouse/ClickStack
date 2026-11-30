@@ -11508,6 +11508,112 @@ describe('checkAlerts', () => {
       );
     });
 
+    describe('re-notification (renotifyIntervalMinutes)', () => {
+      // Breaching rows in the given 5m windows; evaluations run 2m after each
+      // window closes.
+      const runBreaches = async (
+        windows: string[],
+        evaluations: string[],
+        renotifyIntervalMinutes?: number,
+      ) => {
+        const {
+          team,
+          webhook,
+          connection,
+          source,
+          savedSearch,
+          teamWebhooksById,
+          clickhouseClient,
+        } = await setupSavedSearchAlertTest();
+
+        jest
+          .spyOn(slack, 'postMessageToWebhook')
+          .mockResolvedValue({ text: 'ok' });
+
+        const details = await createAlertDetails(
+          team,
+          source,
+          {
+            source: AlertSource.SAVED_SEARCH,
+            channel: { type: 'webhook', webhookId: webhook._id.toString() },
+            interval: '5m',
+            thresholdType: AlertThresholdType.ABOVE,
+            threshold: 1,
+            savedSearchId: savedSearch.id,
+            renotifyIntervalMinutes,
+          },
+          { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
+        );
+
+        await bulkInsertLogs(
+          windows.map(time => ({
+            ServiceName: 'api',
+            Timestamp: new Date(`2024-01-01T${time}Z`),
+            SeverityText: 'error',
+            Body: 'err',
+          })),
+        );
+
+        const notificationCounts: number[] = [];
+        for (const time of evaluations) {
+          await processAlertAtTime(
+            new Date(`2024-01-01T${time}Z`),
+            details,
+            clickhouseClient,
+            connection,
+            alertProvider,
+            teamWebhooksById,
+          );
+          notificationCounts.push(
+            jest.mocked(slack.postMessageToWebhook).mock.calls.length,
+          );
+        }
+
+        const histories = await AlertHistory.find({
+          alert: details.alert.id,
+        }).sort({ createdAt: 1 });
+        return { notificationCounts, histories };
+      };
+
+      const SUSTAINED = ['00:05:00', '00:10:00', '00:15:00', '00:20:00'];
+      const EVALUATIONS = ['00:12:00', '00:17:00', '00:22:00', '00:27:00'];
+
+      it('notifies on every evaluation when unset', async () => {
+        const { notificationCounts } = await runBreaches(
+          SUSTAINED,
+          EVALUATIONS,
+        );
+        expect(notificationCounts).toEqual([1, 2, 3, 4]);
+      });
+
+      it('re-notifies only once the interval has passed', async () => {
+        // 10m interval, 5m windows: notify, skip, notify, skip.
+        const { notificationCounts, histories } = await runBreaches(
+          SUSTAINED,
+          EVALUATIONS,
+          10,
+        );
+        expect(notificationCounts).toEqual([1, 1, 2, 2]);
+        expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual([
+          '2024-01-01T00:10:00.000Z',
+          '2024-01-01T00:10:00.000Z',
+          '2024-01-01T00:20:00.000Z',
+          '2024-01-01T00:20:00.000Z',
+        ]);
+      });
+
+      it('notifies a new incident after a resolve, inside the interval', async () => {
+        // ALERT, OK (resolve notification), ALERT again.
+        const { notificationCounts, histories } = await runBreaches(
+          ['00:05:00', '00:15:00'],
+          ['00:12:00', '00:17:00', '00:22:00'],
+          60,
+        );
+        expect(histories.map(h => h.state)).toEqual(['ALERT', 'OK', 'ALERT']);
+        expect(notificationCounts).toEqual([1, 2, 3]);
+      });
+    });
+
     describe('multi-window alerting (numConsecutiveWindows)', () => {
       it('fires on the first violation when numConsecutiveWindows=1', async () => {
         const {

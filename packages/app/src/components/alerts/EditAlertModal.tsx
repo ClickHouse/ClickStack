@@ -8,6 +8,7 @@ import {
   alertDisplayNameSchema,
   AlertIntervalSchema,
   alertNumConsecutiveWindowsSchema,
+  alertRenotifyIntervalMinutesSchema,
   AlertSource,
   alertTagsSchema,
   AlertThresholdType,
@@ -76,6 +77,7 @@ const EditAlertFormSchema = z
     displayName: alertDisplayNameSchema,
     tags: alertTagsSchema,
     numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+    renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
   })
   .passthrough()
   .superRefine(validateAlertChannelSelection)
@@ -114,6 +116,7 @@ function alertToFormValues(alert: AlertsPageItem): Alert {
     tags: alert.tags,
     // Persisted null -> undefined for the NumberInput.
     numConsecutiveWindows: alert.numConsecutiveWindows ?? undefined,
+    renotifyIntervalMinutes: alert.renotifyIntervalMinutes ?? undefined,
   };
 
   if (alert.source === AlertSource.TILE) {
@@ -214,6 +217,10 @@ export function EditAlertModal({
   const numConsecutiveWindows = useWatch({
     control,
     name: 'numConsecutiveWindows',
+  });
+  const renotifyIntervalMinutes = useWatch({
+    control,
+    name: 'renotifyIntervalMinutes',
   });
 
   const maxScheduleOffsetMinutes = Math.max(
@@ -418,6 +425,8 @@ export function EditAlertModal({
             offsetWindowLabel={`from each ${intervalLabel} window`}
             numConsecutiveWindowsName="numConsecutiveWindows"
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
+            renotifyIntervalName="renotifyIntervalMinutes"
+            renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
           />
           {!isChartAlert && (
             <>
