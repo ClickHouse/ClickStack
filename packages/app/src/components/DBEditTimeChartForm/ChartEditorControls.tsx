@@ -17,7 +17,11 @@ import {
   TSource,
 } from '@hyperdx/common-utils/dist/types';
 import { Button, Divider, Flex, Group, Switch, Text } from '@mantine/core';
-import { IconCirclePlus, IconMathFunction } from '@tabler/icons-react';
+import {
+  IconAdjustmentsHorizontal,
+  IconCirclePlus,
+  IconMathFunction,
+} from '@tabler/icons-react';
 
 import {
   ChartEditorFormState,
@@ -473,6 +477,15 @@ export function ChartEditorControls({
                     checked={ratioMode === 'share_of_total'}
                   />
                 )}
+            </Group>
+            <Group gap="xs">
+              {displayType === DisplayType.Table && (
+                <OnClickFormButton
+                  control={control}
+                  setValue={setValue}
+                  onSubmit={onSubmit}
+                />
+              )}
               {showAlertButton && (
                 <AlertPanelButton
                   hasAlert={alert != null}
@@ -490,21 +503,14 @@ export function ChartEditorControls({
                   }
                 />
               )}
-            </Group>
-            <Group>
-              {displayType === DisplayType.Table && (
-                <OnClickFormButton
-                  control={control}
-                  setValue={setValue}
-                  onSubmit={onSubmit}
-                />
-              )}
               <Button
+                variant="subtle"
+                size="sm"
+                color="gray"
                 onClick={openDisplaySettings}
-                size="compact-sm"
-                variant="secondary"
                 data-testid="display-settings-button"
               >
+                <IconAdjustmentsHorizontal size={14} className="me-2" />
                 Display Settings
               </Button>
             </Group>

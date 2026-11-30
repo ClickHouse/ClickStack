@@ -136,6 +136,9 @@ export function AlertPanelLayout({
   actions,
   onOpen,
   onCancel,
+  sidePanel,
+  sidePanelOpened,
+  onSidePanelClose,
   children,
   ...props
 }: BoxProps & {
@@ -150,6 +153,14 @@ export function AlertPanelLayout({
   onOpen?: () => void;
   /** Undoes the panel's changes when it is closed without confirming them. */
   onCancel?: (isDraft: boolean) => void;
+  /**
+   * Another panel that shares this slot (the chart's display settings). It
+   * takes the slot while open, and the alert panel waits behind it with its
+   * changes intact. Opening the alert panel calls `onSidePanelClose`.
+   */
+  sidePanel?: ReactNode;
+  sidePanelOpened?: boolean;
+  onSidePanelClose?: () => void;
   children: ReactNode;
 }) {
   const [opened, setOpened] = useState(defaultOpened);
@@ -157,8 +168,19 @@ export function AlertPanelLayout({
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [hasContent, setHasContent] = useState(false);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const showPanel = opened && hasContent;
+  const sidePanelVisible = sidePanelOpened === true && sidePanel != null;
+  const alertVisible = opened && hasContent && !sidePanelVisible;
+  const showPanel = alertVisible || sidePanelVisible;
   const bounds = usePanelBounds(root, showPanel);
+  const openAlertPanel = useCallback(
+    (nextOpened: boolean) => {
+      if (nextOpened) {
+        onSidePanelClose?.();
+      }
+      setOpened(nextOpened);
+    },
+    [onSidePanelClose],
+  );
   // The handle sits on the panel's left edge, so dragging left widens it.
   const { size: widthPercent, startResize } = useResizable(
     DEFAULT_PANEL_WIDTH_PERCENT,
@@ -174,7 +196,7 @@ export function AlertPanelLayout({
   const value = useMemo(
     () => ({
       opened,
-      setOpened,
+      setOpened: openAlertPanel,
       isDraft,
       setIsDraft,
       onOpen,
@@ -184,7 +206,7 @@ export function AlertPanelLayout({
       setTarget,
       setHasContent,
     }),
-    [opened, isDraft, onOpen, onCancel, actions, target],
+    [opened, openAlertPanel, isDraft, onOpen, onCancel, actions, target],
   );
 
   return (
@@ -214,12 +236,18 @@ export function AlertPanelLayout({
               onMouseDown={startResize}
               data-testid="alert-panel-resize-handle"
             />
-            <Box
-              ref={setTarget}
-              h="100%"
-              pl="md"
-              style={{ overflowY: 'auto' }}
-            />
+            {alertVisible ? (
+              <Box
+                ref={setTarget}
+                h="100%"
+                pl="md"
+                style={{ overflowY: 'auto' }}
+              />
+            ) : (
+              <Box h="100%" pl="md" style={{ overflowY: 'auto' }}>
+                {sidePanel}
+              </Box>
+            )}
           </Box>
         )}
       </Flex>

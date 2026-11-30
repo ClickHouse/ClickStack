@@ -1334,6 +1334,34 @@ export default function EditTimeChartForm({
       defaultOpened={isAlertRequired}
       onOpen={snapshotAlert}
       onCancel={cancelAlertChanges}
+      sidePanelOpened={displaySettingsOpened}
+      onSidePanelClose={closeDisplaySettings}
+      sidePanel={
+        <ChartDisplaySettingsDrawer
+          opened={displaySettingsOpened}
+          settings={displaySettings}
+          defaultNumberFormat={autoDetectedNumberFormat}
+          previousDateRange={!dashboardId ? previousDateRange : undefined}
+          displayType={displayType}
+          configType={configType}
+          promqlUsesRange={isReducibleRangeQuery({
+            promqlExpression: promqlExpressions,
+            displayType,
+          })}
+          heatmapMode={heatmapMode}
+          defaultHeatmapScaleType={
+            isPromqlInput ? PROMQL_DEFAULT_HEATMAP_SCALE_TYPE : undefined
+          }
+          onChange={handleUpdateDisplaySettings}
+          onClose={closeDisplaySettings}
+          showExemplars={showExemplars}
+          exemplarIneligibleReason={exemplarIneligibleReason}
+          // Heatmaps format with the chart-level number format only.
+          isPerSeriesNumberFormatAllowed={
+            configType !== 'sql' && displayType !== DisplayType.Heatmap
+          }
+        />
+      }
       actions={
         <AlertPanelPrimaryAction
           trigger={trigger}
@@ -1643,30 +1671,6 @@ export default function EditTimeChartForm({
           chartConfig={chartConfig}
           opened={saveToDashboardModalOpen}
           onClose={() => setSaveToDashboardModalOpen(false)}
-        />
-        <ChartDisplaySettingsDrawer
-          opened={displaySettingsOpened}
-          settings={displaySettings}
-          defaultNumberFormat={autoDetectedNumberFormat}
-          previousDateRange={!dashboardId ? previousDateRange : undefined}
-          displayType={displayType}
-          configType={configType}
-          promqlUsesRange={isReducibleRangeQuery({
-            promqlExpression: promqlExpressions,
-            displayType,
-          })}
-          heatmapMode={heatmapMode}
-          defaultHeatmapScaleType={
-            isPromqlInput ? PROMQL_DEFAULT_HEATMAP_SCALE_TYPE : undefined
-          }
-          onChange={handleUpdateDisplaySettings}
-          onClose={closeDisplaySettings}
-          showExemplars={showExemplars}
-          exemplarIneligibleReason={exemplarIneligibleReason}
-          // Heatmaps format with the chart-level number format only.
-          isPerSeriesNumberFormatAllowed={
-            configType !== 'sql' && displayType !== DisplayType.Heatmap
-          }
         />
       </div>
     </AlertPanelLayout>
