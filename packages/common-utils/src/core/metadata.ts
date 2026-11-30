@@ -2118,7 +2118,7 @@ export class Metadata {
         // time filter (and notEmpty) to the last branch only.
         const sql = chSql`
           SELECT * FROM (
-            SELECT ColumnIdentifier, Key, groupUniqArray(${{ Int32: maxValuesPerKey }})(Value) as Values
+            SELECT ColumnIdentifier, Key, groupUniqArray(${{ UNSAFE_RAW_SQL: inlineNonNegativeInt(maxValuesPerKey, 'maxValuesPerKey') }})(Value) as Values
             FROM ${tableExpr({ database: databaseName, table: mvName })}
             WHERE (${concatChSql(' OR ', branch)})
               AND ${timeFilter}

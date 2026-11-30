@@ -1788,6 +1788,24 @@ describe('Metadata', () => {
       expect(Object.values(params)).not.toContain('SeverityText');
     });
 
+    // A bound Int32 parameter reaches the aggregate as `_CAST(20, 'Int32')`,
+    // which fails over Distributed tables (ClickHouse #71887, see #2163).
+    it('inlines the rollup value limit as a literal', async () => {
+      setupDefaultLogsSchema();
+
+      await metadata.getAllKeyValues({
+        ...baseArgs,
+        keyExpressions: ['ServiceName'],
+        maxValuesPerKey: 7,
+      });
+
+      const mvCall = (mockClickhouseClient.query as jest.Mock).mock.calls.find(
+        (c: any[]) => (c[0].query as string).includes('Key IN ('),
+      )![0];
+      expect(mvCall.query).toContain('groupUniqArray(7)(Value)');
+      expect(mvCall.query).not.toMatch(/groupUniqArray\(\{/);
+    });
+
     it('keeps the KV rollup MV query parameter count independent of the number of keys', async () => {
       const { doMVsAggregateSpy } = setupDefaultLogsSchema();
       doMVsAggregateSpy.mockResolvedValue(true);
