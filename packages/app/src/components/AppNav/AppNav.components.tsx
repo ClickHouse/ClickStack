@@ -134,7 +134,8 @@ export const AppNavUserMenu = ({
           })}
         >
           <Group gap="xs" wrap="nowrap" miw={0}>
-            <Avatar size="sm" radius="xl" color="gray">
+            {/* The initials repeat the name, so screen readers skip them. */}
+            <Avatar size="sm" radius="xl" color="gray" aria-hidden>
               {initials}
             </Avatar>
             {/* Collapsed, only the initials show; name the button in full. */}
