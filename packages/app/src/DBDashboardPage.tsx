@@ -501,6 +501,7 @@ const Tile = ({
   showAlertAnnotations,
   showReleaseAnnotations,
   isLive,
+  isLiveMode,
   readOnly,
   onFilter,
 
@@ -545,6 +546,11 @@ const Tile = ({
   // When true, draw release markers on this tile's chart.
   showReleaseAnnotations?: boolean;
   isLive?: boolean;
+  /**
+   * The dashboard is in live mode. Unlike `isLive`, stays true while the
+   * browser tab is hidden and refreshes pause.
+   */
+  isLiveMode?: boolean;
   readOnly?: boolean;
   /** Set when an ad hoc filter broadcasts to this tile; clicked values update it. */
   onFilter?: TileFilterHandler;
@@ -618,7 +624,7 @@ const Tile = ({
   } else if (
     isFullscreen &&
     (fullscreenSeed == null ||
-      (!isLive &&
+      (!isLiveMode &&
         (fullscreenSeed.dateRange !== dateRange ||
           fullscreenSeed.granularity !== granularity)))
   ) {
@@ -2568,6 +2574,7 @@ function DBDashboardPage({
           onEditClick={() => setEditedTile(chart)}
           readOnly={isKioskMode}
           isLive={isRefreshEnabled}
+          isLiveMode={isLive || isKioskMode}
           granularity={
             isRefreshEnabled ? granularityOverride : (granularity ?? undefined)
           }
@@ -2672,6 +2679,7 @@ function DBDashboardPage({
       dashboard,
       searchedTimeRange,
       isRefreshEnabled,
+      isLive,
       granularityOverride,
       granularity,
       highlightedTileId,
