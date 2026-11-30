@@ -1540,6 +1540,10 @@ const mcpPatchTileLayoutSchema = z.object({
     .min(1)
     .optional()
     .describe('Height in grid rows. Omit to keep the existing height.'),
+  id: mcpTileLayoutSchema.shape.id.describe(
+    'Optional. Must equal tileId when set. Accepted so a tile from ' +
+      'clickstack_get_dashboard or clickstack_get_dashboard_tile can be passed back unchanged.',
+  ),
   containerId: z
     .string()
     .min(1)

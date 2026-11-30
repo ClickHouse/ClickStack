@@ -1,7 +1,10 @@
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
-import Ajv2020 from 'ajv/dist/2020';
 
-import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
+import {
+  callTool,
+  getFirstText,
+  getToolSchemaErrors,
+} from '@/mcp/__tests__/mcpTestUtils';
 import Dashboard from '@/models/dashboard';
 import { Source } from '@/models/source';
 
@@ -173,15 +176,13 @@ describe('MCP Dashboard Tools - clickstack_get_dashboard', () => {
         filters: fetched.filters,
       };
 
-      // The server drops unknown nested keys, but clients check arguments
-      // against the advertised schema, which forbids them.
-      const { tools } = await ctx.client!.listTools();
-      const { $schema: _$schema, ...saveSchema } = tools.find(
-        tool => tool.name === 'clickstack_save_dashboard',
-      )!.inputSchema;
-      const validate = new Ajv2020({ strict: false }).compile(saveSchema);
-      validate(saveArgs);
-      expect(validate.errors ?? []).toEqual([]);
+      expect(
+        await getToolSchemaErrors(
+          ctx.client!,
+          'clickstack_save_dashboard',
+          saveArgs,
+        ),
+      ).toEqual([]);
 
       const storedBefore = await Dashboard.findById(fetched.id).lean();
       const saved = await callTool(
