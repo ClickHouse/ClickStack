@@ -2,9 +2,8 @@ import { localhostHostValidation } from '@modelcontextprotocol/sdk/server/middle
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express from 'express';
 
-import { recordOrgApiKeyUsage, validateUserAccessKey } from '@/middleware/auth';
 import { parseBody } from '@/middleware/bodyParser';
-import { requireOrgKeySurface } from '@/middleware/orgApiKeySurface';
+import { orgKeyAuthChain } from '@/middleware/orgApiKeySurface';
 import { setBusinessContext } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 import rateLimiter, { rateLimiterKeyGenerator } from '@/utils/rateLimiter';
@@ -42,13 +41,7 @@ const methodNotAllowed = (_req: express.Request, res: express.Response) => {
 app.get('/', mcpRateLimiter, methodNotAllowed);
 app.delete('/', mcpRateLimiter, methodNotAllowed);
 
-const authorizePost = [
-  mcpRateLimiter,
-  validateUserAccessKey,
-  requireOrgKeySurface('mcp'),
-  recordOrgApiKeyUsage,
-  ...parseBody,
-];
+const authorizePost = [mcpRateLimiter, ...orgKeyAuthChain('mcp'), ...parseBody];
 
 app.post('/', authorizePost, async (req, res) => {
   const transport = new StreamableHTTPServerTransport({

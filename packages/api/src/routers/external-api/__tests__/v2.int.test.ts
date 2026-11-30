@@ -1,3 +1,6 @@
+import type { OrgApiKeySurface } from '@hyperdx/common-utils/dist/types';
+
+import * as orgApiKeyController from '@/controllers/orgApiKey';
 import { createOrgApiKey } from '@/controllers/orgApiKey';
 import * as userController from '@/controllers/user';
 import { getLoggedInAgent, getServer } from '@/fixtures';
@@ -32,7 +35,7 @@ describe('external api v2', () => {
   });
 
   describe('org API keys', () => {
-    const setup = async (allowedSurfaces?: ('mcp' | 'api')[]) => {
+    const setup = async (allowedSurfaces?: OrgApiKeySurface[]) => {
       const { agent, team, user } = await getLoggedInAgent(server);
       const { doc, key } = await createOrgApiKey(team._id, user._id, {
         description: 'terraform',
@@ -115,14 +118,27 @@ describe('external api v2', () => {
     });
 
     it('does not record last use for a refused surface', async () => {
-      const { agent, doc, key } = await setup(['mcp']);
-      await agent
-        .get('/api/v2')
-        .set('Authorization', `Bearer ${key}`)
-        .expect(403);
-      // The touch is fire-and-forget elsewhere, so leave time for a stray write.
-      await new Promise(r => setTimeout(r, 200));
-      expect((await User.findById(doc._id))?.lastUsedAt).toBeFalsy();
+      const touch = jest.spyOn(orgApiKeyController, 'touchOrgApiKeyLastUsed');
+      try {
+        const { agent, doc, key } = await setup(['mcp']);
+        await agent
+          .get('/api/v2')
+          .set('Authorization', `Bearer ${key}`)
+          .expect(403);
+        expect(touch).not.toHaveBeenCalled();
+        expect((await User.findById(doc._id))?.lastUsedAt).toBeFalsy();
+
+        // Proves the spy intercepts calls, so the assertion above means something.
+        await agent
+          .post('/mcp')
+          .set('Authorization', `Bearer ${key}`)
+          .set('Accept', 'application/json, text/event-stream')
+          .send({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+          .expect(200);
+        expect(touch).toHaveBeenCalledTimes(1);
+      } finally {
+        touch.mockRestore();
+      }
     });
 
     it('authenticates MCP requests and rejects revoked keys', async () => {
@@ -164,6 +180,20 @@ describe('external api v2', () => {
         .get('/api/v2')
         .set('Authorization', `Bearer ${key}`)
         .expect(200);
+    });
+
+    it('allows a key restricted to both surfaces on either one', async () => {
+      const { agent, key } = await setup(['mcp', 'api']);
+      await agent
+        .get('/api/v2')
+        .set('Authorization', `Bearer ${key}`)
+        .expect(200);
+      const tools = await agent
+        .post('/mcp')
+        .set('Authorization', `Bearer ${key}`)
+        .set('Accept', 'application/json, text/event-stream')
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
+      expect(tools.status).toBe(200);
     });
 
     it('allows unrestricted keys, including ones created before the field', async () => {

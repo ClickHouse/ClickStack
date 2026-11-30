@@ -4,7 +4,6 @@ import type { NextFunction, Request, Response } from 'express';
 import { serializeError } from 'serialize-error';
 
 import * as config from '@/config';
-import { touchOrgApiKeyLastUsed } from '@/controllers/orgApiKey';
 import { findUserByAccessKey, ORG_API_KEY_PREFIX } from '@/controllers/user';
 import type { UserDocument } from '@/models/user';
 import {
@@ -124,23 +123,6 @@ export async function validateUserAccessKey(
   }
 
   nextWithQueryAttribution(req, next);
-}
-
-/**
- * Stamps an org key's last-used time. Mount it after the surface check: a
- * request refused because the key is limited to another surface was not a
- * successful use, and bumping it makes the Team Settings column misleading.
- */
-export function recordOrgApiKeyUsage(
-  req: Request,
-  _res: Response,
-  next: NextFunction,
-) {
-  const user = req.user;
-  if (user?.isVirtual) {
-    touchOrgApiKeyLastUsed(user);
-  }
-  next();
 }
 
 const orgApiKeyAuthFailures = getCounter('hyperdx.org_api_key.auth_failures', {

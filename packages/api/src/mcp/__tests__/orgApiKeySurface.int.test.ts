@@ -1,3 +1,5 @@
+import type { OrgApiKeySurface } from '@hyperdx/common-utils/dist/types';
+
 import { createOrgApiKey } from '@/controllers/orgApiKey';
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
 import User from '@/models/user';
@@ -18,7 +20,7 @@ describe('MCP org API key surfaces', () => {
     await server.stop();
   });
 
-  const setup = async (allowedSurfaces?: ('mcp' | 'api')[]) => {
+  const setup = async (allowedSurfaces?: OrgApiKeySurface[]) => {
     const { agent, team, user } = await getLoggedInAgent(server);
     const { doc, key } = await createOrgApiKey(team._id, user._id, {
       description: 'terraform',

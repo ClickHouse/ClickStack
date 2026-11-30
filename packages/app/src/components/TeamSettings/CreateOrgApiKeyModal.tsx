@@ -26,12 +26,18 @@ const EXPIRY_OPTIONS = [
   { value: 'never', label: 'Never' },
 ];
 
-const SURFACE_OPTIONS: { value: OrgApiKeySurface; label: string }[] = [
-  { value: 'mcp', label: 'MCP server' },
-  { value: 'api', label: 'External API' },
-];
+const SURFACE_LABELS: Record<OrgApiKeySurface, string> = {
+  mcp: 'MCP server',
+  api: 'External API',
+};
 
-const ALL_SURFACES = SURFACE_OPTIONS.map(option => option.value);
+// Derived from the schema so a new surface cannot be missing from the picker.
+const SURFACE_OPTIONS = OrgApiKeySurfaceSchema.options.map(value => ({
+  value,
+  label: SURFACE_LABELS[value],
+}));
+
+const ALL_SURFACES: OrgApiKeySurface[] = [...OrgApiKeySurfaceSchema.options];
 
 export default function CreateOrgApiKeyModal({
   opened,
