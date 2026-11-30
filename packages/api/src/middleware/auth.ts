@@ -109,9 +109,6 @@ export async function validateUserAccessKey(
     }
 
     req.user = user;
-    if (user.isVirtual) {
-      touchOrgApiKeyLastUsed(user);
-    }
 
     // Attribute access-key authenticated requests (external API v2 + MCP HTTP)
     // with team/user context so their traces are searchable during incidents.
@@ -127,6 +124,23 @@ export async function validateUserAccessKey(
   }
 
   nextWithQueryAttribution(req, next);
+}
+
+/**
+ * Stamps an org key's last-used time. Mount it after the surface check: a
+ * request refused because the key is limited to another surface was not a
+ * successful use, and bumping it makes the Team Settings column misleading.
+ */
+export function recordOrgApiKeyUsage(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) {
+  const user = req.user;
+  if (user?.isVirtual) {
+    touchOrgApiKeyLastUsed(user);
+  }
+  next();
 }
 
 const orgApiKeyAuthFailures = getCounter('hyperdx.org_api_key.auth_failures', {

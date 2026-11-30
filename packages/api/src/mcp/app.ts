@@ -2,7 +2,7 @@ import { localhostHostValidation } from '@modelcontextprotocol/sdk/server/middle
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express from 'express';
 
-import { validateUserAccessKey } from '@/middleware/auth';
+import { recordOrgApiKeyUsage, validateUserAccessKey } from '@/middleware/auth';
 import { parseBody } from '@/middleware/bodyParser';
 import { requireOrgKeySurface } from '@/middleware/orgApiKeySurface';
 import { setBusinessContext } from '@/utils/instrumentation';
@@ -46,6 +46,7 @@ const authorizePost = [
   mcpRateLimiter,
   validateUserAccessKey,
   requireOrgKeySurface('mcp'),
+  recordOrgApiKeyUsage,
   ...parseBody,
 ];
 

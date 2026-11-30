@@ -114,6 +114,17 @@ describe('external api v2', () => {
       expect(lastUsedAt).toBeInstanceOf(Date);
     });
 
+    it('does not record last use for a refused surface', async () => {
+      const { agent, doc, key } = await setup(['mcp']);
+      await agent
+        .get('/api/v2')
+        .set('Authorization', `Bearer ${key}`)
+        .expect(403);
+      // The touch is fire-and-forget elsewhere, so leave time for a stray write.
+      await new Promise(r => setTimeout(r, 200));
+      expect((await User.findById(doc._id))?.lastUsedAt).toBeFalsy();
+    });
+
     it('authenticates MCP requests and rejects revoked keys', async () => {
       const { agent, doc, key } = await setup();
       const listTools = () =>

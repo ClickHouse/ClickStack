@@ -2,7 +2,7 @@ import express from 'express';
 import omit from 'lodash/omit';
 
 import { EXTERNAL_API_RATE_LIMIT_MAX } from '@/config';
-import { validateUserAccessKey } from '@/middleware/auth';
+import { recordOrgApiKeyUsage, validateUserAccessKey } from '@/middleware/auth';
 import { parseBody } from '@/middleware/bodyParser';
 import { requireOrgKeySurface } from '@/middleware/orgApiKeySurface';
 import alertsRouter from '@/routers/external-api/v2/alerts';
@@ -26,12 +26,21 @@ const defaultRateLimiter = rateLimiter({
   keyGenerator: rateLimiterKeyGenerator,
 });
 
-// Every v2 route authenticates the same way: resolve the bearer key, then
-// refuse an org key that is not allowed on the External API. Applied per route
-// (not router-wide) so the rate limiter still runs first.
-const authenticate = [validateUserAccessKey, requireOrgKeySurface('api')];
+// Every v2 route authenticates the same way: resolve the bearer key, refuse an
+// org key that is not allowed on the External API, then record the use. Mounted
+// once at the router level so a sub-route added later inherits the guard instead
+// of silently skipping it. The rate limiter still runs first.
+const authenticate = [
+  validateUserAccessKey,
+  requireOrgKeySurface('api'),
+  recordOrgApiKeyUsage,
+];
 
-router.get('/', authenticate, (req, res) => {
+router.use(defaultRateLimiter);
+router.use(authenticate);
+router.use(parseBody);
+
+router.get('/', (req, res) => {
   const user = req.user?.toJSON();
   res.json({
     version: 'v2',
@@ -40,70 +49,22 @@ router.get('/', authenticate, (req, res) => {
   });
 });
 
-router.use(
-  '/alerts',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  alertsRouter,
-);
+router.use('/alerts', alertsRouter);
 
-router.use(
-  '/charts',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  chartsRouter,
-);
+router.use('/charts', chartsRouter);
 
-router.use(
-  '/connections',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  connectionsRouter,
-);
+router.use('/connections', connectionsRouter);
 
-router.use(
-  '/dashboards',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  dashboardRouter,
-);
+router.use('/dashboards', dashboardRouter);
 
-router.use(
-  '/sources',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  sourcesRouter,
-);
+router.use('/sources', sourcesRouter);
 
-router.use(
-  '/saved-searches',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  savedSearchesRouter,
-);
+router.use('/saved-searches', savedSearchesRouter);
 
-router.use(
-  '/search',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  searchRouter,
-);
+router.use('/search', searchRouter);
 
-router.use(
-  '/webhooks',
-  defaultRateLimiter,
-  ...authenticate,
-  parseBody,
-  webhooksRouter,
-);
+router.use('/webhooks', webhooksRouter);
 
-router.use('/team', defaultRateLimiter, ...authenticate, parseBody, teamRouter);
+router.use('/team', teamRouter);
 
 export default router;
