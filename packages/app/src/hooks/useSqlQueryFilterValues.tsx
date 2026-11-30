@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   ClickHouseQueryError,
   ResponseJSON,
@@ -175,7 +175,16 @@ export function useSqlQueryFilterValues({
   dateRange,
   variables,
   getDashboardFilters,
-}: DashboardState & { filters: SqlQueryDashboardFilter[] }) {
+  refreshKey,
+}: DashboardState & {
+  filters: SqlQueryDashboardFilter[];
+  /**
+   * When this changes, every query refetches, including one whose key didn't
+   * change because its SQL ignores the time range. A request already in
+   * flight is reused rather than repeated.
+   */
+  refreshKey?: string;
+}) {
   const { sourcesById, isLoadingSources } = useSourcesById();
   const metadata = useMetadataWithSettings();
 
@@ -269,6 +278,15 @@ export function useSqlQueryFilterValues({
       },
     })),
   });
+
+  const lastRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (lastRefreshKeyRef.current === refreshKey) return;
+    lastRefreshKeyRef.current = refreshKey;
+    for (const result of results) {
+      void result.refetch({ cancelRefetch: false });
+    }
+  }, [refreshKey, results]);
 
   return useMemo(() => {
     const data = new Map<
