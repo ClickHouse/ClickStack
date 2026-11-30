@@ -11509,12 +11509,13 @@ describe('checkAlerts', () => {
     });
 
     describe('re-notification (renotifyIntervalMinutes)', () => {
-      // Breaching rows in the given 5m windows; evaluations run 2m after each
-      // window closes.
+      // Breaching rows in the given 5m windows (service 'api' unless given as
+      // [time, service]); evaluations run 2m after each window closes.
       const runBreaches = async (
-        windows: string[],
+        windows: (string | [string, string])[],
         evaluations: string[],
         renotifyIntervalMinutes?: number,
+        groupBy?: string,
       ) => {
         const {
           team,
@@ -11541,14 +11542,17 @@ describe('checkAlerts', () => {
             threshold: 1,
             savedSearchId: savedSearch.id,
             renotifyIntervalMinutes,
+            groupBy,
           },
           { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
         );
 
         await bulkInsertLogs(
-          windows.map(time => ({
-            ServiceName: 'api',
-            Timestamp: new Date(`2024-01-01T${time}Z`),
+          windows.map(w => ({
+            ServiceName: typeof w === 'string' ? 'api' : w[1],
+            Timestamp: new Date(
+              `2024-01-01T${typeof w === 'string' ? w : w[0]}Z`,
+            ),
             SeverityText: 'error',
             Body: 'err',
           })),
@@ -11611,6 +11615,25 @@ describe('checkAlerts', () => {
         );
         expect(histories.map(h => h.state)).toEqual(['ALERT', 'OK', 'ALERT']);
         expect(notificationCounts).toEqual([1, 2, 3]);
+      });
+
+      it('keeps a separate interval for each group', async () => {
+        // a breaches from 00:05, b from 00:10; both every window after that.
+        const { histories } = await runBreaches(
+          [
+            ...SUSTAINED.map((t): [string, string] => [t, 'a']),
+            ...SUSTAINED.slice(1).map((t): [string, string] => [t, 'b']),
+          ],
+          EVALUATIONS,
+          10,
+          'ServiceName',
+        );
+        const notifiedAt = (service: string) =>
+          histories
+            .filter(h => h.group === `ServiceName:${service}`)
+            .map(h => h.lastNotifiedAt?.toISOString().slice(11, 16));
+        expect(notifiedAt('a')).toEqual(['00:10', '00:10', '00:20', '00:20']);
+        expect(notifiedAt('b')).toEqual(['00:15', '00:15', '00:25']);
       });
     });
 

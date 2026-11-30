@@ -2021,7 +2021,7 @@ export const getAlertHistoryLookbackMs = (interval: AlertInterval): number => {
 /** Latest AlertHistory row per alert, minus the fat `lastValues` array. */
 export type LatestAlertHistory = Pick<
   AggregatedAlertHistory,
-  'createdAt' | 'state' | 'group' | 'fired'
+  'createdAt' | 'state' | 'group' | 'fired' | 'lastNotifiedAt'
 >;
 
 /**
@@ -2067,6 +2067,7 @@ export const getLatestAlertHistories = async (
             state: 1,
             group: 1,
             fired: 1,
+            lastNotifiedAt: 1,
           },
         )
           .sort({ createdAt: -1 })
@@ -2087,6 +2088,7 @@ export const getLatestAlertHistories = async (
               state: latest.state,
               group: latest.group,
               fired: latest.fired,
+              lastNotifiedAt: latest.lastNotifiedAt,
             }
           : null,
       ]),
