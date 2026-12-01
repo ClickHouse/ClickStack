@@ -126,6 +126,36 @@ describe('measureColumnContentWidth', () => {
     expect(table.innerHTML).toBe(html);
   });
 
+  it('sets the copy styles as important, so a class like w-100 cannot override the width', () => {
+    const table = renderTable(
+      `<tbody><tr>${bodyCell('service', 'api')}</tr></tbody>`,
+    );
+    const measured: HTMLElement[] = [];
+    rectSpy.mockImplementation(function (this: HTMLElement) {
+      measured.push(this);
+      return {
+        width: 0,
+        height: 0,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      };
+    });
+
+    measureColumnContentWidth(table, 'service');
+
+    const copy = measured.find(el => el.style.visibility === 'hidden');
+    expect(
+      ['position', 'visibility', 'width'].map(property =>
+        copy?.style.getPropertyPriority(property),
+      ),
+    ).toEqual(['important', 'important', 'important']);
+  });
+
   it('returns 0 when the column has no cells', () => {
     const table = renderTable(
       `<tbody><tr>${bodyCell('service', 'api')}</tr></tbody>`,

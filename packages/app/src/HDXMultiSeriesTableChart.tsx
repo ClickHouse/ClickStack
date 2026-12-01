@@ -407,7 +407,8 @@ export const Table = ({
   });
 
   // Fits a column on a double-click of its resize handle. Like a dragged
-  // width, the fitted one lives in the table's own state.
+  // width, the fitted one lives in the table's own state. The last data
+  // column fills the tile and can't be resized, so it never gets here.
   const fitColumnToContent = (columnId: string) => {
     if (tableRef.current == null || tableContainer == null) return;
     fitColumn(table, tableRef.current, tableContainer.clientWidth, columnId);

@@ -717,6 +717,12 @@ describe('HDXMultiSeriesTableChart <Table>', () => {
       expect(getHeaderCell(container, 'service').style.width).toBe(
         `${'checkout-service'.length * CHAR_WIDTH}px`,
       );
+      // Like a dragged width, the fitted one isn't saved anywhere.
+      expect(
+        Object.keys(window.localStorage).filter(key =>
+          key.endsWith('-column-sizes'),
+        ),
+      ).toEqual([]);
     });
 
     it('gives the last data column, which fills the tile, nothing to fit', () => {
