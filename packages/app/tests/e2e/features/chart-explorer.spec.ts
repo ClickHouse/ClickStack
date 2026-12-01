@@ -1,5 +1,6 @@
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
 
+import { TableComponent } from '../components/TableComponent';
 import { ChartExplorerPage } from '../page-objects/ChartExplorerPage';
 import { expect, test } from '../utils/base-test';
 import {
@@ -476,6 +477,58 @@ test.describe('Chart Explorer Functionality', { tag: ['@charts'] }, () => {
       });
     },
   );
+
+  test('should fit a table column to its content when its resize handle is double-clicked', async ({
+    page,
+  }) => {
+    const { chartEditor } = chartExplorerPage;
+
+    await test.step('Query a table grouped by ServiceName', async () => {
+      await expect(chartExplorerPage.form).toBeVisible();
+      await chartExplorerPage.page.waitForLoadState('networkidle');
+      await chartEditor.setChartType(DisplayType.Table);
+      await chartEditor.setGroupBy('ServiceName');
+      await chartEditor.runQuery(false);
+      await expect(
+        chartExplorerPage.getTableSortButton('ServiceName'),
+      ).toBeVisible({ timeout: 15000 });
+    });
+
+    // The last column fills the table and has no handle, so fit the other.
+    const resultsTable = new TableComponent(
+      page,
+      'table:has([data-testid="column-resize-handle"])',
+    );
+    const resizableColumnId = await page
+      .locator('thead th:has([data-testid="column-resize-handle"])')
+      .first()
+      .getAttribute('data-column-id');
+    expect(resizableColumnId).toBeTruthy();
+    const columnId = String(resizableColumnId);
+    let fittedWidth = 0;
+
+    await test.step('Narrow a column wider than its values', async () => {
+      const defaultWidth = await resultsTable.getColumnWidth(columnId);
+      await resultsTable.fitColumnToContent(columnId);
+      await expect
+        .poll(() => resultsTable.getColumnWidth(columnId))
+        .toBeLessThan(defaultWidth);
+      fittedWidth = await resultsTable.getColumnWidth(columnId);
+    });
+
+    await test.step('Widen it back after squeezing it', async () => {
+      await resultsTable.dragColumnResizeHandle(columnId, 30 - fittedWidth);
+      await expect
+        .poll(() => resultsTable.getColumnWidth(columnId))
+        .toBeLessThan(fittedWidth);
+
+      await resultsTable.fitColumnToContent(columnId);
+
+      await expect
+        .poll(() => resultsTable.getColumnWidth(columnId))
+        .toBeCloseTo(fittedWidth, 0);
+    });
+  });
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;

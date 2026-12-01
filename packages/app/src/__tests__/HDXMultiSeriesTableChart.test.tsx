@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ChartPaletteToken } from '@hyperdx/common-utils/dist/types';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { Table } from '@/HDXMultiSeriesTableChart';
@@ -643,6 +643,97 @@ describe('HDXMultiSeriesTableChart <Table>', () => {
       await expect(
         screen.findByRole('button', { name: 'Copy field value' }),
       ).rejects.toThrow();
+    });
+  });
+
+  describe('Fit column to content', () => {
+    const CHAR_WIDTH = 8;
+    const TABLE_WIDTH = 1000;
+
+    // jsdom does no layout. Give the tile a 1000px width and report the hidden
+    // copies the fit measures as 8px per character of text.
+    let rectSpy: jest.SpyInstance;
+    let clientWidthSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const width =
+            this.style.visibility === 'hidden'
+              ? (this.textContent ?? '').length * CHAR_WIDTH
+              : 0;
+          return {
+            width,
+            height: 0,
+            top: 0,
+            left: 0,
+            right: width,
+            bottom: 0,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientWidthSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockReturnValue(TABLE_WIDTH);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientWidthSpy.mockRestore();
+    });
+
+    const getHeaderCell = (container: HTMLElement, columnId: string) => {
+      const header = container.querySelector(
+        `th[data-column-id="${columnId}"]`,
+      );
+      if (!(header instanceof HTMLElement)) {
+        throw new Error(`No header cell for ${columnId}`);
+      }
+      return header;
+    };
+
+    it('fits a column to its widest value when its resize handle is double-clicked', async () => {
+      const { container } = renderWithMantine(
+        <Table
+          data={[
+            { ServiceName: 'checkout-service', Count: 10 },
+            { ServiceName: 'api', Count: 3 },
+          ]}
+          columns={baseColumns}
+          sorting={[]}
+          onSortingChange={() => {}}
+        />,
+      );
+
+      await userEvent.dblClick(
+        within(getHeaderCell(container, 'service')).getByTestId(
+          'column-resize-handle',
+        ),
+      );
+
+      expect(getHeaderCell(container, 'service').style.width).toBe(
+        `${'checkout-service'.length * CHAR_WIDTH}px`,
+      );
+    });
+
+    it('gives the last data column, which fills the tile, nothing to fit', () => {
+      const { container } = renderWithMantine(
+        <Table
+          data={baseData}
+          columns={baseColumns}
+          sorting={[]}
+          onSortingChange={() => {}}
+        />,
+      );
+
+      expect(
+        within(getHeaderCell(container, 'count')).queryByTestId(
+          'column-resize-handle',
+        ),
+      ).toBeNull();
     });
   });
 });

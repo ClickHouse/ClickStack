@@ -1,4 +1,11 @@
 import {
+  ColumnSizingState,
+  functionalUpdate,
+  Updater,
+} from '@tanstack/react-table';
+
+import {
+  fitColumn,
   getFittedColumnWidth,
   measureColumnContentWidth,
 } from '@/components/DBTable/columnFit';
@@ -147,5 +154,53 @@ describe('getFittedColumnWidth', () => {
 
   it('never caps below the minimum column width', () => {
     expect(getFittedColumnWidth(2000, 60)).toBe(50);
+  });
+});
+
+describe('fitColumn', () => {
+  let rectSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    rectSpy = mockLayout();
+  });
+
+  afterEach(() => {
+    rectSpy.mockRestore();
+    document.body.innerHTML = '';
+  });
+
+  it('sets the fitted width the way a drag does, keeping the other widths', () => {
+    const table = renderTable(
+      `<tbody><tr>${bodyCell('service', 'checkout-service')}</tr></tbody>`,
+    );
+    let sizes: Record<string, number> = { body: 300 };
+    const tanstackTable = {
+      setColumnSizing: (updater: Updater<ColumnSizingState>) => {
+        sizes = functionalUpdate(updater, sizes);
+      },
+    };
+
+    fitColumn(tanstackTable, table, 1400, 'service');
+
+    expect(sizes).toEqual({
+      body: 300,
+      service: 'checkout-service'.length * CHAR_WIDTH,
+    });
+  });
+
+  it('caps the width by the visible table width it is given', () => {
+    const table = renderTable(
+      `<tbody><tr>${bodyCell('service', 'x'.repeat(100))}</tr></tbody>`,
+    );
+    let sizes: Record<string, number> = {};
+    const tanstackTable = {
+      setColumnSizing: (updater: Updater<ColumnSizingState>) => {
+        sizes = functionalUpdate(updater, sizes);
+      },
+    };
+
+    fitColumn(tanstackTable, table, 500, 'service');
+
+    expect(sizes).toEqual({ service: 250 });
   });
 });
