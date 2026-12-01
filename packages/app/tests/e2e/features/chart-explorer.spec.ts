@@ -499,12 +499,13 @@ test.describe('Chart Explorer Functionality', { tag: ['@charts'] }, () => {
       page,
       'table:has([data-testid="column-resize-handle"])',
     );
-    const resizableColumnId = await page
+    const resizableHeader = page
       .locator('thead th:has([data-testid="column-resize-handle"])')
-      .first()
-      .getAttribute('data-column-id');
-    expect(resizableColumnId).toBeTruthy();
-    const columnId = String(resizableColumnId);
+      .first();
+    await expect(resizableHeader).toHaveAttribute('data-column-id', /.+/);
+    const columnId = String(
+      await resizableHeader.getAttribute('data-column-id'),
+    );
     let fittedWidth = 0;
 
     await test.step('Narrow a column wider than its values', async () => {
