@@ -298,6 +298,9 @@ export function TileAlertEditor({
             numConsecutiveWindows={alertnumConsecutiveWindows ?? undefined}
             renotifyIntervalName="alert.renotifyIntervalMinutes"
             renotifyIntervalMinutes={alertRenotifyIntervalMinutes ?? undefined}
+            alertIntervalMinutes={
+              alert?.interval ? intervalToMinutes(alert.interval) : undefined
+            }
           />
           <Text size="xxs" opacity={0.5} mb={4} mt="sm">
             Send to

@@ -238,7 +238,9 @@ export const mcpSaveAlertSchema = z.object({
   renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema.describe(
     'While the alert keeps firing, repeat its notification at most once ' +
       'every N minutes. null notifies on every evaluation; omitting it ' +
-      'keeps the stored value. A resolve notification is always sent.',
+      'keeps the stored value. The alert only notifies when it is ' +
+      'evaluated, so a value below its interval has no effect. A resolve ' +
+      'notification is always sent.',
   ),
   scheduleStartAt: z
     .string()

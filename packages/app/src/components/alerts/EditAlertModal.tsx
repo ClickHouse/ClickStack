@@ -427,6 +427,7 @@ export function EditAlertModal({
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
             renotifyIntervalName="renotifyIntervalMinutes"
             renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
+            alertIntervalMinutes={intervalToMinutes(interval ?? '5m')}
           />
           {!isChartAlert && (
             <>

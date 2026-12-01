@@ -393,6 +393,7 @@ const AlertForm = ({
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
             renotifyIntervalName="renotifyIntervalMinutes"
             renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
+            alertIntervalMinutes={intervalToMinutes(interval ?? '5m')}
           />
           <Text size="xxs" opacity={0.5} mb={4} mt="xs">
             grouped by

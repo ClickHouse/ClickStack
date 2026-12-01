@@ -40,6 +40,7 @@ type AlertScheduleFieldsProps<T extends FieldValues> = {
   numConsecutiveWindows?: number;
   renotifyIntervalName?: FieldPath<T>;
   renotifyIntervalMinutes?: number;
+  alertIntervalMinutes?: number;
 };
 
 export function AlertScheduleFields<T extends FieldValues>({
@@ -54,6 +55,7 @@ export function AlertScheduleFields<T extends FieldValues>({
   numConsecutiveWindows,
   renotifyIntervalName,
   renotifyIntervalMinutes,
+  alertIntervalMinutes,
 }: AlertScheduleFieldsProps<T>) {
   const showScheduleOffsetInput = maxScheduleOffsetMinutes > 0;
   const scheduleStartAtValue = useWatch({
@@ -161,7 +163,7 @@ export function AlertScheduleFields<T extends FieldValues>({
                   Re-notify every
                 </Text>
                 <Tooltip
-                  label="While the alert keeps firing, repeat its notification at most once every this many minutes. Leave blank to notify on every evaluation. A resolved notification is always sent."
+                  label="While the alert keeps firing, repeat its notification at most once every this many minutes. Leave blank to notify on every evaluation. The alert only notifies when it is evaluated, so a value below its interval has no effect. A resolved notification is always sent."
                   multiline
                   w={260}
                   withArrow
@@ -182,6 +184,7 @@ export function AlertScheduleFields<T extends FieldValues>({
                     onChange={v =>
                       field.onChange(typeof v === 'number' ? v : undefined)
                     }
+                    aria-label="Re-notify interval in minutes"
                     min={1}
                     allowDecimal={false}
                     allowNegative={false}
@@ -195,6 +198,15 @@ export function AlertScheduleFields<T extends FieldValues>({
               </Text>
             </Group>
           )}
+          {renotifyIntervalName &&
+            renotifyIntervalMinutes != null &&
+            alertIntervalMinutes != null &&
+            renotifyIntervalMinutes < alertIntervalMinutes && (
+              <Text size="xs" c="yellow" mt={4}>
+                This alert is evaluated every {alertIntervalMinutes} minutes, so
+                it can&apos;t re-notify more often than that.
+              </Text>
+            )}
           {showScheduleOffsetInput && (
             <>
               <Group gap="xs" mt="xs">
