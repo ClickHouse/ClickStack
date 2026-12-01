@@ -642,7 +642,9 @@ const Tile = ({
     fullscreenView?.dateRange ?? fullscreenSeed?.dateRange ?? dateRange;
   const fullscreenGranularity: Granularity | 'auto' =
     fullscreenView?.granularity ??
-    ((fullscreenSeed?.granularity ?? granularity) as Granularity | undefined) ??
+    ((fullscreenSeed ? fullscreenSeed.granularity : granularity) as
+      | Granularity
+      | undefined) ??
     'auto';
 
   // Rewrite the picker text on open and when the range changes from outside
