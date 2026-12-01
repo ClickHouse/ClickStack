@@ -3163,8 +3163,6 @@ function DBSearchPageContent() {
                             <Group gap="sm" align="center">
                               {traceScopeActive && (
                                 <Badge
-                                  variant="light"
-                                  color="blue"
                                   radius="sm"
                                   aria-label={TRACE_SCOPE_LABEL}
                                 >
