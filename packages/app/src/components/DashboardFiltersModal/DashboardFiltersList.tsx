@@ -176,8 +176,12 @@ export const DashboardFiltersList = ({
       >
         {filters.map((filter, index) => {
           const attributes = [getValuesAttribute(filter, sources, connections)];
-          const isFirst = index === 0;
-          const isLast = index === filters.length - 1;
+          // Each reorder saves and the list only reflects the new order once
+          // the save round-trips, so lock the controls while a save is in
+          // flight — otherwise a quick second click would reorder against the
+          // stale order and clobber the first move.
+          const upDisabled = index === 0 || !!isLoading;
+          const downDisabled = index === filters.length - 1 || !!isLoading;
 
           const broadcastTarget = getBroadcastTargetDisplay(filter, sources);
           if (!hideAppliesTo && broadcastTarget != null) {
@@ -217,9 +221,9 @@ export const DashboardFiltersList = ({
                     <>
                       <UnstyledButton
                         onClick={() => onReorder(index, index - 1)}
-                        disabled={isFirst}
+                        disabled={upDisabled}
                         className={`${styles.filterActionButton} ${
-                          isFirst ? styles.filterActionButtonDisabled : ''
+                          upDisabled ? styles.filterActionButtonDisabled : ''
                         }`}
                         data-testid={`move-filter-up-button-${filter.name}`}
                         aria-label={`Move ${filter.name} up`}
@@ -228,9 +232,9 @@ export const DashboardFiltersList = ({
                       </UnstyledButton>
                       <UnstyledButton
                         onClick={() => onReorder(index, index + 1)}
-                        disabled={isLast}
+                        disabled={downDisabled}
                         className={`${styles.filterActionButton} ${
-                          isLast ? styles.filterActionButtonDisabled : ''
+                          downDisabled ? styles.filterActionButtonDisabled : ''
                         }`}
                         data-testid={`move-filter-down-button-${filter.name}`}
                         aria-label={`Move ${filter.name} down`}

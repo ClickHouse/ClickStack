@@ -532,7 +532,10 @@ describe('DashboardFiltersModal', () => {
   });
 
   describe('reordering', () => {
-    const renderWithReorder = (filters: DashboardFilter[]) => {
+    const renderWithReorder = (
+      filters: DashboardFilter[],
+      props: Partial<React.ComponentProps<typeof DashboardFiltersModal>> = {},
+    ) => {
       const onReorderFilter = jest.fn();
       renderWithMantine(
         <DashboardFiltersModal
@@ -544,6 +547,7 @@ describe('DashboardFiltersModal', () => {
           onSaveFilter={jest.fn()}
           onRemoveFilter={jest.fn()}
           onReorderFilter={onReorderFilter}
+          {...props}
         />,
       );
       return { onReorderFilter, user: userEvent.setup() };
@@ -591,6 +595,24 @@ describe('DashboardFiltersModal', () => {
       expect(
         screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
       ).toBeEnabled();
+    });
+
+    // A reorder saves and the list only reflects it once the save round-trips,
+    // so the controls lock while a save is in flight to stop a second click
+    // reordering against the stale order.
+    it('disables every reorder control while a save is in flight', () => {
+      renderWithReorder([EXISTING_FILTER, EXISTING_STATIC_FILTER], {
+        isLoading: true,
+      });
+
+      expect(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(
+          `move-filter-up-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      ).toBeDisabled();
     });
 
     it('hides reorder controls without an onReorderFilter handler', () => {

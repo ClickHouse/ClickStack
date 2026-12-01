@@ -22,6 +22,7 @@ import {
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
   tcFromSource,
@@ -2133,14 +2134,13 @@ function DBDashboardPage({
   };
 
   const handleReorderFilter = (fromIndex: number, toIndex: number) => {
-    if (!dashboard) return;
+    if (!dashboard?.filters) return;
 
     setDashboard(
       produce(dashboard, draft => {
-        if (!draft.filters) return;
-        if (toIndex < 0 || toIndex >= draft.filters.length) return;
-        const [moved] = draft.filters.splice(fromIndex, 1);
-        draft.filters.splice(toIndex, 0, moved);
+        if (draft.filters) {
+          draft.filters = arrayMove(draft.filters, fromIndex, toIndex);
+        }
       }),
     );
   };
