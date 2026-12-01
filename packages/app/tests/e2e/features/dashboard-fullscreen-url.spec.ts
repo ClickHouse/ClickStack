@@ -72,6 +72,10 @@ async function seedDashboard(page: Page): Promise<string> {
           containerId: 'tabbed-group',
           tabId: 'tab-two',
         }),
+        tile('tile-stale-tab', 12, {
+          containerId: 'tabbed-group',
+          tabId: 'deleted-tab',
+        }),
       ],
       tags: [],
     },
@@ -403,6 +407,16 @@ test.describe(
 
       await expect(dashboardPage.getTileById('tile-a')).toBeVisible();
       await expect(dashboardPage.fullscreenModalBody).toHaveCount(0);
+
+      await test.step('A tile whose tab no longer exists leaves the tabs alone', async () => {
+        await dashboardPage.gotoDashboardWithParams(dashboardId, {
+          ...baseParams,
+          fullscreenTileId: 'tile-stale-tab',
+        });
+        await expect(dashboardPage.getTileById('tile-tab-one')).toBeVisible();
+        await expect(dashboardPage.fullscreenModalBody).toHaveCount(0);
+        expect(dashboardPage.getActiveTabsParam()).toEqual({});
+      });
 
       await test.step('Opening a real tile replaces the unknown ID', async () => {
         await dashboardPage.openFullscreenForTileId('tile-a');

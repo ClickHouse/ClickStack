@@ -2884,7 +2884,9 @@ function DBDashboardPage({
       : undefined;
     if (!tile || !container) return;
     const { tabId } = tile;
-    if (tabId && getActiveTabId(container) !== tabId) {
+    // A stale tabId never becomes active, so setting it would loop.
+    const isKnownTab = container.tabs?.some(t => t.id === tabId) ?? false;
+    if (tabId && isKnownTab && getActiveTabId(container) !== tabId) {
       setUrlActiveTabs(prev => ({ ...(prev ?? {}), [container.id]: tabId }));
     }
     if (isContainerCollapsed(container)) {
