@@ -492,6 +492,17 @@ type FullscreenTileView = {
   granularity?: Granularity | 'auto';
 };
 
+// Module-level so useQueryStates gets a stable key map and setter.
+const fullscreenQueryStateMap = {
+  fullscreenTileId: parseAsString,
+  fullscreenFrom: parseAsFloat,
+  fullscreenTo: parseAsFloat,
+  fullscreenGranularity: parseAsStringEnum<Granularity | 'auto'>([
+    ...Object.values(Granularity),
+    'auto',
+  ]),
+};
+
 const Tile = ({
   chart,
   dateRange,
@@ -2049,15 +2060,7 @@ function DBDashboardPage({
   // `granularity` so fullscreen changes don't refetch every dashboard tile.
   // Pushed (not replaced) so back/forward steps through them.
   const [fullscreenState, setFullscreenState] = useQueryStates(
-    {
-      fullscreenTileId: parseAsString,
-      fullscreenFrom: parseAsFloat,
-      fullscreenTo: parseAsFloat,
-      fullscreenGranularity: parseAsStringEnum<Granularity | 'auto'>([
-        ...Object.values(Granularity),
-        'auto',
-      ]),
-    },
+    fullscreenQueryStateMap,
     { history: 'push' },
   );
   const { fullscreenTileId, fullscreenFrom, fullscreenTo } = fullscreenState;
