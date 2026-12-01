@@ -3591,11 +3591,18 @@ export type RotateAccessKeyApiResponse = z.infer<
 export const OrgApiKeyExpirySchema = z.enum(['30d', '1y', 'never']);
 export type OrgApiKeyExpiry = z.infer<typeof OrgApiKeyExpirySchema>;
 
+// Where an org key may be presented. Absent on the key means unrestricted.
+export const OrgApiKeySurfaceSchema = z.enum(['mcp', 'api']);
+export type OrgApiKeySurface = z.infer<typeof OrgApiKeySurfaceSchema>;
+
 const OrgApiKeyDescriptionSchema = z.string().trim().min(1).max(100);
 
 export const CreateOrgApiKeyRequestSchema = z.object({
   description: OrgApiKeyDescriptionSchema,
   expiry: OrgApiKeyExpirySchema,
+  // Omitted means unrestricted. An empty list is rejected: it would produce a
+  // key that can never be used.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).min(1).optional(),
 });
 export type CreateOrgApiKeyRequest = z.infer<
   typeof CreateOrgApiKeyRequestSchema
@@ -3614,6 +3621,8 @@ export const OrgApiKeyApiResponseSchema = z.object({
   createdAt: z.string(),
   expiresAt: z.string().nullable(),
   lastUsedAt: z.string().nullable(),
+  // Null when the key is unrestricted.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).nullable(),
   // Null once the creating user has been removed from the team.
   createdBy: z
     .object({
