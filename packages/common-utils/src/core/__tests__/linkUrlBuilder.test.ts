@@ -1257,7 +1257,7 @@ describe('link template globals', () => {
       onClick: {
         type: 'external',
         urlTemplate:
-          'https://x.example.com/d/1?{{__url_time_range}}&{{__all_variables}}&f={{__from}}&t={{__to}}&tz={{__timezone}}&iso={{date __from "iso"}}&s={{date __to "seconds"}}',
+          'https://x.example.com/d/1?{{__url_time_range}}&{{__all_variables}}&f={{__from}}&t={{__to}}&tz={{__timezone}}&iso={{formatDate __from "iso"}}&s={{formatDate __to "seconds"}}',
       },
       row: {},
       dateRange,
@@ -1405,8 +1405,24 @@ describe('link template globals', () => {
     expect(() =>
       validateOnClickTemplate({
         type: 'external',
-        urlTemplate: 'https://x.example.com/?t={{date __from "nope"}}',
+        urlTemplate: 'https://x.example.com/?t={{formatDate __from "nope"}}',
       }),
     ).toThrow('Unknown date format "nope"');
+  });
+
+  it('reads a row column named date as a variable, not a helper', () => {
+    const onClick: OnClickExternal = {
+      type: 'external',
+      urlTemplate: 'https://x.example.com/?d={{date}}',
+    };
+    expect(() => validateOnClickTemplate(onClick)).not.toThrow();
+    const result = renderOnClickExternal({
+      onClick,
+      row: { date: '2026-01-01' },
+    });
+    expect(result).toEqual({
+      ok: true,
+      url: 'https://x.example.com/?d=2026-01-01',
+    });
   });
 });

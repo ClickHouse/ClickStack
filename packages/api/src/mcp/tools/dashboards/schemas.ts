@@ -498,7 +498,7 @@ const LINK_GLOBALS_DESCRIPTION =
   'Besides row columns, every template can use {{__from}} / {{__to}} (epoch ms), ' +
   '{{__timezone}}, {{__url_time_range}} ("from=…&to=…"), {{__all_variables}} ' +
   '("filters=…" with the current dashboard\'s filter selections, or empty), and ' +
-  '{{date <value> "iso"|"seconds"|"ms"}} to format a timestamp.';
+  '{{formatDate <value> "iso"|"seconds"|"ms"}} to format a timestamp.';
 
 const mcpOnClickTargetSchema = z
   .discriminatedUnion('mode', [

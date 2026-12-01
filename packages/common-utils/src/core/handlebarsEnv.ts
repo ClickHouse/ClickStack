@@ -38,7 +38,7 @@ const DATE_FORMATS = ['iso', 'seconds', 'ms'] as const;
  * Formats a timestamp (epoch ms, or a date string) as `iso`, `seconds` or `ms`.
  * Returns an empty string when the input can't be read as a date.
  */
-hb.registerHelper('date', (value: unknown, format: unknown): string => {
+hb.registerHelper('formatDate', (value: unknown, format: unknown): string => {
   if (!DATE_FORMATS.some(f => f === format)) {
     throw new Error(
       `Unknown date format "${typeof format === 'string' ? format : ''}". Expected one of: ${DATE_FORMATS.join(', ')}.`,

@@ -1377,7 +1377,7 @@ Every template can also read these globals:
   {{__timezone}}          the IANA time zone times are shown in
   {{__url_time_range}}    "from=<ms>&to=<ms>", ready to drop into a ClickStack URL
   {{__all_variables}}     "filters=<…>" carrying the current dashboard's filter selections, or empty
-  {{date <value> "iso"}}  formats a timestamp as ISO 8601; "seconds" and "ms" also work
+  {{formatDate <value> "iso"}}  formats a timestamp as ISO 8601; "seconds" and "ms" also work
 Search and dashboard links already carry the time range, so the globals matter most in external urlTemplates. Markdown tiles accept the same globals as $__from, $__to, $__timezone, $__url_time_range, and $__all_variables, and \${var:url} URL-encodes a variable's values, e.g. [Service detail](/dashboards/<id>?$__url_time_range&$__all_variables).
 
   whereTemplate    Handlebars-style template. The rendered string is placed in the destination's \`where\` query param. Uses Lucene or SQL syntax matching \`whereLanguage\`. Example: "ServiceName = '{{service.name}}'".
