@@ -56,8 +56,9 @@ export function registerSaveAlert({
         '(webhook IDs come from clickstack_get_webhook). Updates replace the ' +
         'alert configuration rather than merging it: channels you do not resend are ' +
         'removed, omitted name and message are cleared, and omitted displayName ' +
-        'and tags are re-derived from the source. Omitted note and ' +
-        'numConsecutiveWindows keep their stored values. Omitting both ' +
+        'and tags are re-derived from the source. Omitted note, ' +
+        'numConsecutiveWindows and renotifyIntervalMinutes keep their stored ' +
+        'values. Omitting both ' +
         'scheduleStartAt and scheduleOffsetMinutes keeps the stored schedule; ' +
         'clearing scheduleStartAt without an offset resets the offset to 0. Read the alert with ' +
         'clickstack_get_alert first and resend every field you want to keep.',
@@ -123,7 +124,8 @@ export function registerSaveAlert({
         scheduleStartAt: input.scheduleStartAt,
         name: input.name,
         message: input.message,
-        // Unlike name and message, an omitted note or window count keeps the
+        // Unlike name and message, an omitted note, window count or re-notify
+        // interval keeps the
         // stored value: callers written before this tool accepted them would
         // otherwise wipe what was set in the UI. null still clears.
         note: input.note === undefined ? existing?.note : input.note,
@@ -131,6 +133,10 @@ export function registerSaveAlert({
           input.numConsecutiveWindows === undefined
             ? existing?.numConsecutiveWindows
             : input.numConsecutiveWindows,
+        renotifyIntervalMinutes:
+          input.renotifyIntervalMinutes === undefined
+            ? existing?.renotifyIntervalMinutes
+            : input.renotifyIntervalMinutes,
         displayName: input.displayName,
         tags: input.tags,
         groupBy: input.groupBy,
