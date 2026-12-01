@@ -263,6 +263,26 @@ export function getAdhocFilterTargetsForTile(
 }
 
 /**
+ * The filters that declare a variable named in `names`: value variables, and
+ * data source and connection variables, whether a field or text references them.
+ */
+export function getFiltersDeclaringVariables<T extends DashboardFilter>(
+  filters: T[],
+  names: Iterable<string>,
+): T[] {
+  const named = new Set(names);
+  const declaring = new Set(
+    [
+      ...getDashboardVariableFilters(filters),
+      ...getReferenceVariableFilters(filters),
+    ]
+      .filter(({ name }) => named.has(name))
+      .map(({ filter }) => filter),
+  );
+  return filters.filter(filter => declaring.has(filter));
+}
+
+/**
  * The subset of `unsatisfiedRequiredFilters` that blocks the given tile.
  *
  * A tile is blocked if any of the following conditions hold:
@@ -284,24 +304,17 @@ export function getBlockingRequiredFilters(
     referenceVariableNames?: readonly string[];
   },
 ): DashboardFilter[] {
-  const referenceVariableNames = new Set(tile.referenceVariableNames ?? []);
-  const referenceVariableFilterIds = new Set(
-    getReferenceVariableFilters(unsatisfiedRequiredFilters)
-      .filter(({ name }) => referenceVariableNames.has(name))
-      .map(({ filter }) => filter.id),
-  );
-  const referencedNamesSet = new Set(tile.referencedVariableNames ?? []);
-  const referencedFilterIds = new Set(
-    getDashboardVariableFilters(unsatisfiedRequiredFilters)
-      .filter(({ name }) => referencedNamesSet.has(name))
-      .map(({ filter }) => filter.id),
+  const referencedFilters = new Set(
+    getFiltersDeclaringVariables(unsatisfiedRequiredFilters, [
+      ...(tile.referencedVariableNames ?? []),
+      ...(tile.referenceVariableNames ?? []),
+    ]),
   );
 
   return unsatisfiedRequiredFilters.filter(
     filter =>
       isFilterGlobalRequirement(filter) ||
-      referencedFilterIds.has(filter.id) ||
-      referenceVariableFilterIds.has(filter.id) ||
+      referencedFilters.has(filter) ||
       (tile.consumesBroadcastFilters &&
         doesFilterApplyToSource(filter, tile.sourceId)),
   );

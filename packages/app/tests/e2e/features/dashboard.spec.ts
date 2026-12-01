@@ -1945,13 +1945,14 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           // entries the popup is empty the moment the brace is typed.
           await dashboardPage.chartEditor.replaceSqlQuery('${');
           const options = dashboardPage.chartEditor.sqlCompletionOptions();
-          await expect(options).toHaveCount(5);
+          await expect(options).toHaveCount(6);
           // Compared as a set: ranking between equally-good matches is
           // CodeMirror's business, not something worth pinning here.
           expect((await options.allTextContents()).sort()).toEqual(
             [
               '${svc}',
               '${svc:sqlstring}',
+              '${svc:sqlidentifier}',
               '${svc:regex}',
               '${svc:csv}',
               '${svc:lucene}',

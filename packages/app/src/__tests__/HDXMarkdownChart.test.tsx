@@ -1,4 +1,6 @@
 import React from 'react';
+import { buildReferenceChartVariables } from '@hyperdx/common-utils/dist/referenceVariables';
+import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { screen } from '@testing-library/react';
 
 import HDXMarkdownChart from '@/HDXMarkdownChart';
@@ -84,6 +86,53 @@ describe('HDXMarkdownChart', () => {
         availableVariableNames={['service', 'env']}
       />,
     );
+    expect(screen.queryByTestId('variable-validation')).not.toBeInTheDocument();
+  });
+
+  it('renders data source and connection fields without flagging them', () => {
+    const referenceVariables = buildReferenceChartVariables(
+      [
+        {
+          type: 'CONNECTION',
+          name: 'Connection',
+          variableName: 'Connection',
+        },
+        {
+          type: 'DATA_SOURCE',
+          name: 'Logs',
+          variableName: 'Logs',
+          allowedSourceKinds: [SourceKind.Log],
+        },
+      ],
+      {
+        values: new Map([
+          ['Connection', 'conn-1'],
+          ['Logs', 'logs-1'],
+        ]),
+        connections: [{ id: 'conn-1', name: 'Prod' }],
+        sources: [
+          {
+            id: 'logs-1',
+            name: 'My logs',
+            from: { databaseName: 'default', tableName: 'otel_logs' },
+          },
+        ],
+      },
+    );
+
+    renderWithMantine(
+      <HDXMarkdownChart
+        config={{
+          markdown: 'Connection: ${Connection.name}, source: ${Logs.name}',
+        }}
+        variables={referenceVariables}
+        availableVariableNames={['service', 'Connection', 'Logs']}
+      />,
+    );
+
+    expect(
+      screen.getByText('Connection: Prod, source: My logs'),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('variable-validation')).not.toBeInTheDocument();
   });
 

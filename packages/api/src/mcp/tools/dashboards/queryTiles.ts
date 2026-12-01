@@ -215,9 +215,11 @@ export function registerQueryTiles({
       });
       const allTiles = externalDashboard.tiles;
 
+      const referenceTargets = await getReferenceTargets(context);
       const resolved = resolveDashboardVariables(
-        externalDashboard.filters,
+        externalDashboard,
         variableValues,
+        referenceTargets,
       );
       if ('error' in resolved) {
         return mcpUserError(resolved.error);
@@ -257,8 +259,6 @@ export function registerQueryTiles({
       const unrunTileIds = selectedTiles
         .slice(MAX_TILES_PER_CALL)
         .map(t => t.id);
-
-      const referenceTargets = await getReferenceTargets(context);
 
       // Fix one shared deadline for the whole batch that every tile races.
       const deadlineAt = Date.now() + BATCH_DEADLINE_MS;

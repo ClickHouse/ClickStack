@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
+import { getFiltersDeclaringVariables } from '@hyperdx/common-utils/dist/dashboardFilterValues';
 import {
-  getDashboardVariableFilters,
   getPendingFilterValuesVariables,
   isAdhocConditionSupported,
   resolveFilterValuesWhere,
@@ -98,11 +98,10 @@ export function AdhocDashboardFilter({
       return {
         suggestionsWhere: resolveFilterValuesWhere(query, variables),
         pendingVariables: getPendingFilterValuesVariables(query, variables),
-        blockingFilterNames: getDashboardVariableFilters(
-          unsatisfiedRequiredFilters,
-        )
-          .filter(({ name }) => referencedNames.has(name))
-          .map(({ filter: blocking }) => blocking.name),
+        blockingFilterNames: getFiltersDeclaringVariables(
+          unsatisfiedRequiredFilters ?? [],
+          referencedNames,
+        ).map(blocking => blocking.name),
       };
     }, [
       filter.sourceType,

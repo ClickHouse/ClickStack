@@ -1956,15 +1956,56 @@ export const _ChartConfigSchema = SharedChartSettingsSchema.extend({
   groupByColumnsOnLeft: z.boolean().optional(),
 });
 
+/**
+ * One field a reference variable can be read by, as in `${src.table}`. Its
+ * value is set once the variable selects something that has it.
+ */
+export const ChartReferenceFieldSchema = z.discriminatedUnion('type', [
+  z.object({
+    /** A name rendered as an identifier, qualified by its parts (`db.table`). */
+    type: z.literal('identifier'),
+    parts: z.array(z.string()).optional(),
+  }),
+  z.object({
+    type: z.literal('text'),
+    text: z.string().optional(),
+  }),
+]);
+
+export type ChartReferenceField = z.infer<typeof ChartReferenceFieldSchema>;
+
+/** What a data source or connection variable selects, as text references read it. */
+export const ChartReferenceVariableSchema = z.object({
+  /** What the variable selects, for messages, e.g. `data source`. */
+  noun: z.string(),
+  /**
+   * Whether the selection resolved to a known source or connection. Without
+   * one every field renders nothing; with one, a field it lacks is an error.
+   */
+  hasSelection: z.boolean(),
+  /**
+   * Every field the variable can be read by, whether or not anything is
+   * selected, keyed by its path: `table.gauge` for `${src.table.gauge}`, and
+   * the empty string for the bare `$src`.
+   */
+  fields: z.record(z.string(), ChartReferenceFieldSchema),
+});
+
+export type ChartReferenceVariable = z.infer<
+  typeof ChartReferenceVariableSchema
+>;
+
 /** A dashboard variable as seen by a tile's query. */
 export const ChartVariableSchema = z.object({
   name: z.string(),
   /** The filter's target expression; enables the 1-arg `$__filter($name)` form. */
   expression: z.string().optional(),
-  /** Empty means nothing is selected. */
+  /** Empty means nothing is selected. Always empty for a reference variable. */
   values: z.array(z.string()),
   /** The filter's selection cap; 1 means the variable is single-select. */
   maxSelections: z.number().optional(),
+  /** Set for a variable that supports ${var.field} references. */
+  reference: ChartReferenceVariableSchema.optional(),
 });
 
 export type ChartVariable = z.infer<typeof ChartVariableSchema>;
