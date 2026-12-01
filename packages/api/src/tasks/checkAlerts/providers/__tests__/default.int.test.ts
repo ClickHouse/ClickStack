@@ -847,6 +847,7 @@ describe('DefaultAlertProvider', () => {
           state: AlertState.ALERT,
           group: '',
           fired: true,
+          lastNotifiedAt: new Date(base - 3 * windowMs),
         });
 
         const findSpy = jest.spyOn(AlertHistory, 'find');
@@ -865,6 +866,7 @@ describe('DefaultAlertProvider', () => {
         expect(previous!.createdAt).toEqual(newest.createdAt);
         expect(previous!.state).toBe(AlertState.ALERT);
         expect(previous!.fired).toBe(true);
+        expect(previous!.lastNotifiedAt).toEqual(newest.lastNotifiedAt);
       });
 
       it('skips the per-group history fetch for alerts with no history at all', async () => {
@@ -942,6 +944,7 @@ describe('DefaultAlertProvider', () => {
           state: AlertState.ALERT,
           group: 'ServiceName:a',
           fired: true,
+          lastNotifiedAt: twoDaysAgo,
           groupValues: [{ key: 'ServiceName', value: 'a' }],
         });
         await AlertHistory.create({
@@ -975,6 +978,7 @@ describe('DefaultAlertProvider', () => {
         expect(groupA?.createdAt).toEqual(twoDaysAgo);
         expect(groupA?.state).toBe(AlertState.ALERT);
         expect(groupA?.fired).toBe(true);
+        expect(groupA?.lastNotifiedAt).toEqual(twoDaysAgo);
         expect(groupA?.groupValues).toEqual([
           { key: 'ServiceName', value: 'a' },
         ]);
