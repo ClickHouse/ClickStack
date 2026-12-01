@@ -644,6 +644,87 @@ describe('useDashboardFilters', () => {
     });
   });
 
+  describe('removeIgnoredFilterState', () => {
+    const envVariableFilter: DashboardFilter = {
+      ...mockFilters[0],
+      isVariableEnabled: true,
+      variableName: 'env',
+    };
+
+    it('drops ignored expression entries, keeping declared selections', () => {
+      mockState = [
+        { type: 'sql', condition: "environment IN ('production')" },
+        { type: 'sql', condition: "team IN ('platform')" },
+      ];
+
+      const { result } = renderHook(() => useDashboardFilters(mockFilters));
+
+      act(() => {
+        result.current.removeIgnoredFilterState();
+      });
+
+      expect(mockState).toEqual([
+        { type: 'sql', condition: "environment IN ('production')" },
+      ]);
+    });
+
+    it('drops orphaned variable entries, keeping declared ones', () => {
+      mockState = [
+        { type: 'variable', name: 'nope', values: ['x'] },
+        { type: 'variable', name: 'env', values: ['production'] },
+      ];
+
+      const { result } = renderHook(() =>
+        useDashboardFilters([envVariableFilter]),
+      );
+
+      act(() => {
+        result.current.removeIgnoredFilterState();
+      });
+
+      expect(mockState).toEqual([
+        { type: 'variable', name: 'env', values: ['production'] },
+      ]);
+    });
+
+    it('clears both ignored expressions and orphaned variables at once', () => {
+      mockState = [
+        { type: 'sql', condition: "team IN ('platform')" },
+        { type: 'variable', name: 'env', values: ['production'] },
+        { type: 'variable', name: 'nope', values: ['x'] },
+      ];
+
+      const { result } = renderHook(() =>
+        useDashboardFilters([envVariableFilter]),
+      );
+
+      act(() => {
+        result.current.removeIgnoredFilterState();
+      });
+
+      expect(mockState).toEqual([
+        { type: 'variable', name: 'env', values: ['production'] },
+      ]);
+    });
+
+    it('is a no-op when there is no stale state', () => {
+      mockState = [{ type: 'variable', name: 'env', values: ['production'] }];
+
+      const { result } = renderHook(() =>
+        useDashboardFilters([envVariableFilter]),
+      );
+
+      act(() => {
+        result.current.removeIgnoredFilterState();
+      });
+
+      expect(mockSetState).not.toHaveBeenCalled();
+      expect(mockState).toEqual([
+        { type: 'variable', name: 'env', values: ['production'] },
+      ]);
+    });
+  });
+
   describe('entry format', () => {
     const envVariableFilter: DashboardFilter = {
       ...mockFilters[0],
