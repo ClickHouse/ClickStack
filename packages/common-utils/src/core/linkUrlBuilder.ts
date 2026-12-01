@@ -153,7 +153,6 @@ function renderDashboardFilterTemplates(
   | { ok: true; filters: DashboardFilterValue[] }
   | { ok: false; error: string } {
   const parsed = parseDashboardFilterValues(baseFilters);
-  const byExpression: FilterState = { ...parsed.byExpression };
   const byVariable = new Map<string, VariableEntryValue>(parsed.byVariable);
   const rendered = {
     expressions: new Map<string, Set<string>>(),
@@ -172,8 +171,16 @@ function renderDashboardFilterTemplates(
     values.set(key, set.add(result.value));
   }
 
-  for (const [expression, included] of rendered.expressions) {
-    byExpression[expression] = { included, excluded: new Set() };
+  const byExpression: FilterState = {
+    ...parsed.byExpression,
+    ...Object.fromEntries(
+      Array.from(rendered.expressions, ([expression, included]) => [
+        expression,
+        { included, excluded: new Set<string>() },
+      ]),
+    ),
+  };
+  for (const expression of rendered.expressions.keys()) {
     for (const filter of targetFilters ?? []) {
       const key = filterSelectionKey(filter);
       if (
