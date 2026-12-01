@@ -2,7 +2,9 @@
 '@hyperdx/app': minor
 ---
 
-feat: keep the fullscreen dashboard tile in the `fullscreenTileId` URL param,
-so a single tile can be shared by link. Opening the link lands on that tile in
-fullscreen, browser back/forward opens and closes it, and the other dashboard
-URL params (time range, granularity, where, filters, group state) are kept.
+feat: keep the fullscreen dashboard tile in the URL, so a single tile can be
+shared by link. `fullscreenTileId` holds the tile, and `fullscreenFrom`,
+`fullscreenTo` and `fullscreenGranularity` hold the range and granularity
+picked inside the fullscreen view, separate from the dashboard's own. Opening
+the link lands on that tile in fullscreen, browser back/forward steps through
+the view, and the other dashboard URL params are kept.

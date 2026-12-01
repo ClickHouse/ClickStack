@@ -16,8 +16,11 @@ import { pick } from 'lodash';
 import {
   parseAsArrayOf,
   parseAsBoolean,
+  parseAsFloat,
   parseAsString,
+  parseAsStringEnum,
   useQueryState,
+  useQueryStates,
 } from 'nuqs';
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
@@ -29,6 +32,7 @@ import {
 import {
   convertToDashboardTemplate,
   Granularity,
+  isDateRangeEqual,
   isTimeSeriesDisplayType,
   savedChartConfigSupportsAlerts,
 } from '@hyperdx/common-utils/dist/core/utils';
@@ -483,6 +487,11 @@ const TilePlaceholder = ({
   </ChartContainer>
 );
 
+type FullscreenTileView = {
+  dateRange?: [Date, Date];
+  granularity?: Granularity | 'auto';
+};
+
 const Tile = ({
   chart,
   dateRange,
@@ -515,6 +524,8 @@ const Tile = ({
   isHighlighted,
   isFullscreen,
   onFullscreenChange,
+  fullscreenView,
+  onFullscreenViewChange,
   isSelected,
   onSelect,
   ref,
@@ -565,6 +576,9 @@ const Tile = ({
   isHighlighted?: boolean;
   isFullscreen: boolean;
   onFullscreenChange: (isFullscreen: boolean) => void;
+  /** The fullscreen view's own picker values, where they differ from the dashboard's. */
+  fullscreenView?: FullscreenTileView;
+  onFullscreenViewChange: (view: FullscreenTileView) => void;
   isSelected?: boolean;
   onSelect?: (tileId: string) => void;
   ref?: ForwardedRef<HTMLDivElement>;
@@ -600,21 +614,13 @@ const Tile = ({
 
   const timeZone = useDisplayTimeZone();
 
-  // Date range and granularity state local to the fullscreen view so that
-  // changing them does not propagate up to the dashboard.
-  const [fullscreenDateRange, setFullscreenDateRange] =
-    useState<[Date, Date]>(dateRange);
-  const [fullscreenInputValue, setFullscreenInputValue] =
-    useTimeRangeInputText(fullscreenDateRange);
-  const [fullscreenGranularity, setFullscreenGranularity] = useState<
-    Granularity | 'auto' | undefined
-  >(() => (granularity as Granularity | undefined) ?? 'auto');
-
-  // The dashboard values the fullscreen view was last seeded from, or null
-  // while closed. Reseed when the view opens, and when the dashboard's range
-  // or granularity changes underneath it (back/forward, a shared link whose
-  // range resolves after mount). A live dashboard moves its range every
-  // refresh, so there the view keeps the range it opened with.
+  // The fullscreen view starts from the dashboard's range and granularity.
+  // Its own picker changes go to `fullscreenView` (URL params read only by
+  // this view), so they never refetch the dashboard. `fullscreenSeed` holds
+  // the dashboard values the view starts from, or null while closed. It
+  // follows the dashboard when those values change underneath (back/forward,
+  // a shared link whose range resolves after mount), except on a live
+  // dashboard, whose range moves every refresh.
   const [fullscreenSeed, setFullscreenSeed] = useState<{
     dateRange: [Date, Date];
     granularity: SQLInterval | undefined;
@@ -629,11 +635,33 @@ const Tile = ({
           fullscreenSeed.granularity !== granularity)))
   ) {
     setFullscreenSeed({ dateRange, granularity });
-    setFullscreenDateRange(dateRange);
-    setFullscreenInputValue(dateRangeToString(dateRange, timeZone));
-    setFullscreenGranularity(
-      (granularity as Granularity | undefined) ?? 'auto',
-    );
+  }
+  const fullscreenDateRange =
+    fullscreenView?.dateRange ?? fullscreenSeed?.dateRange ?? dateRange;
+  const fullscreenGranularity: Granularity | 'auto' =
+    fullscreenView?.granularity ??
+    ((fullscreenSeed?.granularity ?? granularity) as Granularity | undefined) ??
+    'auto';
+
+  // Rewrite the picker text when the range changes from outside it (open,
+  // back/forward, chart brush), but keep what the user typed or picked
+  // ("Last 15 minutes") for the range their own search produced.
+  const [fullscreenInputValue, setFullscreenInputValue] =
+    useTimeRangeInputText(fullscreenDateRange);
+  const [fullscreenInputRange, setFullscreenInputRange] =
+    useState(fullscreenDateRange);
+  const [fullscreenSearchedRange, setFullscreenSearchedRange] = useState<
+    [Date, Date] | null
+  >(null);
+  if (!isDateRangeEqual(fullscreenInputRange, fullscreenDateRange)) {
+    setFullscreenInputRange(fullscreenDateRange);
+    setFullscreenSearchedRange(null);
+    if (
+      fullscreenSearchedRange == null ||
+      !isDateRangeEqual(fullscreenSearchedRange, fullscreenDateRange)
+    ) {
+      setFullscreenInputValue(dateRangeToString(fullscreenDateRange, timeZone));
+    }
   }
 
   const openFullscreen = useCallback(
@@ -645,10 +673,11 @@ const Tile = ({
     (value: string) => {
       const [start, end] = parseTimeRangeInput(value, timeZone);
       if (start != null && end != null) {
-        setFullscreenDateRange([start, end]);
+        setFullscreenSearchedRange([start, end]);
+        onFullscreenViewChange({ dateRange: [start, end] });
       }
     },
-    [timeZone],
+    [timeZone, onFullscreenViewChange],
   );
 
   useEffect(() => {
@@ -1386,7 +1415,10 @@ const Tile = ({
                       readOnly
                         ? undefined
                         : isFullscreenView
-                          ? (start, end) => setFullscreenDateRange([start, end])
+                          ? (start, end) =>
+                              onFullscreenViewChange({
+                                dateRange: [start, end],
+                              })
                           : onTimeRangeSelect
                     }
                     setDisplayType={
@@ -1597,6 +1629,7 @@ const Tile = ({
       dateRange,
       fullscreenDateRange,
       fullscreenGranularity,
+      onFullscreenViewChange,
       filterWarning,
       isSourceMissing,
       isSourceUnset,
@@ -1703,7 +1736,9 @@ const Tile = ({
               />
               <GranularityPicker
                 value={fullscreenGranularity}
-                onChange={setFullscreenGranularity}
+                onChange={value =>
+                  onFullscreenViewChange({ granularity: value ?? 'auto' })
+                }
               />
             </Flex>
             <Box style={{ flex: 1, minHeight: 0 }}>
@@ -2001,10 +2036,57 @@ function DBDashboardPage({
   const { data: allDashboards } = useDashboards();
 
   const [highlightedTileId] = useQueryState('highlightedTileId');
-  // Pushed (not replaced) so back/forward opens and closes the view.
-  const [fullscreenTileId, setFullscreenTileId] = useQueryState(
-    'fullscreenTileId',
-    parseAsString.withOptions({ history: 'push' }),
+  // The fullscreen tile and the range and granularity picked inside its view,
+  // so a link reopens exactly that view. Kept apart from `from`/`to` and
+  // `granularity` so fullscreen changes don't refetch every dashboard tile.
+  // Pushed (not replaced) so back/forward steps through them.
+  const [fullscreenState, setFullscreenState] = useQueryStates(
+    {
+      fullscreenTileId: parseAsString,
+      fullscreenFrom: parseAsFloat,
+      fullscreenTo: parseAsFloat,
+      fullscreenGranularity: parseAsStringEnum<Granularity | 'auto'>([
+        ...Object.values(Granularity),
+        'auto',
+      ]),
+    },
+    { history: 'push' },
+  );
+  const { fullscreenTileId, fullscreenFrom, fullscreenTo } = fullscreenState;
+  const fullscreenView = useMemo((): FullscreenTileView => {
+    const hasRange =
+      fullscreenFrom != null &&
+      fullscreenTo != null &&
+      Number.isFinite(fullscreenFrom) &&
+      Number.isFinite(fullscreenTo) &&
+      fullscreenFrom < fullscreenTo;
+    return {
+      dateRange: hasRange
+        ? [new Date(fullscreenFrom), new Date(fullscreenTo)]
+        : undefined,
+      granularity: fullscreenState.fullscreenGranularity ?? undefined,
+    };
+  }, [fullscreenFrom, fullscreenTo, fullscreenState.fullscreenGranularity]);
+  const setFullscreenTileId = useCallback(
+    (tileId: string | null) =>
+      setFullscreenState({
+        fullscreenTileId: tileId,
+        fullscreenFrom: null,
+        fullscreenTo: null,
+        fullscreenGranularity: null,
+      }),
+    [setFullscreenState],
+  );
+  const setFullscreenView = useCallback(
+    ({ dateRange, granularity }: FullscreenTileView) =>
+      setFullscreenState({
+        ...(dateRange && {
+          fullscreenFrom: dateRange[0].getTime(),
+          fullscreenTo: dateRange[1].getTime(),
+        }),
+        ...(granularity && { fullscreenGranularity: granularity }),
+      }),
+    [setFullscreenState],
   );
 
   const [granularity, setGranularity] = useQueryState(
@@ -2590,6 +2672,10 @@ function DBDashboardPage({
           onFullscreenChange={isFullscreen =>
             setFullscreenTileId(isFullscreen ? chart.id : null)
           }
+          fullscreenView={
+            fullscreenTileId === chart.id ? fullscreenView : undefined
+          }
+          onFullscreenViewChange={setFullscreenView}
           onUpdateChart={
             isKioskMode
               ? undefined
@@ -2685,6 +2771,8 @@ function DBDashboardPage({
       highlightedTileId,
       fullscreenTileId,
       setFullscreenTileId,
+      fullscreenView,
+      setFullscreenView,
       confirm,
       setDashboard,
       onTimeRangeSelect,
