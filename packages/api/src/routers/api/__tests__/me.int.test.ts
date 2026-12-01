@@ -2,7 +2,10 @@
 // against a shared server fixture. The 300-line guideline targets source
 // modules, not test suites.
 import type { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
-import { AlertThresholdType } from '@hyperdx/common-utils/dist/types';
+import {
+  AlertThresholdType,
+  MeTeamSchema,
+} from '@hyperdx/common-utils/dist/types';
 
 import {
   getAgent,
@@ -13,6 +16,7 @@ import {
   randomMongoId,
 } from '@/fixtures';
 import type { ObjectId } from '@/models';
+import Team from '@/models/team';
 import User from '@/models/user';
 import Webhook, { WebhookService } from '@/models/webhook';
 
@@ -41,6 +45,23 @@ describe('me router', () => {
       expect(resp.body.email).toEqual('fake@deploysentinel.com');
       expect(resp.body.accessKey).toEqual(user.accessKey);
       expect(resp.body.team.id).toEqual(team._id.toString());
+    });
+
+    it('returns only the team fields in MeTeamSchema', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      await Team.updateOne({ _id: team._id }, { queryTimeout: 42 });
+
+      const resp = await agent.get('/me').expect(200);
+
+      expect(resp.body.team.queryTimeout).toBe(42);
+      expect(resp.body.team.name).toEqual(team.name);
+      expect(resp.body.team).not.toHaveProperty('apiKey');
+      expect(resp.body.team).not.toHaveProperty('hookId');
+      expect(
+        Object.keys(resp.body.team).filter(
+          k => !['_id', ...MeTeamSchema.keyof().options].includes(k),
+        ),
+      ).toEqual([]);
     });
 
     it('defaults onboardingData for users created before the field existed', async () => {

@@ -1385,6 +1385,35 @@ describe('getXAxisTickDateFormat', () => {
     expect(format(1)).toBe('time');
   });
 
+  it('adds the date to every tick below daily granularity over a multi-day range', () => {
+    const format = (index: number, rangeSeconds: number) =>
+      getXAxisTickDateFormat({
+        tickSeconds: utcMidnight,
+        index,
+        granularity: '12 hour',
+        timeZone: 'Etc/UTC',
+        rangeSeconds,
+      });
+    const sevenDays = 7 * 24 * 60 * 60;
+    expect(format(0, sevenDays)).toBe('normal');
+    expect(format(1, sevenDays)).toBe('short');
+    expect(format(5, sevenDays)).toBe('short');
+  });
+
+  it('keeps time-only ticks below daily granularity when the range fits in a day', () => {
+    for (const rangeSeconds of [60 * 60, 24 * 60 * 60]) {
+      expect(
+        getXAxisTickDateFormat({
+          tickSeconds: utcMidnight,
+          index: 1,
+          granularity: '1 hour',
+          timeZone: 'Etc/UTC',
+          rangeSeconds,
+        }),
+      ).toBe('time');
+    }
+  });
+
   it.each(['1 day', '7 day', '30 day'])(
     'shows only the date on every midnight tick at %s granularity',
     granularity => {
