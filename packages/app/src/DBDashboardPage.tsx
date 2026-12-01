@@ -3470,7 +3470,7 @@ function DBDashboardPage({
                   setShouldShowIgnoredFiltersBanner(false);
                 }}
               >
-                Remove filters from URL
+                Remove ignored values from URL
               </Button>
             </Group>
           </Alert>

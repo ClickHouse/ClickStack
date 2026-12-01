@@ -2314,7 +2314,7 @@ export class DashboardPage {
   }
 
   /**
-   * The ignored-URL-filters banner's "Remove filters from URL" button, which
+   * The ignored-URL-filters banner's "Remove ignored values from URL" button, which
    * strips the stale `filters=` state and clears the banner in one click.
    */
   get removeIgnoredUrlFiltersButton() {
@@ -2323,7 +2323,7 @@ export class DashboardPage {
     );
   }
 
-  /** Click the banner's "Remove filters from URL" button. */
+  /** Click the banner's "Remove ignored values from URL" button. */
   async removeIgnoredUrlFilters() {
     await this.removeIgnoredUrlFiltersButton.click();
   }
