@@ -1109,6 +1109,13 @@ export const alertNumConsecutiveWindowsSchema = z
   .min(1)
   .nullish();
 
+// Unset notifies on every evaluation while the alert fires.
+export const alertRenotifyIntervalMinutesSchema = z
+  .number()
+  .int()
+  .min(1)
+  .nullish();
+
 export const MAX_ALERT_DISPLAY_NAME_LENGTH = 512;
 export const alertDisplayNameSchema = z
   .string()
@@ -1148,6 +1155,7 @@ export const AlertBaseObjectSchema = z.object({
     })
     .optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // Keep AlertBaseSchema as a ZodObject for backwards compatibility with
@@ -1799,6 +1807,15 @@ const SharedChartSettingsSchema = z.object({
   // number tiles have no time dimension to bucket). Other display types
   // ignore the field. Kept at shared level mirroring `color` / `colorRules`.
   backgroundChart: BackgroundChartSchema.optional(),
+  // Opt-in: overlay exemplar markers (individual traces linked to the series)
+  // on time charts. Sourced natively for metric/PromQL sources and generated
+  // per time bucket for trace sources. The UI gates the toggle on supported
+  // source kinds; off by default so the extra exemplar query never runs.
+  enableExemplars: z.boolean().optional(),
+  // Trace source that an exemplar's trace id resolves against — used to fetch
+  // hover metadata and to deep-link straight to the trace. When unset, the
+  // chart source's linked `traceSourceId` is used as a fallback.
+  exemplarTraceSourceId: z.string().optional(),
   // Zebra striping for table tiles: when true, the renderer tints alternating
   // rows so wide tables are easier to scan across. Applies to any table tile
   // (builder or raw SQL); the striping is purely presentational and keys off
@@ -2074,6 +2091,30 @@ export const ChartConfigSchema = z.union([
 ]);
 
 export type ChartConfig = z.infer<typeof ChartConfigSchema>;
+
+/**
+ * A single exemplar: an individual data point overlaid on a time chart that
+ * links back to a trace. Shared shape for both backends — metric/PromQL
+ * sources surface native exemplars, trace sources generate them per bucket.
+ */
+// Both numbers are `.finite()` because both reach the renderer as SVG
+// coordinates: a non-finite timestamp collapses every affected exemplar into one
+// `@NaN` bucket and emits a NaN x-coordinate, and a single Infinity value makes
+// the 2σ spread NaN, silently switching the thinning rule off chart-wide. The
+// normalizers parse untrusted upstream bodies through this schema, so rejecting
+// here keeps both out of the render path.
+export const ExemplarSchema = z.object({
+  timestamp: z.number().finite(), // epoch ms, x-position on the chart
+  value: z.number().finite(), // exemplar's own value (metric Value / trace Duration in ms)
+  traceId: z.string(),
+  spanId: z.string().optional(),
+  // Matches the series the exemplar belongs to (LineData.displayName) so the
+  // overlay can attach markers to the right line. Undefined => applies to all.
+  groupKey: z.string().optional(),
+  attributes: z.record(z.string()).optional(),
+});
+
+export type Exemplar = z.infer<typeof ExemplarSchema>;
 
 export type DateRange = {
   dateRange: [Date, Date];
@@ -2692,6 +2733,9 @@ export const TeamClickHouseSettingsSchema = z.object({
   metadataMaxRowsToRead: z.number().optional(),
   parallelizeWhenPossible: z.boolean().optional(),
   filterKeysFetchLimit: z.number().optional(),
+  // Target number of exemplar markers shown per chart (0 = unlimited). Not a
+  // ClickHouse setting, but lives in the same team-config bag for reuse.
+  maxExemplars: z.number().optional(),
   filterValuesExactByDefault: z.boolean().optional(),
 });
 
@@ -2703,6 +2747,10 @@ export const TeamClickHouseSettingsUpdateSchema = z.object({
   metadataMaxRowsToRead: z.number().nullish(),
   parallelizeWhenPossible: z.boolean().nullish(),
   filterKeysFetchLimit: z.number().nullish(),
+  // Bounded here, not just in the settings form: the form's min/max are
+  // client-side only, and a fractional or negative value reaches the chart's
+  // marker-budget arithmetic directly.
+  maxExemplars: z.number().int().min(0).max(1000).nullish(),
   filterValuesExactByDefault: z.boolean().nullish(),
 });
 export type TeamClickHouseSettingsUpdate = z.infer<
@@ -3255,6 +3303,7 @@ export const AlertsPageItemSchema = z.object({
     .optional(),
   executionErrors: z.array(AlertErrorSchema).optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 export type AlertsPageItem = z.infer<typeof AlertsPageItemSchema>;
@@ -3485,6 +3534,11 @@ export const OnboardingDataSchema = z.object({
 export type OnboardingData = z.infer<typeof OnboardingDataSchema>;
 
 // Me
+// GET /me loads only these Team fields, so a new Team secret can't reach every member.
+export const MeTeamSchema = TeamSchema.pick({ id: true, name: true }).merge(
+  TeamClickHouseSettingsSchema,
+);
+
 export const MeApiResponseSchema = z.object({
   accessKey: z.string(),
   createdAt: z.string(),
@@ -3492,12 +3546,7 @@ export const MeApiResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
   onboardingData: OnboardingDataSchema,
-  team: TeamSchema.pick({
-    id: true,
-    name: true,
-    allowedAuthMethods: true,
-    apiKey: true,
-  }).merge(TeamClickHouseSettingsSchema),
+  team: MeTeamSchema,
   usageStatsEnabled: z.boolean(),
   aiAssistantEnabled: z.boolean(),
 });
@@ -3551,11 +3600,18 @@ export type RotateAccessKeyApiResponse = z.infer<
 export const OrgApiKeyExpirySchema = z.enum(['30d', '1y', 'never']);
 export type OrgApiKeyExpiry = z.infer<typeof OrgApiKeyExpirySchema>;
 
+// Where an org key may be presented. Absent on the key means unrestricted.
+export const OrgApiKeySurfaceSchema = z.enum(['mcp', 'api']);
+export type OrgApiKeySurface = z.infer<typeof OrgApiKeySurfaceSchema>;
+
 const OrgApiKeyDescriptionSchema = z.string().trim().min(1).max(100);
 
 export const CreateOrgApiKeyRequestSchema = z.object({
   description: OrgApiKeyDescriptionSchema,
   expiry: OrgApiKeyExpirySchema,
+  // Omitted means unrestricted. An empty list is rejected: it would produce a
+  // key that can never be used.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).min(1).optional(),
 });
 export type CreateOrgApiKeyRequest = z.infer<
   typeof CreateOrgApiKeyRequestSchema
@@ -3574,6 +3630,8 @@ export const OrgApiKeyApiResponseSchema = z.object({
   createdAt: z.string(),
   expiresAt: z.string().nullable(),
   lastUsedAt: z.string().nullable(),
+  // Null when the key is unrestricted.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).nullable(),
   // Null once the creating user has been removed from the team.
   createdBy: z
     .object({
