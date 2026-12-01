@@ -34,7 +34,6 @@ import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
 import { InputControlled } from '@/components/InputControlled';
 import { SourceSelectControlled } from '@/components/SourceSelect';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import { useChartAssistant } from '@/hooks/ai';
 import { useAlertSeededChartConfig } from '@/hooks/useAlertSeededChartConfig';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
@@ -284,11 +283,7 @@ function DBChartExplorerPage() {
               Alert created.{' '}
               <Anchor
                 component={Link}
-                href={
-                  IS_ALERT_DETAILS_ENABLED && created?.id
-                    ? `/alerts/${created.id}`
-                    : '/alerts'
-                }
+                href={created?.id ? `/alerts/${created.id}` : '/alerts'}
                 inherit
                 underline="always"
               >

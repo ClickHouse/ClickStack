@@ -5,7 +5,6 @@ import {
   APP_VERSION,
   BASE_PATH,
   INSTANCE_LABEL,
-  IS_ALERT_DETAILS_ENABLED,
   IS_CLICKHOUSE_BUILD,
   IS_DEV,
   IS_LLM_COST_ENABLED,
@@ -87,7 +86,6 @@ let clickhouseVersions: HdxClickHouseVersion[] = [];
 const staticFeatures: Record<string, boolean> = {
   promql: IS_PROMQL_ENABLED,
   llmCost: IS_LLM_COST_ENABLED,
-  alertDetails: IS_ALERT_DETAILS_ENABLED,
   instanceLabel: Boolean(INSTANCE_LABEL),
 };
 
