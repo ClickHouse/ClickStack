@@ -493,6 +493,30 @@ describe('RawLogTable', () => {
       expect(savedColumnSizeKeys()).toEqual([]);
     });
 
+    it('returns the last column to filling a table that does not save its widths', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable {...baseProps} rows={[{ col1: 'a', col2: 'b' }]} />,
+      );
+
+      // From the 840px it fills, 140px to the left
+      fireEvent.mouseDown(
+        within(getHeaderCell(container, 'col2')).getByTestId(
+          'column-resize-handle',
+        ),
+        { clientX: 840 },
+      );
+      fireEvent.mouseMove(document, { clientX: 700 });
+      fireEvent.mouseUp(document, { clientX: 700 });
+      expect(getHeaderCell(container, 'col2').style.width).toBe('700px');
+
+      await fitColumn(container, 'col2');
+
+      expect(getHeaderCell(container, 'col2').style.width).toBe(
+        `${TABLE_WIDTH - 160}px`,
+      );
+      expect(savedColumnSizeKeys()).toEqual([]);
+    });
+
     it('keeps the last column filling the rest after a drag in a table that does not save its widths', () => {
       const { container } = renderWithMantine(
         <RawLogTable {...baseProps} rows={[{ col1: 'a', col2: 'b' }]} />,
