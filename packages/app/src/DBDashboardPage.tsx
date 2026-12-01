@@ -625,14 +625,16 @@ const Tile = ({
     dateRange: [Date, Date];
     granularity: SQLInterval | undefined;
   } | null>(null);
+  const isOpeningFullscreen = isFullscreen && fullscreenSeed == null;
   if (!isFullscreen && fullscreenSeed != null) {
     setFullscreenSeed(null);
   } else if (
-    isFullscreen &&
-    (fullscreenSeed == null ||
-      (!isLiveMode &&
-        (fullscreenSeed.dateRange !== dateRange ||
-          fullscreenSeed.granularity !== granularity)))
+    isOpeningFullscreen ||
+    (isFullscreen &&
+      fullscreenSeed != null &&
+      !isLiveMode &&
+      (fullscreenSeed.dateRange !== dateRange ||
+        fullscreenSeed.granularity !== granularity))
   ) {
     setFullscreenSeed({ dateRange, granularity });
   }
@@ -643,8 +645,8 @@ const Tile = ({
     ((fullscreenSeed?.granularity ?? granularity) as Granularity | undefined) ??
     'auto';
 
-  // Rewrite the picker text when the range changes from outside it (open,
-  // back/forward, chart brush), but keep what the user typed or picked
+  // Rewrite the picker text on open and when the range changes from outside
+  // it (back/forward, chart brush), but keep what the user typed or picked
   // ("Last 15 minutes") for the range their own search produced.
   const [fullscreenInputValue, setFullscreenInputValue] =
     useTimeRangeInputText(fullscreenDateRange);
@@ -653,10 +655,14 @@ const Tile = ({
   const [fullscreenSearchedRange, setFullscreenSearchedRange] = useState<
     [Date, Date] | null
   >(null);
-  if (!isDateRangeEqual(fullscreenInputRange, fullscreenDateRange)) {
+  if (
+    isOpeningFullscreen ||
+    !isDateRangeEqual(fullscreenInputRange, fullscreenDateRange)
+  ) {
     setFullscreenInputRange(fullscreenDateRange);
     setFullscreenSearchedRange(null);
     if (
+      isOpeningFullscreen ||
       fullscreenSearchedRange == null ||
       !isDateRangeEqual(fullscreenSearchedRange, fullscreenDateRange)
     ) {

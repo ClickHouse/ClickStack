@@ -277,6 +277,23 @@ test.describe(
       });
     });
 
+    test('reopening fullscreen drops picker text that was typed but not applied', async () => {
+      await dashboardPage.gotoDashboardWithParams(dashboardId, baseParams);
+      await expect(dashboardPage.getTileById('tile-a')).toBeVisible();
+      await dashboardPage.openFullscreenForTileId('tile-a');
+      const dashboardRangeText =
+        await dashboardPage.fullscreenTimePickerInput.inputValue();
+
+      await dashboardPage.typeFullscreenTimeRange('Last 3 days');
+      await dashboardPage.closeFullscreenFromPicker();
+      await expectFullscreenClosed();
+
+      await dashboardPage.openFullscreenForTileId('tile-a');
+      await expect(dashboardPage.fullscreenTimePickerInput).toHaveValue(
+        dashboardRangeText,
+      );
+    });
+
     test('rapid time range and fullscreen changes end in the combined URL state', async () => {
       await dashboardPage.gotoDashboardWithParams(dashboardId, baseParams);
       await expect(dashboardPage.getTileById('tile-a')).toBeVisible();

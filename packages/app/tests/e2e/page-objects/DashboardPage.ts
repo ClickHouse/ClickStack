@@ -2540,6 +2540,24 @@ export class DashboardPage {
     });
   }
 
+  /** Type into the fullscreen time picker without applying the range. */
+  async typeFullscreenTimeRange(text: string) {
+    await this.fullscreenTimePickerInput.fill(text);
+  }
+
+  /**
+   * Close fullscreen with Escape even when a picker popover is open, since
+   * the first Escape then only closes the popover.
+   */
+  async closeFullscreenFromPicker() {
+    await expect(async () => {
+      await this.page.keyboard.press('Escape');
+      await expect(this.fullscreenTimePickerInput).toBeHidden({
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 10000 });
+  }
+
   get fullscreenGranularityPicker() {
     return this.fullscreenModalBody.getByTestId('granularity-picker');
   }
