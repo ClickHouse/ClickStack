@@ -530,4 +530,78 @@ describe('DashboardFiltersModal', () => {
       ),
     ).toBeNull();
   });
+
+  describe('reordering', () => {
+    const renderWithReorder = (filters: DashboardFilter[]) => {
+      const onReorderFilter = jest.fn();
+      renderWithMantine(
+        <DashboardFiltersModal
+          opened
+          filters={filters}
+          showVariableOptions
+          showRequiredFilterOptions
+          onClose={jest.fn()}
+          onSaveFilter={jest.fn()}
+          onRemoveFilter={jest.fn()}
+          onReorderFilter={onReorderFilter}
+        />,
+      );
+      return { onReorderFilter, user: userEvent.setup() };
+    };
+
+    it('moves a filter down by its index', async () => {
+      const { onReorderFilter, user } = renderWithReorder([
+        EXISTING_FILTER,
+        EXISTING_STATIC_FILTER,
+      ]);
+
+      await user.click(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      );
+
+      expect(onReorderFilter).toHaveBeenCalledWith(0, 1);
+    });
+
+    it('moves a filter up by its index', async () => {
+      const { onReorderFilter, user } = renderWithReorder([
+        EXISTING_FILTER,
+        EXISTING_STATIC_FILTER,
+      ]);
+
+      await user.click(
+        screen.getByTestId(
+          `move-filter-up-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      );
+
+      expect(onReorderFilter).toHaveBeenCalledWith(1, 0);
+    });
+
+    it('disables up on the first filter and down on the last', () => {
+      renderWithReorder([EXISTING_FILTER, EXISTING_STATIC_FILTER]);
+
+      expect(
+        screen.getByTestId(`move-filter-up-button-${EXISTING_FILTER.name}`),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(
+          `move-filter-down-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeEnabled();
+    });
+
+    it('hides reorder controls without an onReorderFilter handler', () => {
+      renderModal({ filters: [EXISTING_FILTER] });
+
+      expect(
+        screen.queryByTestId(`move-filter-up-button-${EXISTING_FILTER.name}`),
+      ).toBeNull();
+      expect(
+        screen.queryByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeNull();
+    });
+  });
 });

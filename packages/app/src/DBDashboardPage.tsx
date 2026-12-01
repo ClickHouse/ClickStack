@@ -2132,6 +2132,19 @@ function DBDashboardPage({
     });
   };
 
+  const handleReorderFilter = (fromIndex: number, toIndex: number) => {
+    if (!dashboard) return;
+
+    setDashboard(
+      produce(dashboard, draft => {
+        if (!draft.filters) return;
+        if (toIndex < 0 || toIndex >= draft.filters.length) return;
+        const [moved] = draft.filters.splice(fromIndex, 1);
+        draft.filters.splice(toIndex, 0, moved);
+      }),
+    );
+  };
+
   const [isLive, setIsLive] = useState(false);
   const [selectedRefreshInterval, setSelectedRefreshInterval] = useState<
     Granularity | undefined
@@ -3654,6 +3667,7 @@ function DBDashboardPage({
           filters={filters}
           onSaveFilter={handleSaveFilter}
           onRemoveFilter={handleRemoveFilter}
+          onReorderFilter={handleReorderFilter}
           isLoading={isSavingDashboard || isFetchingDashboard}
           showVariableOptions
           showRequiredFilterOptions
