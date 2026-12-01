@@ -1,3 +1,4 @@
+import { TableComponent } from '../../components/TableComponent';
 import { SearchPage } from '../../page-objects/SearchPage';
 import { expect, test } from '../../utils/base-test';
 
@@ -103,6 +104,42 @@ test.describe('Search results column fit', { tag: '@search' }, () => {
         fittedWidth,
         0,
       );
+    },
+  );
+
+  test(
+    'fits a column of the surrounding context table, which does not save its widths',
+    { tag: ['@local-mode'] },
+    async ({ page }) => {
+      await searchPage.table.clickFirstRow();
+      await expect(searchPage.sidePanel.tabs).toBeVisible();
+      await searchPage.sidePanel.clickTab('context');
+      const contextTable = new TableComponent(
+        page,
+        '[data-testid="side-panel-tab-context"] [data-testid="search-results-table"]',
+      );
+      await expect(
+        contextTable.container
+          .locator('tbody [data-column-id="ServiceName"]')
+          .first(),
+      ).toBeVisible();
+      await contextTable.dragColumnResizeHandle('ServiceName', -100);
+      await expect
+        .poll(() => contextTable.countTruncatedCells('ServiceName'))
+        .toBeGreaterThan(0);
+      // The last column takes the space the squeezed column gave up
+      await expect
+        .poll(() => contextTable.getEmptyWidthRightOfColumns())
+        .toBeLessThan(1);
+
+      await contextTable.fitColumnToContent('ServiceName');
+
+      await expect
+        .poll(() => contextTable.countTruncatedCells('ServiceName'))
+        .toBe(0);
+      await expect
+        .poll(() => contextTable.getEmptyWidthRightOfColumns())
+        .toBeLessThan(1);
     },
   );
 });
