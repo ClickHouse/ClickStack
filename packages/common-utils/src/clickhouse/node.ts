@@ -183,8 +183,9 @@ export class ClickhouseClient extends BaseClickhouseClient {
       // A JSON body ends with the query's statistics, so count them when the
       // caller reads it.
       const json = resultSet.json.bind(resultSet);
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- same method, wrapped
-      resultSet.json = (async () => {
+      // defineProperty, not assignment: the client's result type is a union of
+      // json() signatures, so assigning would need a type assertion.
+      const countedJson = async () => {
         const body = await json();
         const parsed = statisticsBodySchema.safeParse(body);
         if (parsed.success) {
@@ -197,7 +198,12 @@ export class ClickhouseClient extends BaseClickhouseClient {
           }
         }
         return body;
-      }) as typeof resultSet.json;
+      };
+      Object.defineProperty(resultSet, 'json', {
+        value: countedJson,
+        writable: true,
+        configurable: true,
+      });
     }
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- client library type mismatch
     return resultSet as unknown as BaseResultSet<ReadableStream, Format>;
