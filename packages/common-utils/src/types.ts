@@ -1109,6 +1109,13 @@ export const alertNumConsecutiveWindowsSchema = z
   .min(1)
   .nullish();
 
+// Unset notifies on every evaluation while the alert fires.
+export const alertRenotifyIntervalMinutesSchema = z
+  .number()
+  .int()
+  .min(1)
+  .nullish();
+
 export const MAX_ALERT_DISPLAY_NAME_LENGTH = 512;
 export const alertDisplayNameSchema = z
   .string()
@@ -1148,6 +1155,7 @@ export const AlertBaseObjectSchema = z.object({
     })
     .optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // Keep AlertBaseSchema as a ZodObject for backwards compatibility with
@@ -3295,6 +3303,7 @@ export const AlertsPageItemSchema = z.object({
     .optional(),
   executionErrors: z.array(AlertErrorSchema).optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 export type AlertsPageItem = z.infer<typeof AlertsPageItemSchema>;

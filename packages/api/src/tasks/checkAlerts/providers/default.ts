@@ -491,6 +491,7 @@ async function loadAlerts(): Promise<AlertTask[]> {
       state: latest.state,
       group: latest.group,
       fired: latest.fired,
+      lastNotifiedAt: latest.lastNotifiedAt,
     });
   }
 
@@ -515,7 +516,14 @@ async function loadAlerts(): Promise<AlertTask[]> {
             createdAt: latest.createdAt,
             state: { $ne: AlertState.ERROR },
           },
-          { group: 1, state: 1, createdAt: 1, fired: 1, groupValues: 1 },
+          {
+            group: 1,
+            state: 1,
+            createdAt: 1,
+            fired: 1,
+            lastNotifiedAt: 1,
+            groupValues: 1,
+          },
         ).lean();
         for (const row of rows) {
           previousAlerts.set(computeHistoryMapKey(alert.id, row.group || ''), {
@@ -524,6 +532,7 @@ async function loadAlerts(): Promise<AlertTask[]> {
             state: row.state,
             group: row.group,
             fired: row.fired,
+            lastNotifiedAt: row.lastNotifiedAt,
             groupValues: row.groupValues,
           });
         }
