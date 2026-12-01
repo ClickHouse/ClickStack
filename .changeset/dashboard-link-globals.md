@@ -8,7 +8,7 @@ feat: more global vars for dashboard links
 
 - Row-click link templates can use `{{__from}}`, `{{__to}}`, `{{__timezone}}`,
   `{{__url_time_range}}`, `{{__all_variables}}`, and a
-  `{{date <value> "iso"|"seconds"|"ms"}}` helper. External links now carry
+  `{{formatDate <value> "iso"|"seconds"|"ms"}}` helper. External links now carry
   the time range this way.
 - Dashboard links can set a destination filter by variable name
   (`kind: "variableTemplate"`), so static list filters can be prefilled.
