@@ -2313,6 +2313,21 @@ export class DashboardPage {
       .click();
   }
 
+  /**
+   * The ignored-URL-filters banner's "Remove filters from URL" button, which
+   * strips the stale `filters=` state and clears the banner in one click.
+   */
+  get removeIgnoredUrlFiltersButton() {
+    return this.ignoredUrlFiltersBanner.getByTestId(
+      'remove-ignored-url-filters-button',
+    );
+  }
+
+  /** Click the banner's "Remove filters from URL" button. */
+  async removeIgnoredUrlFilters() {
+    await this.removeIgnoredUrlFiltersButton.click();
+  }
+
   // ---- Chart annotation helpers ----
 
   /**
