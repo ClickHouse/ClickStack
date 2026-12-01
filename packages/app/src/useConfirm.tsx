@@ -71,6 +71,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         onClose={state?.onClose ?? (() => {})}
         centered
         withCloseButton={false}
+        // Above every app modal (some go to 9999) so it never opens behind
+        // the one that asked; below notifications and spotlight.
+        zIndex={100_000}
       >
         <Text size="sm" opacity={0.7}>
           {state?.message}
