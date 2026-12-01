@@ -117,6 +117,11 @@ test.describe(
       await expect
         .poll(() => dashboardPage.getFullscreenTileIdParam())
         .toBeNull();
+      expect(dashboardPage.getFullscreenViewParams()).toEqual({
+        from: null,
+        to: null,
+        granularity: null,
+      });
     }
 
     test('a link with the param opens that tile fullscreen with the URL time range and granularity', async () => {
@@ -207,6 +212,68 @@ test.describe(
         expect(dashboardPage.getUrlParamsExceptFullscreen()).toMatchObject(
           paramsBefore,
         );
+      });
+    });
+
+    test('the range and granularity picked in fullscreen are shared by the link', async () => {
+      await dashboardPage.gotoDashboardWithParams(dashboardId, baseParams);
+      await expect(dashboardPage.getTileById('tile-a')).toBeVisible();
+      await dashboardPage.openFullscreenForTileId('tile-a');
+      const dashboardRangeText =
+        await dashboardPage.fullscreenTimePickerInput.inputValue();
+
+      await test.step('Picker changes go to the fullscreen params only', async () => {
+        await dashboardPage.selectFullscreenRelativeTime('Last 15 minutes');
+        await expect
+          .poll(() => dashboardPage.getFullscreenViewParams().from)
+          .not.toBeNull();
+        await dashboardPage.changeFullscreenGranularity('1 Minute Granularity');
+        await expect
+          .poll(() => dashboardPage.getFullscreenViewParams().granularity)
+          .toBe('1 minute');
+        const { from: fsFrom, to: fsTo } =
+          dashboardPage.getFullscreenViewParams();
+        expect(rangeHours({ from: fsFrom ?? '', to: fsTo ?? '' })).toBeCloseTo(
+          0.25,
+          2,
+        );
+        expect(dashboardPage.getUrlParamsExceptFullscreen()).toMatchObject(
+          baseParams,
+        );
+      });
+
+      const fullscreenParams = dashboardPage.getFullscreenViewParams();
+
+      await test.step('Opening the link restores the fullscreen pickers', async () => {
+        await dashboardPage.reload();
+        await expectFullscreenShowing('tile-a');
+        expect(dashboardPage.getFullscreenViewParams()).toEqual(
+          fullscreenParams,
+        );
+        await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
+          '1 Minute Granularity',
+        );
+        await expect(dashboardPage.fullscreenTimePickerInput).not.toHaveValue(
+          dashboardRangeText,
+        );
+        expect(dashboardPage.getUrlParamsExceptFullscreen()).toMatchObject(
+          baseParams,
+        );
+      });
+
+      await test.step('Back steps through the picker changes, then closes', async () => {
+        await dashboardPage.goBack();
+        await expectFullscreenShowing('tile-a');
+        await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
+          '5 Minutes Granularity',
+        );
+        await dashboardPage.goBack();
+        await expectFullscreenShowing('tile-a');
+        await expect(dashboardPage.fullscreenTimePickerInput).toHaveValue(
+          dashboardRangeText,
+        );
+        await dashboardPage.goBack();
+        await expectFullscreenClosed();
       });
     });
 

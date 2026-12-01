@@ -2626,10 +2626,27 @@ export class DashboardPage {
     return new URL(this.page.url()).searchParams.get('fullscreenTileId');
   }
 
-  /** All query params except `fullscreenTileId`, for comparing URL state. */
+  /** The range and granularity picked inside the fullscreen view. */
+  getFullscreenViewParams() {
+    const params = new URL(this.page.url()).searchParams;
+    return {
+      from: params.get('fullscreenFrom'),
+      to: params.get('fullscreenTo'),
+      granularity: params.get('fullscreenGranularity'),
+    };
+  }
+
+  /** All query params except the fullscreen ones, for comparing URL state. */
   getUrlParamsExceptFullscreen(): Record<string, string> {
     const params = new URL(this.page.url()).searchParams;
-    params.delete('fullscreenTileId');
+    for (const key of [
+      'fullscreenTileId',
+      'fullscreenFrom',
+      'fullscreenTo',
+      'fullscreenGranularity',
+    ]) {
+      params.delete(key);
+    }
     return Object.fromEntries(params.entries());
   }
 }
