@@ -2200,7 +2200,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Handlebars template rendered against the clicked row; supports
  *             `{{column}}` variables, plus the globals `{{__from}}` and
  *             `{{__to}}` (epoch ms), `{{__timezone}}`, `{{__url_time_range}}`,
- *             `{{__all_variables}}`, and the `{{date <value> "iso"}}` helper.
+ *             `{{__all_variables}}`, and the `{{formatDate <value> "iso"}}` helper.
  *             The rendered value must be an absolute http(s) URL.
  *           example: "https://example.com/d/abc?var-service={{ServiceName}}"
  *

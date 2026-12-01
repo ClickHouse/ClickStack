@@ -55,7 +55,7 @@ const TEMPLATE_HELP_TEXT =
   'Templates can reference column values from the clicked row using {{columnName}}, ' +
   'and the page through {{__from}}, {{__to}} (epoch ms), {{__timezone}}, ' +
   '{{__url_time_range}} and {{__all_variables}}. Format a timestamp with ' +
-  '{{date __from "iso"}} ("seconds" and "ms" also work).';
+  '{{formatDate __from "iso"}} ("seconds" and "ms" also work).';
 
 function SearchOnClickFields({ control }: { control: DrawerControl }) {
   const { data: sources } = useSources();
