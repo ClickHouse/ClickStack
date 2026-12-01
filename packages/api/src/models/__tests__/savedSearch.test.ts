@@ -28,4 +28,12 @@ describe('SavedSearch model searchScope', () => {
     const doc = new SavedSearch({ ...base, searchScope: 'session' });
     expect(doc.validateSync()?.errors.searchScope).toBeDefined();
   });
+
+  // The external API and the MCP tools serialize through toExternalJSON, so
+  // a Trace search read there must not come back looking like a Span one.
+  it('includes the scope in the external JSON', () => {
+    const doc = new SavedSearch({ ...base, searchScope: 'trace' });
+    expect(doc.toExternalJSON().searchScope).toBe('trace');
+    expect(new SavedSearch(base).toExternalJSON().searchScope).toBeUndefined();
+  });
 });

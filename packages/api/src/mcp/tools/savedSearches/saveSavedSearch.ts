@@ -33,7 +33,8 @@ export function registerSaveSavedSearch({
         'against a data source. Use clickstack_list_sources to find the sourceId.\n\n' +
         'UPDATES REPLACE FIELDS, they do not merge: name, sourceId, select, where, and ' +
         'tags are overwritten, and omitted select/where/tags are reset to empty. ' +
-        'Omitted whereLanguage, orderBy, and filters keep their stored values. To ' +
+        'Omitted whereLanguage, orderBy, filters, and searchScope keep their ' +
+        'stored values. To ' +
         'change one field, read the saved search with clickstack_get_saved_search ' +
         'and resend everything you want to keep.\n\n' +
         'Alerts can be attached to a saved search and evaluate its current query, ' +
@@ -67,6 +68,7 @@ export function registerSaveSavedSearch({
         source: input.sourceId,
         tags: input.tags ?? [],
         filters: input.filters,
+        searchScope: input.searchScope,
       };
 
       if (isUpdate) {

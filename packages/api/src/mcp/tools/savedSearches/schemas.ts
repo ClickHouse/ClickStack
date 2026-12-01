@@ -1,3 +1,4 @@
+import { SearchScopeSchema } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
 
 import { mcpUnion } from '@/mcp/utils/errors';
@@ -87,4 +88,9 @@ export const mcpSaveSavedSearchSchema = z.object({
     .array(mcpFilterSchema)
     .optional()
     .describe('Additional structured filters.'),
+  searchScope: SearchScopeSchema.optional().describe(
+    'span matches each span on its own; trace matches spans of traces where ' +
+      'the predicates hold across spans (trace sources only). Omitted on ' +
+      'create means span; on update, omitting it keeps the stored value.',
+  ),
 });

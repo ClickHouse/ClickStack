@@ -1,5 +1,6 @@
 import {
   SavedSearchSchema,
+  type SearchScope,
   SearchScopeSchema,
 } from '@hyperdx/common-utils/dist/types';
 import mongoose, { Schema } from 'mongoose';
@@ -17,6 +18,7 @@ type ExternalSavedSearch = {
   sourceId?: string;
   tags?: string[];
   filters?: unknown[];
+  searchScope?: SearchScope;
   teamId: string;
   createdAt?: string;
   updatedAt?: string;
@@ -107,6 +109,7 @@ savedSearchSchema.methods.toExternalJSON = function (): ExternalSavedSearch {
     sourceId: this.source ? String(this.source) : undefined,
     tags: this.tags,
     filters: this.filters,
+    searchScope: this.searchScope,
     teamId: this.team ? String(this.team) : '',
     createdAt:
       this.createdAt instanceof Date ? this.createdAt.toISOString() : undefined,

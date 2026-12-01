@@ -224,6 +224,12 @@ async function requireValidSourceId(
  *           example:
  *             - type: sql
  *               condition: "ServiceName IN ('checkout', 'payments')"
+ *         searchScope:
+ *           type: string
+ *           enum: [span, trace]
+ *           readOnly: true
+ *           description: Whether the search matches single spans or whole traces. Absent means span.
+ *           example: trace
  *         teamId:
  *           type: string
  *           readOnly: true
