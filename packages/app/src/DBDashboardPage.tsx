@@ -2020,6 +2020,7 @@ function DBDashboardPage({
     filterValueEntries,
     ignoredFilterExpressions,
     ignoredVariableNames,
+    removeIgnoredFilterState,
     getFilterQueriesForSource,
     variables,
     referenceVariableValues,
@@ -3473,6 +3474,19 @@ function DBDashboardPage({
                 </List.Item>
               )}
             </List>
+            <Group>
+              <Button
+                variant="secondary"
+                size="compact-sm"
+                data-testid="remove-ignored-url-filters-button"
+                onClick={() => {
+                  removeIgnoredFilterState();
+                  setShouldShowIgnoredFiltersBanner(false);
+                }}
+              >
+                Remove ignored values from URL
+              </Button>
+            </Group>
           </Alert>
         )}
       {!isKioskMode && (
