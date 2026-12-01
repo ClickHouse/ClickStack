@@ -1336,6 +1336,7 @@ describe('checkAlerts', () => {
     });
     const defaultInlineAlertView: AlertMessageTemplateDefaultView = {
       alert: {
+        id: 'fake-inline-alert-id',
         thresholdType: AlertThresholdType.ABOVE,
         threshold: 1,
         source: AlertSource.INLINE,
@@ -1387,18 +1388,11 @@ describe('checkAlerts', () => {
         `"http://app:8080/dashboards/id-123?from=1679089083103&granularity=5+minute&to=1679093339103&highlightedTileId=test-tile-id"`,
       );
 
-      // Inline alerts link to the chart explorer seeded with the persisted
-      // config. Built programmatically — the URL-encoded config JSON makes an
-      // inline snapshot unreadable.
-      const expectedChartAlertUrl = new URL('http://app:8080/chart');
-      expectedChartAlertUrl.search = new URLSearchParams({
-        config: JSON.stringify(inlineAlertConfig),
-        from: '1679089083103',
-        to: '1679093339103',
-      }).toString();
       expect(
         buildAlertMessageTemplateHdxLink(alertProvider, defaultInlineAlertView),
-      ).toBe(expectedChartAlertUrl.toString());
+      ).toMatchInlineSnapshot(
+        `"http://app:8080/alerts/fake-inline-alert-id?from=1679089083103&to=1679093339103"`,
+      );
     });
 
     it('formatValueToMatchThreshold', () => {
@@ -3031,13 +3025,9 @@ describe('checkAlerts', () => {
       expect(history2.state).toBe('OK');
       expect(history2.createdAt).toEqual(new Date('2023-11-16T22:15:00.000Z'));
 
-      // Notification links to the chart explorer seeded with the persisted
-      // config, padded by 7x granularity on both sides of the window.
-      const expectedUrl = new URL('http://app:8080/chart');
+      // Padded by 7x granularity on both sides of the window.
+      const expectedUrl = new URL(`http://app:8080/alerts/${details.alert.id}`);
       expectedUrl.search = new URLSearchParams({
-        config: JSON.stringify(
-          (await Alert.findById(details.alert.id))!.chartConfig,
-        ),
         from: String(
           new Date('2023-11-16T22:05:00.000Z').getTime() - ms('5m') * 7,
         ),

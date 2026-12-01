@@ -13,15 +13,31 @@ import type {
 import * as slack from '@/utils/slack';
 import { validateWebhookUrl } from '@/utils/validators';
 
+// Slack rejects a section block whose text is over 3000 characters.
 const MAX_SLACK_SECTION_LENGTH = 3000;
+const ELLIPSIS = '...';
+const CODE_FENCE = '```';
+const CLOSING_FENCE = `\n${CODE_FENCE}`;
 
-export const getFallbackHdxLink = (hdxLink: string): string => {
-  try {
-    const url = new URL(hdxLink);
-    return `${url.origin}/alerts`;
-  } catch {
-    return hdxLink;
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+const truncateBody = (body: string, maxLength: number): string => {
+  if (body.length <= maxLength) {
+    return body;
   }
+  // Always reserve room to re-close a code fence, so the result fits either way.
+  let kept = body.slice(
+    0,
+    Math.max(0, maxLength - ELLIPSIS.length - CLOSING_FENCE.length),
+  );
+  // Don't leave half of a surrogate pair (e.g. an emoji) at the cut.
+  if (isHighSurrogate(kept.charCodeAt(kept.length - 1))) {
+    kept = kept.slice(0, -1);
+  }
+  // Saved-search bodies end with sample lines in a code block; the cut
+  // usually lands inside it.
+  const isFenceOpen = kept.split(CODE_FENCE).length % 2 === 0;
+  return `${kept}${ELLIPSIS}${isFenceOpen ? CLOSING_FENCE : ''}`;
 };
 
 export const formatSlackSectionText = (
@@ -30,30 +46,8 @@ export const formatSlackSectionText = (
   body: string,
   maxLength = MAX_SLACK_SECTION_LENGTH,
 ): string => {
-  let link = hdxLink;
-  let text = `*<${link} | ${title}>*\n${body}`;
-  if (text.length <= maxLength) {
-    return text;
-  }
-
-  // If text exceeds limit, try falling back to the shorter /alerts link
-  const fallbackLink = getFallbackHdxLink(hdxLink);
-  if (fallbackLink !== link) {
-    text = `*<${fallbackLink} | ${title}>*\n${body}`;
-    if (text.length <= maxLength) {
-      return text;
-    }
-    link = fallbackLink;
-  }
-
-  // If still exceeding limit, truncate body with an ellipsis
-  const header = `*<${link} | ${title}>*\n`;
-  const availableBodyLen = maxLength - header.length - 3;
-  if (availableBodyLen > 0) {
-    return `${header}${body.slice(0, availableBodyLen)}...`;
-  }
-
-  return `*<${link} | ${title}>*`.slice(0, maxLength);
+  const header = `*<${hdxLink} | ${title}>*\n`;
+  return `${header}${truncateBody(body, Math.max(0, maxLength - header.length))}`;
 };
 
 export const handleSendSlackWebhook = async (
