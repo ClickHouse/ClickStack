@@ -135,6 +135,10 @@ describe('renderPromqlSeriesNames', () => {
       expect(nameOne({}, '{{missing}}')).toBe('sum(rate(up[5m]))');
     });
 
+    it('resolves a label named date', () => {
+      expect(nameOne({ date: '2026-01-01' }, '{{date}}')).toBe('2026-01-01');
+    });
+
     it('uses the default name on a syntax error', () => {
       expect(nameOne({ pod: 'a' }, '{{unclosed')).toBe('sum(rate(up[5m]))');
     });
