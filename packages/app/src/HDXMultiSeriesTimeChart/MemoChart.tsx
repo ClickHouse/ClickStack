@@ -503,6 +503,7 @@ export const MemoChart = memo(function MemoChart({
 
   const formatTime = useFormatTime();
   const displayTimeZone = useDisplayTimeZone();
+  const rangeSeconds = (dateRange[1].getTime() - dateRange[0].getTime()) / 1000;
   const xTickFormatter = useCallback(
     (value: number, index: number) => {
       return formatTime(value * 1000, {
@@ -511,10 +512,11 @@ export const MemoChart = memo(function MemoChart({
           index,
           granularity,
           timeZone: displayTimeZone,
+          rangeSeconds,
         }),
       });
     },
-    [formatTime, granularity, displayTimeZone],
+    [formatTime, granularity, displayTimeZone, rangeSeconds],
   );
 
   // Compact mode: anchor the first label to the start and the last to the end

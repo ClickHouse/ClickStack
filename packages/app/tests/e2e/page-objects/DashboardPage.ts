@@ -1187,6 +1187,43 @@ export class DashboardPage {
     return this.page.getByTestId(`dashboard-filter-item-${name}`);
   }
 
+  /**
+   * The display names of the filters in the Edit Filters modal's list, in the
+   * order they are rendered. Used to assert reordering.
+   */
+  async getFilterListItemNames(): Promise<string[]> {
+    const items = this.page
+      .getByTestId('dashboard-filters-list')
+      .locator('[data-testid^="dashboard-filter-item-"]');
+    const count = await items.count();
+    const names: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const testId = await items.nth(i).getAttribute('data-testid');
+      names.push((testId ?? '').replace('dashboard-filter-item-', ''));
+    }
+    return names;
+  }
+
+  /** Move a filter up one position in the Edit Filters modal's list. */
+  async moveFilterUp(name: string) {
+    await this.page.getByTestId(`move-filter-up-button-${name}`).click();
+  }
+
+  /** Move a filter down one position in the Edit Filters modal's list. */
+  async moveFilterDown(name: string) {
+    await this.page.getByTestId(`move-filter-down-button-${name}`).click();
+  }
+
+  /** The up control for a filter row, for asserting its disabled state. */
+  getMoveFilterUpButton(name: string): Locator {
+    return this.page.getByTestId(`move-filter-up-button-${name}`);
+  }
+
+  /** The down control for a filter row, for asserting its disabled state. */
+  getMoveFilterDownButton(name: string): Locator {
+    return this.page.getByTestId(`move-filter-down-button-${name}`);
+  }
+
   /** The filters list's summary of which sources a filter broadcasts to. */
   getFilterBroadcastTarget(name: string) {
     return this.page.getByTestId(`dashboard-filter-applies-to-${name}`);
@@ -2311,6 +2348,21 @@ export class DashboardPage {
     await this.ignoredUrlFiltersBanner
       .getByRole('button', { name: 'Dismiss' })
       .click();
+  }
+
+  /**
+   * The ignored-URL-filters banner's "Remove ignored values from URL" button, which
+   * strips the stale `filters=` state and clears the banner in one click.
+   */
+  get removeIgnoredUrlFiltersButton() {
+    return this.ignoredUrlFiltersBanner.getByTestId(
+      'remove-ignored-url-filters-button',
+    );
+  }
+
+  /** Click the banner's "Remove ignored values from URL" button. */
+  async removeIgnoredUrlFilters() {
+    await this.removeIgnoredUrlFiltersButton.click();
   }
 
   // ---- Chart annotation helpers ----

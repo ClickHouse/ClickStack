@@ -237,6 +237,74 @@ test.describe(
       });
     });
 
+    test('removes stale URL filter state via the banner button', async ({
+      page,
+    }) => {
+      test.setTimeout(120000);
+      let dashboardId = '';
+
+      await test.step('Create a dashboard with a variable-enabled Service filter', async () => {
+        await dashboardPage.addNumberTile(
+          'Count tile',
+          DEFAULT_LOGS_SOURCE_NAME,
+        );
+        dashboardId = dashboardPage.getCurrentDashboardId();
+        await dashboardPage.openEditFiltersModal();
+        await dashboardPage.addFilterToDashboard(
+          'Service',
+          DEFAULT_LOGS_SOURCE_NAME,
+          'ServiceName',
+          undefined,
+          undefined,
+          { variableName: 'svc' },
+        );
+        await expect(
+          dashboardPage.getFilterItemByName('Service'),
+        ).toBeVisible();
+        await dashboardPage.closeFiltersModal();
+      });
+
+      await test.step('A link with a stale variable and expression raises the banner', async () => {
+        await gotoWithFilters(page, dashboardId, [
+          { type: 'variable', name: 'groupBy', values: ['ServiceName'] },
+          { type: 'sql', condition: "team IN ('platform')" },
+          { type: 'variable', name: 'svc', values: ['accounting'] },
+        ]);
+        await dashboardPage.waitForLoaded();
+
+        await expect(dashboardPage.ignoredUrlFiltersBanner).toBeVisible({
+          timeout: 20000,
+        });
+        await expect(dashboardPage.ignoredUrlFiltersBanner).toContainText(
+          '$groupBy',
+        );
+        await expect(dashboardPage.ignoredUrlFiltersBanner).toContainText(
+          'team',
+        );
+        // The declared variable still applied.
+        await expectSelected(dashboardPage, 'Service', ['accounting']);
+      });
+
+      await test.step('The button strips the stale state and clears the banner', async () => {
+        await dashboardPage.removeIgnoredUrlFilters();
+
+        await expect(dashboardPage.ignoredUrlFiltersBanner).toBeHidden();
+        // Only the declared selection is left in the URL.
+        await expectFiltersParam(page, [
+          { type: 'variable', name: 'svc', values: ['accounting'] },
+        ]);
+        await expectSelected(dashboardPage, 'Service', ['accounting']);
+      });
+
+      await test.step('The banner stays gone after a reload', async () => {
+        await page.reload();
+        await dashboardPage.waitForLoaded();
+
+        await expect(dashboardPage.ignoredUrlFiltersBanner).toBeHidden();
+        await expectSelected(dashboardPage, 'Service', ['accounting']);
+      });
+    });
+
     test('carries values verbatim through the variable-keyed format', async ({
       page,
     }) => {

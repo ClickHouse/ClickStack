@@ -173,7 +173,7 @@ describe('CheckAlertTask', () => {
         recordAlertErrors: jest.fn(),
         asyncDispose: jest.fn(),
         buildChartLink: jest.fn(),
-        buildChartExplorerLink: jest.fn(),
+        buildAlertDetailsLink: jest.fn(),
         buildLogSearchLink: jest.fn(),
         getClickHouseClient: jest
           .fn()

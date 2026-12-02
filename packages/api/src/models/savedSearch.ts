@@ -75,6 +75,7 @@ const savedSearchSchema = new Schema<
       enum: SearchScopeSchema.options,
       required: false,
     },
+    defaultTimeRange: { type: mongoose.Schema.Types.Mixed, required: false },
     // Immutable: ownership attribution is set once at creation.
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
