@@ -1510,11 +1510,16 @@ function classifyLuceneNode(node: LuceneNodeLike | undefined): NegationClass {
   }
   let left = classifyLuceneNode(node.left);
   if (node.start?.toUpperCase() === 'NOT') left = flipNegation(left);
-  if (node.right == null) return left;
-  let right = classifyLuceneNode(node.right);
-  // `a AND NOT b` / `NOT a NOT b`: the operator negates its right operand.
-  if (/\bNOT$/i.test(node.operator ?? '')) right = flipNegation(right);
-  return combineNegation(left, right);
+  let result = left;
+  if (node.right != null) {
+    let right = classifyLuceneNode(node.right);
+    // `a AND NOT b` / `NOT a NOT b`: the operator negates its right operand.
+    if (/\bNOT$/i.test(node.operator ?? '')) right = flipNegation(right);
+    result = combineNegation(left, right);
+  }
+  // `-field:(a OR b)`: the parser keeps the group's `-` on its field rather
+  // than on the terms inside, so it negates the group as a whole.
+  return node.field?.startsWith('-') ? flipNegation(result) : result;
 }
 
 type SqlNodeLike = {
@@ -1602,9 +1607,11 @@ export function isNegatedFilterCondition(
         : null;
     return classifySqlNode(where) === 'negated';
   } catch {
-    // Unparseable predicate: fall back to matching only the deterministic
-    // sidebar exclusion shapes, which never contain string literals.
-    return /\bNOT\s+IN\b/i.test(c) || /(?:!=|<>)/.test(c);
+    // Unparseable predicate (e.g. ClickHouse-only `Map['k']` syntax): match
+    // the operators in SQL_NEGATION_OPERATORS textually. One that only occurs
+    // inside a string literal misreads a positive predicate as an exclusion,
+    // which moves it to the outer WHERE: stricter, never broken SQL.
+    return /\bNOT\s+(?:IN|I?LIKE|BETWEEN)\b/i.test(c) || /(?:!=|<>)/.test(c);
   }
 }
 

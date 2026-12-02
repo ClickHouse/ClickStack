@@ -541,7 +541,13 @@ export const fetchSampleLines = async ({
   metadata: Metadata;
   savedSearch: Pick<
     ISavedSearch,
-    'id' | 'select' | 'where' | 'whereLanguage' | 'orderBy' | 'filters'
+    | 'id'
+    | 'select'
+    | 'where'
+    | 'whereLanguage'
+    | 'orderBy'
+    | 'filters'
+    | 'searchScope'
   >;
   source: ISource;
   startTime: Date;
@@ -554,6 +560,9 @@ export const fetchSampleLines = async ({
       where: savedSearch.where,
       whereLanguage: savedSearch.whereLanguage,
       filters: savedSearch.filters,
+      // The alert fires on the trace-scoped count, so its sample rows have to
+      // come from the same scope or a cross-span search samples nothing.
+      searchScope: savedSearch.searchScope,
       orderBy: savedSearch.orderBy,
       dateRangeStartInclusive: true,
       dateRangeEndInclusive: false,

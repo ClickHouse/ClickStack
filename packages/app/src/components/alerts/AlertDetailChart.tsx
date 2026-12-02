@@ -106,6 +106,7 @@ function SavedSearchAlertChart({
       where={savedSearch.where}
       whereLanguage={savedSearch.whereLanguage}
       filters={savedSearch.filters}
+      searchScope={savedSearch.searchScope}
       interval={alert.interval}
       groupBy={alert.groupBy}
       threshold={alert.threshold}

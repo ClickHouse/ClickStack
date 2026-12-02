@@ -6294,6 +6294,21 @@ describe('renderChartConfig', () => {
   });
 
   describe('isNegatedFilterCondition', () => {
+    it('reads negation operators when the SQL parser rejects the predicate', () => {
+      // A cast to the ClickHouse `String` type is rejected by the
+      // Postgres-dialect parser, so these go through the textual fallback.
+      const col = "SpanAttributes['k']::String";
+      for (const op of ['NOT LIKE', 'NOT ILIKE']) {
+        expect(isNegatedFilterCondition(`${col} ${op} '%x%'`, 'sql')).toBe(
+          true,
+        );
+      }
+      expect(
+        isNegatedFilterCondition(`${col} NOT BETWEEN 'a' AND 'b'`, 'sql'),
+      ).toBe(true);
+      expect(isNegatedFilterCondition(`${col} LIKE '%x%'`, 'sql')).toBe(false);
+    });
+
     it('treats a lucene sole negation as an exclusion', () => {
       expect(isNegatedFilterCondition('-ServiceName:cart', 'lucene')).toBe(
         true,
@@ -6319,6 +6334,13 @@ describe('renderChartConfig', () => {
       expect(
         isNegatedFilterCondition('NOT ServiceName:(cart OR api)', 'lucene'),
       ).toBe(true);
+      // The parser keeps a dash-prefixed group's `-` on the group's field.
+      expect(
+        isNegatedFilterCondition('-ServiceName:(cart OR api)', 'lucene'),
+      ).toBe(true);
+      expect(
+        isNegatedFilterCondition('ServiceName:(cart OR api)', 'lucene'),
+      ).toBe(false);
       // A real second term after the range is still a mix, so stays positive.
       expect(
         isNegatedFilterCondition(
