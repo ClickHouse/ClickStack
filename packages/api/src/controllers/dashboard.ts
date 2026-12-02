@@ -299,6 +299,22 @@ export async function updateDashboard(
       updates.tiles,
       userId,
     );
+  } else if (updates.filters) {
+    // Whether a tile can alert depends on the filters, so a filters-only save
+    // can leave an alert on a tile that now references a data source variable.
+    // Stored tiles don't carry their alerts, so this can only delete.
+    const unsupportedTileIds = updatedDashboard.tiles
+      .filter(
+        tile =>
+          !savedChartConfigSupportsAlerts(
+            tile.config,
+            updatedDashboard.filters,
+          ),
+      )
+      .map(tile => tile.id);
+    if (unsupportedTileIds.length > 0) {
+      await deleteDashboardAlerts(dashboardId, teamId, unsupportedTileIds);
+    }
   }
 
   recordDashboardOnboardingIfHasTiles(userId, updatedDashboard.tiles);

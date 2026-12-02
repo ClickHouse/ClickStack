@@ -597,6 +597,57 @@ describe('dashboard router', () => {
         'Alerts are not supported on tiles that use a data source or connection variable',
       );
     });
+
+    it('deletes the alert when a PATCH makes the tile text reference the variable', async () => {
+      const dashboard = await agent
+        .post('/dashboards')
+        .send({
+          name: 'Test Dashboard',
+          tiles: [makeTile({ alert: makeMockAlert(webhook._id.toString()) })],
+          filters: [logsVariableFilter],
+          tags: [],
+        })
+        .expect(200);
+      expect(await Alert.countDocuments({ team: team._id })).toBe(1);
+
+      const [tile] = dashboard.body.tiles;
+      await agent
+        .patch(`/dashboards/${dashboard.body.id}`)
+        .send({
+          ...dashboard.body,
+          tiles: [{ ...tile, config: { ...tile.config, where } }],
+        })
+        .expect(200);
+
+      expect(await Alert.countDocuments({ team: team._id })).toBe(0);
+    });
+
+    it('deletes only that alert when a filters-only PATCH declares the variable', async () => {
+      const referencingTile = makeTile({
+        alert: makeMockAlert(webhook._id.toString()),
+        where,
+      });
+      const otherTile = makeTile({
+        alert: makeMockAlert(webhook._id.toString()),
+      });
+      const dashboard = await agent
+        .post('/dashboards')
+        .send({
+          name: 'Test Dashboard',
+          tiles: [referencingTile, otherTile],
+          tags: [],
+        })
+        .expect(200);
+      expect(await Alert.countDocuments({ team: team._id })).toBe(2);
+
+      await agent
+        .patch(`/dashboards/${dashboard.body.id}`)
+        .send({ filters: [logsVariableFilter] })
+        .expect(200);
+
+      const alerts = await Alert.find({ team: team._id });
+      expect(alerts.map(alert => alert.tileId)).toEqual([otherTile.id]);
+    });
   });
 
   it('deletes the alert when a tile is switched to PromQL', async () => {
