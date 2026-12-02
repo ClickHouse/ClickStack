@@ -8,18 +8,24 @@ import {
 } from '@hyperdx/common-utils/dist/filters';
 import { getSavedConfigAllowedSourceKinds } from '@hyperdx/common-utils/dist/guards';
 import {
+  buildReferenceChartVariables,
   getReferenceVariableFilters,
   getStringField,
   isSourceOfferedByVariable,
   parseVariableReference,
+  type ReferenceVariableConnection,
+  type ReferenceVariableSource,
 } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   type ChartVariable,
   DashboardFilterSchema,
   type SavedChartConfig,
-  type SourceKind,
+  SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { isFilterSingleSelect } from '@hyperdx/common-utils/dist/variables';
+import {
+  filterReferencedVariables,
+  isFilterSingleSelect,
+} from '@hyperdx/common-utils/dist/variables';
 import { omit } from 'lodash';
 import { z } from 'zod/v3';
 
@@ -77,7 +83,7 @@ export const mcpVariableValuesParam = z
 export type McpVariableValues = z.infer<typeof mcpVariableValuesParam>;
 
 /**
- * Build the variable context a dashboard tile runs with.
+ * The value variables a dashboard tile runs with.
  *
  * The declarations come from the dashboard's variable-enabled filters, with
  * every selection empty by default.
@@ -86,7 +92,7 @@ export type McpVariableValues = z.infer<typeof mcpVariableValuesParam>;
  * it is the agent's own input, and a typo would otherwise run the query with
  * the variable still empty and look like a data problem.
  */
-export function resolveDashboardVariables(
+function resolveValueVariables(
   filters:
     | (ExternalDashboardFilter | ExternalDashboardFilterWithId)[]
     | undefined,
@@ -167,13 +173,12 @@ export function resolveDashboardVariables(
 
 /** The team's sources and connections that a reference variable may select. */
 export type ReferenceTargets = {
-  sources: {
-    id: string;
+  sources: (ReferenceVariableSource & {
     kind: SourceKind;
     connection: string;
     disabled?: boolean;
-  }[];
-  connectionIds: ReadonlySet<string>;
+  })[];
+  connections: ReferenceVariableConnection[];
 };
 
 export async function getReferenceTargets(
@@ -186,32 +191,29 @@ export async function getReferenceTargets(
   return {
     sources: sources.map(source => ({
       id: source._id.toString(),
+      name: source.name,
+      from: source.from,
+      metricTables:
+        source.kind === SourceKind.Metric ? source.metricTables : undefined,
       kind: source.kind,
       connection: source.connection.toString(),
       disabled: source.disabled,
     })),
-    connectionIds: new Set(connections.map(c => c._id.toString())),
+    connections: connections.map(c => ({
+      id: c._id.toString(),
+      name: c.name,
+    })),
   };
 }
 
 /**
- * Replace a tile's `$name` sourceId / connectionId with the source or
- * connection its data source or connection variable selects: the caller's
- * variableValues first, then the dashboard's saved selection. A tile with no
- * selection cannot run, as on the dashboard, so that is an error naming the
- * variable. So is a selection the dashboard's picker would not offer, such as
- * a source of another kind or on another connection.
+ * Each variable's selection for a tile run: the caller's variableValues
+ * first, then the dashboard's saved selection.
  */
-export function resolveTileVariableReferences<
-  T extends ExternalDashboardTileWithId,
->(
-  tile: T,
-  filters: ExternalFilters,
+function getVariableSelections(
   variableValues: McpVariableValues | undefined,
   savedFilterValues: ExternalDashboard['savedFilterValues'] | undefined,
-  targets: ReferenceTargets,
-): { tile: T } | { error: string } {
-  if (!('config' in tile) || tile.config == null) return { tile };
+): Map<string, string[]> {
   const selections = new Map<string, string[]>();
   for (const value of savedFilterValues ?? []) {
     if (value.type === 'variable') selections.set(value.name, value.values);
@@ -220,6 +222,15 @@ export function resolveTileVariableReferences<
   for (const { name, values } of variableValues ?? []) {
     selections.set(name, values);
   }
+  return selections;
+}
+
+/** The data source variables a dashboard declares, and which sources each offers. */
+function getSourceVariableOffers(
+  filters: ExternalFilters,
+  selections: ReadonlyMap<string, string[]>,
+  targets: ReferenceTargets,
+) {
   const sourceVariables = new Map(
     getReferenceVariableFilters(filters).flatMap(({ filter, name }) =>
       isDataSourceFilter(filter) ? [[name, filter] as const] : [],
@@ -242,6 +253,99 @@ export function resolveTileVariableReferences<
     });
   };
 
+  return { sourceVariables, isSourceOffered };
+}
+
+/**
+ * The data source and connection variables a dashboard declares, as text
+ * references (`$src`, `${src.table}`) expand against. Selected the same way
+ * `resolveTileVariableReferences` selects them; a selection the dashboard
+ * wouldn't offer is treated as no selection, which
+ * `resolveTileVariableReferences` rejects for a tile whose text uses it.
+ */
+function getReferenceChartVariables(
+  filters: ExternalFilters,
+  variableValues: McpVariableValues | undefined,
+  savedFilterValues: ExternalDashboard['savedFilterValues'] | undefined,
+  targets: ReferenceTargets,
+): ChartVariable[] {
+  const selections = getVariableSelections(variableValues, savedFilterValues);
+  const { isSourceOffered } = getSourceVariableOffers(
+    filters,
+    selections,
+    targets,
+  );
+  const selectedIds = new Map(
+    getReferenceVariableFilters(filters).flatMap(({ filter, name }) => {
+      const values = selections.get(name) ?? [];
+      if (values.length !== 1) return [];
+      const [id] = values;
+      const isOffered = isDataSourceFilter(filter)
+        ? isSourceOffered(name, id)
+        : targets.connections.some(connection => connection.id === id);
+      return isOffered ? [[name, id] as const] : [];
+    }),
+  );
+  return buildReferenceChartVariables(filters, {
+    values: selectedIds,
+    sources: targets.sources,
+    connections: targets.connections,
+  });
+}
+
+/**
+ * Build the variable context a dashboard tile runs with: its value variables,
+ * plus the data source and connection variables its text can reference.
+ */
+export function resolveDashboardVariables(
+  dashboard: {
+    filters?: ExternalFilters;
+    savedFilterValues?: ExternalDashboard['savedFilterValues'];
+  },
+  variableValues: McpVariableValues | undefined,
+  targets: ReferenceTargets,
+): { variables: ChartVariable[] } | { error: string } {
+  const resolved = resolveValueVariables(dashboard.filters, variableValues);
+  if ('error' in resolved) return resolved;
+  return {
+    variables: [
+      ...resolved.variables,
+      ...getReferenceChartVariables(
+        dashboard.filters,
+        variableValues,
+        dashboard.savedFilterValues,
+        targets,
+      ),
+    ],
+  };
+}
+
+/**
+ * Replace a tile's `$name` sourceId / connectionId with the source or
+ * connection its data source or connection variable selects: the caller's
+ * variableValues first, then the dashboard's saved selection. A tile with no
+ * selection cannot run, as on the dashboard, so that is an error naming the
+ * variable. So is a selection the dashboard's picker would not offer, such as
+ * a source of another kind or on another connection. The same holds for a
+ * variable the tile's text references (`$src`, `${conn.name}`).
+ */
+export function resolveTileVariableReferences<
+  T extends ExternalDashboardTileWithId,
+>(
+  tile: T,
+  filters: ExternalFilters,
+  variableValues: McpVariableValues | undefined,
+  savedFilterValues: ExternalDashboard['savedFilterValues'] | undefined,
+  targets: ReferenceTargets,
+): { tile: T } | { error: string } {
+  if (!('config' in tile) || tile.config == null) return { tile };
+  const selections = getVariableSelections(variableValues, savedFilterValues);
+  const { sourceVariables, isSourceOffered } = getSourceVariableOffers(
+    filters,
+    selections,
+    targets,
+  );
+
   const describeOffer = (name: string) => {
     const variable = sourceVariables.get(name);
     if (variable == null) return 'no sources';
@@ -255,11 +359,10 @@ export function resolveTileVariableReferences<
     return `enabled ${variable.allowedSourceKinds.join(', ')} sources${connection}`;
   };
 
-  let config: object = tile.config;
-  for (const field of ['sourceId', 'connectionId'] as const) {
-    const name = parseVariableReference(getStringField(config, field));
-    if (name == null) continue;
-    const subject = `Tile "${tile.id}" reads its ${field} from the $${name} variable`;
+  const getSelection = (
+    subject: string,
+    name: string,
+  ): { id: string } | { error: string } => {
     const values = selections.get(name) ?? [];
     if (values.length !== 1) {
       return {
@@ -270,25 +373,75 @@ export function resolveTileVariableReferences<
       };
     }
     const [id] = values;
-    const isOffered =
-      field === 'connectionId'
-        ? targets.connectionIds.has(id)
-        : isSourceOffered(name, id);
-    if (!isOffered) {
-      const offer =
-        field === 'connectionId'
-          ? 'connections on this team'
-          : describeOffer(name);
-      return {
-        error: `${subject}, which selects "${id}" but only offers ${offer}.`,
-      };
-    }
-    config = { ...config, [field]: id };
+    const isSourceVariable = sourceVariables.has(name);
+    const isOffered = isSourceVariable
+      ? isSourceOffered(name, id)
+      : targets.connections.some(connection => connection.id === id);
+    if (isOffered) return { id };
+    const offer = isSourceVariable
+      ? describeOffer(name)
+      : 'connections on this team';
+    return {
+      error: `${subject}, which selects "${id}" but only offers ${offer}.`,
+    };
+  };
+
+  let config: object = tile.config;
+  for (const field of ['sourceId', 'connectionId'] as const) {
+    const name = parseVariableReference(getStringField(config, field));
+    if (name == null) continue;
+    const selection = getSelection(
+      `Tile "${tile.id}" reads its ${field} from the $${name} variable`,
+      name,
+    );
+    if ('error' in selection) return selection;
+    config = { ...config, [field]: selection.id };
   }
 
   const resolved = { ...tile, config };
+
+  // Text references to an unselected variable expand to nothing, which would
+  // send malformed SQL; the dashboard blocks such tiles instead.
+  const unselectedNames = getUnselectedTextReferences(
+    resolved,
+    getReferenceChartVariables(
+      filters,
+      variableValues,
+      savedFilterValues,
+      targets,
+    ),
+  );
+  for (const name of unselectedNames) {
+    const selection = getSelection(
+      `Tile "${tile.id}" references the $${name} variable in its text`,
+      name,
+    );
+    if ('error' in selection) return selection;
+  }
+
   const tileError = getResolvedSourceError(resolved, tile.config, targets);
   return tileError != null ? { error: tileError } : { tile: resolved };
+}
+
+/** Reference variables the tile's text uses that have no usable selection. */
+function getUnselectedTextReferences(
+  tile: ExternalDashboardTileWithId,
+  referenceVariables: ChartVariable[],
+): string[] {
+  const unselected = referenceVariables.filter(
+    variable => variable.reference?.hasSelection === false,
+  );
+  if (unselected.length === 0 || !isConfigTile(tile)) return [];
+  let config: SavedChartConfig;
+  try {
+    config = convertToInternalTileConfig(tile).config;
+  } catch {
+    // A shape the converter refuses fails when the tile runs
+    return [];
+  }
+  return filterReferencedVariables(config, unselected).map(
+    variable => variable.name,
+  );
 }
 
 /**
