@@ -32,6 +32,7 @@ import {
   SavedChartConfigWithSelectArray,
 } from '@/components/ChartEditor/types';
 import { isFormulaSourceKind } from '@/components/ChartEditor/utils';
+import { ChartGroupByInput } from '@/components/DBEditTimeChartForm/ChartGroupByInput';
 import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
 import { CheckBoxControlled } from '@/components/InputControlled';
 import { MetricAttributeHelperPanel } from '@/components/MetricAttributeHelperPanel';
@@ -475,30 +476,14 @@ export function ChartSeriesEditor({
               )}
               {showGroupBy && (
                 <>
-                  <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                    <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
-                      Group By
-                    </Text>
-                  </Flex>
-                  <div
-                    style={{
-                      minWidth: 200,
-                      maxWidth: '100%',
-                    }}
-                  >
-                    <SQLInlineEditorControlled
-                      parentRef={parentRef}
-                      tableConnection={tableConnection}
-                      sourceId={tableSource?.id}
-                      dateRange={dateRange}
-                      control={control}
-                      name={`groupBy`}
-                      placeholder="SQL Columns"
-                      disableKeywordAutocomplete
-                      onSubmit={onSubmit}
-                      enableVariables
-                    />
-                  </div>
+                  <ChartGroupByInput
+                    control={control}
+                    connection={{ tableConnection }}
+                    sourceId={tableSource?.id}
+                    dateRange={dateRange}
+                    parentRef={parentRef}
+                    onSubmit={onSubmit}
+                  />
                   {showHaving && (
                     <>
                       <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">

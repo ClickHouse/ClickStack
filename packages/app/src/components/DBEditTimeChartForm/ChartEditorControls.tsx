@@ -38,6 +38,7 @@ import { DEFAULT_TILE_ALERT } from '@/utils/alerts';
 import { OnClickFormButton } from './OnClickForm/OnClickFormButton';
 import { AlertPanelButton } from './AlertPanelButton';
 import { ChartFormulaEditor } from './ChartFormulaEditor';
+import { ChartGroupByInput } from './ChartGroupByInput';
 import { ChartSeriesEditor } from './ChartSeriesEditor';
 import { DisplaySettingsButton } from './DisplaySettingsButton';
 import { HeatmapSeriesEditor } from './HeatmapSeriesEditor';
@@ -314,30 +315,14 @@ export function ChartEditorControls({
                   alignItems: 'start',
                 }}
               >
-                <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                  <Text
-                    me="sm"
-                    size="sm"
-                    style={{
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    Group By
-                  </Text>
-                </Flex>
-                <div>
-                  <SQLInlineEditorControlled
-                    {...groupByConnectionProps}
-                    sourceId={tableSource?.id}
-                    dateRange={dateRange}
-                    control={control}
-                    name={`groupBy`}
-                    placeholder="SQL Columns"
-                    onSubmit={onSubmit}
-                    disableKeywordAutocomplete
-                    enableVariables
-                  />
-                </div>
+                <ChartGroupByInput
+                  control={control}
+                  connection={groupByConnectionProps}
+                  sourceId={tableSource?.id}
+                  dateRange={dateRange}
+                  parentRef={parentRef}
+                  onSubmit={onSubmit}
+                />
                 {displayType === DisplayType.Table && (
                   <>
                     <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
