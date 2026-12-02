@@ -127,6 +127,25 @@ describe('useSqlQueryFilterValues', () => {
     expect(args.clickhouse_settings.timeout_overflow_mode).toBe('break');
   });
 
+  it('flags values from a request that took the whole time limit', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    mockQuery.mockImplementation(async () => {
+      now += 30_100;
+      return { json: async () => ({ data: [{ value: 'prod' }] }) };
+    });
+    const { result } = renderFilters([filter()], []);
+
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    clock.mockRestore();
+
+    expect(result.current.data.get('sql1')).toEqual({
+      values: ['prod'],
+      isLoading: false,
+      isCutOff: true,
+    });
+  });
+
   it('does not re-run a query that ignores the time range when it changes', async () => {
     const filters = [filter({ sqlTemplate: 'SELECT env FROM envs' })];
     const { result, rerender } = renderHook(

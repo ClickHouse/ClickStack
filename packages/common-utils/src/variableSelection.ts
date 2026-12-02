@@ -1,3 +1,4 @@
+import { SQL_QUERY_FILTER_VALUES_SETTINGS } from '@/filters';
 import {
   type ChartVariable,
   DASHBOARD_STATIC_FILTER_MAX_OPTIONS,
@@ -60,3 +61,8 @@ export const tooManyOptionsForAllMessage = (filterName: string) =>
   `"All" on ${filterName} covers more than ` +
   `${ALL_SELECTION_MAX_OPTIONS.toLocaleString('en-US')} options. Add a LIMIT ` +
   `to the filter's query, or narrow it, to use "All".`;
+
+/** Why "All" may be missing options: its options query was cut off. */
+export const cutOffOptionsForAllMessage = (filterName: string) =>
+  `"All" on ${filterName} may be missing options: its options query stopped ` +
+  `after ${SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time} s.`;

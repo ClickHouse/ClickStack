@@ -7,6 +7,7 @@ import { renderHook } from '@testing-library/react';
 
 import {
   getUnavailableVariablesMessage,
+  getVariableWarningsMessage,
   useExpandedSqlQueryVariables,
 } from '@/hooks/useExpandedSqlQueryVariables';
 import { useSqlQueryFilterValues } from '@/hooks/useSqlQueryFilterValues';
@@ -43,7 +44,9 @@ const staticFilter: StaticListDashboardFilter = {
 const allRegion: ChartVariable = { name: 'region', values: [], all: true };
 
 const mockResult = (
-  result: { values: string[]; isLoading: boolean } | undefined,
+  result:
+    | { values: string[]; isLoading: boolean; isCutOff?: boolean }
+    | undefined,
   error?: string,
 ) =>
   mockValues.mockReturnValue({
@@ -80,6 +83,22 @@ describe('useExpandedSqlQueryVariables', () => {
       { name: 'region', values: ['eu-west', 'us-west'], all: true },
     ]);
     expect(unavailableVariables.size).toBe(0);
+  });
+
+  it('warns about "All" expanded from a cut-off options list', () => {
+    mockResult({ values: ['eu-west'], isLoading: false, isCutOff: true });
+
+    const { variables, unavailableVariables, variableWarnings } = render([
+      allRegion,
+    ]);
+
+    expect(variables).toEqual([
+      { name: 'region', values: ['eu-west'], all: true },
+    ]);
+    expect(unavailableVariables.size).toBe(0);
+    expect(variableWarnings.get('region')).toBe(
+      '"All" on Region may be missing options: its options query stopped after 30 s.',
+    );
   });
 
   it('queries only SQL query filters with "All" selected', () => {
@@ -145,6 +164,28 @@ describe('useExpandedSqlQueryVariables', () => {
       isLoading: false,
       message: 'Select a value for $conn to load the options for Region.',
     });
+  });
+});
+
+describe('getVariableWarningsMessage', () => {
+  it("joins the warnings for the tile's variables", () => {
+    const warnings = new Map([
+      ['a', 'A may be incomplete.'],
+      ['b', 'B may be incomplete.'],
+    ]);
+
+    expect(
+      getVariableWarningsMessage(
+        [
+          { name: 'a', values: [] },
+          { name: 'c', values: [] },
+        ],
+        warnings,
+      ),
+    ).toBe('A may be incomplete.');
+    expect(
+      getVariableWarningsMessage([{ name: 'c', values: [] }], warnings),
+    ).toBeUndefined();
   });
 });
 

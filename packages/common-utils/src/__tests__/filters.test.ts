@@ -26,6 +26,7 @@ import {
   isFilterVariableEnabled,
   isQueryExpressionFilter,
   isRenderablePinnedFilter,
+  isSqlQueryFilterValuesCutOff,
   mergeAdhocConditions,
   parseQuery,
   renderSqlQueryFilterValuesQuery,
@@ -1422,6 +1423,13 @@ describe('filters', () => {
           dateRange,
         }),
       ).toThrow(/unknown variable/);
+    });
+  });
+
+  describe('isSqlQueryFilterValuesCutOff', () => {
+    it('is true once the request took the whole time limit', () => {
+      expect(isSqlQueryFilterValuesCutOff(30_020)).toBe(true);
+      expect(isSqlQueryFilterValuesCutOff(29_900)).toBe(false);
     });
   });
 

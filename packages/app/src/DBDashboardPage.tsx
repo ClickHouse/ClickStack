@@ -220,6 +220,7 @@ import useDashboardFilters from './hooks/useDashboardFilters';
 import { useDashboardRefresh } from './hooks/useDashboardRefresh';
 import {
   getUnavailableVariablesMessage,
+  getVariableWarningsMessage,
   UnavailableVariable,
   useExpandedSqlQueryVariables,
 } from './hooks/useExpandedSqlQueryVariables';
@@ -524,6 +525,7 @@ const Tile = ({
   filters,
   variables,
   unavailableVariables,
+  variableWarnings,
   unsatisfiedRequiredFilters,
   referenceVariableNames,
   showAlertAnnotations,
@@ -565,6 +567,8 @@ const Tile = ({
   variables?: ChartVariable[];
   /** Variables whose "All" can't be expanded yet, keyed by variable name. */
   unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
+  /** Warnings for variables whose "All" may be incomplete, by variable name. */
+  variableWarnings?: ReadonlyMap<string, string>;
   /** The dashboard's required filters that have nothing selected. */
   unsatisfiedRequiredFilters?: DashboardFilter[];
   /**
@@ -825,6 +829,10 @@ const Tile = ({
     () => getUnavailableVariablesMessage(tileVariables, unavailableVariables),
     [tileVariables, unavailableVariables],
   );
+  const variableWarningsMessage = useMemo(
+    () => getVariableWarningsMessage(tileVariables, variableWarnings),
+    [tileVariables, variableWarnings],
+  );
 
   const sqlFilters = useMemo(
     () => (filters ? getSqlFilters(filters) : undefined),
@@ -1077,6 +1085,25 @@ const Tile = ({
       </Tooltip>
     );
   }, [sqlFilters, queriedConfig, source]);
+
+  const variableWarning = useMemo(
+    () =>
+      variableWarningsMessage ? (
+        <Tooltip
+          multiline
+          maw={500}
+          label={variableWarningsMessage}
+          key="variable-warning"
+        >
+          <IconAlertTriangle
+            size={16}
+            color="var(--color-text-warning)"
+            data-testid="tile-variable-warning"
+          />
+        </Tooltip>
+      ) : null,
+    [variableWarningsMessage],
+  );
 
   const addTimeZone = useTimeZoneLinkParam();
   const replaySearchUrl = useMemo(() => {
@@ -1359,7 +1386,7 @@ const Tile = ({
       // Tile-level actions (alert bell + kebab) render as a suffix so they
       // sit to the right of each chart's own controls (display switcher,
       // granularity, etc.), keeping the kebab at the far right edge.
-      const toolbarPrefixItems = [filterWarning];
+      const toolbarPrefixItems = [filterWarning, variableWarning];
       const toolbarSuffixItems = hideToolbar ? [] : [hoverToolbar];
       // Combined + ordered for containers that only accept `toolbarItems`
       // (they have no chart-specific controls to interleave).
@@ -1681,6 +1708,7 @@ const Tile = ({
       fullscreenGranularity,
       onFullscreenViewChange,
       filterWarning,
+      variableWarning,
       isSourceMissing,
       isSourceUnset,
       isSourceOnOtherConnection,
@@ -2347,14 +2375,17 @@ function DBDashboardPage({
   });
 
   // Tiles get "All" on SQL query filters expanded; the filter bar keeps it as is
-  const { variables: expandedVariables, unavailableVariables } =
-    useExpandedSqlQueryVariables({
-      filters: resolvedFilters,
-      unresolvedReferenceVariablesByFilterId,
-      variables,
-      dateRange: searchedTimeRange,
-      getDashboardFilters: getFilterQueriesForSource,
-    });
+  const {
+    variables: expandedVariables,
+    unavailableVariables,
+    variableWarnings,
+  } = useExpandedSqlQueryVariables({
+    filters: resolvedFilters,
+    unresolvedReferenceVariablesByFilterId,
+    variables,
+    dateRange: searchedTimeRange,
+    getDashboardFilters: getFilterQueriesForSource,
+  });
 
   const {
     granularityOverride,
@@ -2718,6 +2749,7 @@ function DBDashboardPage({
           onFilter={tileFilterHandlers.get(chart.id)}
           variables={expandedVariables}
           unavailableVariables={unavailableVariables}
+          variableWarnings={variableWarnings}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           onTimeRangeSelect={onTimeRangeSelect}
           showAlertAnnotations={showAlertAnnotations}
@@ -2837,6 +2869,7 @@ function DBDashboardPage({
       tileFilterHandlers,
       expandedVariables,
       unavailableVariables,
+      variableWarnings,
       unsatisfiedRequiredFilters,
       moveTargetContainers,
       handleMoveTileToGroup,

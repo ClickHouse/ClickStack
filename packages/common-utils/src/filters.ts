@@ -1024,6 +1024,15 @@ export const SQL_QUERY_FILTER_VALUES_SETTINGS = {
   timeout_overflow_mode: 'break',
 } satisfies ClickHouseSettings;
 
+/**
+ * Whether a values query was stopped at `max_execution_time`, so it returned
+ * only the values read so far. ClickHouse doesn't flag a cut-off result, and
+ * the elapsed time it reports after one is near zero, so this goes by how long
+ * the request took.
+ */
+export const isSqlQueryFilterValuesCutOff = (requestMs: number): boolean =>
+  requestMs >= SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time * 1000;
+
 /** Rows from the values query, without nulls or repeats, in query order. */
 export const toSqlQueryFilterValues = (
   rows: { value: string | null }[],
