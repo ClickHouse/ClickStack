@@ -1,11 +1,7 @@
 import PQueue from '@esm2cjs/p-queue';
 import { displayTypeSupportsRawSqlAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import { isRawSqlSavedChartConfig } from '@hyperdx/common-utils/dist/guards';
-import {
-  AlertChartConfig,
-  RawSqlSavedChartConfig,
-  Tile,
-} from '@hyperdx/common-utils/dist/types';
+import { RawSqlSavedChartConfig, Tile } from '@hyperdx/common-utils/dist/types';
 import mongoose from 'mongoose';
 import ms from 'ms';
 import { serializeError } from 'serialize-error';
@@ -643,29 +639,23 @@ export default class DefaultAlertProvider implements AlertProvider {
     return url.toString();
   }
 
-  buildChartExplorerLink({
-    chartConfig,
+  buildAlertDetailsLink({
+    alertId,
     endTime,
     granularity,
     startTime,
   }: {
-    chartConfig: AlertChartConfig;
+    alertId: string;
     endTime: Date;
     granularity: string;
     startTime: Date;
   }): string {
-    const url = new URL(`${config.FRONTEND_URL}/chart`);
+    const url = new URL(`${config.FRONTEND_URL}/alerts/${alertId}`);
     // Extend both start and end time by 7x granularity, matching the
-    // dashboard link so the alerting window has surrounding context. The
-    // chart explorer reads `config` (JSON) and `from`/`to` (epoch ms).
+    // dashboard link so the alerting window has surrounding context.
     const from = (startTime.getTime() - ms(granularity) * 7).toString();
     const to = (endTime.getTime() + ms(granularity) * 7).toString();
-    const queryParams = new URLSearchParams({
-      config: JSON.stringify(chartConfig),
-      from,
-      to,
-    });
-    url.search = queryParams.toString();
+    url.search = new URLSearchParams({ from, to }).toString();
     return url.toString();
   }
 
