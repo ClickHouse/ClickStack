@@ -165,6 +165,15 @@ import { recordAction } from '@/utils/browserTelemetry';
 import ChartSQLPreview, { SQLPreview } from './components/ChartSQLPreview';
 import DBSqlRowTableWithSideBar from './components/DBSqlRowTableWithSidebar';
 import PatternTable from './components/PatternTable';
+import {
+  getPresetWindow,
+  getSavedSearchLanding,
+  WindowPreset,
+} from './components/SavedSearches/savedSearchTimeRange';
+import {
+  SaveTimeRangeField,
+  useSaveTimeRangeField,
+} from './components/SavedSearches/SaveTimeRangeField';
 import { DBSearchHeatmapChart } from './components/Search/DBSearchHeatmapChart';
 import DirectTraceSidePanel from './components/Search/DirectTraceSidePanel';
 import {
@@ -324,7 +333,7 @@ function ResumeLiveTailButton({
       onClick={handleResumeLiveTail}
       leftSection={<IconBolt size={14} />}
     >
-      Resume Live Tail
+      Resume live tail
     </Button>
   );
 }
@@ -368,52 +377,50 @@ function SearchResultsCountGroup({
   onExpandFilters,
   totalCountConfig,
   enableParallelQueries,
-  children,
+  groupBy,
+  stats,
 }: {
   isFilterSidebarCollapsed: boolean;
   onExpandFilters: () => void;
   totalCountConfig: BuilderChartConfigWithDateRange;
   enableParallelQueries?: boolean;
-  children?: ReactNode;
+  groupBy?: ReactNode;
+  stats?: ReactNode;
 }) {
   return (
     <Group gap="sm" align="center">
-      <Group gap={4} align="center">
-        {isFilterSidebarCollapsed && (
-          <ExpandFiltersButton onExpand={onExpandFilters} />
-        )}
-        <SearchTotalCountChart
-          config={totalCountConfig}
-          queryKeyPrefix={QUERY_KEY_PREFIX}
-          enableParallelQueries={enableParallelQueries}
-        />
-      </Group>
-      {children}
+      {isFilterSidebarCollapsed && (
+        <ExpandFiltersButton onExpand={onExpandFilters} />
+      )}
+      {groupBy}
+      <SearchTotalCountChart
+        config={totalCountConfig}
+        queryKeyPrefix={QUERY_KEY_PREFIX}
+        enableParallelQueries={enableParallelQueries}
+      />
+      {stats}
     </Group>
   );
 }
 
+/** Rows scanned and elapsed time, e.g. `2,895 rows scanned · 216 ms`. */
 export function SearchNumRows({
   config,
-  sqlConfig,
   enabled,
   searchElapsedMs,
   isSearching,
   isLiveTail = false,
 }: {
   config: ChartConfigWithDateRange;
-  sqlConfig?: ChartConfigWithDateRange;
   enabled: boolean;
   searchElapsedMs: number | null;
   isSearching: boolean;
   isLiveTail?: boolean;
 }) {
-  const [statsOpened, { open: openStats, close: closeStats }] =
-    useDisclosure(false);
   const { data, isLoading, error } = useExplainQuery(config, {
     enabled,
     // Keep the previous row count on screen while a new EXPLAIN runs so the
-    // "Scanned Rows" value doesn't flash a loading state on every live-tail
+    // "rows scanned" value doesn't flash a loading state on every live-tail
     // poll (each poll changes the dateRange, and thus the query key).
     placeholderData: keepPreviousData,
   });
@@ -422,63 +429,79 @@ export function SearchNumRows({
     return null;
   }
 
-  const explainRow = data?.[0];
-  const numRows = explainRow?.rows;
-  const hasData = !isLoading && !error && numRows != null;
+  const numRows = data?.[0]?.rows;
 
   // During live tail we keep showing the last measured elapsed time and never
-  // flash the "..." loading state, so the value doesn't flicker between polls.
+  // flash the "…" loading state, so the value doesn't flicker between polls.
   const showElapsedLoading = isSearching && !isLiveTail;
   const showElapsed = showElapsedLoading || searchElapsedMs != null;
 
+  const parts: string[] = [];
+  if (isLoading) {
+    parts.push('… rows scanned');
+  } else if (!error && numRows != null) {
+    parts.push(`${Number(numRows).toLocaleString()} rows scanned`);
+  }
+  if (showElapsed) {
+    parts.push(showElapsedLoading ? '…ms' : formatDurationMs(searchElapsedMs!));
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  return (
+    <>
+      <Text size="xs" c="dimmed" aria-hidden>
+        &middot;
+      </Text>
+      <Text size="xs" c="dimmed">
+        {parts.join(' · ')}
+      </Text>
+    </>
+  );
+}
+
+export function GeneratedSqlButton({
+  config,
+  sqlConfig,
+  enabled,
+}: {
+  config: ChartConfigWithDateRange;
+  sqlConfig?: ChartConfigWithDateRange;
+  enabled: boolean;
+}) {
+  const [opened, { open, close }] = useDisclosure(false);
+
+  if (!enabled) {
+    return null;
+  }
+
+  // The preview is derived purely from config, not the explain query, so it
+  // renders unconditionally. Gating it on explain loading/data would make it
+  // flicker on every live-tail poll, since each poll changes the dateRange
+  // (and thus the explain queryKey).
   return (
     <>
       <Modal
-        opened={statsOpened}
-        onClose={closeStats}
-        title={sqlConfig != null ? 'Generated SQL (Timeline)' : 'Generated SQL'}
+        opened={opened}
+        onClose={close}
+        title={sqlConfig != null ? 'Generated SQL (timeline)' : 'Generated SQL'}
         size="xl"
       >
         <ChartSQLPreview config={sqlConfig ?? config} enableCopy />
       </Modal>
-      <Group gap={4} align="center">
-        <Text size="xs">
-          {isLoading
-            ? 'Scanned Rows ...'
-            : error || numRows == null
-              ? ''
-              : `Scanned Rows: ${Number(numRows).toLocaleString()}`}
-        </Text>
-        {showElapsed && (
-          <>
-            {(hasData || isLoading) && (
-              <Text size="xs" c="dimmed">
-                |
-              </Text>
-            )}
-            <Text size="xs">
-              {showElapsedLoading
-                ? 'Elapsed Time: ...'
-                : `Elapsed Time: ${formatDurationMs(searchElapsedMs!)}`}
-            </Text>
-          </>
-        )}
-        {/* The generated-SQL preview is derived purely from config, not the
-            explain query, so it renders unconditionally. Gating it on explain
-            loading/data would make it flicker on every live-tail poll, since
-            each poll changes the dateRange (and thus the explain queryKey). */}
-        <Tooltip label="Show Generated SQL" position="top">
-          <ActionIcon
-            variant="subtle"
-            size="sm"
-            color="gray"
-            onClick={openStats}
-            aria-label="Show Generated SQL"
-          >
-            <IconCode size={16} />
-          </ActionIcon>
-        </Tooltip>
-      </Group>
+      <Tooltip label="Show generated SQL" position="top">
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          color="gray"
+          onClick={open}
+          aria-label="Show generated SQL"
+        >
+          <IconCode size={16} />
+        </ActionIcon>
+      </Tooltip>
     </>
   );
 }
@@ -490,6 +513,11 @@ function SaveSearchModalComponent({
   onCreate,
   isUpdate,
   savedSearchId,
+  isLive,
+  liveIntervalMs,
+  searchedTimeRange,
+  windowPreset,
+  openedAtMs,
 }: {
   searchedConfig: SearchConfig;
   opened: boolean;
@@ -497,6 +525,11 @@ function SaveSearchModalComponent({
   onCreate: (savedSearchId: string) => Promise<void>;
   isUpdate: boolean;
   savedSearchId: string | undefined | null;
+  isLive: boolean;
+  liveIntervalMs: number;
+  searchedTimeRange: [Date, Date];
+  windowPreset: WindowPreset | null;
+  openedAtMs: number | null;
 }) {
   const { data: savedSearch } = useSavedSearch(
     { id: savedSearchId ?? '' },
@@ -504,6 +537,16 @@ function SaveSearchModalComponent({
       enabled: savedSearchId != null,
     },
   );
+
+  const timeRangeOutcome = useSaveTimeRangeField({
+    openedAtMs,
+    isLive,
+    liveIntervalMs,
+    searchedTimeRange,
+    windowPreset,
+    isUpdate,
+    stored: savedSearch?.defaultTimeRange,
+  });
 
   const {
     control,
@@ -553,6 +596,9 @@ function SaveSearchModalComponent({
     e.preventDefault();
 
     handleSubmit(async ({ name }) => {
+      const timeRange = timeRangeOutcome.value;
+      const defaultTimeRangeUpdate =
+        timeRange === undefined ? {} : { defaultTimeRange: timeRange };
       if (isUpdate) {
         if (savedSearchId == null) {
           throw new Error('savedSearchId is required for update');
@@ -570,6 +616,7 @@ function SaveSearchModalComponent({
             orderBy: searchedConfig.orderBy ?? '',
             filters: searchedConfig.filters ?? [],
             tags: tags,
+            ...defaultTimeRangeUpdate,
           },
           {
             onSuccess: () => {
@@ -598,6 +645,7 @@ function SaveSearchModalComponent({
             orderBy: searchedConfig.orderBy ?? '',
             filters: searchedConfig.filters ?? [],
             tags: tags,
+            ...defaultTimeRangeUpdate,
           });
 
           await onCreate(savedSearch.id);
@@ -726,6 +774,10 @@ function SaveSearchModalComponent({
               </Tags>
             </Group>
           </Box>
+          <SaveTimeRangeField
+            opensWith={timeRangeOutcome.opensWith}
+            customRangeIgnored={timeRangeOutcome.customRangeIgnored}
+          />
           <Button
             data-testid="save-search-submit-button"
             variant="primary"
@@ -926,7 +978,9 @@ function formatDroppedFiltersMessage(count: number): string {
 
 function formatDroppedGroupByMessage(dropped: string[]): string {
   const verb = dropped.length === 1 ? 'was' : 'were';
-  return `Group by ${dropped.join(', ')} didn't apply to this source and ${verb} removed.`;
+  return `Group by ${dropped.join(
+    ', ',
+  )} didn't apply to this source and ${verb} removed.`;
 }
 
 // This is outside as it needs to be a stable reference
@@ -1162,6 +1216,10 @@ function DBSearchPageContent() {
     'isLive',
     parseAsBoolean.withDefault(true),
   );
+  const [interval, setLiveInterval] = useQueryState(
+    'liveInterval',
+    parseAsInteger.withDefault(LIVE_TAIL_DURATION_MS),
+  );
 
   useEffect(() => {
     if (analysisMode === 'delta' || analysisMode === 'pattern') {
@@ -1314,6 +1372,9 @@ function DBSearchPageContent() {
     setAppliedTimeInputValue(value);
   }, []);
   const isTimeInputEdited = displayedTimeInputValue !== appliedTimeInputValue;
+  // The preset the window on screen came from. A picked "Last 1 days" stays
+  // frozen until the next search, so its age alone can't say it's relative.
+  const [windowPreset, setWindowPreset] = useState<WindowPreset | null>(null);
 
   const { isReady, searchedTimeRange, onSearch, onTimeRangeSelect } =
     useNewTimeQuery({
@@ -1361,6 +1422,33 @@ function DBSearchPageContent() {
       savedSearch.id === savedSearchId && // Make sure we've loaded the correct saved search
       isSearchConfigEmpty // Only populate if URL doesn't have explicit config
     ) {
+      const nowMs = performance.timeOrigin + performance.now();
+      const landing = getSavedSearchLanding(
+        savedSearch.defaultTimeRange,
+        window.location.search,
+        nowMs,
+      );
+      // Replace, not push: a pushed entry would leave the bare URL behind,
+      // and Back would land on it and re-apply the range forever.
+      if (landing?.kind === 'live') {
+        // Same writes as picking a live tail range in the time picker.
+        const [start, end] = parseRelativeTimeQuery(landing.intervalMs, nowMs);
+        setIsLive(true, { history: 'replace' });
+        setLiveInterval(landing.intervalMs, { history: 'replace' });
+        onTimeRangeSelect(start, end, null, { history: 'replace' });
+        const label = getRelativeTimeOptionLabel(landing.intervalMs);
+        if (label) setAppliedTimeInput(label);
+      } else if (landing?.kind === 'window') {
+        const [start, end] = landing.range;
+        setWindowPreset({
+          durationMs: end.getTime() - start.getTime(),
+          endMs: end.getTime(),
+        });
+        setIsLive(false, { history: 'replace' });
+        onTimeRangeSelect(landing.range[0], landing.range[1], undefined, {
+          history: 'replace',
+        });
+      }
       setSearchedConfig({
         source: savedSearch.source,
         where: savedSearch.where,
@@ -1397,6 +1485,10 @@ function DBSearchPageContent() {
     defaultSourceId,
     directTraceId,
     sources,
+    setIsLive,
+    setLiveInterval,
+    onTimeRangeSelect,
+    setAppliedTimeInput,
   ]);
 
   const [_queryErrors, setQueryErrors] = useState<{
@@ -1725,9 +1817,19 @@ function DBSearchPageContent() {
   }, [setIsLive]);
 
   const [modelFormExpanded, setModelFormExpanded] = useState(false); // Used in local mode
+  // openedAtMs is read in the click handler: the modal compares it with the
+  // searched window to decide whether that window reads as "the past N".
   const [saveSearchModalState, setSaveSearchModalState] = useState<
-    'create' | 'update' | undefined
+    { mode: 'create' | 'update'; openedAtMs: number } | undefined
   >(undefined);
+  const openSaveSearchModal = useCallback(
+    (mode: 'create' | 'update') =>
+      setSaveSearchModalState({
+        mode,
+        openedAtMs: performance.timeOrigin + performance.now(),
+      }),
+    [],
+  );
   const chartSearchConfig = useMemo(
     () => ({
       select: searchedConfig.select ?? '',
@@ -1776,7 +1878,7 @@ function DBSearchPageContent() {
   const deleteSavedSearch = useDeleteSavedSearch();
   const onSaveSearch = useCallback(() => {
     if (savedSearch == null) {
-      setSaveSearchModalState('create');
+      openSaveSearchModal('create');
     } else {
       handleSubmit(s => {
         updateSavedSearch.mutate(
@@ -1793,7 +1895,13 @@ function DBSearchPageContent() {
         );
       })();
     }
-  }, [savedSearch, updateSavedSearch, onSubmit, handleSubmit]);
+  }, [
+    savedSearch,
+    updateSavedSearch,
+    onSubmit,
+    handleSubmit,
+    openSaveSearchModal,
+  ]);
 
   const handleUpdateTags = useCallback(
     (newTags: string[]) => {
@@ -1862,11 +1970,6 @@ function DBSearchPageContent() {
 
   // State for collapsing all expanded rows when resuming live tail
   const [collapseAllRows, setCollapseAllRows] = useState(false);
-
-  const [interval, setInterval] = useQueryState(
-    'liveInterval',
-    parseAsInteger.withDefault(LIVE_TAIL_DURATION_MS),
-  );
 
   const [refreshFrequency, setRefreshFrequency] = useQueryState(
     'refreshFrequency',
@@ -2391,6 +2494,9 @@ function DBSearchPageContent() {
   const onTimePickerSearch = useCallback(
     (range: string) => {
       setIsLive(false);
+      setWindowPreset(
+        getPresetWindow(range, performance.timeOrigin + performance.now()),
+      );
       onSearch(range);
     },
     [setIsLive, onSearch],
@@ -2400,10 +2506,10 @@ function DBSearchPageContent() {
     (rangeMs: number) => {
       const _range = parseRelativeTimeQuery(rangeMs);
       setIsLive(true);
-      setInterval(rangeMs);
+      setLiveInterval(rangeMs);
       onTimeRangeSelect(_range[0], _range[1], null);
     },
-    [setIsLive, setInterval, onTimeRangeSelect],
+    [setIsLive, setLiveInterval, onTimeRangeSelect],
   );
   const directTraceFocusDate = useMemo(
     () =>
@@ -2615,12 +2721,18 @@ function DBSearchPageContent() {
                         format="short"
                       />
                       {savedSearch.updatedBy
-                        ? ` by ${savedSearch.updatedBy.name || savedSearch.updatedBy.email}`
+                        ? ` by ${
+                            savedSearch.updatedBy.name ||
+                            savedSearch.updatedBy.email
+                          }`
                         : ''}
                     </>
                   }
                 >
-                  <span>{`Updated ${formatDistanceToNow(new Date(savedSearch.updatedAt), { addSuffix: true })}.`}</span>
+                  <span>{`Updated ${formatDistanceToNow(
+                    new Date(savedSearch.updatedAt),
+                    { addSuffix: true },
+                  )}.`}</span>
                 </Tooltip>
               )}
             </Text>
@@ -2692,7 +2804,7 @@ function DBSearchPageContent() {
                   });
                 }}
                 onClickSaveAsNew={() => {
-                  setSaveSearchModalState('create');
+                  openSaveSearchModal('create');
                 }}
               />
             </Group>
@@ -2753,7 +2865,7 @@ function DBSearchPageContent() {
                 variant="secondary"
                 size="xs"
                 onClick={() => {
-                  setSaveSearchModalState('update');
+                  openSaveSearchModal('update');
                 }}
                 style={{ flexShrink: 0 }}
               >
@@ -2880,8 +2992,13 @@ function DBSearchPageContent() {
           onClose={clearSaveSearchModalState}
           onCreate={onSavedSearchCreated}
           searchedConfig={searchedConfig}
-          isUpdate={saveSearchModalState === 'update'}
+          isUpdate={saveSearchModalState?.mode === 'update'}
           savedSearchId={savedSearchId}
+          isLive={isLive}
+          liveIntervalMs={interval}
+          searchedTimeRange={searchedTimeRange}
+          windowPreset={windowPreset}
+          openedAtMs={saveSearchModalState?.openedAtMs ?? null}
         />
       )}
       <DirectTraceSidePanel
@@ -2947,19 +3064,27 @@ function DBSearchPageContent() {
                           isFilterSidebarCollapsed={filtersCollapsed}
                           onExpandFilters={expandFilters}
                           totalCountConfig={totalCountConfig}
-                        >
-                          {histogramGroupBySelect}
-                        </SearchResultsCountGroup>
-                        <SearchNumRows
+                          groupBy={histogramGroupBySelect}
+                          stats={
+                            <SearchNumRows
+                              config={{
+                                ...chartConfig,
+                                dateRange: searchedTimeRange,
+                              }}
+                              enabled={isReady}
+                              searchElapsedMs={searchElapsedMs}
+                              isSearching={isAnyQueryFetching}
+                              isLiveTail={isLive ?? false}
+                            />
+                          }
+                        />
+                        <GeneratedSqlButton
                           config={{
                             ...chartConfig,
                             dateRange: searchedTimeRange,
                           }}
                           sqlConfig={histogramTimeChartConfig ?? undefined}
                           enabled={isReady}
-                          searchElapsedMs={searchElapsedMs}
-                          isSearching={isAnyQueryFetching}
-                          isLiveTail={isLive ?? false}
                         />
                       </Group>
                     </Box>
@@ -3055,12 +3180,25 @@ function DBSearchPageContent() {
                               onExpandFilters={expandFilters}
                               totalCountConfig={totalCountConfig}
                               enableParallelQueries
-                            >
-                              {/* The heatmap doesn't group. */}
-                              {isHeatmapChartVisible
-                                ? null
-                                : histogramGroupBySelect}
-                            </SearchResultsCountGroup>
+                              // The heatmap doesn't group.
+                              groupBy={
+                                isHeatmapChartVisible
+                                  ? null
+                                  : histogramGroupBySelect
+                              }
+                              stats={
+                                <SearchNumRows
+                                  config={{
+                                    ...chartConfig,
+                                    dateRange: searchedTimeRange,
+                                  }}
+                                  enabled={isReady}
+                                  searchElapsedMs={searchElapsedMs}
+                                  isSearching={isAnyQueryFetching}
+                                  isLiveTail={isLive ?? false}
+                                />
+                              }
+                            />
                             <Group gap="sm" align="center">
                               {traceChartsSource != null && (
                                 <SegmentedControl
@@ -3088,7 +3226,7 @@ function DBSearchPageContent() {
                                     handleResumeLiveTail={handleResumeLiveTail}
                                   />
                                 )}
-                              <SearchNumRows
+                              <GeneratedSqlButton
                                 config={{
                                   ...chartConfig,
                                   dateRange: searchedTimeRange,
@@ -3097,9 +3235,6 @@ function DBSearchPageContent() {
                                   histogramTimeChartConfig ?? undefined
                                 }
                                 enabled={isReady}
-                                searchElapsedMs={searchElapsedMs}
-                                isSearching={isAnyQueryFetching}
-                                isLiveTail={isLive ?? false}
                               />
                             </Group>
                           </Group>

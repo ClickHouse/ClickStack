@@ -1109,6 +1109,13 @@ export const alertNumConsecutiveWindowsSchema = z
   .min(1)
   .nullish();
 
+// Unset notifies on every evaluation while the alert fires.
+export const alertRenotifyIntervalMinutesSchema = z
+  .number()
+  .int()
+  .min(1)
+  .nullish();
+
 export const MAX_ALERT_DISPLAY_NAME_LENGTH = 512;
 export const alertDisplayNameSchema = z
   .string()
@@ -1148,6 +1155,7 @@ export const AlertBaseObjectSchema = z.object({
     })
     .optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // Keep AlertBaseSchema as a ZodObject for backwards compatibility with
@@ -1406,6 +1414,30 @@ export const DashboardFilterValueSchema = z.union([
 
 export type DashboardFilterValue = z.infer<typeof DashboardFilterValueSchema>;
 
+/**
+ * A time range a view opens with when the URL carries none, as a duration in
+ * seconds ending at the moment the view opens. A view default only; alerts
+ * never read it.
+ */
+export const RelativeDateRangeSchema = z.object({
+  type: z.literal('relative'),
+  value: z.number(),
+});
+
+export type RelativeDateRange = z.infer<typeof RelativeDateRangeSchema>;
+
+/**
+ * A dashboard's saved time range: relative, or `historical` as `[start, end]`
+ * in epoch milliseconds.
+ */
+const SavedDateRangeSchema = z.discriminatedUnion('type', [
+  RelativeDateRangeSchema,
+  z.object({
+    type: z.literal('historical'),
+    value: z.array(z.number()).length(2),
+  }),
+]);
+
 // --------------------------
 // SAVED SEARCH
 // --------------------------
@@ -1420,6 +1452,9 @@ export const SavedSearchSchema = z.object({
   orderBy: z.string().optional(),
   filters: z.array(FilterSchema).optional(),
   alerts: z.array(AlertSchema).optional(),
+  defaultTimeRange: RelativeDateRangeSchema.extend({
+    value: z.number().positive(),
+  }).nullish(),
 });
 
 export type SavedSearch = z.infer<typeof SavedSearchSchema>;
@@ -1482,6 +1517,24 @@ export const OnClickFilterTemplateSchema = z.object({
 });
 export type OnClickFilterTemplate = z.infer<typeof OnClickFilterTemplateSchema>;
 
+/** Sets a destination dashboard filter by its variable name rather than its expression. */
+export const OnClickVariableTemplateSchema = z.object({
+  kind: z.literal('variableTemplate'),
+  variableName: z.string().min(1, 'Variable is required').max(10000),
+  template: z.string().min(1, 'Template is required').max(10000),
+});
+export type OnClickVariableTemplate = z.infer<
+  typeof OnClickVariableTemplateSchema
+>;
+
+export const OnClickDashboardFilterTemplateSchema = z.discriminatedUnion(
+  'kind',
+  [OnClickFilterTemplateSchema, OnClickVariableTemplateSchema],
+);
+export type OnClickDashboardFilterTemplate = z.infer<
+  typeof OnClickDashboardFilterTemplateSchema
+>;
+
 const OnClickTargetSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('id'), id: z.string().min(1) }),
   z.object({
@@ -1505,7 +1558,9 @@ export const OnClickDashboardSchema = z.object({
   target: OnClickTargetSchema,
   whereTemplate: z.string().max(10000).optional(),
   whereLanguage: SearchConditionLanguageSchema,
-  filters: z.array(OnClickFilterTemplateSchema).max(50).optional(),
+  filters: z.array(OnClickDashboardFilterTemplateSchema).max(50).optional(),
+  /** Carry the current dashboard's filter selections over to the destination. */
+  includeCurrentFilters: z.boolean().optional(),
 });
 export type OnClickDashboard = z.infer<typeof OnClickDashboardSchema>;
 
@@ -2658,18 +2713,7 @@ export const DashboardSchema = z.object({
   savedQuery: z.string().nullable().optional(),
   savedQueryLanguage: SearchConditionLanguageSchema.nullable().optional(),
   savedFilterValues: z.array(DashboardFilterValueSchema).optional(),
-  savedDateRange: z
-    .discriminatedUnion('type', [
-      z.object({
-        type: z.literal('relative'),
-        value: z.number(),
-      }),
-      z.object({
-        type: z.literal('historical'),
-        value: z.array(z.number()).length(2),
-      }),
-    ])
-    .nullish(),
+  savedDateRange: SavedDateRangeSchema.nullish(),
   containers: z
     .array(DashboardContainerSchema)
     .max(DASHBOARD_MAX_CONTAINERS)
@@ -3295,6 +3339,7 @@ export const AlertsPageItemSchema = z.object({
     .optional(),
   executionErrors: z.array(AlertErrorSchema).optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 export type AlertsPageItem = z.infer<typeof AlertsPageItemSchema>;
@@ -3525,6 +3570,11 @@ export const OnboardingDataSchema = z.object({
 export type OnboardingData = z.infer<typeof OnboardingDataSchema>;
 
 // Me
+// GET /me loads only these Team fields, so a new Team secret can't reach every member.
+export const MeTeamSchema = TeamSchema.pick({ id: true, name: true }).merge(
+  TeamClickHouseSettingsSchema,
+);
+
 export const MeApiResponseSchema = z.object({
   accessKey: z.string(),
   createdAt: z.string(),
@@ -3532,12 +3582,7 @@ export const MeApiResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
   onboardingData: OnboardingDataSchema,
-  team: TeamSchema.pick({
-    id: true,
-    name: true,
-    allowedAuthMethods: true,
-    apiKey: true,
-  }).merge(TeamClickHouseSettingsSchema),
+  team: MeTeamSchema,
   usageStatsEnabled: z.boolean(),
   aiAssistantEnabled: z.boolean(),
 });
@@ -3591,11 +3636,18 @@ export type RotateAccessKeyApiResponse = z.infer<
 export const OrgApiKeyExpirySchema = z.enum(['30d', '1y', 'never']);
 export type OrgApiKeyExpiry = z.infer<typeof OrgApiKeyExpirySchema>;
 
+// Where an org key may be presented. Absent on the key means unrestricted.
+export const OrgApiKeySurfaceSchema = z.enum(['mcp', 'api']);
+export type OrgApiKeySurface = z.infer<typeof OrgApiKeySurfaceSchema>;
+
 const OrgApiKeyDescriptionSchema = z.string().trim().min(1).max(100);
 
 export const CreateOrgApiKeyRequestSchema = z.object({
   description: OrgApiKeyDescriptionSchema,
   expiry: OrgApiKeyExpirySchema,
+  // Omitted means unrestricted. An empty list is rejected: it would produce a
+  // key that can never be used.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).min(1).optional(),
 });
 export type CreateOrgApiKeyRequest = z.infer<
   typeof CreateOrgApiKeyRequestSchema
@@ -3614,6 +3666,8 @@ export const OrgApiKeyApiResponseSchema = z.object({
   createdAt: z.string(),
   expiresAt: z.string().nullable(),
   lastUsedAt: z.string().nullable(),
+  // Null when the key is unrestricted.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).nullable(),
   // Null once the creating user has been removed from the team.
   createdBy: z
     .object({

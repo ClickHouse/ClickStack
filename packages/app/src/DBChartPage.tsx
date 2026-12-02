@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
-import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
+import { parseAsString, useQueryState } from 'nuqs';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
 import { Anchor, Flex, Skeleton, Stack } from '@mantine/core';
@@ -17,7 +17,6 @@ import {
   ChartAssistantUnavailableAlert,
 } from '@/components/ChartAssistant/ChartAssistant';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import { useAlertSeededChartConfig } from '@/hooks/useAlertSeededChartConfig';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
 import { withAppNavForSurface } from '@/layout';
@@ -25,6 +24,7 @@ import { useSources } from '@/source';
 import { useDefaultTimeRange, useNewTimeQuery } from '@/timeQuery';
 import { buildInlineAlertPayload } from '@/utils/alerts';
 import { getApiErrorMessage } from '@/utils/apiErrors';
+import { parseAsJsonEncoded } from '@/utils/queryParsers';
 
 import OnboardingModal from './components/OnboardingModal';
 import { PageHeader } from './components/PageHeader';
@@ -75,7 +75,7 @@ function DBChartExplorerPage() {
 
   const [rawChartConfig, setChartConfig] = useQueryState(
     'config',
-    parseAsJson<SavedChartConfig>().withDefault({
+    parseAsJsonEncoded<SavedChartConfig>().withDefault({
       ...DEFAULT_CHART_CONFIG,
       source: sources?.[0]?.id ?? '',
       connection: sources?.[0]?.connection,
@@ -126,11 +126,7 @@ function DBChartExplorerPage() {
               Alert created.{' '}
               <Anchor
                 component={Link}
-                href={
-                  IS_ALERT_DETAILS_ENABLED && created?.id
-                    ? `/alerts/${created.id}`
-                    : '/alerts'
-                }
+                href={created?.id ? `/alerts/${created.id}` : '/alerts'}
                 inherit
                 underline="always"
               >
