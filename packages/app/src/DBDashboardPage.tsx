@@ -1000,9 +1000,12 @@ const Tile = ({
     return url && addTimeZone(url);
   }, [dateRange, queriedConfig, source, addTimeZone]);
 
-  // An alert must query one fixed source and connection
+  // An alert must query one fixed source and connection, and runs with every
+  // variable unselected, so text referencing one would render as nothing.
   const supportsAlerts =
-    !usesReferenceVariable && savedChartConfigSupportsAlerts(chart.config);
+    !usesReferenceVariable &&
+    savedChartConfigSupportsAlerts(chart.config) &&
+    !tileVariables?.some(variable => variable.reference != null);
 
   const hoverToolbar = useMemo(() => {
     if (readOnly) return null;

@@ -4115,6 +4115,7 @@ router.put(
         teamId,
         internalTiles,
         existingTileIds,
+        filters: updatedDashboard.filters,
       });
 
       recordDashboardOnboardingIfHasTiles(

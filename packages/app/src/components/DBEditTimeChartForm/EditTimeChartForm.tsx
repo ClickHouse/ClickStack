@@ -39,7 +39,10 @@ import {
   TILE_DESCRIPTION_MAX_LENGTH,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { getAlertVariableWarning } from '@hyperdx/common-utils/dist/variables';
+import {
+  configReferencesReferenceVariable,
+  getAlertVariableWarning,
+} from '@hyperdx/common-utils/dist/variables';
 import {
   Alert,
   Box,
@@ -79,6 +82,7 @@ import {
   convertFormStateToChartConfig,
   convertFormStateToSavedChartConfig,
   convertSavedChartConfigToFormState,
+  formTextUsesReferenceVariable,
   getAllowedSourceKinds,
   getFormReferenceVariables,
   getInterchangeableSourceKind,
@@ -180,24 +184,11 @@ type EditTimeChartFormProps = {
 
 const zodChartFormResolver = zodResolver(zSavedChartConfig);
 
-// A tile on a variable can't keep an alert. The form holds on to it, so that
-// switching back to a fixed source restores it, but validates and submits
-// without it.
-const chartFormResolver: Resolver<ChartEditorFormState> = (
-  values,
-  context,
-  options,
-) =>
-  zodChartFormResolver(
-    getFormReferenceVariables(values).length > 0
-      ? { ...values, alert: undefined }
-      : values,
-    context,
-    options,
-  );
-
 const ALERT_IGNORES_DASHBOARD_FILTERS =
   'Dashboard-level filter and variable selections cannot be applied when an alert is configured.';
+
+const ALERTS_BLOCKED_BY_VARIABLE =
+  'Alerts need a fixed source and connection, so they are not available on tiles that use a data source or connection variable.';
 
 /**
  * Populate form state with the standard series for a heatmap mode.
@@ -280,6 +271,31 @@ export default function EditTimeChartForm({
   const formValue: ChartEditorFormState = useMemo(
     () => convertSavedChartConfigToFormState(chartConfig),
     [chartConfig],
+  );
+
+  // Read at validation time, but only known after the form exists
+  const variablesRef = useRef(variables);
+  const tableSourceRef = useRef<TSource | undefined>(undefined);
+
+  // A tile on a variable can't keep an alert. The form holds on to it, so that
+  // switching back to a fixed source restores it, but validates and submits
+  // without it. Checked against the live values, not the debounced ones the
+  // UI uses, so a reference typed just before saving still counts.
+  const chartFormResolver = useCallback<Resolver<ChartEditorFormState>>(
+    (values, context, options) =>
+      zodChartFormResolver(
+        getFormReferenceVariables(values).length > 0 ||
+          formTextUsesReferenceVariable(
+            values,
+            tableSourceRef.current,
+            variablesRef.current,
+          )
+          ? { ...values, alert: undefined }
+          : values,
+        context,
+        options,
+      ),
+    [],
   );
 
   const {
@@ -399,19 +415,44 @@ export default function EditTimeChartForm({
   );
   const usesReferenceVariable = referenceVariableNames.length > 0;
 
-  // An alert must query one fixed source and connection, not the viewer's
-  // current selection.
-  const alertsEnabled =
-    (enableAlerts ?? dashboardId != null) && !usesReferenceVariable;
-  // The alert as it will save
-  const activeAlert = usesReferenceVariable ? undefined : alert;
-
   // A source selection that current mode can't query counts as no source,
   // so that nothing downstream builds a query from it.
   const { data: tableSource } = useSource({
     id: resolvedSourceId,
     kinds: allowedSourceKinds,
   });
+
+  useEffect(() => {
+    variablesRef.current = variables;
+    tableSourceRef.current = tableSource;
+  }, [variables, tableSource]);
+
+  const debouncedForm = useDebouncedFormValues(watch, getValues, 300);
+
+  const debouncedConfig = useMemo(
+    () => convertFormStateToSavedChartConfig(debouncedForm, tableSource),
+    [debouncedForm, tableSource],
+  );
+
+  const textUsesReferenceVariable = useMemo(
+    () =>
+      debouncedConfig != null &&
+      configReferencesReferenceVariable(debouncedConfig, variables),
+    [debouncedConfig, variables],
+  );
+
+  // An alert must query one fixed source and connection, not the viewer's
+  // current selection.
+  const alertsBlockedByVariable =
+    usesReferenceVariable || textUsesReferenceVariable;
+  const offersAlerts = enableAlerts ?? dashboardId != null;
+  const alertsEnabled = offersAlerts && !alertsBlockedByVariable;
+  const alertsDisabledReason =
+    offersAlerts && alertsBlockedByVariable
+      ? ALERTS_BLOCKED_BY_VARIABLE
+      : undefined;
+  // The alert as it will save
+  const activeAlert = alertsBlockedByVariable ? undefined : alert;
 
   // Saving reads only the source's kind. With no source selected, a variable
   // whose kinds charts all treat alike still determines it.
@@ -670,8 +711,6 @@ export default function EditTimeChartForm({
     };
   }, [queriedConfig, previewDashboardFilters]);
 
-  const debouncedForm = useDebouncedFormValues(watch, getValues, 300);
-
   // With no selection for a variable it references the tile has nothing to
   // query, so there may be no queried config to compute the block from.
   const previewBlockingFilters = useMemo(() => {
@@ -681,7 +720,7 @@ export default function EditTimeChartForm({
     )
       return undefined;
     return getPreviewBlockingFilters({
-      config: convertFormStateToSavedChartConfig(debouncedForm, tableSource),
+      config: debouncedConfig,
       sourceId: undefined,
       variables,
       unsatisfiedRequiredFilters,
@@ -692,8 +731,7 @@ export default function EditTimeChartForm({
     previewDashboardFilters,
     referenceVariableNames,
     referenceVariableValues,
-    debouncedForm,
-    tableSource,
+    debouncedConfig,
     variables,
     unsatisfiedRequiredFilters,
     resolvedApplyFilters,
@@ -706,15 +744,11 @@ export default function EditTimeChartForm({
 
   const additionalAlertWarnings = useMemo(() => {
     if (activeAlert == null) return [];
-    const config = convertFormStateToSavedChartConfig(
-      debouncedForm,
-      tableSource,
-    );
-    const variableWarning = config
-      ? getAlertVariableWarning(config, variables)
+    const variableWarning = debouncedConfig
+      ? getAlertVariableWarning(debouncedConfig, variables)
       : undefined;
     return variableWarning ? [variableWarning] : [];
-  }, [activeAlert, debouncedForm, tableSource, variables]);
+  }, [activeAlert, debouncedConfig, variables]);
 
   const [saveToDashboardModalOpen, setSaveToDashboardModalOpen] =
     useState(false);
@@ -1497,6 +1531,7 @@ export default function EditTimeChartForm({
               alert={activeAlert}
               additionalWarnings={additionalAlertWarnings}
               alertsEnabled={alertsEnabled}
+              alertsDisabledReason={alertsDisabledReason}
               isAlertRequired={isAlertRequired}
               dashboardId={dashboardId}
               variables={variables}
@@ -1526,6 +1561,7 @@ export default function EditTimeChartForm({
               alert={activeAlert}
               additionalWarnings={additionalAlertWarnings}
               alertsEnabled={alertsEnabled}
+              alertsDisabledReason={alertsDisabledReason}
               isAlertRequired={isAlertRequired}
               isRawSqlInput={isRawSqlInput}
               dashboardId={dashboardId}
@@ -1537,7 +1573,7 @@ export default function EditTimeChartForm({
               onHeatmapModeChange={onHeatmapModeChange}
             />
           )}
-          {alert != null && usesReferenceVariable && (
+          {alert != null && alertsBlockedByVariable && (
             <Alert
               variant="warning"
               icon={<IconAlertTriangle size={16} />}
