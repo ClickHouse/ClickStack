@@ -10,6 +10,7 @@ import {
 } from '@hyperdx/common-utils/dist/types';
 import {
   ALL_SELECTION_MAX_OPTIONS,
+  cutOffOptionsForAllMessage,
   expandAllSelections,
   tooManyOptionsForAllMessage,
 } from '@hyperdx/common-utils/dist/variableSelection';
@@ -39,6 +40,18 @@ export function getUnavailableVariablesMessage(
   return shown.map(({ message }) => message).join(' ') || undefined;
 }
 
+/** The warnings for the variables a tile references, or undefined if none. */
+export function getVariableWarningsMessage(
+  tileVariables: ChartVariable[] | undefined,
+  variableWarnings: ReadonlyMap<string, string> | undefined,
+): string | undefined {
+  return (
+    (tileVariables ?? [])
+      .flatMap(variable => variableWarnings?.get(variable.name) ?? [])
+      .join(' ') || undefined
+  );
+}
+
 /**
  * Expand "All" on SQL query filter variables with the options each filter's
  * query returns, for tiles. Dropdown queries keep "All" unexpanded, which the
@@ -63,6 +76,11 @@ export function useExpandedSqlQueryVariables({
   variables: ChartVariable[] | undefined;
   /** Variables whose "All" can't be expanded, keyed by variable name. */
   unavailableVariables: ReadonlyMap<string, UnavailableVariable>;
+  /**
+   * Warnings for variables whose "All" expanded from an options list that may
+   * be incomplete, keyed by variable name. Tiles still run.
+   */
+  variableWarnings: ReadonlyMap<string, string>;
 } {
   const allSelectedFilters = useMemo(() => {
     const allNames = new Set(
@@ -93,6 +111,7 @@ export function useExpandedSqlQueryVariables({
   return useMemo(() => {
     const optionsByVariableName = new Map<string, string[]>();
     const unavailableVariables = new Map<string, UnavailableVariable>();
+    const variableWarnings = new Map<string, string>();
     for (const filter of allSelectedFilters) {
       const name = getFilterVariableName(filter) ?? '';
       const unresolved = unresolvedReferenceVariablesByFilterId?.get(filter.id);
@@ -121,12 +140,16 @@ export function useExpandedSqlQueryVariables({
         });
       } else {
         optionsByVariableName.set(name, result.values);
+        if (result.isCutOff) {
+          variableWarnings.set(name, cutOffOptionsForAllMessage(filter.name));
+        }
       }
     }
     return {
       variables:
         variables && expandAllSelections(variables, optionsByVariableName),
       unavailableVariables,
+      variableWarnings,
     };
   }, [
     allSelectedFilters,

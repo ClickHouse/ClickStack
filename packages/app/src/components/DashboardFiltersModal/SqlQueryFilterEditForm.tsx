@@ -3,6 +3,7 @@ import { UseFormSetValue, useFormState, useWatch } from 'react-hook-form';
 import {
   getSqlQueryFilterSourceTables,
   SQL_QUERY_FILTER_SOURCE_KINDS,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
   SqlQueryFilterSourceTables,
   validateSqlQueryFilterTemplate,
 } from '@hyperdx/common-utils/dist/filters';
@@ -22,6 +23,7 @@ import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ConnectionSelectControlled } from '@/components/ConnectionSelect';
+import { getValuesCutOffTooltip } from '@/components/DashboardFilterLabel';
 import EmptyState from '@/components/EmptyState';
 import { SourceSelectControlled } from '@/components/SourceSelect';
 import { useResolvedReference } from '@/components/sourceSelectUtils';
@@ -368,6 +370,7 @@ const SqlQueryFilterPreview = ({
       getDashboardFilters,
     });
   const values = data.get(filter.id)?.values ?? [];
+  const isCutOff = data.get(filter.id)?.isCutOff ?? false;
 
   // While a re-run loads, the previous query's values stand in as placeholder
   // data, so isLoading alone would show them as this query's results.
@@ -420,6 +423,13 @@ const SqlQueryFilterPreview = ({
         ))}
         {notShown > 0 && `, and ${notShown} more`}
       </Text>
+      {isCutOff && (
+        <Text size="xs" c="dimmed" data-testid="filter-sql-preview-cut-off">
+          {getValuesCutOffTooltip(
+            SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time,
+          )}
+        </Text>
+      )}
     </Stack>
   );
 };

@@ -1,6 +1,7 @@
 import {
   getFilterVariableName,
   isSqlQueryFilter,
+  isSqlQueryFilterValuesCutOff,
   renderSqlQueryFilterValuesQuery,
   SQL_QUERY_FILTER_VALUES_SETTINGS,
   toSqlQueryFilterValues,
@@ -10,8 +11,10 @@ import {
   type ChartVariable,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
+import { filterReferencedVariables } from '@hyperdx/common-utils/dist/variables';
 import {
   ALL_SELECTION_MAX_OPTIONS,
+  cutOffOptionsForAllMessage,
   expandAllSelections,
   tooManyOptionsForAllMessage,
 } from '@hyperdx/common-utils/dist/variableSelection';
@@ -27,10 +30,15 @@ import {
   McpConnectionNotFoundError,
 } from '@/mcp/utils/clickhouse';
 import { getMcpSource } from '@/mcp/utils/sources';
-import type { ExternalDashboard } from '@/routers/external-api/v2/utils/dashboards';
+import {
+  convertToInternalTileConfig,
+  type ExternalDashboard,
+  isConfigTile,
+} from '@/routers/external-api/v2/utils/dashboards';
 import type {
   ExternalDashboardFilter,
   ExternalDashboardFilterWithId,
+  ExternalDashboardTileWithId,
 } from '@/utils/zod';
 
 import { getVariableSelections, type McpVariableValues } from './variables';
@@ -62,7 +70,14 @@ export async function expandSqlQueryAllVariables(
     variableValues: McpVariableValues | undefined;
     dateRange: [Date, Date];
   },
-): Promise<{ variables: ChartVariable[] } | { error: string }> {
+): Promise<
+  | {
+      variables: ChartVariable[];
+      /** For "All" options that may be incomplete, keyed by variable name. */
+      warnings: ReadonlyMap<string, string>;
+    }
+  | { error: string }
+> {
   const allNames = new Set(
     variables.filter(variable => variable.all).map(({ name }) => name),
   );
@@ -75,6 +90,7 @@ export async function expandSqlQueryAllVariables(
     dateRange,
   };
   const optionsByName = new Map<string, string[]>();
+  const warnings = new Map<string, string>();
   for (const filter of (dashboard.filters ?? []).filter(isSqlQueryFilter)) {
     const name = getFilterVariableName(filter);
     if (!name || !allNames.has(name)) continue;
@@ -88,15 +104,39 @@ export async function expandSqlQueryAllVariables(
       return { error: tooManyOptionsForAllMessage(filter.name) };
     }
     optionsByName.set(name, result.values);
+    if (result.isCutOff) {
+      warnings.set(name, cutOffOptionsForAllMessage(filter.name));
+    }
   }
-  return { variables: expandAllSelections(variables, optionsByName) };
+  return {
+    variables: expandAllSelections(variables, optionsByName),
+    warnings,
+  };
+}
+
+/** The warnings from `expandSqlQueryAllVariables` for the variables a tile uses. */
+export function getTileAllWarnings(
+  tile: ExternalDashboardTileWithId,
+  variables: ChartVariable[],
+  warnings: ReadonlyMap<string, string>,
+): string[] {
+  if (warnings.size === 0 || !isConfigTile(tile)) return [];
+  try {
+    const { config } = convertToInternalTileConfig(tile);
+    return filterReferencedVariables(config, variables).flatMap(
+      variable => warnings.get(variable.name) ?? [],
+    );
+  } catch {
+    // A tile the converter refuses fails when it runs; nothing to add here.
+    return [];
+  }
 }
 
 async function loadOptions(
   context: McpContext,
   filter: Extract<ExternalFilter, { type: 'SQL_QUERY' }>,
   { variables, selections, dateRange }: DashboardState,
-): Promise<{ values: string[] } | { error: string }> {
+): Promise<{ values: string[]; isCutOff: boolean } | { error: string }> {
   const resolve = (value: string | undefined) => {
     const name = parseVariableReference(value);
     return name == null ? value : selections.get(name)?.[0];
@@ -139,6 +179,7 @@ async function loadOptions(
     const client = await getMcpClickhouseClient(context, connectionId, {
       requestTimeout: MCP_REQUEST_TIMEOUT,
     });
+    const startedAt = Date.now();
     const response = await client.query<'JSON'>({
       query: rendered.sql,
       query_params: rendered.params,
@@ -149,7 +190,10 @@ async function loadOptions(
       },
     });
     const result = await response.json<{ value: string | null }>();
-    return { values: toSqlQueryFilterValues(result.data ?? []) };
+    return {
+      values: toSqlQueryFilterValues(result.data ?? []),
+      isCutOff: isSqlQueryFilterValuesCutOff(Date.now() - startedAt),
+    };
   } catch (e) {
     if (e instanceof McpConnectionNotFoundError) {
       return { error: `connection ${connectionId} not found` };

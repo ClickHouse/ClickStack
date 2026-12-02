@@ -9,7 +9,10 @@ import Dashboard from '@/models/dashboard';
 import { convertToExternalDashboard } from '@/routers/external-api/v2/utils/dashboards';
 import { objectIdSchema } from '@/utils/zod';
 
-import { expandSqlQueryAllVariables } from './sqlQueryAllValues';
+import {
+  expandSqlQueryAllVariables,
+  getTileAllWarnings,
+} from './sqlQueryAllValues';
 import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
@@ -136,6 +139,11 @@ export function registerQueryTile({
       const warnings = [
         ...getRawSqlTileMacroWarnings([tile]),
         ...getTileVariableWarnings([tile], externalDashboard.filters),
+        ...getTileAllWarnings(
+          tile,
+          expandedVariables.variables,
+          expandedVariables.warnings,
+        ),
       ];
       if (
         warnings.length > 0 &&

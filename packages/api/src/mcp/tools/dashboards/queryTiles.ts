@@ -15,7 +15,10 @@ import {
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { objectIdSchema } from '@/utils/zod';
 
-import { expandSqlQueryAllVariables } from './sqlQueryAllValues';
+import {
+  expandSqlQueryAllVariables,
+  getTileAllWarnings,
+} from './sqlQueryAllValues';
 import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
@@ -349,6 +352,7 @@ export function registerQueryTiles({
               const warnings = [
                 ...getRawSqlTileMacroWarnings([tile]),
                 ...getTileVariableWarnings([tile], externalDashboard.filters),
+                ...getTileAllWarnings(tile, variables, expanded.warnings),
               ];
               return {
                 ...base,
