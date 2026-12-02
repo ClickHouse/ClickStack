@@ -320,4 +320,21 @@ describe('DBSearchPageAlertModal', () => {
     expect(createSavedSearchMutateAsync).not.toHaveBeenCalled();
     expect(createAlertMutateAsync).not.toHaveBeenCalled();
   });
+
+  it('warns when the re-notify interval is shorter than the alert interval', async () => {
+    renderModal();
+
+    // The new-alert tab defaults to a 5 minute interval.
+    fireEvent.click(
+      await screen.findByTestId('alert-advanced-settings-toggle'),
+    );
+    const input = screen.getByLabelText('Re-notify interval in minutes');
+    const warning = /evaluated every 5 minutes/;
+
+    fireEvent.change(input, { target: { value: '2' } });
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '10' } });
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+  });
 });

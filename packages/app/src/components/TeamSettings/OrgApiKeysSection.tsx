@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Badge } from '@clickhouse/click-ui';
-import type { OrgApiKeyApiResponse } from '@hyperdx/common-utils/dist/types';
+import {
+  type OrgApiKeyApiResponse,
+  type OrgApiKeySurface,
+  OrgApiKeySurfaceSchema,
+} from '@hyperdx/common-utils/dist/types';
 import { Box, Button, Card, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPlus } from '@tabler/icons-react';
@@ -20,6 +24,29 @@ const EXPIRY_TICK_MS = 60_000;
 
 // Only read in a state initialiser and the interval, never during render.
 const currentTime = () => currentDate().getTime();
+
+const SURFACE_LABELS: Record<OrgApiKeySurface, string> = {
+  mcp: 'MCP',
+  api: 'API',
+};
+
+function surfaceLabel(allowedSurfaces: OrgApiKeySurface[] | null) {
+  if (allowedSurfaces == null) {
+    return 'All';
+  }
+  const unique = [...new Set(allowedSurfaces)];
+  if (unique.length === 0) {
+    return 'None';
+  }
+  // Compare against the full surface set rather than counting, so a key that
+  // covers every surface reads as All and a partial one is spelled out.
+  const coversEverySurface = OrgApiKeySurfaceSchema.options.every(surface =>
+    unique.includes(surface),
+  );
+  return coversEverySurface
+    ? 'All'
+    : unique.map(surface => SURFACE_LABELS[surface]).join(', ');
+}
 
 function useNow() {
   const [now, setNow] = useState(currentTime);
@@ -87,6 +114,7 @@ function OrgApiKeyRow({
           ? apiKey.createdBy.name || apiKey.createdBy.email
           : 'Deleted user'}
       </Table.Td>
+      <Table.Td>{surfaceLabel(apiKey.allowedSurfaces)}</Table.Td>
       <Table.Td>{formatDate(apiKey.createdAt)}</Table.Td>
       <Table.Td>
         {apiKey.lastUsedAt ? formatDate(apiKey.lastUsedAt) : 'Never'}
@@ -152,6 +180,7 @@ export default function OrgApiKeysSection() {
                 <Table.Tr>
                   <Table.Th>Description</Table.Th>
                   <Table.Th>Created by</Table.Th>
+                  <Table.Th>Access</Table.Th>
                   <Table.Th>Created</Table.Th>
                   <Table.Th>Last used</Table.Th>
                   <Table.Th>Expires</Table.Th>

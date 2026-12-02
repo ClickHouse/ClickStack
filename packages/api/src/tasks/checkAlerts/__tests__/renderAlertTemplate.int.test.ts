@@ -198,6 +198,7 @@ const makeInlineView = (
   overrides: ViewOverrides = {},
 ): AlertMessageTemplateDefaultView => ({
   alert: {
+    id: 'fake-inline-alert-id',
     thresholdType: overrides.thresholdType ?? AlertThresholdType.ABOVE,
     threshold: overrides.threshold ?? 5,
     thresholdMax: overrides.thresholdMax,

@@ -132,6 +132,7 @@ describe('usePresetDashboardFilters', () => {
       filterValueEntries: null,
       ignoredFilterExpressions: [],
       ignoredVariableNames: [],
+      removeIgnoredFilterState: jest.fn(),
       getFilterQueriesForSource: jest.fn().mockReturnValue(mockFilterQueries),
       variables: [],
       unsatisfiedRequiredFilters: [],
