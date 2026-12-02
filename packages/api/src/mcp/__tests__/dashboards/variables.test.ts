@@ -695,6 +695,57 @@ describe('resolveTileVariableReferences', () => {
       error: expect.stringContaining(`${variable} variable`),
     });
   });
+
+  const textReferenceTile: ExternalDashboardTileWithId = {
+    ...rawSqlTile,
+    id: 'text-reference',
+    config: {
+      configType: 'sql',
+      displayType: 'table',
+      connectionId,
+      sqlTemplate: 'SELECT ${conn.name}, count() FROM $src',
+    },
+  };
+  const textReferenceFilters = [
+    connectionVariable,
+    sourceVariable([SourceKind.Log]),
+  ];
+
+  it('resolves a tile whose text references selected variables', () => {
+    expect(
+      resolve(textReferenceTile, textReferenceFilters, {
+        conn: [connectionId],
+        src: [logSourceId],
+      }),
+    ).toEqual({ tile: textReferenceTile });
+  });
+
+  it.each<{
+    case: string;
+    selections: Record<string, string[]>;
+    error: string;
+  }>([
+    {
+      case: 'a source variable with no selection',
+      selections: { conn: [connectionId] },
+      error: 'references the $src variable in its text, which has no selection',
+    },
+    {
+      case: 'a source selection the variable would not offer',
+      selections: { conn: [connectionId], src: [traceSourceId] },
+      error: `references the $src variable in its text, which selects "${traceSourceId}"`,
+    },
+    {
+      case: 'a connection variable with no selection',
+      selections: { src: [logSourceId] },
+      error:
+        'references the $conn variable in its text, which has no selection',
+    },
+  ])('rejects text that references $case', ({ selections, error }) => {
+    expect(
+      resolve(textReferenceTile, textReferenceFilters, selections),
+    ).toEqual({ error: expect.stringContaining(error) });
+  });
 });
 
 describe('resolveDashboardVariables with data source and connection variables', () => {
@@ -766,10 +817,16 @@ describe('resolveDashboardVariables with data source and connection variables', 
     ).toBe('SELECT  FROM `default`.`log_table`');
   });
 
-  it('expands a selection the variable would not offer to nothing', () => {
-    expect(expand([{ name: 'src', values: [traceSourceId] }])).toBe(
-      'SELECT  FROM ',
+  it('leaves a selection the variable would not offer unselected', () => {
+    const resolved = resolveDashboardVariables(
+      { filters, savedFilterValues: undefined },
+      [{ name: 'src', values: [traceSourceId] }],
+      targets,
     );
+    if ('error' in resolved) throw new Error(resolved.error);
+    expect(
+      resolved.variables.find(variable => variable.name === 'src')?.reference,
+    ).toMatchObject({ hasSelection: false });
   });
 
   it('still rejects an unknown variable name', () => {
