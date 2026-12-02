@@ -7,11 +7,13 @@ import {
   filterStateToPredicate,
   filtersToQuery,
   filterSupportsAllValue,
+  type FilterValuesTemplateSource,
   getAdhocFilterAppliesToSourceIds,
   getDashboardVariableDeclarations,
   getDashboardVariableFilters,
   getFilterBroadcastTarget,
   getFilterExpression,
+  getFilterValuesTemplate,
   getFilterVariableName,
   getPendingFilterValuesVariables,
   getPromqlFilters,
@@ -1576,6 +1578,82 @@ describe('filters', () => {
       expect(
         getPendingFilterValuesVariables({ where: '  ' }, [svc([])]),
       ).toEqual([]);
+    });
+
+    it('reports nothing for "All" whose options have not loaded', () => {
+      expect(
+        getPendingFilterValuesVariables({ where: 'ServiceName IN ($svc)' }, [
+          { ...svc([]), all: true },
+        ]),
+      ).toEqual([]);
+    });
+  });
+
+  describe('getFilterValuesTemplate', () => {
+    const base = {
+      id: 'f1',
+      name: 'Filter',
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    // Accepts the extra fields of a whole filter
+    const valuesTemplate = (
+      filter: FilterValuesTemplateSource & Record<string, unknown>,
+    ) => getFilterValuesTemplate(filter);
+
+    it("returns a SQL query filter's query", () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'SQL_QUERY',
+          connection: 'conn-1',
+          sqlTemplate: 'SELECT 1',
+        }),
+      ).toEqual({ template: 'SELECT 1', language: 'sql' });
+    });
+
+    it("returns a queried filter's where, in its language", () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'QUERY_EXPRESSION',
+          expression: 'ServiceName',
+          source: 'logs',
+          where: 'env:$env',
+          whereLanguage: 'lucene',
+        }),
+      ).toEqual({ template: 'env:$env', language: 'lucene' });
+    });
+
+    it("returns a PromQL label filter's selector", () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'PROMETHEUS_LABEL',
+          source: 'promql',
+          label: 'pod',
+          match: '{ns="$ns"}',
+        }),
+      ).toEqual({ template: '{ns="$ns"}', language: 'promql' });
+    });
+
+    it('returns nothing for a PromQL ad hoc filter or a static list', () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'ADHOC',
+          sourceType: 'promql',
+          sources: ['metrics'],
+          where: 'x = $x',
+        }),
+      ).toBeUndefined();
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'STATIC_LIST',
+          options: ['a'],
+        }),
+      ).toBeUndefined();
     });
   });
 

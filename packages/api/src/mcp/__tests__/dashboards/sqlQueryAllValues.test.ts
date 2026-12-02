@@ -19,17 +19,23 @@ jest.mock('@/mcp/utils/clickhouse', () => ({
 
 const context: McpContext = { teamId: 'team-1', userId: 'user-1' };
 
-const regionFilter: ExternalDashboardFilterWithId = fromAny({
-  id: 'region-filter',
-  type: 'SQL_QUERY',
-  name: 'Region',
-  connectionId: 'conn-1',
-  sqlTemplate: 'SELECT region FROM regions',
-  allowAll: true,
-  isBroadcastEnabled: false,
-  isVariableEnabled: true,
-  variableName: 'region',
-});
+const sqlFilter = (
+  name: string,
+  sqlTemplate: string,
+): ExternalDashboardFilterWithId =>
+  fromAny({
+    id: `${name.toLowerCase()}-filter`,
+    type: 'SQL_QUERY',
+    name,
+    connectionId: 'conn-1',
+    sqlTemplate,
+    allowAll: true,
+    isBroadcastEnabled: false,
+    isVariableEnabled: true,
+    variableName: name.toLowerCase(),
+  });
+
+const regionFilter = sqlFilter('Region', 'SELECT region FROM regions');
 
 const sqlTile = (sqlTemplate: string): ExternalDashboardTileWithId => ({
   id: 'tile',
@@ -56,16 +62,37 @@ const respondWith = (values: string[], requestMs: number) => {
   });
 };
 
-const expand = () =>
-  expandSqlQueryAllVariables(
+// Answers each options query by the table it reads
+const respondByTable = (valuesByTable: Record<string, string[]>) =>
+  mockQuery.mockImplementation(async ({ query }: { query: string }) => {
+    const [, values = []] =
+      Object.entries(valuesByTable).find(([table]) =>
+        query.includes(`FROM ${table}`),
+      ) ?? [];
+    return { json: async () => ({ data: values.map(value => ({ value })) }) };
+  });
+
+const queryFor = (table: string): string =>
+  mockQuery.mock.calls
+    .map(([args]) => args.query)
+    .find(query => query.includes(`FROM ${table}`));
+
+const expand = (filters = [regionFilter]) => {
+  const all = filters.map(filter => ({
+    name: filter.variableName ?? '',
+    values: [],
+    all: true as const,
+  }));
+  return expandSqlQueryAllVariables(
     context,
-    { filters: [regionFilter], savedFilterValues: [] },
+    { filters, savedFilterValues: [] },
     {
-      variables: [{ name: 'region', values: [], all: true }],
-      variableValues: [{ name: 'region', values: [], all: true }],
+      variables: all,
+      variableValues: all,
       dateRange: [new Date(0), new Date(1000)],
     },
   );
+};
 
 describe('expandSqlQueryAllVariables', () => {
   beforeEach(() => mockQuery.mockReset());
@@ -80,6 +107,62 @@ describe('expandSqlQueryAllVariables', () => {
       ],
       warnings: new Map(),
     });
+  });
+
+  it('runs a query that references another "All" with its options', async () => {
+    respondByTable({ regions: ['us', 'eu'], zones: ['z1'] });
+    const zoneFilter = sqlFilter(
+      'Zone',
+      'SELECT zone FROM zones WHERE $__filter(region, $region)',
+    );
+
+    const result = await expand([zoneFilter, regionFilter]);
+
+    expect(queryFor('zones')).toMatch(/region IN \('eu', ?'us'\)/);
+    expect(result).toMatchObject({
+      variables: [
+        { name: 'zone', values: ['z1'] },
+        { name: 'region', values: ['eu', 'us'] },
+      ],
+    });
+  });
+
+  it('fails when filter queries reference each other in a loop with "All"', async () => {
+    const result = await expand([
+      sqlFilter(
+        'Cloud',
+        'SELECT cloud FROM clouds WHERE $__filter(region, $region)',
+      ),
+      sqlFilter(
+        'Region',
+        'SELECT region FROM regions WHERE $__filter(cloud, $cloud)',
+      ),
+    ]);
+
+    expect(result).toEqual({
+      error:
+        'Cloud and Region reference each other in their options queries, which "All" doesn\'t support. Remove one of the references.',
+    });
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('runs independent options queries at the same time', async () => {
+    let release = () => {};
+    const released = new Promise<void>(resolve => (release = resolve));
+    mockQuery.mockImplementation(async () => {
+      await released;
+      return { json: async () => ({ data: [] }) };
+    });
+
+    const result = expand([
+      regionFilter,
+      sqlFilter('Cloud', 'SELECT cloud FROM clouds'),
+    ]);
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    release();
+    await result;
   });
 
   it('warns when the options request took the whole time limit', async () => {

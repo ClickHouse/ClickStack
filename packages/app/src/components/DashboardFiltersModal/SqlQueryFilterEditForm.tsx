@@ -17,7 +17,11 @@ import {
   BroadcastFilter,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import { ALL_SELECTION_MAX_OPTIONS } from '@hyperdx/common-utils/dist/variableSelection';
+import { getAllSelectionDependencies } from '@hyperdx/common-utils/dist/variables';
+import {
+  ALL_SELECTION_MAX_OPTIONS,
+  getAllOptionsLoopErrors,
+} from '@hyperdx/common-utils/dist/variableSelection';
 import { Alert, Button, Code, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -34,6 +38,10 @@ import {
   useChartVariables,
 } from '@/components/SQLEditor/variableCompletions';
 import { NOW } from '@/config';
+import {
+  getUnavailableVariablesMessage,
+  UnavailableVariable,
+} from '@/hooks/allOptionsOutcomes';
 import { SqlQueryFilterPreviewOptions } from '@/hooks/useSqlQueryFilterGeneratedSql';
 import {
   SQL_QUERY_FILTER_VALUES_QUERY_KEY,
@@ -81,6 +89,8 @@ interface SqlQueryFilterEditFormProps {
   dateRange?: [Date, Date];
   /** The dashboard filter selections that broadcast to the given source */
   getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
+  /** Variables whose "All" options are loading or unavailable, which the preview waits on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
 }
 
 /** Form describing a dashboard filter whose values come from a SQL query */
@@ -90,15 +100,16 @@ export const SqlQueryFilterEditForm = ({
   otherFilters,
   dateRange,
   getDashboardFilters,
+  unavailableVariables,
 }: SqlQueryFilterEditFormProps) => {
   const { errors } = useFormState({ control });
-  const variables = useChartVariables();
   const { data: sources } = useSources();
 
   const [connection, source, sqlTemplate] = useWatch({
     control,
     name: ['connection', 'source', 'sqlTemplate'],
   });
+  const variables = useChartVariables();
   const isSourceVariable = parseVariableReference(source) != null;
   // Source and connection variables preview, and are validated, as the source
   // and connection they currently select.
@@ -192,6 +203,20 @@ export const SqlQueryFilterEditForm = ({
       },
     [previewed, dateRange, lastHour, variables, getDashboardFilters],
   );
+  // The dashboard holds this query back until the "All" options it uses load
+  const previewUnavailableMessage = useMemo(() => {
+    if (!preview || !unavailableVariables) return undefined;
+    const dependencies = new Set(
+      getAllSelectionDependencies(
+        preview.filter.sqlTemplate,
+        unavailableVariables.keys(),
+      ),
+    );
+    return getUnavailableVariablesMessage(
+      preview.variables?.filter(variable => dependencies.has(variable.name)),
+      unavailableVariables,
+    );
+  }, [preview, unavailableVariables]);
   const unresolvedVariables = [
     !resolvedConnection && parseVariableReference(connection) != null
       ? connection
@@ -236,7 +261,7 @@ export const SqlQueryFilterEditForm = ({
     sourceTables = 'unknown';
   }
 
-  const validateSqlTemplate = (value: unknown) => {
+  const validateSqlTemplate = (value: unknown, form: FilterFormValues) => {
     if (typeof value !== 'string' || !value.trim()) {
       return 'This field is required';
     }
@@ -246,7 +271,21 @@ export const SqlQueryFilterEditForm = ({
       variables,
       sourceTables,
     });
-    return error ?? true;
+    if (error) return error;
+    // The dashboard would disable a filter in a loop with "All"
+    const edited = {
+      id: '',
+      type: 'SQL_QUERY' as const,
+      name: form.name,
+      variableName: form.variableName,
+      sqlTemplate: value,
+      allowAll: form.allowAll,
+      maxSelections: form.isSingleSelect ? 1 : undefined,
+      isVariableEnabled: true,
+    };
+    return (
+      getAllOptionsLoopErrors([...otherFilters, edited]).get(edited) ?? true
+    );
   };
 
   return (
@@ -312,11 +351,10 @@ export const SqlQueryFilterEditForm = ({
             parentRef={TOOLTIP_PORTAL_TARGET}
           />
           <Text size="xs" c="dimmed">
-            In this options query, "All" on another SQL query filter means no
-            constraint: <Code>$__filter</Code> and{' '}
-            <Code>$__conditionalAll</Code> become <Code>1=1</Code>, while a bare{' '}
-            <Code>$variable</Code> becomes <Code>NULL</Code>. Static-list "All"
-            still supplies its option values.
+            In this options query, "All" on another filter gives every option
+            that filter offers, and the dropdown waits for them to load.{' '}
+            <Code>$__conditionalAll</Code> becomes <Code>1=1</Code> instead,
+            without waiting.
           </Text>
           <Group justify="flex-end">
             {unresolvedVariables.length > 0 && (
@@ -336,11 +374,21 @@ export const SqlQueryFilterEditForm = ({
               Preview values
             </Button>
           </Group>
-          {preview && (
-            <>
-              <SqlQueryFilterPreview {...preview} />
-              <SqlQueryFilterGeneratedSql {...preview} />
-            </>
+          {preview && previewUnavailableMessage ? (
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="filter-sql-preview-unavailable"
+            >
+              {previewUnavailableMessage}
+            </Text>
+          ) : (
+            preview && (
+              <>
+                <SqlQueryFilterPreview {...preview} />
+                <SqlQueryFilterGeneratedSql {...preview} />
+              </>
+            )
           )}
         </Stack>
       </CustomInputWrapper>

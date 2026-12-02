@@ -1,7 +1,8 @@
-import type { ChartVariable } from '@/types';
+import type { ChartVariable, DashboardFilter } from '@/types';
 import {
   ALL_SELECTION,
   expandAllSelections,
+  getAllOptionsLoopErrors,
   isAllSelection,
   selectionHasValue,
 } from '@/variableSelection';
@@ -54,5 +55,83 @@ describe('expandAllSelections', () => {
     const options = ['staging', 'prod'];
     expandAllSelections([env], new Map([['env', options]]));
     expect(options).toEqual(['staging', 'prod']);
+  });
+});
+
+describe('getAllOptionsLoopErrors', () => {
+  const sqlFilter = (
+    name: string,
+    sqlTemplate: string,
+    allowAll = true,
+  ): DashboardFilter => ({
+    id: name,
+    type: 'SQL_QUERY',
+    name,
+    variableName: name.toLowerCase(),
+    connection: 'conn-1',
+    sqlTemplate,
+    allowAll,
+    isBroadcastEnabled: false,
+    isVariableEnabled: true,
+  });
+  const loopMessage =
+    'Cloud and Tier reference each other in their options queries, which "All" doesn\'t support. Remove one of the references.';
+
+  it('disables filters that reference each other, and those that depend on them', () => {
+    const cloud = sqlFilter('Cloud', 'SELECT c WHERE $__filter(t, $tier)');
+    const tier = sqlFilter('Tier', 'SELECT t WHERE $__filter(c, $cloud)');
+    const region = sqlFilter('Region', 'SELECT r WHERE $__filter(c, $cloud)');
+    const env = sqlFilter('Env', 'SELECT e');
+
+    const errors = getAllOptionsLoopErrors([cloud, tier, region, env]);
+
+    expect(errors.get(cloud)).toBe(loopMessage);
+    expect(errors.get(tier)).toBe(loopMessage);
+    expect(errors.get(region)).toBe(loopMessage);
+    expect(errors.has(env)).toBe(false);
+  });
+
+  it('counts a loop through any reference and any filter type', () => {
+    const cloud = sqlFilter(
+      'Cloud',
+      'SELECT c WHERE $__conditionalAll(t IN ($tier), $tier)',
+    );
+    const tier: DashboardFilter = {
+      id: 'Tier',
+      type: 'QUERY_EXPRESSION',
+      name: 'Tier',
+      variableName: 'tier',
+      expression: 'Tier',
+      source: 'logs',
+      where: 'Cloud IN ($cloud)',
+      whereLanguage: 'sql',
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+
+    expect(getAllOptionsLoopErrors([cloud, tier]).get(tier)).toBe(loopMessage);
+  });
+
+  it('disables a filter whose query references its own variable', () => {
+    const region = sqlFilter('Region', 'SELECT r WHERE $__filter(r, $region)');
+
+    expect(getAllOptionsLoopErrors([region]).get(region)).toBe(
+      'Region\'s options query references its own variable, which "All" doesn\'t support. Remove that reference.',
+    );
+  });
+
+  it('leaves loops without "All" alone', () => {
+    const cloud = sqlFilter(
+      'Cloud',
+      'SELECT c WHERE $__filter(t, $tier)',
+      false,
+    );
+    const tier = sqlFilter(
+      'Tier',
+      'SELECT t WHERE $__filter(c, $cloud)',
+      false,
+    );
+
+    expect(getAllOptionsLoopErrors([cloud, tier]).size).toBe(0);
   });
 });
