@@ -37,6 +37,7 @@ import {
   TemplateLanguage,
   validateVariableReferencesInTemplate,
 } from '@hyperdx/common-utils/dist/variables';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 
 import {
   convertToInternalTileConfig,
@@ -167,8 +168,10 @@ export function getRawSqlTileMacroWarnings(
  */
 export type FilterForVariableValidation = FilterForVariableDeclaration &
   Partial<Pick<QueryExpressionDashboardFilter, 'where' | 'whereLanguage'>> &
-  Partial<Pick<SqlQueryDashboardFilter, 'sqlTemplate'>> & {
+  Partial<Pick<SqlQueryDashboardFilter, 'sqlTemplate' | 'allowAll'>> & {
     sourceId?: string;
+    match?: string;
+    sourceType?: AdhocFilterSourceType;
   };
 
 /**
@@ -262,6 +265,12 @@ export function getFilterVariableWarnings(
 
     warnings.push(...issues.map(issue => `Filter "${label}": ${issue}`));
   });
+
+  // The dashboard disables filters whose queries loop through "All"
+  const typedFilters = filters.flatMap(filter =>
+    filter.type ? [{ ...filter, type: filter.type }] : [],
+  );
+  warnings.push(...new Set(getAllOptionsLoopErrors(typedFilters).values()));
 
   return warnings;
 }

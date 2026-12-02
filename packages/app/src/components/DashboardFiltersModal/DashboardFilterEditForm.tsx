@@ -29,6 +29,7 @@ import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { CheckBoxControlled } from '@/components/InputControlled';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { IS_PROMQL_ENABLED } from '@/config';
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
 import { useConfirm } from '@/useConfirm';
 import { useZIndex } from '@/zIndex';
 
@@ -80,6 +81,8 @@ interface DashboardFilterEditFormProps {
   showRequiredFilterOptions: boolean;
   /** The dashboard's current variable state, if any */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable, which filter previews wait on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** The dashboard's date range, which filter previews run over */
   dateRange?: [Date, Date];
   /** The dashboard filter selections that broadcast to the given source */
@@ -102,6 +105,7 @@ export const DashboardFilterEditForm = ({
   showVariableOptions,
   showRequiredFilterOptions,
   variables,
+  unavailableVariables,
   dateRange,
   getDashboardFilters,
   onSave,
@@ -315,6 +319,7 @@ export const DashboardFilterEditForm = ({
                   otherFilters={otherFilters}
                   dateRange={dateRange}
                   getDashboardFilters={getDashboardFilters}
+                  unavailableVariables={unavailableVariables}
                 />
               </SqlVariablesProvider>
             ) : formFilterType === 'PROMETHEUS_LABEL' ? (

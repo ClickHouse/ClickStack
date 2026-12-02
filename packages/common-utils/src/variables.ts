@@ -1631,6 +1631,30 @@ export function getReferencedVariableNames(
   return Array.from(names);
 }
 
+/**
+ * The variables among `names` whose options a template needs when "All" is
+ * selected on them: every reference except `$__conditionalAll` and the
+ * references it guards, which "All" turns into 1=1 whatever the options.
+ * Never throws.
+ */
+export function getAllSelectionDependencies(
+  input: string,
+  names: Iterable<string>,
+  language: TemplateLanguage = 'sql',
+): string[] {
+  const candidates = new Set(names);
+  const { skipSqlComments } = languageSettings(language);
+  const dependencies = getVariableReferences(input, { skipSqlComments })
+    .filter(
+      reference =>
+        candidates.has(reference.name) &&
+        reference.raw !== '$__conditionalAll' &&
+        reference.guardedBy !== reference.name,
+    )
+    .map(reference => reference.name);
+  return Array.from(new Set(dependencies));
+}
+
 /** Whether the template uses `$__filter` or `$__conditionalAll` at all. */
 export function hasVariableMacro(input: string): boolean {
   return scanTemplateTokens(input, VARIABLE_MACRO_NAMES, {

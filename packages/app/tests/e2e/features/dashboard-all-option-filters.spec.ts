@@ -115,6 +115,64 @@ test.describe(
       );
     });
 
+    test("narrows another filter's options to every option it selects", async ({
+      page,
+    }) => {
+      const dashboardPage = new DashboardPage(page);
+      await addRegionFilter(
+        dashboardPage,
+        "SELECT arrayJoin(['us-west', 'eu-west'])",
+      );
+      await dashboardPage.openEditFiltersModal();
+      await dashboardPage.addSqlQueryFilterToDashboard({
+        name: 'Zone',
+        connectionName: DEFAULT_CONNECTION_NAME,
+        sql: "SELECT zone FROM (SELECT arrayJoin([('us-west', 'us-west-1'), ('eu-west', 'eu-west-1'), ('ap-south', 'ap-south-1')]) AS t, t.1 AS region, t.2 AS zone) WHERE $__filter(region, $region)",
+        variableName: 'zone',
+      });
+      await dashboardPage.closeFiltersModal();
+
+      await dashboardPage.openFilterDropdown('Zone');
+
+      await expect(dashboardPage.getFilterOption('us-west-1')).toBeVisible();
+      await expect(dashboardPage.getFilterOption('eu-west-1')).toBeVisible();
+      await expect(dashboardPage.getFilterOption('ap-south-1')).toHaveCount(0);
+    });
+
+    test('won\'t save filters whose queries reference each other with "All"', async ({
+      page,
+    }) => {
+      const dashboardPage = new DashboardPage(page);
+      await addRegionFilter(
+        dashboardPage,
+        "SELECT arrayJoin(['us-west', 'eu-west'])",
+      );
+      await dashboardPage.openEditFiltersModal();
+      await dashboardPage.addSqlQueryFilterToDashboard({
+        name: 'Cloud',
+        connectionName: DEFAULT_CONNECTION_NAME,
+        sql: "SELECT arrayJoin(['aws', 'gcp']) AS cloud WHERE $__filter(cloud, $region) OR 1=1",
+        variableName: 'cloud',
+        allowAll: true,
+      });
+      await page.getByTestId('edit-filter-button-Region').click();
+      await dashboardPage.fillSqlQueryFilterForm({
+        name: 'Region',
+        connectionName: DEFAULT_CONNECTION_NAME,
+        sql: "SELECT arrayJoin(['us-west', 'eu-west']) AS region WHERE $__filter(region, $cloud) OR 1=1",
+      });
+      await page.getByTestId('save-filter-button').click();
+
+      await expect(
+        dashboardPage
+          .getFilterForm()
+          .getByText(
+            'Cloud and Region reference each other in their options queries',
+            { exact: false },
+          ),
+      ).toBeVisible();
+    });
+
     test('shows an error on tiles and editor previews when the query returns over 1,000 options', async ({
       page,
     }) => {

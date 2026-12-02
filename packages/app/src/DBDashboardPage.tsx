@@ -216,14 +216,14 @@ import SearchWhereInput, {
   getStoredLanguage,
 } from './components/SearchInput/SearchWhereInput';
 import { Tags } from './components/Tags';
-import useDashboardFilters from './hooks/useDashboardFilters';
-import { useDashboardRefresh } from './hooks/useDashboardRefresh';
 import {
   getUnavailableVariablesMessage,
   getVariableWarningsMessage,
   UnavailableVariable,
-  useExpandedSqlQueryVariables,
-} from './hooks/useExpandedSqlQueryVariables';
+} from './hooks/allOptionsOutcomes';
+import useDashboardFilters from './hooks/useDashboardFilters';
+import { useDashboardRefresh } from './hooks/useDashboardRefresh';
+import { useExpandedSqlQueryVariables } from './hooks/useExpandedSqlQueryVariables';
 import useTileSelection from './hooks/useTileSelection';
 import { parseAsJsonEncoded, parseAsStringEncoded } from './utils/queryParsers';
 import { usePageTitle } from './brand';
@@ -2374,10 +2374,11 @@ function DBDashboardPage({
     setDisplayedTimeInputValue,
   });
 
-  // Tiles get "All" on SQL query filters expanded; the filter bar keeps it as is
+  // "All" on SQL query filters, expanded for tiles and dropdown queries
   const {
     variables: expandedVariables,
     unavailableVariables,
+    unavailableByFilterId,
     variableWarnings,
   } = useExpandedSqlQueryVariables({
     filters: resolvedFilters,
@@ -3752,7 +3753,8 @@ function DBDashboardPage({
           adhocConditionsByFilterId={adhocConditionsByFilterId}
           onSetAdhocConditions={setAdhocConditions}
           dateRange={searchedTimeRange}
-          variables={variables}
+          variables={expandedVariables}
+          unavailableByFilterId={unavailableByFilterId}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           referenceVariableValues={referenceVariableValues}
           unresolvedReferenceVariablesByFilterId={
@@ -3940,7 +3942,8 @@ function DBDashboardPage({
           isLoading={isSavingDashboard || isFetchingDashboard}
           showVariableOptions
           showRequiredFilterOptions
-          variables={variables}
+          variables={expandedVariables}
+          unavailableVariables={unavailableVariables}
           dateRange={searchedTimeRange}
           getDashboardFilters={getFilterQueriesForSource}
         />

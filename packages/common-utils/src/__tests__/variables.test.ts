@@ -8,6 +8,7 @@ import {
   filterReferencedVariables,
   formatVariableValues,
   getAlertVariableWarning,
+  getAllSelectionDependencies,
   getReferencedVariableNames,
   getVariableReferences,
   hasVariableMacro,
@@ -1420,6 +1421,41 @@ describe('hasVariableMacro', () => {
     expect(hasVariableMacro('WHERE $__filter(ServiceName, service')).toBe(
       false,
     );
+  });
+});
+
+describe('getAllSelectionDependencies', () => {
+  it('returns the candidates referenced bare, braced or through $__filter', () => {
+    expect(
+      getAllSelectionDependencies(
+        'region IN ($region) AND zone IN (${zone:csv}) AND $__filter(c, $cloud) AND $other',
+        ['region', 'zone', 'cloud'],
+      ),
+    ).toEqual(['region', 'zone', 'cloud']);
+  });
+
+  it('skips $__conditionalAll and the references it guards', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $region)',
+        ['region'],
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps a reference guarded by another variable', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region)',
+        ['region', 'cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('skips SQL comments', () => {
+    expect(
+      getAllSelectionDependencies('SELECT 1 -- $region', ['region']),
+    ).toEqual([]);
   });
 });
 

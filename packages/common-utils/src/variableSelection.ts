@@ -1,8 +1,17 @@
-import { SQL_QUERY_FILTER_VALUES_SETTINGS } from '@/filters';
+import {
+  type DashboardFilterKind,
+  filterSupportsAllValue,
+  type FilterValuesTemplateSource,
+  getFilterValuesTemplate,
+  getFilterVariableName,
+  isFilterVariableEnabled,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
+} from '@/filters';
 import {
   type ChartVariable,
   DASHBOARD_STATIC_FILTER_MAX_OPTIONS,
 } from '@/types';
+import { getReferencedVariableNames } from '@/variables';
 
 /**
  * A dashboard variable's selection: an explicit list of values, or the
@@ -47,6 +56,85 @@ export function expandAllSelections(
     const options = optionsByVariableName.get(variable.name);
     return options ? { ...variable, values: [...options].sort() } : variable;
   });
+}
+
+/** A filter as far as finding loops between dropdown queries goes. */
+type LoopFilter = FilterValuesTemplateSource & {
+  type: DashboardFilterKind;
+  name: string;
+  variableName?: string;
+  isVariableEnabled?: boolean;
+  allowAll?: boolean;
+  maxSelections?: number;
+};
+
+const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
+
+/** Why filters in a loop that includes "All", or that depend on one, can't be used. */
+export const allOptionsLoopMessage = (filterNames: string[]) =>
+  filterNames.length === 1
+    ? `${filterNames[0]}'s options query references its own variable, which "All" doesn't support. Remove that reference.`
+    : `${listFormat.format(filterNames)} reference each other in their options queries, which "All" doesn't support. Remove one of the references.`;
+
+/**
+ * Filters that can't be used, with why: those whose dropdown queries reference
+ * each other in a loop that includes a filter offering "All", and those whose
+ * queries depend on such a loop. Each filter in the loop would need the
+ * others' options first. Loops without "All" narrow each other as before.
+ */
+export function getAllOptionsLoopErrors<T extends LoopFilter>(
+  filters: T[],
+): ReadonlyMap<T, string> {
+  const byName = new Map<string, T>();
+  for (const filter of filters.filter(isFilterVariableEnabled)) {
+    const name = getFilterVariableName(filter);
+    if (name) byName.set(name, filter);
+  }
+  const references = new Map(
+    filters.map(filter => {
+      const values = getFilterValuesTemplate(filter);
+      const names = values
+        ? getReferencedVariableNames(values.template, values.language)
+        : [];
+      return [filter, names.flatMap(name => byName.get(name) ?? [])];
+    }),
+  );
+  const reachable = new Map(
+    filters.map(filter => {
+      const seen = new Set<T>();
+      const visit = (from: T) => {
+        for (const next of references.get(from) ?? []) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          visit(next);
+        }
+      };
+      visit(filter);
+      return [filter, seen];
+    }),
+  );
+  const reaches = (from: T, to: T) => !!reachable.get(from)?.has(to);
+
+  const errors = new Map<T, string>();
+  const inLoop = new Set<T>();
+  for (const filter of filters) {
+    if (inLoop.has(filter) || !reaches(filter, filter)) continue;
+    const loop = filters.filter(
+      other => reaches(filter, other) && reaches(other, filter),
+    );
+    loop.forEach(member => inLoop.add(member));
+    const hasAll = loop.some(
+      member => member.type === 'SQL_QUERY' && filterSupportsAllValue(member),
+    );
+    if (!hasAll) continue;
+    const message = allOptionsLoopMessage(loop.map(member => member.name));
+    for (const other of filters) {
+      if (!errors.has(other) && reaches(other, filter)) {
+        errors.set(other, message);
+      }
+    }
+  }
+  return errors;
 }
 
 /**

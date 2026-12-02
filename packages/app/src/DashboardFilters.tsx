@@ -43,6 +43,7 @@ import {
   DataSourceDashboardFilter,
 } from './components/ReferenceVariableDashboardFilter';
 import { VirtualMultiSelect } from './components/VirtualMultiSelect/VirtualMultiSelect';
+import { UnavailableVariable } from './hooks/allOptionsOutcomes';
 import { useDashboardFilterValues } from './hooks/useDashboardFilterValues';
 
 interface DashboardFilterSelectProps {
@@ -198,11 +199,14 @@ interface DashboardFilterProps {
   ) => void;
   dateRange: [Date, Date];
   /**
-   * The dashboard's variables and their current selections. Defined only when
-   * filters on this dashboard can be exposed as variables at all, so it doubles
-   * as the gate for variable-specific copy.
+   * The dashboard's variables and their current selections, with "All"
+   * expanded once its options load. Defined only when filters on this
+   * dashboard can be exposed as variables at all, so it doubles as the gate
+   * for variable-specific copy.
    */
   variables?: ChartVariable[];
+  /** Filters whose dropdown query can't run yet, or at all, by filter ID. */
+  unavailableByFilterId?: ReadonlyMap<string, UnavailableVariable>;
   /** Required filters with nothing selected, which can block ad hoc filters. */
   unsatisfiedRequiredFilters?: DashboardFilter[];
   /** The selected ID of each data source and connection variable, by name. */
@@ -227,6 +231,7 @@ const DashboardFilters = ({
   adhocConditionsByFilterId,
   onSetAdhocConditions,
   variables,
+  unavailableByFilterId,
   unsatisfiedRequiredFilters,
   referenceVariableValues,
   unresolvedReferenceVariablesByFilterId,
@@ -239,13 +244,16 @@ const DashboardFilters = ({
   // on, all of a source's facets are computed in a single groupUniqArrayIf scan.
   const [linked, setLinked] = useState(false);
 
-  // A filter whose data source variable has no selection has nothing to query yet
+  // A filter whose data source variable has no selection has nothing to query
+  // yet, and one that needs another filter's "All" options waits for them.
   const queryableFilters = useMemo(
     () =>
       filters.filter(
-        filter => !unresolvedReferenceVariablesByFilterId?.has(filter.id),
+        filter =>
+          !unresolvedReferenceVariablesByFilterId?.has(filter.id) &&
+          !unavailableByFilterId?.has(filter.id),
       ),
-    [filters, unresolvedReferenceVariablesByFilterId],
+    [filters, unresolvedReferenceVariablesByFilterId, unavailableByFilterId],
   );
 
   const {
@@ -289,6 +297,7 @@ const DashboardFilters = ({
         const unselectedVariables = unresolvedVariables.filter(
           name => !incompatibleVariables.includes(name),
         );
+        const unavailable = unavailableByFilterId?.get(filter.id);
         if (isReferenceVariableFilter(filter)) {
           const referenceProps = {
             value: referenceVariableValues?.get(
@@ -329,6 +338,7 @@ const DashboardFilters = ({
               unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
               unresolvedVariables={unresolvedVariables}
               incompatibleVariables={incompatibleVariables}
+              unavailable={unavailable}
             />
           );
         }
@@ -342,7 +352,12 @@ const DashboardFilters = ({
         // honor its own loading flag.
         const isLoadingValues =
           unresolvedVariables.length === 0 &&
-          (queriedFilterValues ? queriedFilterValues.isLoading : isFetching);
+          (unavailable?.isLoading ??
+            (queriedFilterValues ? queriedFilterValues.isLoading : isFetching));
+        const unavailableError =
+          unavailable && !unavailable.isLoading
+            ? unavailable.message
+            : undefined;
         // Only queried and SQL query dropdowns have a values query that can
         // await a variable's selection, besides any data source variable it
         // reads from.
@@ -364,12 +379,13 @@ const DashboardFilters = ({
             isLoading={isLoadingValues}
             isError={
               incompatibleVariables.length > 0 ||
+              !!unavailableError ||
               (erroredFilterIds?.has(filter.id) ?? false)
             }
             errorMessage={
               incompatibleVariables.length > 0
                 ? getIncompatibleVariablesTooltip(incompatibleVariables)
-                : filterErrorMessages?.get(filter.id)
+                : (unavailableError ?? filterErrorMessages?.get(filter.id))
             }
             pendingVariables={pendingVariables}
             isValuesCutOff={queriedFilterValues?.isCutOff}
