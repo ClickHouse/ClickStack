@@ -455,6 +455,24 @@ describe('validateVariableReferencesInTemplate with reference variables', () => 
     ]);
   });
 
+  it.each([
+    ["WHERE t = '${src.table}'", '${src.table}', '${src.table:csv}'],
+    ["WHERE t = '$src'", '$src', '${src:csv}'],
+    ["WHERE s = '${svc:sqlidentifier}'", '${svc:sqlidentifier}', '${svc:csv}'],
+  ])('reports a quoted identifier in %s', (template, reference, suggestion) => {
+    expect(
+      validateVariableReferencesInTemplate(template, [LOGS, SERVICE], {
+        language: 'sql',
+      }).errors,
+    ).toEqual([
+      `${reference} is wrapped in quotes, but the sqlidentifier format renders a backtick-quoted identifier. Remove the quotes, or use ${suggestion} inside them.`,
+    ]);
+  });
+
+  it('accepts a quoted identifier field in the csv format', () => {
+    expect(validate("WHERE t = '${src.table:csv}'").errors).toEqual([]);
+  });
+
   it('reports a quoted name while unselected', () => {
     expect(
       validateVariableReferencesInTemplate("WHERE n = '${src.name}'", [

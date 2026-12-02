@@ -1554,6 +1554,18 @@ export function validateVariableReferencesInTemplate(
       );
     }
 
+    // Inside a string the backticks become part of the value
+    const quotedIdentifiers = resolved.filter(
+      r => r.effectiveFormat === 'sqlidentifier' && r.inStringLiteral,
+    );
+    if (quotedIdentifiers.length > 0) {
+      const [{ name, path }] = quotedIdentifiers;
+      const field = path ? `.${path.join('.')}` : '';
+      errors.push(
+        `${formatReferenceList(quotedIdentifiers)} is wrapped in quotes, but the sqlidentifier format renders a backtick-quoted identifier. Remove the quotes, or use \${${name}${field}:csv} inside them.`,
+      );
+    }
+
     const unguarded = valueVariableRefs.filter(
       r =>
         r.effectiveFormat === 'sqlstring' &&
