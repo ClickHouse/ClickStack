@@ -1,7 +1,11 @@
 import { MetricsDataType, SourceKind } from '@hyperdx/common-utils/dist/types';
 
 import { DEFAULT_DATABASE, DEFAULT_METRICS_TABLE } from '@/fixtures';
-import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
+import {
+  callTool,
+  getFirstText,
+  getToolSchemaErrors,
+} from '@/mcp/__tests__/mcpTestUtils';
 import Dashboard from '@/models/dashboard';
 import { Source } from '@/models/source';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
@@ -653,6 +657,77 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
     expect(tile.config.colorRules).toEqual([
       { operator: 'gte', value: 500, color: 'chart-error' },
     ]);
+  });
+
+  describe('tile from clickstack_get_dashboard_tile', () => {
+    const createDashboardWithTile = async () => {
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'Tile round trip',
+        tiles: [
+          {
+            name: 'Original',
+            config: {
+              displayType: 'line',
+              sourceId: ctx.traceSource._id.toString(),
+              select: [{ aggFn: 'count' }],
+            },
+          },
+        ],
+      });
+      const created = JSON.parse(getFirstText(result));
+      return { dashboardId: created.id, tileId: created.tiles[0].id };
+    };
+    const getTile = async (dashboardId: string, tileId: string) =>
+      JSON.parse(
+        getFirstText(
+          await callTool(ctx.client!, 'clickstack_get_dashboard_tile', {
+            dashboardId,
+            tileId,
+          }),
+        ),
+      );
+
+    it('accepts the tile passed back unchanged', async () => {
+      const { dashboardId, tileId } = await createDashboardWithTile();
+      const fetched = await getTile(dashboardId, tileId);
+      const patchArgs = {
+        dashboardId,
+        tileId,
+        tile: { ...fetched, name: 'Renamed' },
+      };
+
+      expect(
+        await getToolSchemaErrors(
+          ctx.client!,
+          'clickstack_patch_dashboard',
+          patchArgs,
+        ),
+      ).toEqual([]);
+      const result = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        patchArgs,
+      );
+      expect(result.isError).toBeFalsy();
+      expect(await getTile(dashboardId, tileId)).toEqual({
+        ...fetched,
+        name: 'Renamed',
+      });
+    });
+
+    it('rejects a tile id that does not match tileId', async () => {
+      const { dashboardId, tileId } = await createDashboardWithTile();
+      const fetched = await getTile(dashboardId, tileId);
+
+      const result = await callTool(ctx.client!, 'clickstack_patch_dashboard', {
+        dashboardId,
+        tileId,
+        tile: { ...fetched, id: 'other-tile' },
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('does not match tileId');
+    });
   });
 
   it('should preserve raw SQL number tile colorRules across a get/patch round trip', async () => {
