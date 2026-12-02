@@ -444,6 +444,7 @@ async function updateDashboard({
     teamId,
     internalTiles,
     existingTileIds,
+    filters: updatedDashboard.filters,
   });
 
   recordDashboardOnboardingIfHasTiles(userId, updatedDashboard.tiles);

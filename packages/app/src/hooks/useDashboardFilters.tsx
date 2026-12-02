@@ -422,6 +422,19 @@ const useDashboardFilters = (
           .map(result => [result.filter.id, result[key]]),
       );
     const resolvedFilters = resolved.map(({ filter }) => filter);
+    // A selection whose source or connection is still loading, or unknown,
+    // expands text references to nothing, so it blocks tiles like no selection.
+    const unselectedReferenceNames = new Set(
+      variables
+        .filter(variable => variable.reference?.hasSelection === false)
+        .map(variable => variable.name),
+    );
+    const unsatisfied = new Set([
+      ...getUnsatisfiedRequiredFilters(resolvedFilters, selectionByFilterId),
+      ...getReferenceVariableFilters(resolvedFilters)
+        .filter(({ name }) => unselectedReferenceNames.has(name))
+        .map(({ filter }) => filter),
+    ]);
     return {
       resolvedFilters,
       unresolvedReferenceVariablesByFilterId: byFilterId('unresolvedVariables'),
@@ -430,12 +443,17 @@ const useDashboardFilters = (
       ),
       // Resolved, so their source scopes match the resolved tile sources that
       // getBlockingRequiredFilters compares them with
-      unsatisfiedRequiredFilters: getUnsatisfiedRequiredFilters(
-        resolvedFilters,
-        selectionByFilterId,
+      unsatisfiedRequiredFilters: resolvedFilters.filter(filter =>
+        unsatisfied.has(filter),
       ),
     };
-  }, [filters, referenceVariableValues, sources, selectionByFilterId]);
+  }, [
+    filters,
+    referenceVariableValues,
+    sources,
+    selectionByFilterId,
+    variables,
+  ]);
 
   /** Returns the set of rendered filter conditions corresponding to filters matching the given predicate */
   const getFiltersQueriesFor = useCallback(

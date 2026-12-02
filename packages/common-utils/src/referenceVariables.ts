@@ -66,14 +66,17 @@ export function getObjectName(
 export type ReferenceVariableValues = ReadonlyMap<string, string | undefined>;
 
 /** The parts of a source that text references to a data source variable read. */
-export type ReferenceVariableSource = Pick<TSource, 'id' | 'name' | 'from'> &
+export type ReferenceVariableSource = Pick<
+  TSource,
+  'id' | 'name' | 'from' | 'kind'
+> &
   Partial<Pick<TMetricSource, 'metricTables'>>;
 
 /** What text references to a connection variable read from its selected connection. */
 export type ReferenceVariableConnection = { id: string; name: string };
 
 /** A filter that may declare a reference variable, and the source kinds it allows. */
-type ReferenceVariableFilter = FilterForVariableDeclaration & {
+export type ReferenceVariableFilter = FilterForVariableDeclaration & {
   allowedSourceKinds?: SourceKind[];
 };
 
@@ -92,26 +95,33 @@ const identifierField = (parts: string[] | undefined): ChartReferenceField => ({
  * the variable can select a metric source. A metric source never renders
  * `$src` or `${src.table}`: picking its only table would silently change what
  * a tile queries once the source gains another, so the table must be named.
+ * A variable that can only select metric sources doesn't declare them at all.
  */
 function getSourceFields(
   source: ReferenceVariableSource | undefined,
-  allowsMetricSources: boolean,
+  allowedSourceKinds: readonly SourceKind[],
 ): Record<string, ChartReferenceField> {
+  const allowsMetricSources = allowedSourceKinds.includes(SourceKind.Metric);
+  const allowsOnlyMetricSources =
+    allowsMetricSources &&
+    allowedSourceKinds.every(kind => kind === SourceKind.Metric);
   const metricTables = new Map(Object.entries(source?.metricTables ?? {}));
-  const isMetricSource = METRIC_TABLE_FIELDS.some(([, type]) =>
-    metricTables.get(type),
-  );
-  const table = isMetricSource ? undefined : source?.from.tableName;
+  const table =
+    source?.kind === SourceKind.Metric ? undefined : source?.from.tableName;
   const database = source?.from.databaseName;
 
   return Object.fromEntries([
-    [
-      '',
-      identifierField(
-        database != null && table != null ? [database, table] : undefined,
-      ),
-    ],
-    ['table', identifierField(table != null ? [table] : undefined)],
+    ...(allowsOnlyMetricSources
+      ? []
+      : [
+          [
+            '',
+            identifierField(
+              database != null && table != null ? [database, table] : undefined,
+            ),
+          ],
+          ['table', identifierField(table != null ? [table] : undefined)],
+        ]),
     ...(allowsMetricSources
       ? METRIC_TABLE_FIELDS.map(([field, type]) => {
           const metricTable = metricTables.get(type);
@@ -172,15 +182,13 @@ export function buildReferenceChartVariables(
         };
       }
       const source = id ? sources?.find(s => s.id === id) : undefined;
-      const allowsMetricSources =
-        filter.allowedSourceKinds?.includes(SourceKind.Metric) ?? false;
       return {
         name,
         values: [],
         reference: {
           noun: 'data source',
           hasSelection: source != null,
-          fields: getSourceFields(source, allowsMetricSources),
+          fields: getSourceFields(source, filter.allowedSourceKinds ?? []),
         },
       };
     },

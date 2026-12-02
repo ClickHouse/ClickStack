@@ -1,5 +1,6 @@
 import { savedChartConfigSupportsAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import {
+  DashboardFilter,
   DashboardWithoutIdSchema,
   resolveChartPaletteToken,
   SavedChartConfig,
@@ -23,15 +24,21 @@ import { resolveAlertDisplayFields } from '@/utils/alerts';
 
 // Drop alerts on tiles the alert checker cannot evaluate (e.g. PromQL), so
 // they are never stored and any existing ones are deleted on save.
-function getSupportedTileAlert(tile: Tile) {
-  return savedChartConfigSupportsAlerts(tile.config)
+function getSupportedTileAlert(
+  tile: Tile,
+  filters: DashboardFilter[] | undefined,
+) {
+  return savedChartConfigSupportsAlerts(tile.config, filters)
     ? tile.config.alert
     : undefined;
 }
 
-function pickAlertsByTile(tiles: Tile[]) {
+function pickAlertsByTile(
+  tiles: Tile[],
+  filters: DashboardFilter[] | undefined,
+) {
   return tiles.reduce((acc, tile) => {
-    const alert = getSupportedTileAlert(tile);
+    const alert = getSupportedTileAlert(tile, filters);
     if (alert) {
       acc[tile.id] = alert;
     }
@@ -92,7 +99,7 @@ function extractTileAlertData(tiles: TileForAlertSync[]): {
 }
 
 async function syncDashboardAlerts(
-  dashboard: Pick<IDashboard, '_id' | 'name' | 'tags' | 'tiles'>,
+  dashboard: Pick<IDashboard, '_id' | 'name' | 'tags' | 'tiles' | 'filters'>,
   teamId: ObjectId,
   oldTiles: TileForAlertSync[],
   newTiles: Tile[],
@@ -104,13 +111,13 @@ async function syncDashboardAlerts(
 
   const newTilesForAlertSync: TileForAlertSync[] = newTiles.map(t => ({
     id: t.id,
-    config: { alert: getSupportedTileAlert(t) },
+    config: { alert: getSupportedTileAlert(t, dashboard.filters) },
   }));
   const { tileIds: newTileIds, tileIdsWithAlerts: newTileIdsWithAlerts } =
     extractTileAlertData(newTilesForAlertSync);
 
   // 1. Create/update alerts for tiles that have alerts
-  const alertsByTile = pickAlertsByTile(newTiles);
+  const alertsByTile = pickAlertsByTile(newTiles, dashboard.filters);
   if (Object.keys(alertsByTile).length > 0) {
     await createOrUpdateDashboardAlerts(
       dashboard,
@@ -224,7 +231,7 @@ export async function createDashboard(
   await createOrUpdateDashboardAlerts(
     newDashboard,
     teamId,
-    pickAlertsByTile(dashboard.tiles),
+    pickAlertsByTile(dashboard.tiles, newDashboard.filters),
     userId,
   );
 

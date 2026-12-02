@@ -1456,6 +1456,7 @@ describe('filters', () => {
               {
                 id: 'logs',
                 name: 'Logs',
+                kind: SourceKind.Log,
                 from: { databaseName: 'default', tableName: 'logs' },
               },
             ],

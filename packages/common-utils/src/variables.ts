@@ -1650,6 +1650,19 @@ export function filterReferencedVariables(
   return variables.filter(variable => referenced.has(variable.name));
 }
 
+/** Whether `config`'s text references a data source or connection variable among `variables`. */
+export function configReferencesReferenceVariable(
+  config: ChartConfigWithOptDateRange | SavedChartConfig,
+  variables: ChartVariable[] | undefined,
+): boolean {
+  const referenceVariables =
+    variables?.filter(variable => variable.reference != null) ?? [];
+  return (
+    referenceVariables.length > 0 &&
+    filterReferencedVariables(config, referenceVariables).length > 0
+  );
+}
+
 /** The warning an alerting tile shows when its query references dashboard variables. */
 export function getAlertVariableWarning(
   config: ChartConfigWithOptDateRange | SavedChartConfig,

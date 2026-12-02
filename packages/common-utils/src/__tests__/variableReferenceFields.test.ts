@@ -84,6 +84,7 @@ const connectionVariable = (
 
 const LOGS_SOURCE = {
   name: 'My Logs',
+  kind: SourceKind.Log,
   from: { databaseName: 'default', tableName: 'otel_logs' },
 };
 
@@ -91,6 +92,7 @@ const LOGS = sourceVariable('src', LOGS_SOURCE);
 const UNSELECTED_SOURCE = sourceVariable('src', undefined);
 const ODD_NAMES = sourceVariable('src', {
   name: 'Odd',
+  kind: SourceKind.Log,
   from: { databaseName: 'my-db', tableName: 'logs v2' },
 });
 
@@ -102,15 +104,19 @@ const NO_METRIC_TABLES: MetricTable = {
   [MetricsDataType.ExponentialHistogram]: '',
 };
 
-const metricVariable = (metricTables: Partial<MetricTable>) =>
+const metricVariable = (
+  metricTables: Partial<MetricTable>,
+  allowedSourceKinds: SourceKind[] = [SourceKind.Metric],
+) =>
   sourceVariable(
     'm',
     {
       name: 'Metrics',
+      kind: SourceKind.Metric,
       from: { databaseName: 'default', tableName: '' },
       metricTables: { ...NO_METRIC_TABLES, ...metricTables },
     },
-    [SourceKind.Metric],
+    allowedSourceKinds,
   );
 
 const ONE_TABLE_METRICS = metricVariable({
@@ -188,6 +194,7 @@ describe('data source variable references', () => {
   it('escapes a backslash ending a table name', () => {
     const trailingBackslash = sourceVariable('src', {
       name: 'Odd',
+      kind: SourceKind.Log,
       from: { databaseName: 'd', tableName: 't\\' },
     });
     expect(expand('FROM $src', [trailingBackslash])).toBe('FROM `d`.`t\\\\`');
@@ -266,6 +273,7 @@ describe('data source variable references', () => {
   it('escapes the name for the promql string it sits in', () => {
     const quoted = sourceVariable('src', {
       name: 'a"b',
+      kind: SourceKind.Log,
       from: { databaseName: 'd', tableName: 't' },
     });
     expect(expand('up{source="${src.name}"}', [quoted], 'promql')).toBe(
@@ -274,14 +282,35 @@ describe('data source variable references', () => {
   });
 
   describe('metric sources', () => {
+    it('has no bare or table field on a variable that allows only metric sources', () => {
+      const unselected = sourceVariable('m', undefined, [SourceKind.Metric]);
+      for (const variable of [unselected, ONE_TABLE_METRICS]) {
+        expect(() => expand('FROM $m', [variable])).toThrow(
+          "'$m' reads a field $m doesn't have.",
+        );
+        expect(() => expand('FROM ${m.table}', [variable])).toThrow(
+          "'${m.table}' reads a field $m doesn't have.",
+        );
+      }
+    });
+
     it('requires the table to be named even when only one is configured', () => {
+      const mixed = metricVariable(
+        { [MetricsDataType.Gauge]: 'otel_metrics_gauge' },
+        [SourceKind.Log, SourceKind.Metric],
+      );
       const message =
         "can't render for the selected data source. Use one of: ${m.table.gauge}, ${m.database}, ${m.name}, ${m.id}.";
-      expect(() => expand('FROM $m', [ONE_TABLE_METRICS])).toThrow(
-        `'$m' ${message}`,
-      );
-      expect(() => expand('FROM ${m.table}', [ONE_TABLE_METRICS])).toThrow(
+      expect(() => expand('FROM $m', [mixed])).toThrow(`'$m' ${message}`);
+      expect(() => expand('FROM ${m.table}', [mixed])).toThrow(
         `'\${m.table}' ${message}`,
+      );
+    });
+
+    it('renders no table for a metric source with no tables configured', () => {
+      const mixed = metricVariable({}, [SourceKind.Log, SourceKind.Metric]);
+      expect(() => expand('FROM $m', [mixed])).toThrow(
+        "'$m' can't render for the selected data source.",
       );
     });
 
@@ -292,17 +321,6 @@ describe('data source variable references', () => {
       expect(
         expand('FROM ${m.table.exponential_histogram}', [MANY_TABLE_METRICS]),
       ).toBe('FROM `otel_metrics_exp`');
-    });
-
-    it('lists the fields that render when the table is left out', () => {
-      const message =
-        "can't render for the selected data source. Use one of: ${m.table.gauge}, ${m.table.sum}, ${m.table.exponential_histogram}, ${m.database}, ${m.name}, ${m.id}.";
-      expect(() => expand('FROM ${m.table}', [MANY_TABLE_METRICS])).toThrow(
-        `'\${m.table}' ${message}`,
-      );
-      expect(() => expand('FROM $m', [MANY_TABLE_METRICS])).toThrow(
-        `'$m' ${message}`,
-      );
     });
 
     it('rejects a table the source does not configure, listing the fields that render', () => {
@@ -466,7 +484,17 @@ describe('validateVariableReferencesInTemplate with reference variables', () => 
     expect(
       validateVariableReferencesInTemplate('FROM $m', [ONE_TABLE_METRICS])
         .errors,
-    ).toEqual([expect.stringContaining("'$m' can't render")]);
+    ).toEqual([expect.stringContaining("'$m' reads a field $m doesn't have")]);
+  });
+
+  it('reports a metric-only reference that names no table while unselected', () => {
+    expect(
+      validateVariableReferencesInTemplate('FROM ${m.table}', [
+        sourceVariable('m', undefined, [SourceKind.Metric]),
+      ]).errors,
+    ).toEqual([
+      expect.stringContaining("'${m.table}' reads a field $m doesn't have"),
+    ]);
   });
 });
 

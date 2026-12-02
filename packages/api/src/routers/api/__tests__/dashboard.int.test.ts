@@ -541,6 +541,64 @@ describe('dashboard router', () => {
     expect(await Alert.countDocuments({ team: team._id })).toBe(0);
   });
 
+  describe('tiles whose text references a data source variable', () => {
+    const logsVariableFilter = {
+      id: 'logs-filter',
+      type: 'DATA_SOURCE' as const,
+      name: 'Logs',
+      variableName: 'logs',
+      allowedSourceKinds: [SourceKind.Log],
+      minSelections: 1,
+      maxSelections: 1,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const where = 'SourceName:"${logs.name}"';
+
+    it('does not create the tile alert', async () => {
+      await agent
+        .post('/dashboards')
+        .send({
+          name: 'Test Dashboard',
+          tiles: [
+            makeTile({ alert: makeMockAlert(webhook._id.toString()), where }),
+          ],
+          filters: [logsVariableFilter],
+          tags: [],
+        })
+        .expect(200);
+
+      expect(await Alert.countDocuments({ team: team._id })).toBe(0);
+    });
+
+    it('rejects a standalone alert', async () => {
+      const tile = makeTile({ where });
+      const dashboard = await agent
+        .post('/dashboards')
+        .send({
+          name: 'Test Dashboard',
+          tiles: [tile],
+          filters: [logsVariableFilter],
+          tags: [],
+        })
+        .expect(200);
+
+      const response = await agent
+        .post('/alerts')
+        .send(
+          makeAlertInput({
+            dashboardId: dashboard.body.id,
+            tileId: tile.id,
+            webhookId: webhook._id.toString(),
+          }),
+        )
+        .expect(400);
+      expect(JSON.stringify(response.body)).toContain(
+        'Alerts are not supported on tiles that use a data source or connection variable',
+      );
+    });
+  });
+
   it('deletes the alert when a tile is switched to PromQL', async () => {
     const mockAlert = makeMockAlert(webhook._id.toString());
     const dashboard = await agent

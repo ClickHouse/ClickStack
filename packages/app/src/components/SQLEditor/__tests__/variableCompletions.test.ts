@@ -32,6 +32,7 @@ const [METRICS] = buildReferenceChartVariables(
       {
         id: 'metrics',
         name: 'Metrics',
+        kind: SourceKind.Metric,
         from: { databaseName: 'default', tableName: '' },
         metricTables: {
           [MetricsDataType.Gauge]: 'otel_gauge',

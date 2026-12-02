@@ -84,7 +84,10 @@ test.describe(
         await expect(editor.alertButton).toBeVisible();
         await editor.setChartName('Variable tile');
         await editor.selectSource('$logs');
-        await expect(editor.alertButton).toHaveCount(0);
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await editor.save();
         await expect(dashboardPage.getTiles()).toHaveCount(1);
         await expect(
@@ -112,7 +115,10 @@ test.describe(
       await test.step('The editor keeps the reference', async () => {
         await dashboardPage.editTile(0);
         await expect(editor.source).toHaveValue('$logs');
-        await expect(editor.alertButton).toHaveCount(0);
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await editor.save();
       });
 
@@ -228,7 +234,10 @@ test.describe(
         await expect(editor.alertButton).toBeVisible();
         await editor.selectConnection('$cluster');
         await editor.selectSource('$logs');
-        await expect(editor.alertButton).toHaveCount(0);
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await editor.typeSqlQuery('SELECT count() FROM $__sourceTable');
         await editor.save();
         await expect(
@@ -304,14 +313,26 @@ test.describe(
         await dashboardPage.closeFiltersModal();
       });
 
-      await test.step('A raw SQL tile reads its table from the variable', async () => {
+      await test.step('A raw SQL tile reads its table from the variable, so it cannot have an alert', async () => {
         await dashboardPage.addTile();
         await expect(editor.nameInput).toBeVisible();
         await editor.waitForDataToLoad();
         await editor.setChartType(DisplayType.Number);
         await editor.setChartName('Text reference count');
         await editor.switchToSqlMode();
+        await expect(editor.alertButton).toBeVisible();
         await editor.typeSqlQuery('SELECT count() FROM $logs');
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+        await editor.alertButton.hover();
+        await expect(
+          editor.alertButton
+            .page()
+            .getByRole('tooltip')
+            .filter({ hasText: 'Alerts need a fixed source and connection' }),
+        ).toBeVisible();
         await editor.save();
         await expect(
           dashboardPage.getTileMissingRequiredFilters(0),
@@ -338,6 +359,15 @@ test.describe(
         await expect(dashboardPage.getNumberTileValue(0)).toBeVisible();
         await expect(dashboardPage.getTile(1)).toContainText(
           `Reading from ${DEFAULT_LOGS_SOURCE_NAME}`,
+        );
+      });
+
+      await test.step('The editor still offers no alert once a source is selected', async () => {
+        await dashboardPage.editTile(0);
+        await editor.waitForDataToLoad();
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
         );
       });
     });

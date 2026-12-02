@@ -114,6 +114,7 @@ describe('HDXMarkdownChart', () => {
           {
             id: 'logs-1',
             name: 'My logs',
+            kind: SourceKind.Log,
             from: { databaseName: 'default', tableName: 'otel_logs' },
           },
         ],
