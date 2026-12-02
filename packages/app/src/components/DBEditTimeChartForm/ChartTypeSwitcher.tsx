@@ -15,6 +15,7 @@ import {
 } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
+import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
 
 const CHART_TYPE_OPTIONS: {
   value: DisplayType;
@@ -68,6 +69,7 @@ export function ChartTypeSwitcher({
           <SegmentedControl
             aria-label="Chart type"
             data-testid="chart-type-input"
+            h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
             value={selectedType}
             onChange={v => {
               // Line, stacked bar and stacked line share one "Time Series"

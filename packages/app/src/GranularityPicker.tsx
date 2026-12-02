@@ -1,19 +1,22 @@
 import { memo } from 'react';
 import { useController, UseControllerProps } from 'react-hook-form';
 import { Granularity } from '@hyperdx/common-utils/dist/core/utils';
-import { Select } from '@mantine/core';
+import { MantineSize, Select } from '@mantine/core';
 
 export function GranularityPicker({
   value,
   onChange,
   disabled,
+  size,
 }: {
   value: Granularity | 'auto' | undefined;
   onChange: (granularity: Granularity | 'auto' | undefined) => void;
   disabled?: boolean;
+  size?: MantineSize;
 }) {
   return (
     <Select
+      size={size}
       disabled={disabled}
       data-testid="granularity-picker"
       data={[
@@ -70,10 +73,19 @@ export function GranularityPicker({
   );
 }
 
-function GranularityPickerControlledComponent(props: UseControllerProps<any>) {
+function GranularityPickerControlledComponent({
+  size,
+  ...props
+}: UseControllerProps<any> & { size?: MantineSize }) {
   const { field } = useController(props);
 
-  return <GranularityPicker value={field.value} onChange={field.onChange} />;
+  return (
+    <GranularityPicker
+      value={field.value}
+      onChange={field.onChange}
+      size={size}
+    />
+  );
 }
 
 export const GranularityPickerControlled = memo(

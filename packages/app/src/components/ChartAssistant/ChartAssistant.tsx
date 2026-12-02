@@ -184,6 +184,7 @@ export function ChartAssistantPopover({
         >
           <ActionIcon
             variant="secondary"
+            size="input-xs"
             aria-label="AI assistant"
             aria-expanded={opened}
             data-testid="chart-assistant-button"

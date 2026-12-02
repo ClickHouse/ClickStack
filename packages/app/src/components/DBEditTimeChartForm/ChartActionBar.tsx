@@ -66,6 +66,7 @@ export function SaveToDashboardButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       leftSection={<IconLayoutGrid size={16} />}
       style={{ flexShrink: 0 }}
+      h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
     >
       Save to dashboard
     </Button>
@@ -177,6 +178,7 @@ export function ChartActionBar({
         displayedTimeInputValue != null &&
         onTimeRangeSearch != null && (
           <TimePicker
+            size="xs"
             inputValue={displayedTimeInputValue}
             setInputValue={setDisplayedTimeInputValue}
             onSearch={range => {
@@ -188,7 +190,11 @@ export function ChartActionBar({
           />
         )}
       {showGranularity && (
-        <GranularityPickerControlled control={control} name="granularity" />
+        <GranularityPickerControlled
+          control={control}
+          name="granularity"
+          size="xs"
+        />
       )}
       {tabQueriesData(activeTab) && (
         <Button
@@ -198,6 +204,7 @@ export function ChartActionBar({
           onClick={() => onSubmit()}
           leftSection={<IconPlayerPlay size={16} />}
           style={{ flexShrink: 0 }}
+          h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
         >
           Run
         </Button>

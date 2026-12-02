@@ -80,6 +80,7 @@ import {
   HEATMAP_DURATION_NUMBER_FORMAT,
   PROMQL_DEFAULT_HEATMAP_SCALE_TYPE,
 } from '@/components/DBHeatmapChart';
+import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
 import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { getExemplarToggleState } from '@/components/Exemplars';
 import { InlineNameInputControlled } from '@/components/InlineNameInput/InlineNameInput';
@@ -1314,6 +1315,7 @@ export default function EditTimeChartForm({
           name="configType"
           render={({ field: { onChange, value } }) => (
             <SegmentedControl
+              h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
               value={
                 configTypeOptions.some(option => option.value === value)
                   ? value
