@@ -694,8 +694,12 @@ describe('resolveTileVariableReferences', () => {
       case: 'a sourceId read from a connection variable',
       tile: {
         ...builderTile,
-        config: { ...builderTile.config, sourceId: '$conn' },
-      } as ExternalDashboardTileWithId,
+        config: {
+          displayType: 'number',
+          sourceId: '$conn',
+          select: [{ aggFn: 'count', where: '' }],
+        },
+      },
       filters: [connectionVariable],
       selections: { conn: [connectionId] },
       variable: '$conn',
@@ -704,8 +708,13 @@ describe('resolveTileVariableReferences', () => {
       case: 'a connectionId read from a data source variable',
       tile: {
         ...rawSqlTile,
-        config: { ...rawSqlTile.config, connectionId: '$traces' },
-      } as ExternalDashboardTileWithId,
+        config: {
+          configType: 'sql',
+          displayType: 'table',
+          connectionId: '$traces',
+          sqlTemplate: 'SELECT 1',
+        },
+      },
       filters: [tracesVariable()],
       selections: { traces: [connectionId] },
       variable: '$traces',
