@@ -8,7 +8,7 @@ import {
 } from 'react-hook-form';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { HeatmapMode, TSource } from '@hyperdx/common-utils/dist/types';
-import { Button, Flex, Stack, Text, Tooltip } from '@mantine/core';
+import { Flex, Stack, Text, Tooltip } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
@@ -17,6 +17,7 @@ import SearchWhereInput from '@/components/SearchInput/SearchWhereInput';
 import { SQLInlineEditorControlled } from '@/components/SQLEditor/SQLInlineEditor';
 
 import { ChartSeriesEditor } from './ChartSeriesEditor';
+import { DisplaySettingsButton } from './DisplaySettingsButton';
 import { HeatmapModeControl } from './HeatmapModeControl';
 
 type HeatmapSeriesEditorProps = {
@@ -154,14 +155,7 @@ export function HeatmapSeriesEditor({
         </Stack>
       )}
       <Flex justify="flex-end" mb="md">
-        <Button
-          onClick={onOpenDisplaySettings}
-          size="compact-sm"
-          variant="secondary"
-          data-testid="display-settings-button"
-        >
-          Display Settings
-        </Button>
+        <DisplaySettingsButton onClick={onOpenDisplaySettings} />
       </Flex>
     </Flex>
   );
