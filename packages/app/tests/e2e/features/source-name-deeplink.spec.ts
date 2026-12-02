@@ -528,11 +528,10 @@ test.describe('Source name deeplinks', { tag: ['@full-stack'] }, () => {
     await expect(page.getByTestId('chart-explorer-page')).toBeVisible({
       timeout: 15000,
     });
-    const chartForm = page.getByTestId('chart-explorer-form');
-    await expect(chartForm.getByTestId('source-selector')).toHaveValue(
-      DEFAULT_LOGS_SOURCE_NAME,
-      { timeout: 15000 },
-    );
+    // The source picker sits in the explorer's page header, outside the form.
+    await expect(
+      page.getByTestId('chart-explorer-page').getByTestId('source-selector'),
+    ).toHaveValue(DEFAULT_LOGS_SOURCE_NAME, { timeout: 15000 });
     await expect(
       page.locator('.recharts-responsive-container').first(),
     ).toBeVisible({ timeout: 20000 });
