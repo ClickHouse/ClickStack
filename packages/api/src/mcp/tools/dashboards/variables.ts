@@ -225,16 +225,28 @@ function getVariableSelections(
   return selections;
 }
 
-/** The data source variables a dashboard declares, and which sources each offers. */
+/** What a reference resolves to: a source, or a connection. */
+type ReferenceKind = 'source' | 'connection';
+
+/**
+ * The data source variables a dashboard declares, and whether a variable
+ * offers an ID of the kind a reference expects.
+ */
 function getSourceVariableOffers(
   filters: ExternalFilters,
   selections: ReadonlyMap<string, string[]>,
   targets: ReferenceTargets,
 ) {
+  const referenceVariables = getReferenceVariableFilters(filters);
   const sourceVariables = new Map(
-    getReferenceVariableFilters(filters).flatMap(({ filter, name }) =>
+    referenceVariables.flatMap(({ filter, name }) =>
       isDataSourceFilter(filter) ? [[name, filter] as const] : [],
     ),
+  );
+  const connectionVariableNames = new Set(
+    referenceVariables
+      .filter(({ filter }) => !isDataSourceFilter(filter))
+      .map(({ name }) => name),
   );
 
   const isSourceOffered = (name: string, id: string) => {
@@ -253,7 +265,18 @@ function getSourceVariableOffers(
     });
   };
 
-  return { sourceVariables, isSourceOffered };
+  /** The one check of whether `name` may resolve to `id`, used by every reference. */
+  const isOffered = (name: string, id: string, kind: ReferenceKind) =>
+    kind === 'source'
+      ? isSourceOffered(name, id)
+      : connectionVariableNames.has(name) &&
+        targets.connections.some(connection => connection.id === id);
+
+  /** The kind of ID a text reference to `name` reads. */
+  const getVariableKind = (name: string): ReferenceKind =>
+    sourceVariables.has(name) ? 'source' : 'connection';
+
+  return { sourceVariables, isOffered, getVariableKind };
 }
 
 /**
@@ -270,20 +293,19 @@ function getReferenceChartVariables(
   targets: ReferenceTargets,
 ): ChartVariable[] {
   const selections = getVariableSelections(variableValues, savedFilterValues);
-  const { isSourceOffered } = getSourceVariableOffers(
+  const { isOffered, getVariableKind } = getSourceVariableOffers(
     filters,
     selections,
     targets,
   );
   const selectedIds = new Map(
-    getReferenceVariableFilters(filters).flatMap(({ filter, name }) => {
+    getReferenceVariableFilters(filters).flatMap(({ name }) => {
       const values = selections.get(name) ?? [];
       if (values.length !== 1) return [];
       const [id] = values;
-      const isOffered = isDataSourceFilter(filter)
-        ? isSourceOffered(name, id)
-        : targets.connections.some(connection => connection.id === id);
-      return isOffered ? [[name, id] as const] : [];
+      return isOffered(name, id, getVariableKind(name))
+        ? [[name, id] as const]
+        : [];
     }),
   );
   return buildReferenceChartVariables(filters, {
@@ -340,11 +362,8 @@ export function resolveTileVariableReferences<
 ): { tile: T } | { error: string } {
   if (!('config' in tile) || tile.config == null) return { tile };
   const selections = getVariableSelections(variableValues, savedFilterValues);
-  const { sourceVariables, isSourceOffered } = getSourceVariableOffers(
-    filters,
-    selections,
-    targets,
-  );
+  const { sourceVariables, isOffered, getVariableKind } =
+    getSourceVariableOffers(filters, selections, targets);
 
   const describeOffer = (name: string) => {
     const variable = sourceVariables.get(name);
@@ -362,6 +381,7 @@ export function resolveTileVariableReferences<
   const getSelection = (
     subject: string,
     name: string,
+    kind: ReferenceKind,
   ): { id: string } | { error: string } => {
     const values = selections.get(name) ?? [];
     if (values.length !== 1) {
@@ -373,26 +393,25 @@ export function resolveTileVariableReferences<
       };
     }
     const [id] = values;
-    const isSourceVariable = sourceVariables.has(name);
-    const isOffered = isSourceVariable
-      ? isSourceOffered(name, id)
-      : targets.connections.some(connection => connection.id === id);
-    if (isOffered) return { id };
-    const offer = isSourceVariable
-      ? describeOffer(name)
-      : 'connections on this team';
+    if (isOffered(name, id, kind)) return { id };
+    const offer =
+      kind === 'source' ? describeOffer(name) : 'connections on this team';
     return {
       error: `${subject}, which selects "${id}" but only offers ${offer}.`,
     };
   };
 
   let config: object = tile.config;
-  for (const field of ['sourceId', 'connectionId'] as const) {
+  for (const [field, kind] of [
+    ['sourceId', 'source'],
+    ['connectionId', 'connection'],
+  ] as const) {
     const name = parseVariableReference(getStringField(config, field));
     if (name == null) continue;
     const selection = getSelection(
       `Tile "${tile.id}" reads its ${field} from the $${name} variable`,
       name,
+      kind,
     );
     if ('error' in selection) return selection;
     config = { ...config, [field]: selection.id };
@@ -415,6 +434,7 @@ export function resolveTileVariableReferences<
     const selection = getSelection(
       `Tile "${tile.id}" references the $${name} variable in its text`,
       name,
+      getVariableKind(name),
     );
     if ('error' in selection) return selection;
   }

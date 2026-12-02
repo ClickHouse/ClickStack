@@ -690,6 +690,26 @@ describe('resolveTileVariableReferences', () => {
       selections: { conn: [traceSourceId] },
       variable: '$conn',
     },
+    {
+      case: 'a sourceId read from a connection variable',
+      tile: {
+        ...builderTile,
+        config: { ...builderTile.config, sourceId: '$conn' },
+      } as ExternalDashboardTileWithId,
+      filters: [connectionVariable],
+      selections: { conn: [connectionId] },
+      variable: '$conn',
+    },
+    {
+      case: 'a connectionId read from a data source variable',
+      tile: {
+        ...rawSqlTile,
+        config: { ...rawSqlTile.config, connectionId: '$traces' },
+      } as ExternalDashboardTileWithId,
+      filters: [tracesVariable()],
+      selections: { traces: [connectionId] },
+      variable: '$traces',
+    },
   ])('rejects $case', ({ tile, filters, selections, variable }) => {
     expect(resolve(tile, filters, selections)).toEqual({
       error: expect.stringContaining(`${variable} variable`),
