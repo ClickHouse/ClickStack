@@ -8,7 +8,7 @@ import {
 } from 'react-hook-form';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { HeatmapMode, TSource } from '@hyperdx/common-utils/dist/types';
-import { Button, Divider, Flex, Stack, Text, Tooltip } from '@mantine/core';
+import { Button, Flex, Stack, Text, Tooltip } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
@@ -62,7 +62,7 @@ export function HeatmapSeriesEditor({
   const connection = useMemo(() => tcFromSource(tableSource), [tableSource]);
 
   return (
-    <Flex direction="column">
+    <Flex direction="column" gap="sm">
       <HeatmapModeControl mode={mode} onModeChange={onModeChange} />
       {mode === 'series' ? (
         <ChartSeriesEditor
@@ -90,7 +90,7 @@ export function HeatmapSeriesEditor({
           clearErrors={clearErrors}
         />
       ) : (
-        <Stack gap="sm" mt="sm">
+        <Stack gap="sm">
           <div
             className="gap-2"
             style={{
@@ -153,8 +153,7 @@ export function HeatmapSeriesEditor({
           />
         </Stack>
       )}
-      <Divider my="sm" />
-      <Flex justify="flex-end">
+      <Flex justify="flex-end" mb="md">
         <Button
           onClick={onOpenDisplaySettings}
           size="compact-sm"
