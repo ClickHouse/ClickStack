@@ -27,7 +27,6 @@ import { AlertStateBadge } from '@/components/alerts/AlertStateBadge';
 import EmptyState from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { TimePicker } from '@/components/TimePicker';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import { getAlertSourceLabel, getAlertSourceUrl } from '@/utils/alerts';
 
 import api from './api';
@@ -227,23 +226,11 @@ export default function AlertDetailPage() {
   const alertId =
     typeof router.query.alertId === 'string' ? router.query.alertId : undefined;
 
-  // Direct-URL guard while the feature bakes: the alerts page only renders
-  // Details links when the flag is on, but the route itself must bounce too.
-  React.useEffect(() => {
-    if (!IS_ALERT_DETAILS_ENABLED) {
-      router.replace('/alerts');
-    }
-  }, [router]);
-
   const { data, isLoading, isError } = api.useAlert(alertId);
   const alert = data?.data;
   const title = usePageTitle(
     alert ? `${alert.displayName} - Alerts` : 'Alerts',
   );
-
-  if (!IS_ALERT_DETAILS_ENABLED) {
-    return null;
-  }
 
   return (
     <div
