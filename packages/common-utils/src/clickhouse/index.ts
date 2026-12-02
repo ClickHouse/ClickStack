@@ -19,6 +19,7 @@ import {
 } from '@/core/metadata';
 import {
   renderChartConfig,
+  renderKvItemsFallback,
   setChartSelectsAlias,
 } from '@/core/renderChartConfig';
 import {
@@ -777,16 +778,40 @@ export abstract class BaseClickhouseClient {
       ? setChartSelectsAlias(config)
       : config;
     const query = await renderChartConfig(config, metadata, querySettings);
+    const run = (rendered: ChSql) =>
+      this.query<'JSON'>({
+        query: rendered.sql,
+        query_params: rendered.params,
+        format: 'JSON',
+        abort_signal: opts?.abort_signal,
+        connectionId: config.connection,
+        clickhouse_settings: opts?.clickhouse_settings,
+        attribution: { source: config.source },
+      });
 
-    const resp = await this.query<'JSON'>({
-      query: query.sql,
-      query_params: query.params,
-      format: 'JSON',
-      abort_signal: opts?.abort_signal,
-      connectionId: config.connection,
-      clickhouse_settings: opts?.clickhouse_settings,
-      attribution: { source: config.source },
-    });
+    let resp: Awaited<ReturnType<typeof run>>;
+    try {
+      resp = await run(query);
+    } catch (error) {
+      // Raw SQL that places $__filters above a subquery over the source table
+      // can't see the KV items column the rewrite references. Fall back to
+      // the Map subscript form rather than fail a tile that used to work.
+      const fallback = await renderKvItemsFallback({
+        config,
+        metadata,
+        querySettings,
+        error,
+        rendered: query,
+      });
+      if (!fallback) throw error;
+      this.customLogger?.warn({
+        module: 'clickhouse',
+        message:
+          '$__filters placed out of the KV items column scope; retrying without the rewrite',
+        args: { source: config.source },
+      });
+      resp = await run(fallback);
+    }
     return resp.json<any>();
   }
 
