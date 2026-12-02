@@ -31,7 +31,7 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { IconHelpCircle } from '@tabler/icons-react';
+import { IconHelpCircle, IconInfoCircleFilled } from '@tabler/icons-react';
 
 import { shouldFillNullsWithZero } from '@/ChartUtils';
 import { MAX_RENDERED_TIME_CHART_SERIES } from '@/defaults';
@@ -623,8 +623,12 @@ export default function ChartDisplaySettingsDrawer({
           setValue={setValue}
           disclaimer={
             isPerSeriesNumberFormatAllowed ? (
-              <Alert variant="outline" color="yellow" p="xs">
-                <Text size="xs" m={0}>
+              <Alert
+                variant="info"
+                icon={<IconInfoCircleFilled size={16} />}
+                py="xs"
+              >
+                <Text size="sm">
                   Format may be overridden on individual series.
                 </Text>
               </Alert>
