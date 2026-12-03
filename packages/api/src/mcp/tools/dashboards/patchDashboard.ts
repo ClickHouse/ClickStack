@@ -43,6 +43,7 @@ export function registerPatchDashboard({
         'Make targeted updates to a dashboard without resubmitting the full object. ' +
         'You can update dashboard-level fields (name, tags, savedFilterValues) and/or replace a single ' +
         'tile by tileId \u2014 all in one call. Unmentioned tiles and fields are preserved. ' +
+        'Use savedDateRange to set or clear the default time range. ' +
         "Replacing a tile overwrites its whole config; the old config's fields are not merged in. " +
         'If the new config cannot carry alerts (anything other than a line, ' +
         'stacked_line, stacked_bar, or number tile), alerts attached to that ' +
@@ -56,6 +57,7 @@ export function registerPatchDashboard({
       name,
       tags,
       savedFilterValues,
+      savedDateRange,
       tileId,
       tile: inputTile,
     }) => {
@@ -66,10 +68,11 @@ export function registerPatchDashboard({
         name === undefined &&
         tags === undefined &&
         savedFilterValues === undefined &&
+        savedDateRange === undefined &&
         (tileId === undefined || inputTile === undefined)
       ) {
         return mcpUserError(
-          'Provide at least one of: name, tags, savedFilterValues, or tileId+tile to patch.',
+          'Provide at least one of: name, tags, savedFilterValues, savedDateRange, or tileId+tile to patch.',
         );
       }
       if ((tileId === undefined) !== (inputTile === undefined)) {
@@ -108,6 +111,9 @@ export function registerPatchDashboard({
       }
       if (savedFilterValues !== undefined) {
         setPayload.savedFilterValues = savedFilterValues;
+      }
+      if (savedDateRange !== undefined) {
+        setPayload.savedDateRange = savedDateRange;
       }
 
       let patchedTile: ExternalDashboardTileWithId | undefined;
@@ -242,7 +248,7 @@ export function registerPatchDashboard({
         if (tileId !== undefined) {
           return mcpUserError(
             `Tile ${tileId} was not found at write time (it may have been removed by a concurrent update). ` +
-              'The entire update was rejected — dashboard-level changes (name/tags/savedFilterValues, if any) were not applied. Resubmit.',
+              'The entire update was rejected — dashboard-level changes were not applied. Resubmit.',
           );
         }
         return mcpUserError('Dashboard not found');
@@ -277,6 +283,9 @@ export function registerPatchDashboard({
         tags: updatedDashboard.tags,
         ...(savedFilterValues !== undefined
           ? { savedFilterValues: updatedDashboard.savedFilterValues ?? [] }
+          : {}),
+        ...(savedDateRange !== undefined
+          ? { savedDateRange: updatedDashboard.savedDateRange ?? null }
           : {}),
         ...(frontendUrl
           ? { url: `${frontendUrl}/dashboards/${updatedDashboard._id}` }

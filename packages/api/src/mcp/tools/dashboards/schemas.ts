@@ -25,6 +25,7 @@ import {
   PromqlLabelDashboardFilterSchema,
   PromqlQueryTypeSchema,
   PromqlReducerSchema,
+  SavedDateRangeSchema,
   SearchConditionTrimmedLanguageSchema,
   SourceKind,
   SQLIntervalSchema,
@@ -2309,6 +2310,10 @@ export const mcpSavedFilterValuesParam = z
 
 export type McpSavedFilterValues = z.infer<typeof mcpSavedFilterValuesParam>;
 
+export const mcpSavedDateRangeParam = SavedDateRangeSchema.nullish().describe(
+  'Default dashboard time range as relative seconds, a historical [startMs, endMs] pair in epoch milliseconds, or null to clear it.',
+);
+
 const mcpPatchDashboardSchema = z.object({
   dashboardId: objectIdSchema.describe(
     'ID of the dashboard to patch, from clickstack_get_dashboard (no id lists ' +
@@ -2323,6 +2328,7 @@ const mcpPatchDashboardSchema = z.object({
     'New tag list; replaces all existing tags. Omit to keep the current tags.',
   ),
   savedFilterValues: mcpSavedFilterValuesParam.optional(),
+  savedDateRange: mcpSavedDateRangeParam,
   tileId: z
     .string()
     .optional()

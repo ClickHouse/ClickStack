@@ -50,6 +50,7 @@ import {
   RawSqlSavedChartConfig,
   resolveChartPaletteToken,
   SavedChartConfig,
+  SavedDateRangeSchema,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import { SearchConditionLanguageSchema as whereLanguageSchema } from '@hyperdx/common-utils/dist/types';
@@ -157,6 +158,7 @@ export type ExternalDashboard = {
   savedQuery?: string | null;
   savedQueryLanguage?: string | null;
   savedFilterValues?: DashboardDocument['savedFilterValues'];
+  savedDateRange: NonNullable<DashboardDocument['savedDateRange']> | null;
   containers?: DashboardContainer[];
 };
 
@@ -827,6 +829,7 @@ export function convertToExternalDashboard(
     savedQuery: dashboard.savedQuery ?? null,
     savedQueryLanguage: dashboard.savedQueryLanguage ?? null,
     savedFilterValues: dashboard.savedFilterValues ?? [],
+    savedDateRange: dashboard.savedDateRange ?? null,
     // Mongoose persists missing arrays as []. Only emit containers when
     // the user actually saved one or more, so dashboards without the
     // organization layer round-trip with the field absent.
@@ -1739,6 +1742,7 @@ const dashboardBodyBaseShape = {
   savedFilterValues: z
     .array(externalDashboardSavedFilterValueSchema)
     .optional(),
+  savedDateRange: SavedDateRangeSchema.nullish(),
   // The internal `DashboardContainerSchema` already caps individual
   // container/tab/title sizes; the array cap mirrors what the editor
   // would ever generate.

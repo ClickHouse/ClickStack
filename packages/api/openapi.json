@@ -4804,6 +4804,49 @@
           }
         ]
       },
+      "SavedDateRange": {
+        "type": "object",
+        "nullable": true,
+        "description": "Default time range when opening the dashboard.",
+        "required": [
+          "type",
+          "value"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "relative",
+              "historical"
+            ],
+            "description": "Whether the range is relative or historical.",
+            "example": "relative"
+          },
+          "value": {
+            "description": "Relative duration in seconds or historical bounds in epoch milliseconds.",
+            "oneOf": [
+              {
+                "type": "number",
+                "description": "Duration in seconds for a relative range.",
+                "example": 3600
+              },
+              {
+                "type": "array",
+                "description": "[startMs, endMs] in epoch milliseconds for a historical range.",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number"
+                },
+                "example": [
+                  1700000000000,
+                  1700003600000
+                ]
+              }
+            ]
+          }
+        }
+      },
       "Dashboard": {
         "type": "object",
         "description": "Dashboard with tiles and configuration",
@@ -4865,6 +4908,14 @@
             "items": {
               "$ref": "#/components/schemas/SavedFilterValue"
             }
+          },
+          "savedDateRange": {
+            "description": "Saved time range, or null when unset.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SavedDateRange"
+              }
+            ]
           },
           "containers": {
             "type": "array",
@@ -4936,6 +4987,14 @@
               "$ref": "#/components/schemas/SavedFilterValue"
             }
           },
+          "savedDateRange": {
+            "description": "Default time range to save on the dashboard.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SavedDateRange"
+              }
+            ]
+          },
           "containers": {
             "type": "array",
             "description": "Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.",
@@ -5006,6 +5065,14 @@
             "items": {
               "$ref": "#/components/schemas/SavedFilterValue"
             }
+          },
+          "savedDateRange": {
+            "description": "Omit to keep the saved time range or use null to clear it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SavedDateRange"
+              }
+            ]
           },
           "containers": {
             "type": "array",
