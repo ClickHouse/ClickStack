@@ -3371,7 +3371,6 @@ function DBExplorePage() {
                             onSubmit={onSubmit}
                             tableSource={searchedSource}
                             dateRange={searchedTimeRange}
-                            sharedWhere={searchedConfig.where}
                             filtersChartConfig={filtersChartConfig}
                             knownColumns={knownColumns}
                             dateTimeColumns={dateTimeColumns}

@@ -51,13 +51,11 @@ function SeriesFiltersProbe({
 }
 
 function Harness({
-  sharedWhere,
   useQueryEditor,
   filters,
   onSubmit = noop,
   onSeriesChange,
 }: {
-  sharedWhere?: string;
   useQueryEditor?: boolean;
   filters?: Filter[];
   onSubmit?: () => void;
@@ -98,7 +96,6 @@ function Harness({
         showDuplicate={false}
         showColor={false}
         tableName="otel_logs"
-        sharedWhere={sharedWhere}
         useQueryEditor={useQueryEditor}
       />
     </>
@@ -106,24 +103,6 @@ function Harness({
 }
 
 describe('ChartSeriesEditor', () => {
-  it('labels the series filter Where when nothing else narrows the chart', () => {
-    renderWithMantine(<Harness />);
-
-    expect(screen.getByText('Where')).toBeInTheDocument();
-  });
-
-  it('reads as an addition to the chart search when one is already applied', () => {
-    renderWithMantine(<Harness sharedWhere="ServiceName = 'checkout'" />);
-
-    expect(screen.getByText('And where')).toBeInTheDocument();
-  });
-
-  it('ignores a blank chart search, which narrows nothing', () => {
-    renderWithMantine(<Harness sharedWhere="   " />);
-
-    expect(screen.getByText('Where')).toBeInTheDocument();
-  });
-
   it('filters a dashboard tile series with the language-switching input', () => {
     renderWithMantine(<Harness />);
 

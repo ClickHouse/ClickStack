@@ -138,12 +138,6 @@ type ChartSeriesEditorProps = {
   eagerSubmit?: boolean;
   groupByPlaceholder?: string;
   /**
-   * The chart-level WHERE clause, when the page has one. A series condition is
-   * ANDed with it, so the label says so rather than offering a second,
-   * identically-named "Where" whose precedence the reader has to guess.
-   */
-  sharedWhere?: string;
-  /**
    * Filter the series with Explore's query editor — the same SQL field as the
    * page query bar — instead of `SearchWhereInput`. Explore is SQL-only, so its
    * series have no use for the Lucene/SQL switch, and one filter field across
@@ -191,7 +185,6 @@ export function ExploreChartSeriesEditor({
   clearErrors,
   eagerSubmit = false,
   groupByPlaceholder = 'SQL columns',
-  sharedWhere,
   useQueryEditor = false,
   filtersChartConfig,
   knownColumns,
@@ -651,9 +644,6 @@ export function ExploreChartSeriesEditor({
               align="center"
               style={{ flex: 1, minWidth: 240 }}
             >
-              <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                {sharedWhere?.trim() ? 'And where' : 'Where'}
-              </Text>
               <Box style={{ flex: 1, minWidth: 180 }}>
                 {useQueryEditor ? (
                   <ExploreQueryEditor

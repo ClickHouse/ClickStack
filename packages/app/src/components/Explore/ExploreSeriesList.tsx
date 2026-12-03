@@ -34,7 +34,6 @@ export function ExploreSeriesList({
   onSubmit,
   tableSource,
   dateRange,
-  sharedWhere,
   filtersChartConfig,
   knownColumns,
   dateTimeColumns,
@@ -45,8 +44,6 @@ export function ExploreSeriesList({
   onSubmit: () => void;
   tableSource?: TSource;
   dateRange?: [Date, Date];
-  /** The queried chart-level WHERE, ANDed into every series. */
-  sharedWhere?: string;
   /** Read by each series' filter pills to offer and format values. */
   filtersChartConfig?: BuilderChartConfigWithDateRange;
   knownColumns?: Set<string>;
@@ -194,7 +191,6 @@ export function ExploreSeriesList({
           showColor={showColor}
           tableName={tableName}
           tableSource={tableSource}
-          sharedWhere={sharedWhere}
           useQueryEditor
           filtersChartConfig={filtersChartConfig}
           knownColumns={knownColumns}
