@@ -2873,6 +2873,15 @@ export function renderSourceFiltersToSql({
   );
 }
 
+// Reads the rejected column out of ClickHouse's two wordings:
+//   analyzer: Unknown expression or function identifier `X` in scope SELECT ...
+//   legacy:   Missing columns: 'X' while processing query: 'SELECT ...'
+// Only the quoted name right after the lead phrase is used. The rest of the
+// message repeats the query, which contains the items column whenever a
+// filter was rewritten, so searching the whole message matched any typo.
+const MISSING_IDENTIFIER_RE =
+  /(?:identifier|Missing columns:) [`']([^`']+)[`']/;
+
 /**
  * Whether `error` is ClickHouse rejecting a KV items column that the
  * `$__filters` rewrite referenced. ALIAS and MATERIALIZED columns don't pass
@@ -2892,14 +2901,16 @@ export async function isKvItemsScopeError({
 }): Promise<boolean> {
   if (!isMissingColumnError(error)) return false;
   if (!from.databaseName || !from.tableName) return false;
+  const message = error instanceof Error ? error.message : String(error);
+  const identifier = MISSING_IDENTIFIER_RE.exec(message)?.[1];
+  if (!identifier) return false;
   const lookup = await metadata.getMapColumnTextIndexes({
     databaseName: from.databaseName,
     tableName: from.tableName,
     connectionId,
   });
-  const message = error instanceof Error ? error.message : String(error);
   for (const entry of lookup.values()) {
-    if (entry.kv && message.includes(entry.kv.columnName)) return true;
+    if (entry.kv?.columnName === identifier) return true;
   }
   return false;
 }

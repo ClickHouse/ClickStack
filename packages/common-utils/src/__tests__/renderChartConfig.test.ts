@@ -2206,20 +2206,38 @@ describe('renderChartConfig', () => {
       );
       const from = { databaseName: 'default', tableName: 'otel_logs' };
 
-      it('recognizes an out-of-scope KV items column', async () => {
-        stubKvItemsMetadata();
-        await expect(
-          isKvItemsScopeError({
-            error: scopeError,
-            metadata: mockMetadata,
-            from,
-            connectionId: 'test-connection',
-          }),
-        ).resolves.toBe(true);
-      });
+      it.each([
+        ['analyzer wording', scopeError],
+        [
+          'legacy wording',
+          new Error(
+            "Missing columns: 'LogAttributeItems' while processing query: 'SELECT count() FROM (SELECT * FROM otel_logs) WHERE has(LogAttributeItems, ...)'",
+          ),
+        ],
+      ])(
+        'recognizes an out-of-scope KV items column (%s)',
+        async (_, error) => {
+          stubKvItemsMetadata();
+          await expect(
+            isKvItemsScopeError({
+              error,
+              metadata: mockMetadata,
+              from,
+              connectionId: 'test-connection',
+            }),
+          ).resolves.toBe(true);
+        },
+      );
 
       it.each([
-        ['another missing column', new Error('Missing columns: `Foo`')],
+        ['another missing column', new Error("Missing columns: 'Foo'")],
+        [
+          // ClickHouse echoes the query, which names the items column.
+          'a typo in a query whose filters were rewritten',
+          new Error(
+            "Unknown expression or function identifier `Nope` in scope SELECT count() FROM otel_logs WHERE Nope = 1 AND has(LogAttributeItems, concat('k', '=', 'v'))",
+          ),
+        ],
         ['a different error', new Error('Memory limit exceeded')],
       ])('ignores %s', async (_, error) => {
         stubKvItemsMetadata();
