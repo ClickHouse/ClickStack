@@ -17,6 +17,14 @@ export const DEFAULT_MAX_EXEMPLARS = 12;
 // per-tile via the Display Settings "Series Limit" control.
 export const MAX_RENDERED_TIME_CHART_SERIES = 250;
 
+// Stacked bars draw one rect per series per time bucket, so their render cost
+// grows with series x buckets rather than with series alone like lines do.
+// By default they draw only as many series as fit in this many bars, e.g. 25
+// series over 60 buckets. 100 series over 60 buckets took ~4x longer to render.
+export const MAX_DEFAULT_STACKED_BARS = 1500;
+// Floor for that cap, so a fine granularity still shows a useful breakdown.
+export const MIN_DEFAULT_STACKED_BAR_SERIES = 10;
+
 // Upper bound on rows the pinned tooltip renders once "load all series" is
 // active. The tooltip body scrolls, but each row mounts several Mantine
 // Tooltips (Search/Copy/Focus), so we don't render the full materialized set
@@ -37,14 +45,35 @@ export const MAX_EXPANDED_TOOLTIP_ROWS = 500;
 export const MAX_LOADABLE_TIME_CHART_SERIES = 5000;
 
 /**
+ * Default draw limit for a stacked bar chart with `bucketCount` time buckets:
+ * as many series as fit in MAX_DEFAULT_STACKED_BARS, clamped to
+ * [MIN_DEFAULT_STACKED_BAR_SERIES, DEFAULT_SERIES_LIMIT].
+ */
+export function getStackedBarSeriesCap(bucketCount: number): number {
+  // An unknown bucket count (e.g. an unparseable granularity) keeps the
+  // regular draw cap.
+  if (!Number.isFinite(bucketCount) || bucketCount <= 0) {
+    return DEFAULT_SERIES_LIMIT;
+  }
+  return Math.min(
+    DEFAULT_SERIES_LIMIT,
+    Math.max(
+      MIN_DEFAULT_STACKED_BAR_SERIES,
+      Math.floor(MAX_DEFAULT_STACKED_BARS / bucketCount),
+    ),
+  );
+}
+
+/**
  * Resolve the effective client-side render cap from a tile's `seriesLimit`
- * (see SharedChartSettingsSchema): null/undefined → the default cap, exactly 0 →
+ * (see SharedChartSettingsSchema): null/undefined → `defaultCap`, exactly 0 →
  * unlimited (Infinity), a positive integer N → N. Anything else (NaN, negative,
  * non-integer — possible via the Mixed Mongo field or unvalidated form state)
- * falls back to the default cap so a bad value can't silently disable the guard.
+ * falls back to `defaultCap` so a bad value can't silently disable the guard.
  */
 export function resolveRenderedSeriesCap(
   seriesLimit: number | null | undefined,
+  defaultCap: number = MAX_RENDERED_TIME_CHART_SERIES,
 ): number {
   if (seriesLimit === 0) {
     return Number.POSITIVE_INFINITY;
@@ -54,7 +83,7 @@ export function resolveRenderedSeriesCap(
     !Number.isInteger(seriesLimit) ||
     seriesLimit < 0
   ) {
-    return MAX_RENDERED_TIME_CHART_SERIES;
+    return defaultCap;
   }
   return seriesLimit;
 }

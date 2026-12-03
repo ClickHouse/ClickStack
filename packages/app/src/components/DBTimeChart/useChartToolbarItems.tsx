@@ -18,6 +18,7 @@ import DateRangeIndicator from '@/components/charts/DateRangeIndicator';
 import DisplaySwitcher from '@/components/charts/DisplaySwitcher';
 import HiddenSeriesIndicator from '@/components/charts/HiddenSeriesIndicator';
 import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
+import { HARD_LINES_LIMIT } from '@/HDXMultiSeriesTimeChart';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 
 const PROMQL_REDUCE_CARDINALITY_HINT =
@@ -34,6 +35,8 @@ type UseChartToolbarItemsArgs = {
   /** Render every series, bypassing the cap; undefined when that is a no-op. */
   loadAllHandler: (() => void) | undefined;
   renderedSeriesCount: number;
+  /** Rendered series past the chart's draw cap. */
+  undrawnSeriesCount: number;
   // Derived from the hook rather than hand-copied, so a change to its shape is
   // a type error here instead of a field that quietly stops being read.
   mvOptimizationData: ReturnType<typeof useMVOptimizationExplanation>['data'];
@@ -64,6 +67,7 @@ export function useChartToolbarItems({
   loadAllHandler,
   mvOptimizationData,
   renderedSeriesCount,
+  undrawnSeriesCount,
   queriedConfig,
   showDateRangeIndicator,
   showDisplaySwitcher,
@@ -146,12 +150,19 @@ export function useChartToolbarItems({
       );
     }
 
-    if (hiddenSeriesCount > 0) {
+    if (hiddenSeriesCount + undrawnSeriesCount > 0) {
       allToolbarItems.push(
         <HiddenSeriesIndicator
           key="db-time-chart-hidden-series-indicator"
           hiddenSeriesCount={hiddenSeriesCount}
           renderedSeriesCount={renderedSeriesCount}
+          undrawnSeriesCount={undrawnSeriesCount}
+          // With nothing dropped, load all only lifts a lower draw limit.
+          loadAllDrawCount={
+            hiddenSeriesCount > 0
+              ? undefined
+              : Math.min(HARD_LINES_LIMIT, renderedSeriesCount)
+          }
           // Offered only while still capped AND when load-all would actually
           // raise the cap (loadAllHandler is undefined otherwise), so the
           // notice never advertises a no-op click.
@@ -202,6 +213,7 @@ export function useChartToolbarItems({
     queriedConfig,
     hiddenSeriesCount,
     renderedSeriesCount,
+    undrawnSeriesCount,
     loadAllHandler,
   ]);
 }

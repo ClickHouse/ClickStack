@@ -62,6 +62,7 @@ import {
   getSelectedLineData,
   getSeriesDisplayName,
   getVisibleLineData,
+  HARD_LINES_LIMIT,
   hasSeriesSelection,
   sameActiveClickSeries,
   seriesClassName,
@@ -124,6 +125,7 @@ export const MemoChart = memo(function MemoChart({
   isClickActive,
   dateRange,
   lineData,
+  maxDrawnSeries = HARD_LINES_LIMIT,
   referenceLines,
   referenceLineValues = EMPTY_REFERENCE_LINE_VALUES,
   annotations,
@@ -169,6 +171,8 @@ export const MemoChart = memo(function MemoChart({
   isClickActive: ActiveClickPayload | undefined;
   dateRange: [Date, Date] | Readonly<[Date, Date]>;
   lineData: LineData[];
+  /** Most series drawn; lower for stacked bars (see DBTimeChart). */
+  maxDrawnSeries?: number;
   referenceLines?: React.ReactNode;
   // Raw numeric value(s) backing referenceLines (pre-rendered JSX the axis
   // math can't read), used to size the Y-axis domain around them.
@@ -283,8 +287,14 @@ export const MemoChart = memo(function MemoChart({
   );
 
   const visibleLineData = useMemo(
-    () => getVisibleLineData(lineData, selectedSeriesNames),
-    [lineData, selectedSeriesNames],
+    () =>
+      getVisibleLineData(
+        lineData,
+        selectedSeriesNames,
+        graphResults,
+        maxDrawnSeries,
+      ),
+    [lineData, selectedSeriesNames, graphResults, maxDrawnSeries],
   );
 
   // Series for the pinned tooltip's drill-down list: selection applied but NOT

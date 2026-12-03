@@ -1,6 +1,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { differenceInSeconds } from 'date-fns';
-import { getAlignedDateRange } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  convertGranularityToSeconds,
+  getAlignedDateRange,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
   BuilderChartConfigWithDateRange,
@@ -27,10 +30,16 @@ import ChartErrorState, {
 import { ExemplarHoverCard } from '@/components/Exemplars';
 import {
   DEFAULT_MAX_EXEMPLARS,
+  getStackedBarSeriesCap,
   MAX_LOADABLE_TIME_CHART_SERIES,
   resolveRenderedSeriesCap,
 } from '@/defaults';
-import { type ActiveClickPayload, MemoChart } from '@/HDXMultiSeriesTimeChart';
+import {
+  type ActiveClickPayload,
+  getVisibleLineData,
+  HARD_LINES_LIMIT,
+  MemoChart,
+} from '@/HDXMultiSeriesTimeChart';
 import {
   getMinGranularitySeconds,
   useQueriedChartConfig,
@@ -370,6 +379,7 @@ function DBTimeChartComponent({
     lineData,
     hiddenSeriesCount,
     renderedSeriesCount,
+    groupKeyByDataKey,
   } = useMemo(() => {
     const defaultResponse = {
       error: null,
@@ -381,6 +391,7 @@ function DBTimeChartComponent({
       isSingleValueColumn: true,
       hiddenSeriesCount: 0,
       renderedSeriesCount: 0,
+      groupKeyByDataKey: new Map<string, string>(),
     };
 
     if (data == null || !isSuccess) {
@@ -463,6 +474,52 @@ function DBTimeChartComponent({
     displayTypeProp,
     setDisplayType,
   ]);
+
+  // Most series the chart draws. Stacked bars draw one rect per series per
+  // bucket, so by default they draw only as many as fit the bar budget for the
+  // time range. A Series Limit or "load all" lifts that to the regular cap.
+  const maxDrawnSeries = useMemo(() => {
+    if (displayType !== DisplayType.StackedBar || showAllSeries) {
+      return HARD_LINES_LIMIT;
+    }
+    const bucketCount = Math.ceil(
+      (dateRange[1].getTime() - dateRange[0].getTime()) /
+        (convertGranularityToSeconds(granularity) * 1000),
+    );
+    return Math.min(
+      HARD_LINES_LIMIT,
+      resolveRenderedSeriesCap(
+        config.seriesLimit,
+        getStackedBarSeriesCap(bucketCount),
+      ),
+    );
+  }, [displayType, showAllSeries, dateRange, granularity, config.seriesLimit]);
+
+  // Loaded series past the draw limit, counted in the same unit as
+  // renderedSeriesCount. Ignores the legend selection: the hidden-series notice
+  // describes the query.
+  const undrawnSeriesCount = useMemo(() => {
+    const drawnGroups = new Set(
+      getVisibleLineData(lineData, undefined, graphResults, maxDrawnSeries).map(
+        line => groupKeyByDataKey.get(line.dataKey) ?? line.dataKey,
+      ),
+    );
+    return renderedSeriesCount - drawnGroups.size;
+  }, [
+    lineData,
+    graphResults,
+    maxDrawnSeries,
+    groupKeyByDataKey,
+    renderedSeriesCount,
+  ]);
+
+  // "Load all" helps when it brings back dropped series or lifts a stacked bar
+  // chart's draw limit; otherwise clicking it would change nothing.
+  const noticeLoadAllHandler =
+    hiddenSeriesCount > 0 ||
+    (undrawnSeriesCount > 0 && maxDrawnSeries < HARD_LINES_LIMIT)
+      ? loadAllHandler
+      : undefined;
 
   // The chart replaces its whole subtree — marker layer and exemplar card
   // included — for the loading, error and empty states. Derived here from the
@@ -677,10 +734,11 @@ function DBTimeChartComponent({
     exemplarNotice,
     handleSetDisplayType,
     hiddenSeriesCount,
-    loadAllHandler,
+    loadAllHandler: noticeLoadAllHandler,
     mvOptimizationData,
     queriedConfig,
     renderedSeriesCount,
+    undrawnSeriesCount,
     showDateRangeIndicator,
     showDisplaySwitcher,
     showMVOptimizationIndicator,
@@ -751,6 +809,7 @@ function DBTimeChartComponent({
             graphResults={graphResults}
             isClickActive={activeClickPayload}
             lineData={lineData}
+            maxDrawnSeries={maxDrawnSeries}
             isLoading={isLoadingOrPlaceholder}
             logReferenceTimestamp={logReferenceTimestamp}
             axisNumberFormat={axisNumberFormat}

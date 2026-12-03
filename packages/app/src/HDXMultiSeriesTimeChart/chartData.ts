@@ -135,23 +135,47 @@ export function hasSeriesSelection(
 }
 
 /**
- * The series actually drawn on the chart. Without a selection, the first
- * HARD_LINES_LIMIT of lineData. With a selection (legend isolate, checkbox
- * filter, or table search), the selection is applied FIRST and then capped, so
- * an explicitly chosen series always draws even if it ranks beyond the limit.
- * Applying the cap first would slice out a chosen low-ranked series, leaving an
- * empty chart while its stats still show in the legend table. The rendered
- * lines and the drill-down click payload both derive from this same set so they
- * never diverge. Exported for unit testing.
+ * The series actually drawn on the chart: the selection (legend isolate,
+ * checkbox filter, or table search) capped to `maxSeries`. The selection
+ * is applied FIRST, so an explicitly chosen series always draws even if it
+ * ranks beyond the limit. Applying the cap first would slice out a chosen
+ * low-ranked series, leaving an empty chart while its stats still show in the
+ * legend table. Over the cap, the series with the largest peak in
+ * `graphResults` are kept (lineData is in color order, not value order), and
+ * kept series stay in lineData order so stacking and colors don't shift.
+ * Exported for unit testing.
  */
 export function getVisibleLineData(
   lineData: LineData[],
   selectedSeriesNames: Set<string> | undefined,
+  graphResults: Record<string, unknown>[],
+  maxSeries: number = HARD_LINES_LIMIT,
 ): LineData[] {
-  return getSelectedLineData(lineData, selectedSeriesNames).slice(
-    0,
-    HARD_LINES_LIMIT,
+  const selected = getSelectedLineData(lineData, selectedSeriesNames);
+  if (selected.length <= maxSeries) {
+    return selected;
+  }
+  // Keyed by currentPeriodKey so a current/previous-period pair ranks together.
+  const peakByGroup = new Map<string, number>();
+  for (const row of graphResults) {
+    for (const ld of selected) {
+      const value = row[ld.dataKey];
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      const peak = Math.abs(value);
+      if (peak > (peakByGroup.get(ld.currentPeriodKey) ?? -1)) {
+        peakByGroup.set(ld.currentPeriodKey, peak);
+      }
+    }
+  }
+  const peakOf = (ld: LineData) => peakByGroup.get(ld.currentPeriodKey) ?? 0;
+  const keptKeys = new Set(
+    selected
+      .map((ld, index) => ({ ld, index }))
+      .sort((a, b) => peakOf(b.ld) - peakOf(a.ld) || a.index - b.index)
+      .slice(0, maxSeries)
+      .map(({ ld }) => ld.dataKey),
   );
+  return selected.filter(ld => keptKeys.has(ld.dataKey));
 }
 
 /**
