@@ -92,6 +92,8 @@ import { keepPreviousData, useIsFetching } from '@tanstack/react-query';
 import { SortingState } from '@tanstack/react-table';
 import CodeMirror from '@uiw/react-codemirror';
 
+import { ResponsiveSidePanel } from '@/components/CompactViewport/ResponsiveSidePanel';
+import { useCompactViewport } from '@/components/CompactViewport/useCompactViewport';
 import { ContactSupportText } from '@/components/ContactSupportText';
 import { cleanClickHouseExpression } from '@/components/DBSearchPageFilters/utils';
 import EmptyState from '@/components/EmptyState';
@@ -1265,6 +1267,27 @@ function DBExplorePage() {
 
   const [isFilterSidebarCollapsed, setIsFilterSidebarCollapsed] =
     useLocalStorage<boolean>('isFilterSidebarCollapsed', false);
+  // Compact open state stays out of `isFilterSidebarCollapsed`, so a phone
+  // does not collapse the desktop sidebar the next time this browser opens it.
+  const [isCompactFiltersOpen, setIsCompactFiltersOpen] = useState(false);
+  const isCompact = useCompactViewport();
+  const filtersCollapsed = isCompact
+    ? !isCompactFiltersOpen
+    : isFilterSidebarCollapsed;
+  const collapseFilters = useCallback(() => {
+    if (isCompact) {
+      setIsCompactFiltersOpen(false);
+      return;
+    }
+    setIsFilterSidebarCollapsed(true);
+  }, [isCompact, setIsFilterSidebarCollapsed]);
+  const expandFilters = useCallback(() => {
+    if (isCompact) {
+      setIsCompactFiltersOpen(true);
+      return;
+    }
+    setIsFilterSidebarCollapsed(false);
+  }, [isCompact, setIsFilterSidebarCollapsed]);
 
   // The search box and pills above narrow every tile on the metric wall.
   const metricBrowseFilters = useMemo<Filter[]>(
@@ -3183,46 +3206,47 @@ function DBExplorePage() {
           />
         ) : (
           <>
-            <div
+            <ResponsiveSidePanel
               className={searchPageStyles.searchPageContainer}
-              style={{
-                minHeight: 0,
-                height: '100%',
-              }}
-            >
-              {!isFilterSidebarCollapsed &&
-                isMetricBrowse &&
-                searchedMetricSource && (
-                  <ErrorBoundary message="Unable to render metric filters">
-                    <MetricBrowseRail
-                      source={searchedMetricSource}
-                      dateRange={searchedTimeRange}
-                      onCollapse={() => setIsFilterSidebarCollapsed(true)}
+              opened={!filtersCollapsed}
+              onClose={collapseFilters}
+              title="Filters"
+              panel={
+                isMetricBrowse ? (
+                  searchedMetricSource ? (
+                    <ErrorBoundary message="Unable to render metric filters">
+                      <MetricBrowseRail
+                        source={searchedMetricSource}
+                        dateRange={searchedTimeRange}
+                        onCollapse={collapseFilters}
+                      />
+                    </ErrorBoundary>
+                  ) : null
+                ) : (
+                  <ErrorBoundary message="Unable to render search filters">
+                    <DBSearchPageFilters
+                      denoiseResults={denoiseResults}
+                      setDenoiseResults={setDenoiseResults}
+                      isLive={isLive}
+                      analysisMode={analysisMode}
+                      chartConfig={filtersChartConfig}
+                      sourceId={inputSourceObj?.id}
+                      tableConnections={inputMetricTableConnections}
+                      showDelta={
+                        !!(searchedSource?.kind === SourceKind.Trace
+                          ? searchedSource.durationExpression
+                          : undefined)
+                      }
+                      onColumnToggle={toggleColumn}
+                      displayedColumns={displayedColumns}
+                      onCollapse={isCompact ? undefined : collapseFilters}
+                      fill={isCompact}
+                      {...searchFilters}
                     />
                   </ErrorBoundary>
-                )}
-              {!isFilterSidebarCollapsed && !isMetricBrowse && (
-                <ErrorBoundary message="Unable to render search filters">
-                  <DBSearchPageFilters
-                    denoiseResults={denoiseResults}
-                    setDenoiseResults={setDenoiseResults}
-                    isLive={isLive}
-                    analysisMode={analysisMode}
-                    chartConfig={filtersChartConfig}
-                    sourceId={inputSourceObj?.id}
-                    tableConnections={inputMetricTableConnections}
-                    showDelta={
-                      !!(searchedSource?.kind === SourceKind.Trace
-                        ? searchedSource.durationExpression
-                        : undefined)
-                    }
-                    onColumnToggle={toggleColumn}
-                    displayedColumns={displayedColumns}
-                    onCollapse={() => setIsFilterSidebarCollapsed(true)}
-                    {...searchFilters}
-                  />
-                </ErrorBoundary>
-              )}
+                )
+              }
+            >
               {chartConfig && histogramTimeChartConfig && (
                 <Flex direction="column" w="100%" gap="0px" mih="0" miw={0}>
                   <Box className={searchPageStyles.searchStatsContainer}>
@@ -3258,10 +3282,8 @@ function DBExplorePage() {
                         )
                       }
                       filterExpand={
-                        isFilterSidebarCollapsed && (
-                          <ExpandFiltersButton
-                            onExpand={() => setIsFilterSidebarCollapsed(false)}
-                          />
+                        filtersCollapsed && (
+                          <ExpandFiltersButton onExpand={expandFilters} />
                         )
                       }
                       viewSwitcher={
@@ -3846,7 +3868,7 @@ function DBExplorePage() {
                   )}
                 </Flex>
               )}
-            </div>
+            </ResponsiveSidePanel>
           </>
         )}
       </Flex>
