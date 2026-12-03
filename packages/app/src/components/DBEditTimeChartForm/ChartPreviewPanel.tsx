@@ -16,7 +16,7 @@ import { Accordion, Box, Divider, Stack, Text } from '@mantine/core';
 import { IconList } from '@tabler/icons-react';
 import { SortingState } from '@tanstack/react-table';
 
-import { buildTableRowSearchUrl } from '@/ChartUtils';
+import { buildTableRowSearchUrl, TimeChartSeriesColors } from '@/ChartUtils';
 import {
   getAlertReferenceLines,
   getAlertReferenceLineValues,
@@ -183,6 +183,8 @@ type ChartPreviewPanelProps = {
   setValue: (name: 'orderBy', value: string) => void;
   setDisplayType: (displayType: DisplayType) => void;
   onSubmit: () => void;
+  /** Forwarded to the time chart; must be referentially stable. */
+  onSeriesColorsChange?: (colors: TimeChartSeriesColors | undefined) => void;
 };
 
 export function ChartPreviewPanel({
@@ -204,6 +206,7 @@ export function ChartPreviewPanel({
   setValue,
   setDisplayType,
   onSubmit,
+  onSeriesColorsChange,
 }: ChartPreviewPanelProps) {
   const [isSampleEventsOpen, setIsSampleEventsOpen] = useState(false);
 
@@ -343,6 +346,7 @@ export function ChartPreviewPanel({
             // DBTimeChart skip the extra MV-optimization EXPLAIN query, which
             // otherwise fires on every edit-modal open / submit.
             showDateRangeIndicator={false}
+            onSeriesColorsChange={onSeriesColorsChange}
           />
         </div>
       )}

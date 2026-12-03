@@ -71,18 +71,14 @@ export class ChartEditorComponent {
    * Set chart type
    */
   async setChartType(name: DisplayType) {
-    // Line, StackedBar, and StackedLine share the "Time Series" tab, and
-    // EventPatterns' tab is labelled just "Patterns"; the rest match their tab
-    // label by name (case-insensitive substring).
-    const tabName =
-      name === DisplayType.Line ||
-      name === DisplayType.StackedBar ||
-      name === DisplayType.StackedLine
-        ? 'Time Series'
-        : name === DisplayType.EventPatterns
-          ? 'Patterns'
-          : name;
-    await this.chartTypeInput.getByRole('tab', { name: tabName }).click();
+    // Line, StackedBar, and StackedLine share the "Time Series" option.
+    const optionValue =
+      name === DisplayType.StackedBar || name === DisplayType.StackedLine
+        ? DisplayType.Line
+        : name;
+    await this.chartTypeInput
+      .getByTestId(`chart-type-option-${optionValue}`)
+      .click();
   }
 
   /** Pick the heatmap's mode in its segmented control. */
@@ -94,9 +90,18 @@ export class ChartEditorComponent {
       .click();
   }
 
-  /** The editor's own granularity picker, not the dashboard header's. */
+  /**
+   * The editor's own granularity picker, not the dashboard header's. The
+   * explorer renders it in the page header, outside the form.
+   */
   get granularityPicker(): Locator {
-    return this.editorForm().getByTestId('granularity-picker');
+    return this.editorForm()
+      .getByTestId('granularity-picker')
+      .or(
+        this.page
+          .getByTestId('chart-explorer-page')
+          .getByTestId('granularity-picker'),
+      );
   }
 
   async setGranularity(label: string) {
@@ -324,6 +329,23 @@ export class ChartEditorComponent {
   }
 
   /**
+   * Set the Lucene filter of the series at `index`, for editors with several
+   * series (the chart explorer, where there is no modal to scope to).
+   */
+  async setSeriesWhereAt(index: number, condition: string) {
+    const input = this.page.getByTestId('series-where-input').nth(index);
+    await input.fill(condition);
+    await input.blur();
+  }
+
+  /** The accent colors of the series cards, as computed `rgb(...)` values. */
+  async getSeriesCardColors(): Promise<string[]> {
+    return this.page
+      .getByTestId('series-card-accent')
+      .evaluateAll(els => els.map(el => getComputedStyle(el).backgroundColor));
+  }
+
+  /**
    * Select a data source
    */
   async selectSource(sourceName: string) {
@@ -448,7 +470,13 @@ export class ChartEditorComponent {
 
   /** The raw SQL editor's connection picker input. */
   get connection(): Locator {
-    return this.editorForm().getByTestId('connection-selector');
+    return this.editorForm()
+      .getByTestId('connection-selector')
+      .or(
+        this.page
+          .getByTestId('chart-explorer-page')
+          .getByTestId('connection-selector'),
+      );
   }
 
   /** Pick the raw SQL editor's connection, by option label. */
@@ -996,8 +1024,7 @@ export class ChartEditorComponent {
     // Wait for data sources to load before interacting
     await this.waitForDataToLoad();
 
-    const tableButton = this.page.getByRole('tab', { name: 'Table' });
-    await tableButton.click();
+    await this.setChartType(DisplayType.Table);
 
     await this.setChartName(chartName);
     await this.selectSource(sourceName);
@@ -1524,7 +1551,7 @@ export class ChartEditorComponent {
 
   /**
    * Select the "Output format" option in whichever number format drawer is
-   * currently open (Display Settings OR Series Display Settings). Both drawers
+   * currently open (Display Settings drawer OR Series display settings popover). Both
    * embed the same NumberFormatForm with a NativeSelect labeled "Output format".
    */
   async setNumberFormatOutput(label: string) {
@@ -1543,50 +1570,50 @@ export class ChartEditorComponent {
 
   /**
    * Click the per-series format icon button (nth by seriesIndex, 0-based) and
-   * wait for the "Series Display Settings" drawer to become visible.
+   * wait for the "Series display settings" popover to become visible.
    */
   async openSeriesNumberFormat(seriesIndex: number) {
     await this.page
       .getByRole('button', { name: 'Edit display format' })
       .nth(seriesIndex)
       .click();
-    await this.seriesDisplaySettingsDrawer().waitFor({
+    await this.seriesDisplaySettingsPopover().waitFor({
       state: 'visible',
       timeout: 5000,
     });
   }
 
-  /** The per-series display settings drawer (number format, legend template). */
-  seriesDisplaySettingsDrawer(): Locator {
-    return this.page.getByRole('dialog', { name: 'Series Display Settings' });
+  /** The per-series display settings popover (number format). */
+  seriesDisplaySettingsPopover(): Locator {
+    return this.page.getByRole('dialog', { name: 'Series display settings' });
   }
 
   /**
    * Click the Inherit or Custom segment inside the open
-   * "Series Display Settings" drawer.
+   * "Series display settings" popover.
    */
   async setSeriesFormatMode(mode: 'Inherit' | 'Custom') {
-    await this.seriesDisplaySettingsDrawer()
+    await this.seriesDisplaySettingsPopover()
       .getByText(mode, { exact: true })
       .click();
   }
 
   /**
-   * Click Apply in the open "Series Display Settings" drawer and wait for
-   * the drawer to close.
+   * Click Apply in the open "Series display settings" popover and wait for
+   * the popover to close.
    */
   async applySeriesNumberFormat() {
-    await this.seriesDisplaySettingsDrawer()
+    await this.seriesDisplaySettingsPopover()
       .getByRole('button', { name: 'Apply', exact: true })
       .click();
-    await this.seriesDisplaySettingsDrawer().waitFor({
+    await this.seriesDisplaySettingsPopover().waitFor({
       state: 'hidden',
       timeout: 5000,
     });
   }
 
   /**
-   * Open the per-series format drawer for seriesIndex, switch to Custom mode,
+   * Open the per-series format popover for seriesIndex, switch to Custom mode,
    * set the output format to `output`, then apply.
    */
   async setSeriesNumberFormat(seriesIndex: number, output: string) {

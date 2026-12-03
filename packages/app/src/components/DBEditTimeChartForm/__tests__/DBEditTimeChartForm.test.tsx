@@ -1592,6 +1592,47 @@ describe('DBEditTimeChartForm - Inline alerts', () => {
   });
 });
 
+describe('DBEditTimeChartForm - Chart type switcher', () => {
+  const selectedOption = () =>
+    screen
+      .getByTestId('chart-type-input')
+      .querySelector('[data-selected="true"]');
+
+  it('shows the name of the current chart type only', () => {
+    renderComponent();
+
+    expect(selectedOption()).toHaveTextContent('Time Series');
+    expect(screen.getByTestId('chart-type-option-table')).not.toHaveTextContent(
+      'Table',
+    );
+  });
+
+  it('omits Markdown from the chart explorer', () => {
+    renderComponent();
+
+    expect(screen.getByTestId('chart-type-option-table')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('chart-type-option-markdown'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers Markdown on dashboard tiles', () => {
+    renderComponent({ isDashboardForm: true });
+
+    expect(
+      screen.getByTestId('chart-type-option-markdown'),
+    ).toBeInTheDocument();
+  });
+
+  it('switches the chart type when an option is picked', async () => {
+    renderComponent();
+
+    await userEvent.click(screen.getByTestId('chart-type-option-table'));
+
+    expect(selectedOption()).toHaveTextContent('Table');
+  });
+});
+
 describe('DBEditTimeChartForm - Raw SQL data source variables', () => {
   const logsVariable: DataSourceDashboardFilter = {
     id: 'logs',

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isEqual } from 'lodash';
+import { createPortal } from 'react-dom';
 import {
   Controller,
   type Resolver,
@@ -16,7 +17,6 @@ import { isReducibleRangeQuery } from '@hyperdx/common-utils/dist/core/promql';
 import {
   displayTypeSupportsBuilderAlerts,
   displayTypeSupportsRawSqlAlerts,
-  isTimeSeriesDisplayType,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
   displayTypeRequiresSource,
@@ -45,26 +45,14 @@ import {
   Box,
   Flex,
   SegmentedControl,
-  Tabs,
   Text,
   Textarea,
 } from '@mantine/core';
 import { useDisclosure, usePrevious } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import {
-  IconAlertTriangle,
-  IconBracketsContain,
-  IconChartBar,
-  IconChartLine,
-  IconChartPie,
-  IconGrid3x3,
-  IconList,
-  IconMarkdown,
-  IconNumbers,
-  IconTable,
-} from '@tabler/icons-react';
+import { IconAlertTriangle } from '@tabler/icons-react';
 
-import { getPreviousDateRange } from '@/ChartUtils';
+import { getPreviousDateRange, TimeChartSeriesColors } from '@/ChartUtils';
 import { AlertPanelLayout } from '@/components/AlertPanel';
 import ChartDisplaySettingsDrawer, {
   ChartConfigDisplaySettings,
@@ -92,9 +80,10 @@ import {
   HEATMAP_DURATION_NUMBER_FORMAT,
   PROMQL_DEFAULT_HEATMAP_SCALE_TYPE,
 } from '@/components/DBHeatmapChart';
+import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
 import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { getExemplarToggleState } from '@/components/Exemplars';
-import { InputControlled } from '@/components/InputControlled';
+import { InlineNameInputControlled } from '@/components/InlineNameInput/InlineNameInput';
 import SaveToDashboardModal from '@/components/SaveToDashboardModal';
 import { getStoredLanguage } from '@/components/SearchInput/SearchWhereInput';
 import {
@@ -115,11 +104,20 @@ import {
 import { normalizeNoOpAlertScheduleFields } from '@/utils/alerts';
 
 import { AlertPanelPrimaryAction } from './AlertPanelPrimaryAction';
-import { ChartActionBar, DashboardFiltersToggleProps } from './ChartActionBar';
+import {
+  canSaveToDashboard,
+  ChartActionBar,
+  DashboardFiltersToggleProps,
+  SaveToDashboardButton,
+} from './ChartActionBar';
+import { ChartDataSource } from './ChartDataSource';
 import { ChartEditorControls } from './ChartEditorControls';
 import { ChartPreviewPanel } from './ChartPreviewPanel';
+import { ChartRawSqlSource } from './ChartRawSqlSource';
 import { ChartSaveActions } from './ChartSaveActions';
+import { ChartTypeSwitcher } from './ChartTypeSwitcher';
 import { ErrorNotificationMessage } from './ErrorNotificationMessage';
+import { getSeriesChartColors } from './seriesChartColors';
 import { useBuilderToSqlConversion } from './useBuilderToSqlConversion';
 import { useDebouncedFormValues } from './useDebouncedFormValues';
 import {
@@ -155,6 +153,11 @@ type EditTimeChartFormProps = {
   'data-testid'?: string;
   submitRef?: React.MutableRefObject<(() => void) | undefined>;
   isDashboardForm?: boolean;
+  /**
+   * Whether to show the chart name field. The explorer hides it: a name typed
+   * there has no saved object to live on until the chart is saved as a tile.
+   */
+  showChartName?: boolean;
   autoRun?: boolean;
   /**
    * Whether the editor offers an alert. Defaults to "inside a dashboard",
@@ -176,6 +179,20 @@ type EditTimeChartFormProps = {
   isAlertRequired?: boolean;
   /** Whether to offer "Save to dashboard". Defaults to "outside a dashboard". */
   showSaveToDashboard?: boolean;
+  /**
+   * Lets a page hoist the form's toolbar into its own header: `leading` takes
+   * the Builder/SQL/PromQL switch and source controls, `chartType` the chart
+   * type switcher, `save` the Save to dashboard button, and `actions` the time
+   * range, granularity and Run controls. Elements are `null` until
+   * the header mounts. Omit to keep the toolbar inside the form, as the tile
+   * and inline-alert editors do.
+   */
+  toolbarTargets?: {
+    leading: HTMLElement | null;
+    chartType: HTMLElement | null;
+    save: HTMLElement | null;
+    actions: HTMLElement | null;
+  };
 };
 
 const zodChartFormResolver = zodResolver(zSavedChartConfig);
@@ -269,6 +286,7 @@ export default function EditTimeChartForm({
   'data-testid': dataTestId,
   submitRef,
   isDashboardForm = false,
+  showChartName = true,
   autoRun = false,
   enableAlerts,
   onSaveAlert,
@@ -276,6 +294,7 @@ export default function EditTimeChartForm({
   isSavingAlert,
   isAlertRequired = false,
   showSaveToDashboard,
+  toolbarTargets,
 }: EditTimeChartFormProps) {
   const formValue: ChartEditorFormState = useMemo(
     () => convertSavedChartConfigToFormState(chartConfig),
@@ -669,6 +688,13 @@ export default function EditTimeChartForm({
       variables: previewDashboardFilters?.variables,
     };
   }, [queriedConfig, previewDashboardFilters]);
+
+  const [timeChartSeriesColors, setTimeChartSeriesColors] =
+    useState<TimeChartSeriesColors>();
+  const seriesChartColors = useMemo(
+    () => getSeriesChartColors(previewConfig, timeChartSeriesColors),
+    [previewConfig, timeChartSeriesColors],
+  );
 
   const debouncedForm = useDebouncedFormValues(watch, getValues, 300);
 
@@ -1281,6 +1307,48 @@ export default function EditTimeChartForm({
     [displayType],
   );
 
+  const sourceControls = (
+    <>
+      {configTypeOptions.length > 1 && (
+        <Controller
+          control={control}
+          name="configType"
+          render={({ field: { onChange, value } }) => (
+            <SegmentedControl
+              h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
+              value={
+                configTypeOptions.some(option => option.value === value)
+                  ? value
+                  : 'builder'
+              }
+              onChange={onChange}
+              data={configTypeOptions}
+            />
+          )}
+        />
+      )}
+      {isRawSqlInput ? (
+        <ChartRawSqlSource
+          control={control}
+          allowedSourceKinds={allowedSourceKinds}
+          isDashboardForm={isDashboardForm}
+        />
+      ) : (
+        <ChartDataSource
+          control={control}
+          tableSource={tableSource}
+          allowedSourceKinds={allowedSourceKinds}
+          activeTab={activeTab}
+          chartConfigForExplanations={chartConfigForExplanations}
+        />
+      )}
+    </>
+  );
+
+  const chartTypeSwitcher = (
+    <ChartTypeSwitcher control={control} isDashboardForm={isDashboardForm} />
+  );
+
   return (
     // The panel opens on request, except where the alert is what is being
     // edited (the inline-alert modal).
@@ -1289,6 +1357,34 @@ export default function EditTimeChartForm({
       defaultOpened={isAlertRequired}
       onOpen={snapshotAlert}
       onCancel={cancelAlertChanges}
+      sidePanelOpened={displaySettingsOpened}
+      onSidePanelClose={closeDisplaySettings}
+      sidePanel={
+        <ChartDisplaySettingsDrawer
+          opened={displaySettingsOpened}
+          settings={displaySettings}
+          defaultNumberFormat={autoDetectedNumberFormat}
+          previousDateRange={!dashboardId ? previousDateRange : undefined}
+          displayType={displayType}
+          configType={configType}
+          promqlUsesRange={isReducibleRangeQuery({
+            promqlExpression: promqlExpressions,
+            displayType,
+          })}
+          heatmapMode={heatmapMode}
+          defaultHeatmapScaleType={
+            isPromqlInput ? PROMQL_DEFAULT_HEATMAP_SCALE_TYPE : undefined
+          }
+          onChange={handleUpdateDisplaySettings}
+          onClose={closeDisplaySettings}
+          showExemplars={showExemplars}
+          exemplarIneligibleReason={exemplarIneligibleReason}
+          // Heatmaps format with the chart-level number format only.
+          isPerSeriesNumberFormatAllowed={
+            configType !== 'sql' && displayType !== DisplayType.Heatmap
+          }
+        />
+      }
       actions={
         <AlertPanelPrimaryAction
           trigger={trigger}
@@ -1301,26 +1397,28 @@ export default function EditTimeChartForm({
     >
       <div ref={setParentRef}>
         <ErrorBoundary>
-          <Flex align="center" gap="sm" mb="sm">
+          {(showChartName || isDashboardForm) && (
             <Flex
+              mb="sm"
               flex={1}
               gap="sm"
               direction={{ base: 'column', lg: 'row' }}
               align={{ base: 'stretch', lg: 'center' }}
             >
-              <Flex align="center" gap="sm" flex={1}>
-                <Text size="sm" className="text-nowrap">
-                  Chart Name
-                </Text>
-                <InputControlled
-                  name="name"
-                  control={control}
-                  flex={1}
-                  type="text"
-                  placeholder="My Chart Name"
-                  data-testid="chart-name-input"
-                />
-              </Flex>
+              {showChartName && (
+                <Flex align="center" gap="sm" flex={1}>
+                  <InlineNameInputControlled
+                    name="name"
+                    control={control}
+                    size="sm"
+                    placeholder={
+                      isDashboardForm ? 'Untitled tile' : 'Untitled chart'
+                    }
+                    aria-label={isDashboardForm ? 'Tile name' : 'Chart name'}
+                    data-testid="chart-name-input"
+                  />
+                </Flex>
+              )}
               {isDashboardForm && (
                 <Flex align="center" gap="sm" flex={1}>
                   <Text size="sm" className="text-nowrap">
@@ -1350,109 +1448,43 @@ export default function EditTimeChartForm({
                 </Flex>
               )}
             </Flex>
-            {configTypeOptions.length > 1 && (
-              <Controller
-                control={control}
-                name="configType"
-                render={({ field: { onChange, value } }) => (
-                  <SegmentedControl
-                    value={
-                      configTypeOptions.some(option => option.value === value)
-                        ? value
-                        : 'builder'
-                    }
-                    onChange={onChange}
-                    data={configTypeOptions}
-                  />
-                )}
-              />
-            )}
-            <ChartSaveActions
-              handleSubmit={handleSubmit}
-              handleSave={handleSave}
-              onSave={onSave}
-              onClose={onClose}
-              isSaving={isSaving}
-            />
-          </Flex>
-          <Controller
-            control={control}
-            name="displayType"
-            render={({ field: { onChange, value } }) => (
-              <Tabs
-                // Stacked variants are picked from the preview's display
-                // switcher and live under the Time Series tab.
-                value={
-                  isTimeSeriesDisplayType(value) ? DisplayType.Line : value
-                }
-                onChange={v => {
-                  if (v === DisplayType.Line && isTimeSeriesDisplayType(value))
-                    return;
-                  onChange(v);
-                }}
-                radius={'xs'}
-                mb="md"
-                data-testid="chart-type-input"
+          )}
+          {toolbarTargets == null ? (
+            <Flex align="center" gap="sm" mb="sm" wrap="wrap">
+              {sourceControls}
+              <Flex
+                align="center"
+                gap="sm"
+                ml="auto"
+                wrap="wrap"
+                justify="flex-end"
               >
-                <Tabs.List>
-                  <Tabs.Tab
-                    value={DisplayType.Line}
-                    leftSection={<IconChartLine size={16} />}
-                  >
-                    Time Series
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Table}
-                    leftSection={<IconTable size={16} />}
-                  >
-                    Table
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Number}
-                    leftSection={<IconNumbers size={16} />}
-                  >
-                    Number
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Bar}
-                    leftSection={<IconChartBar size={16} />}
-                  >
-                    Bar
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Pie}
-                    leftSection={<IconChartPie size={16} />}
-                  >
-                    Pie
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Search}
-                    leftSection={<IconList size={16} />}
-                  >
-                    Search
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Heatmap}
-                    leftSection={<IconGrid3x3 size={16} />}
-                  >
-                    Heatmap
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.EventPatterns}
-                    leftSection={<IconBracketsContain size={16} />}
-                  >
-                    Patterns
-                  </Tabs.Tab>
-                  <Tabs.Tab
-                    value={DisplayType.Markdown}
-                    leftSection={<IconMarkdown size={16} />}
-                  >
-                    Markdown
-                  </Tabs.Tab>
-                </Tabs.List>
-              </Tabs>
-            )}
-          />
+                {chartTypeSwitcher}
+                <ChartSaveActions
+                  handleSubmit={handleSubmit}
+                  handleSave={handleSave}
+                  onSave={onSave}
+                  onClose={onClose}
+                  isSaving={isSaving}
+                />
+              </Flex>
+            </Flex>
+          ) : (
+            <>
+              {toolbarTargets.leading != null &&
+                createPortal(sourceControls, toolbarTargets.leading)}
+              {toolbarTargets.chartType != null &&
+                createPortal(chartTypeSwitcher, toolbarTargets.chartType)}
+              {toolbarTargets.save != null &&
+                canSaveToDashboard({ showSaveToDashboard, dashboardId }) &&
+                createPortal(
+                  <SaveToDashboardButton
+                    onClick={() => setSaveToDashboardModalOpen(true)}
+                  />,
+                  toolbarTargets.save,
+                )}
+            </>
+          )}
           {activeTab === 'markdown' ? (
             <div>
               <Textarea
@@ -1480,7 +1512,6 @@ export default function EditTimeChartForm({
             <PromqlChartEditor
               control={control}
               getValues={getValues}
-              allowedSourceKinds={allowedSourceKinds}
               onSubmit={onSubmit}
               onOpenDisplaySettings={openDisplaySettings}
               heatmapMode={heatmapMode}
@@ -1490,7 +1521,6 @@ export default function EditTimeChartForm({
             <RawSqlChartEditor
               control={control}
               setValue={setValue}
-              allowedSourceKinds={allowedSourceKinds}
               onOpenDisplaySettings={openDisplaySettings}
               onSubmit={onSubmit}
               isDashboardForm={isDashboardForm}
@@ -1503,6 +1533,7 @@ export default function EditTimeChartForm({
             />
           ) : (
             <ChartEditorControls
+              seriesChartColors={seriesChartColors}
               control={control}
               setValue={setValue}
               clearErrors={clearErrors}
@@ -1514,13 +1545,11 @@ export default function EditTimeChartForm({
               duplicateSeries={duplicateSeries}
               tableSource={tableSource}
               tableConnection={tableConnection}
-              allowedSourceKinds={allowedSourceKinds}
               databaseName={databaseName}
               tableName={tableName}
               dateRange={dateRange}
               select={select}
               displayType={displayType}
-              activeTab={activeTab}
               seriesReturnType={seriesReturnType}
               ratioMode={ratioMode}
               alert={activeAlert}
@@ -1530,7 +1559,6 @@ export default function EditTimeChartForm({
               isRawSqlInput={isRawSqlInput}
               dashboardId={dashboardId}
               parentRef={parentRef}
-              chartConfigForExplanations={chartConfigForExplanations}
               onSubmit={onSubmit}
               openDisplaySettings={openDisplaySettings}
               heatmapMode={builderHeatmapMode}
@@ -1566,9 +1594,11 @@ export default function EditTimeChartForm({
             onTimeRangeSearch={onTimeRangeSearch}
             filtersToggle={dashboardFiltersToggleProps}
             setSaveToDashboardModalOpen={setSaveToDashboardModalOpen}
-          />
+            actionsTarget={toolbarTargets?.actions}
+          />{' '}
         </ErrorBoundary>
         <ChartPreviewPanel
+          onSeriesColorsChange={setTimeChartSeriesColors}
           queriedConfig={previewConfig}
           tableSource={tableSource}
           dateRange={dateRange}
@@ -1598,30 +1628,6 @@ export default function EditTimeChartForm({
           chartConfig={chartConfig}
           opened={saveToDashboardModalOpen}
           onClose={() => setSaveToDashboardModalOpen(false)}
-        />
-        <ChartDisplaySettingsDrawer
-          opened={displaySettingsOpened}
-          settings={displaySettings}
-          defaultNumberFormat={autoDetectedNumberFormat}
-          previousDateRange={!dashboardId ? previousDateRange : undefined}
-          displayType={displayType}
-          configType={configType}
-          promqlUsesRange={isReducibleRangeQuery({
-            promqlExpression: promqlExpressions,
-            displayType,
-          })}
-          heatmapMode={heatmapMode}
-          defaultHeatmapScaleType={
-            isPromqlInput ? PROMQL_DEFAULT_HEATMAP_SCALE_TYPE : undefined
-          }
-          onChange={handleUpdateDisplaySettings}
-          onClose={closeDisplaySettings}
-          showExemplars={showExemplars}
-          exemplarIneligibleReason={exemplarIneligibleReason}
-          // Heatmaps format with the chart-level number format only.
-          isPerSeriesNumberFormatAllowed={
-            configType !== 'sql' && displayType !== DisplayType.Heatmap
-          }
         />
       </div>
     </AlertPanelLayout>

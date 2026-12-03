@@ -46,6 +46,13 @@ export class ChartExplorerPage {
     return this.page.locator('.recharts-responsive-container');
   }
 
+  /** Stroke colors of the time chart's lines, as computed `rgb(...)` values. */
+  async getLineColors(): Promise<string[]> {
+    return this.page
+      .locator('.recharts-line-curve, .recharts-area-curve')
+      .evaluateAll(els => els.map(el => getComputedStyle(el).stroke));
+  }
+
   /**
    * Get the first chart container
    */
@@ -132,6 +139,29 @@ export class ChartExplorerPage {
       `table tbody tr[data-index] td:nth-child(${index + 1})`,
     );
     return (await cells.allTextContents()).map(c => c.trim());
+  }
+
+  /** The "Save to dashboard" button in the chart action bar. */
+  get saveToDashboardButton() {
+    return this.page.getByTestId('chart-save-to-dashboard-button');
+  }
+
+  /** Save the current chart as the first tile of a new dashboard. */
+  async saveToNewDashboard(dashboardName: string) {
+    await this.saveToDashboardButton.click();
+    const dialog = this.page.getByRole('dialog');
+    await dialog.getByPlaceholder('Select a dashboard').click();
+    await this.page
+      .getByRole('option', { name: 'Create New Dashboard' })
+      .click();
+    await dialog.getByPlaceholder('Enter dashboard name').fill(dashboardName);
+    await dialog.getByRole('button', { name: 'Save to dashboard' }).click();
+  }
+
+  /** Open the dashboard linked from the "Chart saved to dashboard" notification. */
+  async openSavedDashboard(dashboardName: string) {
+    await this.page.getByRole('link', { name: dashboardName }).click();
+    await this.page.waitForURL('**/dashboards/**');
   }
 
   // Getters for assertions

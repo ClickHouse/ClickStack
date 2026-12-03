@@ -26,11 +26,13 @@ import {
   HISTOGRAM_SUPPORTED_AGG_FNS,
 } from '@/components/AggFnSelect';
 import { ChartSeriesControls } from '@/components/ChartEditor/ChartSeriesControls';
+import { SeriesCard } from '@/components/ChartEditor/SeriesCard';
 import {
   ChartEditorFormState,
   SavedChartConfigWithSelectArray,
 } from '@/components/ChartEditor/types';
 import { isFormulaSourceKind } from '@/components/ChartEditor/utils';
+import { ChartGroupByInput } from '@/components/DBEditTimeChartForm/ChartGroupByInput';
 import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
 import { CheckBoxControlled } from '@/components/InputControlled';
 import { MetricAttributeHelperPanel } from '@/components/MetricAttributeHelperPanel';
@@ -41,7 +43,6 @@ import {
 import { MetricNameSelect } from '@/components/MetricNameSelect';
 import SearchWhereInput from '@/components/SearchInput/SearchWhereInput';
 import SeriesColorDrawer from '@/components/SeriesColorDrawer';
-import SeriesNumberFormatDrawer from '@/components/SeriesNumberFormatDrawer';
 import { SQLInlineEditorControlled } from '@/components/SQLEditor/SQLInlineEditor';
 import { useFetchMetricMetadata } from '@/hooks/useFetchMetricMetadata';
 import {
@@ -77,6 +78,8 @@ type ChartSeriesEditorProps = {
   tableSource?: TSource;
   errors?: FieldErrors<SeriesItem>;
   clearErrors: UseFormClearErrors<ChartEditorFormState>;
+  /** The color the chart draws this series in, when it has a single one. */
+  chartColor?: string;
 };
 
 export function ChartSeriesEditor({
@@ -102,6 +105,7 @@ export function ChartSeriesEditor({
   tableSource,
   errors,
   clearErrors,
+  chartColor,
 }: ChartSeriesEditorProps) {
   const aggFn = useWatch({ control, name: `${namePrefix}aggFn` });
   const aggConditionLanguage = useWatch({
@@ -274,11 +278,6 @@ export function ChartSeriesEditor({
     name: `${namePrefix}numberFormat`,
   });
 
-  const [
-    isSeriesNumberFormatOpen,
-    { open: openSeriesNumberFormat, close: closeSeriesNumberFormat },
-  ] = useDisclosure(false);
-
   const seriesColor = useWatch({ control, name: `${namePrefix}color` });
   const seriesColorRules = useWatch({
     control,
@@ -290,261 +289,245 @@ export function ChartSeriesEditor({
     { open: openSeriesColor, close: closeSeriesColor },
   ] = useDisclosure(false);
 
+  const pinnedColor =
+    seriesColor && isChartPaletteToken(seriesColor)
+      ? getColorFromCSSToken(seriesColor)
+      : undefined;
+  // Tables pin a color per column; charts report the one they drew.
+  const cardColor = showColor ? pinnedColor : chartColor;
+
   return (
     <>
-      <ChartSeriesControls
-        control={control}
-        aliasName={`${namePrefix}alias`}
-        aliasPlaceholder="Series alias"
-        index={index}
-        length={length}
-        numberFormat={seriesNumberFormat}
-        onSubmit={onSubmit}
-        onSwap={onSwapSeries}
-        onRemove={length > 1 ? onRemoveSeries : undefined}
-        onDuplicate={showDuplicate ? onDuplicateSeries : undefined}
-        onOpenNumberFormat={
-          showSeriesNumberFormat ? openSeriesNumberFormat : undefined
-        }
-        leadingSection={
-          isFormulaSourceKind(tableSource?.kind) ? (
-            <Tooltip label="Reference this series in a formula by this letter">
-              <Badge
-                size="sm"
-                text={indexToSeriesRef(index) ?? index + 1}
-                state="neutral"
-                data-testid="series-ref-badge"
-              />
-            </Tooltip>
-          ) : undefined
-        }
-        trailingSection={
-          showColor ? (
-            <Tooltip label="Edit column color">
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="xs"
-                onClick={openSeriesColor}
-                aria-label="Edit column color"
-                data-testid="series-color-button"
-              >
-                <IconPalette
-                  size={16}
-                  color={
-                    seriesColor && isChartPaletteToken(seriesColor)
-                      ? getColorFromCSSToken(seriesColor)
-                      : undefined
-                  }
+      <SeriesCard color={cardColor}>
+        <ChartSeriesControls
+          card
+          color={cardColor}
+          control={control}
+          aliasName={`${namePrefix}alias`}
+          aliasPlaceholder="Series alias"
+          index={index}
+          length={length}
+          numberFormat={seriesNumberFormat}
+          onSubmit={onSubmit}
+          onSwap={onSwapSeries}
+          onRemove={length > 1 ? onRemoveSeries : undefined}
+          onDuplicate={showDuplicate ? onDuplicateSeries : undefined}
+          onNumberFormatChange={
+            showSeriesNumberFormat
+              ? format => {
+                  setValue(`${namePrefix}numberFormat`, format.numberFormat);
+                  onSubmit();
+                }
+              : undefined
+          }
+          leadingSection={
+            isFormulaSourceKind(tableSource?.kind) ? (
+              <Tooltip label="Reference this series in a formula by this letter">
+                <Badge
+                  size="sm"
+                  text={indexToSeriesRef(index) ?? index + 1}
+                  state="neutral"
+                  data-testid="series-ref-badge"
                 />
-              </ActionIcon>
-            </Tooltip>
-          ) : undefined
-        }
-      />
-      <Flex gap="sm" mt="xs" align="start">
-        <div
-          style={{
-            minWidth: 200,
-          }}
-        >
-          <AggFnSelectControlled
-            aggFnName={`${namePrefix}aggFn`}
-            quantileLevelName={`${namePrefix}level`}
-            defaultValue={AGG_FNS[0]?.value ?? 'avg'}
-            control={control}
-            hideCustom={tableSource?.kind === SourceKind.Metric}
-            metricType={
-              tableSource?.kind === SourceKind.Metric ? metricType : undefined
-            }
-          />
-        </div>
-        {tableSource?.kind === SourceKind.Metric && metricType && (
-          <div style={{ minWidth: 220 }}>
-            <Group gap="xs" wrap="nowrap" align="start">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <MetricNameSelect
-                  metricName={metricName}
-                  metricType={metricType}
-                  setMetricName={value => {
-                    setValue(`${namePrefix}metricName`, value);
-                    setValue(`${namePrefix}valueExpression`, 'Value');
-                  }}
-                  setMetricType={value =>
-                    setValue(`${namePrefix}metricType`, value)
-                  }
-                  metricSource={tableSource}
-                  dateRange={dateRange}
-                  data-testid="metric-name-selector"
-                  error={errors?.metricName?.message}
-                  onFocus={() => clearErrors(`${namePrefix}metricName`)}
-                />
-              </div>
-              <Tooltip label="Browse metrics" withArrow>
+              </Tooltip>
+            ) : undefined
+          }
+          trailingSection={
+            showColor ? (
+              <Tooltip label="Edit column color">
                 <ActionIcon
                   variant="subtle"
-                  size="input-sm"
-                  onClick={openMetricExplorer}
-                  aria-label="Browse metrics"
-                  data-testid="metric-explorer-open"
+                  color="gray"
+                  size="xs"
+                  onClick={openSeriesColor}
+                  aria-label="Edit column color"
+                  data-testid="series-color-button"
                 >
-                  <IconListSearch size={16} />
+                  <IconPalette size={16} color={pinnedColor} />
                 </ActionIcon>
               </Tooltip>
-            </Group>
-            <MetricExplorerModal
-              opened={isMetricExplorerOpen}
-              onClose={closeMetricExplorer}
-              metricSource={tableSource}
-              dateRange={dateRange}
-              value={{ metricName, metricType }}
-              language={aggConditionLanguage === 'sql' ? 'sql' : 'lucene'}
-              onApply={applyExplorerMetric}
-            />
-            {metricType === 'gauge' && (
-              <CheckBoxControlled
-                control={control}
-                name={`${namePrefix}isDelta`}
-                label="Delta"
-                size="xs"
-                className="mt-2"
-              />
-            )}
-          </div>
-        )}
-        {tableSource?.kind !== SourceKind.Metric && aggFn !== 'count' && (
-          <div
-            style={{
-              minWidth: 220,
-              ...(aggFn === 'none' && { flexGrow: 2 }),
-            }}
-          >
-            <SQLInlineEditorControlled
-              tableConnection={tableConnection}
-              sourceId={tableSource?.id}
-              dateRange={dateRange}
-              control={control}
-              name={`${namePrefix}valueExpression`}
-              placeholder="SQL Column"
-              onSubmit={onSubmit}
-              enableVariables
-            />
-          </div>
-        )}
-        {(showWhere || showGroupBy || showHaving) && (
-          <div
-            className="flex-grow-1 gap-2"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'auto 1fr auto 1fr',
-              alignItems: 'start',
-            }}
-          >
-            {showWhere && (
-              <>
-                <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                  <Text size="sm">Where</Text>
-                </Flex>
-                <div
-                  style={{
-                    gridColumn:
-                      showHaving === showGroupBy ? 'span 3' : undefined,
-                  }}
-                >
-                  <SearchWhereInput
-                    tableConnection={tableConnection}
-                    sourceId={tableSource?.id}
-                    dateRange={dateRange}
-                    control={control}
-                    name={`${namePrefix}aggCondition`}
-                    onSubmit={onSubmit}
-                    additionalSuggestions={attributeSuggestions}
-                    data-testid="series-where-input"
-                    enableVariables
-                  />
-                </div>
-              </>
-            )}
-            {showGroupBy && (
-              <>
-                <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                  <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
-                    Group By
-                  </Text>
-                </Flex>
-                <div
-                  style={{
-                    minWidth: 200,
-                    maxWidth: '100%',
-                    gridColumn:
-                      !showHaving && !showWhere ? 'span 3' : undefined,
-                  }}
-                >
-                  <SQLInlineEditorControlled
-                    parentRef={parentRef}
-                    tableConnection={tableConnection}
-                    sourceId={tableSource?.id}
-                    dateRange={dateRange}
-                    control={control}
-                    name={`groupBy`}
-                    placeholder="SQL Columns"
-                    disableKeywordAutocomplete
-                    onSubmit={onSubmit}
-                    enableVariables
-                  />
-                </div>
-                {showHaving && (
-                  <>
-                    <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                      <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
-                        Having
-                      </Text>
-                    </Flex>
-                    <div style={{ minWidth: 300, maxWidth: '100%' }}>
-                      <SQLInlineEditorControlled
-                        tableConnection={tableConnection}
-                        sourceId={tableSource?.id}
-                        dateRange={dateRange}
-                        control={control}
-                        name="having"
-                        placeholder="SQL HAVING clause (ex. count() > 100)"
-                        disableKeywordAutocomplete
-                        onSubmit={onSubmit}
-                        enableVariables
-                      />
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </Flex>
-      {tableSource?.kind === SourceKind.Metric && metricName && metricType && (
-        <MetricAttributeHelperPanel
-          databaseName={databaseName}
-          metricType={metricType}
-          metricName={metricName}
-          tableSource={tableSource}
-          attributeKeys={attributeKeys}
-          isLoading={isLoadingAttributes}
-          language={aggConditionLanguage === 'sql' ? 'sql' : 'lucene'}
-          metricMetadata={metricMetadata}
-          onAddToWhere={handleAddToWhere}
-          onAddToGroupBy={showGroupBy ? handleAddToGroupBy : undefined}
+            ) : undefined
+          }
         />
-      )}
-      <SeriesNumberFormatDrawer
-        opened={isSeriesNumberFormatOpen}
-        numberFormat={seriesNumberFormat}
-        onChange={format => {
-          setValue(`${namePrefix}numberFormat`, format.numberFormat);
-          onSubmit();
-        }}
-        onClose={() => {
-          closeSeriesNumberFormat();
-        }}
-      />
+        <Flex gap="sm" mt="xs" align="start">
+          <div
+            style={{
+              minWidth: 200,
+            }}
+          >
+            <AggFnSelectControlled
+              aggFnName={`${namePrefix}aggFn`}
+              quantileLevelName={`${namePrefix}level`}
+              defaultValue={AGG_FNS[0]?.value ?? 'avg'}
+              control={control}
+              hideCustom={tableSource?.kind === SourceKind.Metric}
+              metricType={
+                tableSource?.kind === SourceKind.Metric ? metricType : undefined
+              }
+            />
+          </div>
+          {tableSource?.kind === SourceKind.Metric && metricType && (
+            <div style={{ minWidth: 220 }}>
+              <Group gap="xs" wrap="nowrap" align="start">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <MetricNameSelect
+                    metricName={metricName}
+                    metricType={metricType}
+                    setMetricName={value => {
+                      setValue(`${namePrefix}metricName`, value);
+                      setValue(`${namePrefix}valueExpression`, 'Value');
+                    }}
+                    setMetricType={value =>
+                      setValue(`${namePrefix}metricType`, value)
+                    }
+                    metricSource={tableSource}
+                    dateRange={dateRange}
+                    data-testid="metric-name-selector"
+                    error={errors?.metricName?.message}
+                    onFocus={() => clearErrors(`${namePrefix}metricName`)}
+                  />
+                </div>
+                <Tooltip label="Browse metrics" withArrow>
+                  <ActionIcon
+                    variant="subtle"
+                    size="input-sm"
+                    onClick={openMetricExplorer}
+                    aria-label="Browse metrics"
+                    data-testid="metric-explorer-open"
+                  >
+                    <IconListSearch size={16} />
+                  </ActionIcon>
+                </Tooltip>
+              </Group>
+              <MetricExplorerModal
+                opened={isMetricExplorerOpen}
+                onClose={closeMetricExplorer}
+                metricSource={tableSource}
+                dateRange={dateRange}
+                value={{ metricName, metricType }}
+                language={aggConditionLanguage === 'sql' ? 'sql' : 'lucene'}
+                onApply={applyExplorerMetric}
+              />
+              {metricType === 'gauge' && (
+                <CheckBoxControlled
+                  control={control}
+                  name={`${namePrefix}isDelta`}
+                  label="Delta"
+                  size="xs"
+                  className="mt-2"
+                />
+              )}
+            </div>
+          )}
+          {tableSource?.kind !== SourceKind.Metric && aggFn !== 'count' && (
+            <div
+              style={{
+                minWidth: 220,
+                ...(aggFn === 'none' && { flexGrow: 2 }),
+              }}
+            >
+              <SQLInlineEditorControlled
+                tableConnection={tableConnection}
+                sourceId={tableSource?.id}
+                dateRange={dateRange}
+                control={control}
+                name={`${namePrefix}valueExpression`}
+                placeholder="SQL Column"
+                onSubmit={onSubmit}
+                enableVariables
+              />
+            </div>
+          )}
+          {(showWhere || showGroupBy || showHaving) && (
+            <div
+              className="flex-grow-1 gap-2"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: showHaving
+                  ? 'auto 1fr auto 1fr'
+                  : showWhere && showGroupBy
+                    ? '1fr auto 1fr'
+                    : showWhere
+                      ? '1fr'
+                      : 'auto 1fr',
+                alignItems: 'start',
+              }}
+            >
+              {showWhere && (
+                <>
+                  <div
+                    style={{
+                      gridColumn: showHaving ? 'span 4' : undefined,
+                    }}
+                  >
+                    <SearchWhereInput
+                      tableConnection={tableConnection}
+                      sourceId={tableSource?.id}
+                      dateRange={dateRange}
+                      control={control}
+                      name={`${namePrefix}aggCondition`}
+                      onSubmit={onSubmit}
+                      additionalSuggestions={attributeSuggestions}
+                      data-testid="series-where-input"
+                      enableVariables
+                    />
+                  </div>
+                </>
+              )}
+              {showGroupBy && (
+                <>
+                  <ChartGroupByInput
+                    control={control}
+                    connection={{ tableConnection }}
+                    sourceId={tableSource?.id}
+                    dateRange={dateRange}
+                    parentRef={parentRef}
+                    onSubmit={onSubmit}
+                  />
+                  {showHaving && (
+                    <>
+                      <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
+                        <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+                          Having
+                        </Text>
+                      </Flex>
+                      <div style={{ minWidth: 300, maxWidth: '100%' }}>
+                        <SQLInlineEditorControlled
+                          tableConnection={tableConnection}
+                          sourceId={tableSource?.id}
+                          dateRange={dateRange}
+                          control={control}
+                          name="having"
+                          placeholder="SQL HAVING clause (ex. count() > 100)"
+                          disableKeywordAutocomplete
+                          onSubmit={onSubmit}
+                          enableVariables
+                        />
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </Flex>
+        {tableSource?.kind === SourceKind.Metric &&
+          metricName &&
+          metricType && (
+            <MetricAttributeHelperPanel
+              databaseName={databaseName}
+              metricType={metricType}
+              metricName={metricName}
+              tableSource={tableSource}
+              attributeKeys={attributeKeys}
+              isLoading={isLoadingAttributes}
+              language={aggConditionLanguage === 'sql' ? 'sql' : 'lucene'}
+              metricMetadata={metricMetadata}
+              onAddToWhere={handleAddToWhere}
+              onAddToGroupBy={showGroupBy ? handleAddToGroupBy : undefined}
+            />
+          )}
+      </SeriesCard>
       {showColor && (
         <SeriesColorDrawer
           opened={isSeriesColorOpen}

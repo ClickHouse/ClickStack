@@ -16,11 +16,11 @@ import {
   PromqlHeatmapMode,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { Box, Button, Divider, Flex, Group, Text } from '@mantine/core';
+import { Box, Button, Divider, Flex, Group } from '@mantine/core';
 import { IconCirclePlus } from '@tabler/icons-react';
 
+import { DisplaySettingsButton } from '@/components/DBEditTimeChartForm/DisplaySettingsButton';
 import { HeatmapModeControl } from '@/components/DBEditTimeChartForm/HeatmapModeControl';
-import { SourceSelectControlled } from '@/components/SourceSelect';
 import { useResolvedReference } from '@/components/sourceSelectUtils';
 import { usePromqlMetricNames } from '@/hooks/usePromqlMetadata';
 import { useSource } from '@/source';
@@ -32,7 +32,6 @@ import { promqlExpressionPlaceholder } from './utils';
 export default function PromqlChartEditor({
   control,
   getValues,
-  allowedSourceKinds,
   onSubmit,
   onOpenDisplaySettings,
   heatmapMode,
@@ -40,7 +39,6 @@ export default function PromqlChartEditor({
 }: {
   control: Control<ChartEditorFormState>;
   getValues: UseFormGetValues<ChartEditorFormState>;
-  allowedSourceKinds: SourceKind[];
   onSubmit: (suppressErrorNotification?: boolean) => void;
   onOpenDisplaySettings: () => void;
   heatmapMode: PromqlHeatmapMode;
@@ -98,19 +96,6 @@ export default function PromqlChartEditor({
 
   return (
     <>
-      <Group>
-        <Text pe="md" size="sm">
-          Data Source
-        </Text>
-        <SourceSelectControlled
-          size="xs"
-          control={control}
-          name="source"
-          data-testid="source-selector"
-          allowedSourceKinds={allowedSourceKinds}
-          allowSourceVariables
-        />
-      </Group>
       {displayType === DisplayType.Heatmap && (
         <Box mt="md">
           <HeatmapModeControl
@@ -158,14 +143,7 @@ export default function PromqlChartEditor({
             </Button>
           )}
         </Group>
-        <Button
-          onClick={onOpenDisplaySettings}
-          size="compact-sm"
-          variant="secondary"
-          data-testid="display-settings-button"
-        >
-          Display Settings
-        </Button>
+        <DisplaySettingsButton onClick={onOpenDisplaySettings} />
       </Flex>
     </>
   );

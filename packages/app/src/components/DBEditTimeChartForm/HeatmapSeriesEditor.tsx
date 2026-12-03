@@ -8,7 +8,7 @@ import {
 } from 'react-hook-form';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { HeatmapMode, TSource } from '@hyperdx/common-utils/dist/types';
-import { Button, Divider, Flex, Stack, Text, Tooltip } from '@mantine/core';
+import { Flex, Stack, Text, Tooltip } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
@@ -17,6 +17,7 @@ import SearchWhereInput from '@/components/SearchInput/SearchWhereInput';
 import { SQLInlineEditorControlled } from '@/components/SQLEditor/SQLInlineEditor';
 
 import { ChartSeriesEditor } from './ChartSeriesEditor';
+import { DisplaySettingsButton } from './DisplaySettingsButton';
 import { HeatmapModeControl } from './HeatmapModeControl';
 
 type HeatmapSeriesEditorProps = {
@@ -62,7 +63,7 @@ export function HeatmapSeriesEditor({
   const connection = useMemo(() => tcFromSource(tableSource), [tableSource]);
 
   return (
-    <Flex direction="column">
+    <Flex direction="column" gap="sm">
       <HeatmapModeControl mode={mode} onModeChange={onModeChange} />
       {mode === 'series' ? (
         <ChartSeriesEditor
@@ -90,7 +91,7 @@ export function HeatmapSeriesEditor({
           clearErrors={clearErrors}
         />
       ) : (
-        <Stack gap="sm" mt="sm">
+        <Stack gap="sm">
           <div
             className="gap-2"
             style={{
@@ -153,16 +154,8 @@ export function HeatmapSeriesEditor({
           />
         </Stack>
       )}
-      <Divider my="sm" />
-      <Flex justify="flex-end">
-        <Button
-          onClick={onOpenDisplaySettings}
-          size="compact-sm"
-          variant="secondary"
-          data-testid="display-settings-button"
-        >
-          Display Settings
-        </Button>
+      <Flex justify="flex-end" mb="md">
+        <DisplaySettingsButton onClick={onOpenDisplaySettings} />
       </Flex>
     </Flex>
   );

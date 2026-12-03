@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   Control,
   FieldArrayWithId,
@@ -10,9 +10,7 @@ import {
 } from 'react-hook-form';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { displayTypeSupportsBuilderAlerts } from '@hyperdx/common-utils/dist/core/utils';
-import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
-  ChartConfigWithOptTimestamp,
   DisplayType,
   HeatmapMode,
   SourceKind,
@@ -26,16 +24,12 @@ import {
   SavedChartConfigWithSelectArray,
 } from '@/components/ChartEditor/types';
 import {
+  getDefaultChartName,
   isFormulaDisplayType,
   isFormulaSourceKind,
 } from '@/components/ChartEditor/utils';
 import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
-import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
 import SearchWhereInput from '@/components/SearchInput/SearchWhereInput';
-import SourceSchemaPreview, {
-  isSourceSchemaPreviewEnabled,
-} from '@/components/SourceSchemaPreview';
-import { SourceSelectControlled } from '@/components/SourceSelect';
 import { SQLInlineEditorControlled } from '@/components/SQLEditor/SQLInlineEditor';
 import { IS_LOCAL_MODE } from '@/config';
 import { getEventBody, isSingleExpression } from '@/source';
@@ -44,8 +38,11 @@ import { DEFAULT_TILE_ALERT } from '@/utils/alerts';
 import { OnClickFormButton } from './OnClickForm/OnClickFormButton';
 import { AlertPanelButton } from './AlertPanelButton';
 import { ChartFormulaEditor } from './ChartFormulaEditor';
+import { ChartGroupByInput } from './ChartGroupByInput';
 import { ChartSeriesEditor } from './ChartSeriesEditor';
+import { DisplaySettingsButton } from './DisplaySettingsButton';
 import { HeatmapSeriesEditor } from './HeatmapSeriesEditor';
+import { type SeriesChartColors } from './seriesChartColors';
 import { TileAlertEditor } from './TileAlertEditor';
 import { buildGroupByConnectionProps } from './utils';
 
@@ -61,13 +58,11 @@ type ChartEditorControlsProps = {
   duplicateSeries: (index: number) => void;
   tableSource?: TSource;
   tableConnection: TableConnection;
-  allowedSourceKinds: SourceKind[];
   databaseName?: string;
   tableName?: string;
   dateRange: [Date, Date];
   select: ChartEditorFormState['select'];
   displayType: DisplayType;
-  activeTab: string;
   seriesReturnType: ChartEditorFormState['seriesReturnType'];
   ratioMode: ChartEditorFormState['ratioMode'];
   alert: ChartEditorFormState['alert'];
@@ -79,11 +74,12 @@ type ChartEditorControlsProps = {
   isRawSqlInput: boolean;
   dashboardId?: string;
   parentRef: HTMLElement | null;
-  chartConfigForExplanations?: ChartConfigWithOptTimestamp;
   onSubmit: (suppressErrorNotification?: boolean) => void;
   openDisplaySettings: () => void;
   heatmapMode: HeatmapMode;
   onHeatmapModeChange: (mode: HeatmapMode) => void;
+  /** Line colors from the last run chart, by series and formula position. */
+  seriesChartColors?: SeriesChartColors;
 };
 
 export function ChartEditorControls({
@@ -98,13 +94,11 @@ export function ChartEditorControls({
   duplicateSeries,
   tableSource,
   tableConnection,
-  allowedSourceKinds,
   databaseName,
   tableName,
   dateRange,
   select,
   displayType,
-  activeTab,
   seriesReturnType,
   ratioMode,
   alert,
@@ -114,11 +108,11 @@ export function ChartEditorControls({
   isRawSqlInput,
   dashboardId,
   parentRef,
-  chartConfigForExplanations,
   onSubmit,
   openDisplaySettings,
   heatmapMode,
   onHeatmapModeChange,
+  seriesChartColors,
 }: ChartEditorControlsProps) {
   // Formulas (HDX-5080): derived series computed from the chart's series via
   // letter-ref arithmetic expressions. Metric and event (log/trace) sources,
@@ -168,9 +162,6 @@ export function ChartEditorControls({
     // ratio mode); Line/Table types remain unbounded. With formulas the
     // series are operands (e.g. A / (A + B + C)), so the cap is lifted.
     !(displayType === DisplayType.Number && fields.length >= 2 && !hasFormulas);
-  const [isSourceSchemaPreviewOpen, setIsSourceSchemaPreviewOpen] =
-    useState(false);
-
   // The chart-level Group By must be valid against every series query. For
   // metric sources (which fan out to per-type tables) this means offering the
   // intersection of each series' fields; see buildGroupByConnectionProps.
@@ -200,42 +191,6 @@ export function ChartEditorControls({
 
   return (
     <>
-      <Flex mb="md" align="center" justify="space-between">
-        <Group>
-          <Text pe="md" size="sm">
-            Data Source
-          </Text>
-          <SourceSelectControlled
-            size="xs"
-            control={control}
-            name="source"
-            data-testid="source-selector"
-            allowedSourceKinds={allowedSourceKinds}
-            allowSourceVariables
-            onSchemaPreview={() => setIsSourceSchemaPreviewOpen(true)}
-            isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(tableSource)}
-          />
-          <SourceSchemaPreview
-            source={tableSource}
-            controlled
-            open={isSourceSchemaPreviewOpen}
-            onClose={() => setIsSourceSchemaPreviewOpen(false)}
-          />
-        </Group>
-        <Group>
-          {tableSource &&
-            activeTab !== 'search' &&
-            activeTab !== 'heatmap' &&
-            activeTab !== 'event_patterns' &&
-            chartConfigForExplanations &&
-            isBuilderChartConfig(chartConfigForExplanations) && (
-              <MVOptimizationIndicator
-                source={tableSource}
-                config={chartConfigForExplanations}
-              />
-            )}
-        </Group>
-      </Flex>
       {displayType === DisplayType.Heatmap && Array.isArray(select) ? (
         <HeatmapSeriesEditor
           key={fields[0]?.id}
@@ -324,6 +279,11 @@ export function ChartEditorControls({
                   : undefined
               }
               clearErrors={clearErrors}
+              chartColor={
+                seriesChartColors?.series.length === fields.length
+                  ? seriesChartColors.series[index]
+                  : undefined
+              }
             />
           ))}
           {sourceSupportsFormulas &&
@@ -336,6 +296,12 @@ export function ChartEditorControls({
                 onRemoveFormula={handleRemoveFormula}
                 onSubmit={onSubmit}
                 setValue={setValue}
+                chartColor={
+                  seriesChartColors?.series.length === fields.length &&
+                  seriesChartColors.formulas.length === formulaFields.length
+                    ? seriesChartColors.formulas[index]
+                    : undefined
+                }
               />
             ))}
           {fields.length > 1 && displayType !== DisplayType.Number && (
@@ -349,30 +315,14 @@ export function ChartEditorControls({
                   alignItems: 'start',
                 }}
               >
-                <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-                  <Text
-                    me="sm"
-                    size="sm"
-                    style={{
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    Group By
-                  </Text>
-                </Flex>
-                <div>
-                  <SQLInlineEditorControlled
-                    {...groupByConnectionProps}
-                    sourceId={tableSource?.id}
-                    dateRange={dateRange}
-                    control={control}
-                    name={`groupBy`}
-                    placeholder="SQL Columns"
-                    onSubmit={onSubmit}
-                    disableKeywordAutocomplete
-                    enableVariables
-                  />
-                </div>
+                <ChartGroupByInput
+                  control={control}
+                  connection={groupByConnectionProps}
+                  sourceId={tableSource?.id}
+                  dateRange={dateRange}
+                  parentRef={parentRef}
+                  onSubmit={onSubmit}
+                />
                 {displayType === DisplayType.Table && (
                   <>
                     <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
@@ -509,20 +459,8 @@ export function ChartEditorControls({
                     checked={ratioMode === 'share_of_total'}
                   />
                 )}
-              {showAlertButton && (
-                <AlertPanelButton
-                  hasAlert={alert != null}
-                  warning={alertWarning}
-                  onAddAlert={() =>
-                    setValue('alert', {
-                      ...DEFAULT_TILE_ALERT,
-                      ...(chartName && { displayName: chartName }),
-                    })
-                  }
-                />
-              )}
             </Group>
-            <Group>
+            <Group gap="xs">
               {displayType === DisplayType.Table && (
                 <OnClickFormButton
                   control={control}
@@ -530,14 +468,24 @@ export function ChartEditorControls({
                   onSubmit={onSubmit}
                 />
               )}
-              <Button
-                onClick={openDisplaySettings}
-                size="compact-sm"
-                variant="secondary"
-                data-testid="display-settings-button"
-              >
-                Display Settings
-              </Button>
+              {showAlertButton && (
+                <AlertPanelButton
+                  hasAlert={alert != null}
+                  warning={alertWarning}
+                  onAddAlert={() =>
+                    setValue('alert', {
+                      ...DEFAULT_TILE_ALERT,
+                      displayName:
+                        chartName ||
+                        getDefaultChartName(
+                          series?.[0],
+                          typeof groupBy === 'string' ? groupBy : undefined,
+                        ),
+                    })
+                  }
+                />
+              )}
+              <DisplaySettingsButton onClick={openDisplaySettings} />
             </Group>
           </Flex>
         </>

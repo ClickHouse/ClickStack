@@ -1,6 +1,7 @@
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
 
 import { ChartExplorerPage } from '../page-objects/ChartExplorerPage';
+import { DashboardPage } from '../page-objects/DashboardPage';
 import { expect, test } from '../utils/base-test';
 import {
   DEFAULT_LOGS_SOURCE_NAME,
@@ -32,6 +33,31 @@ test.describe('Chart Explorer Functionality', { tag: ['@charts'] }, () => {
       // Verify chart is rendered
       const chartContainer = chartExplorerPage.getFirstChart();
       await expect(chartContainer).toBeVisible();
+    });
+  });
+
+  test('should color each series card like its chart line', async () => {
+    await chartExplorerPage.page.waitForLoadState('networkidle');
+
+    await test.step('Add a second series with its own filter and run', async () => {
+      await chartExplorerPage.chartEditor.addSeries();
+      await chartExplorerPage.chartEditor.setSeriesWhereAt(
+        1,
+        'SeverityText:error',
+      );
+      await chartExplorerPage.chartEditor.runQuery();
+    });
+
+    await test.step('Verify each card shows the color of its line', async () => {
+      await expect
+        .poll(() => chartExplorerPage.getLineColors(), { timeout: 15000 })
+        .toHaveLength(2);
+      const lineColors = await chartExplorerPage.getLineColors();
+      const cardColors =
+        await chartExplorerPage.chartEditor.getSeriesCardColors();
+
+      expect(new Set(cardColors).size).toBe(2);
+      expect([...cardColors].sort()).toEqual([...lineColors].sort());
     });
   });
 
@@ -599,3 +625,38 @@ test.describe(
     });
   },
 );
+
+test.describe('Chart Explorer save to dashboard', { tag: ['@charts'] }, () => {
+  test(
+    'saves the chart to a new dashboard',
+    { tag: '@full-stack' },
+    async ({ page }) => {
+      const chartExplorerPage = new ChartExplorerPage(page);
+      const dashboardPage = new DashboardPage(page);
+      const dashboardName = `E2E Explorer Dashboard ${Date.now()}`;
+      // The explorer has no name field, so the tile takes the default name
+      // for the default query: a count of events.
+      const defaultChartName = 'Count of events';
+
+      await test.step('Open the explorer and run the default chart', async () => {
+        await chartExplorerPage.goto();
+        await expect(chartExplorerPage.form).toBeVisible();
+        await chartExplorerPage.chartEditor.runQuery();
+      });
+
+      await test.step('Save the chart to a new dashboard', async () => {
+        await expect(chartExplorerPage.saveToDashboardButton).toBeVisible();
+        await chartExplorerPage.saveToNewDashboard(dashboardName);
+      });
+
+      await test.step('Open the dashboard and find the chart on it', async () => {
+        await chartExplorerPage.openSavedDashboard(dashboardName);
+        await dashboardPage.waitForLoaded();
+        await expect(
+          dashboardPage.getDashboardHeading(dashboardName),
+        ).toBeVisible();
+        await expect(dashboardPage.getTile(0)).toContainText(defaultChartName);
+      });
+    },
+  );
+});

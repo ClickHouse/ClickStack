@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Control, UseFormSetValue, useWatch } from 'react-hook-form';
 import {
   displayTypeSupportsRawSqlAlerts,
@@ -9,30 +9,15 @@ import { parseVariableReference } from '@hyperdx/common-utils/dist/referenceVari
 import {
   ChartVariable,
   RawSqlChartConfig,
-  SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import { DisplayType, isMetricSource } from '@hyperdx/common-utils/dist/types';
-import {
-  Alert,
-  Box,
-  Button,
-  Group,
-  List,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { Alert, Box, Group, List, Stack } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconHelpCircle } from '@tabler/icons-react';
 
-import { ConnectionSelectControlled } from '@/components/ConnectionSelect';
 import { AlertPanelButton } from '@/components/DBEditTimeChartForm/AlertPanelButton';
+import { DisplaySettingsButton } from '@/components/DBEditTimeChartForm/DisplaySettingsButton';
 import { OnClickFormButton } from '@/components/DBEditTimeChartForm/OnClickForm/OnClickFormButton';
 import { TileAlertEditor } from '@/components/DBEditTimeChartForm/TileAlertEditor';
-import SourceSchemaPreview, {
-  isSourceSchemaPreviewEnabled,
-} from '@/components/SourceSchemaPreview';
-import { SourceSelectControlled } from '@/components/SourceSelect';
 import { useResolvedReference } from '@/components/sourceSelectUtils';
 import { SQLEditorControlled } from '@/components/SQLEditor/SQLEditor';
 import { type SQLCompletion } from '@/components/SQLEditor/utils';
@@ -53,7 +38,6 @@ import resizeStyles from '@/../styles/ResizablePanel.module.scss';
 export default function RawSqlChartEditor({
   control,
   setValue,
-  allowedSourceKinds,
   onOpenDisplaySettings,
   onSubmit,
   isDashboardForm,
@@ -66,7 +50,6 @@ export default function RawSqlChartEditor({
 }: {
   control: Control<ChartEditorFormState>;
   setValue: UseFormSetValue<ChartEditorFormState>;
-  allowedSourceKinds: SourceKind[];
   onOpenDisplaySettings: () => void;
   onSubmit: (suppressErrorNotification?: boolean) => void;
   isDashboardForm: boolean;
@@ -175,9 +158,6 @@ export default function RawSqlChartEditor({
     [displayType, variables],
   );
 
-  const [isSourceSchemaPreviewOpen, setIsSourceSchemaPreviewOpen] =
-    useState(false);
-
   const tableConnections = useMemo(
     () => getTableConnectionsForConnection(sources, connection),
     [sources, connection],
@@ -196,83 +176,28 @@ export default function RawSqlChartEditor({
 
   return (
     <Stack gap="xs">
-      <Group align="center" gap={0} justify="space-between">
-        <Group align="center" gap={0}>
-          <Text pe="md" size="sm">
-            Connection
-          </Text>
-          <ConnectionSelectControlled
+      <Group gap="xs" justify="flex-end">
+        {displayType === DisplayType.Table && (
+          <OnClickFormButton
             control={control}
-            name="connection"
-            size="xs"
-            allowConnectionVariables
-            data-testid="connection-selector"
+            setValue={setValue}
+            onSubmit={onSubmit}
           />
-          <Group align="center" gap={8} mx="md">
-            <Text size="sm" ps="md">
-              Source
-            </Text>
-            {isDashboardForm && (
-              <Tooltip
-                label="Optional. Required to apply dashboard filters to this chart."
-                pe="md"
-              >
-                <IconHelpCircle size={14} className="cursor-pointer" />
-              </Tooltip>
-            )}
-          </Group>
-          <SourceSelectControlled
-            control={control}
-            name="source"
-            data-testid="source-selector"
-            allowedSourceKinds={allowedSourceKinds}
-            allowSourceVariables
-            connectionId={connection}
-            variableConnection={storedConnection}
-            size="xs"
-            clearable
-            placeholder="None"
-            onSchemaPreview={() => setIsSourceSchemaPreviewOpen(true)}
-            isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(sourceObject)}
+        )}
+        {showAlertButton && (
+          <AlertPanelButton
+            hasAlert={alert != null}
+            error={alertErrorMessage}
+            warning={alertWarningMessage}
+            onAddAlert={() =>
+              setValue('alert', {
+                ...DEFAULT_TILE_ALERT,
+                ...(chartName && { displayName: chartName }),
+              })
+            }
           />
-          <SourceSchemaPreview
-            source={sourceObject}
-            controlled
-            open={isSourceSchemaPreviewOpen}
-            onClose={() => setIsSourceSchemaPreviewOpen(false)}
-          />
-        </Group>
-        <Group gap="xs">
-          {showAlertButton && (
-            <AlertPanelButton
-              hasAlert={alert != null}
-              error={alertErrorMessage}
-              warning={alertWarningMessage}
-              onAddAlert={() =>
-                setValue('alert', {
-                  ...DEFAULT_TILE_ALERT,
-                  ...(chartName && { displayName: chartName }),
-                })
-              }
-            />
-          )}
-          <Group>
-            {displayType === DisplayType.Table && (
-              <OnClickFormButton
-                control={control}
-                setValue={setValue}
-                onSubmit={onSubmit}
-              />
-            )}
-            <Button
-              onClick={onOpenDisplaySettings}
-              size="compact-sm"
-              variant="secondary"
-            >
-              Display Settings
-            </Button>
-          </Group>
-        </Group>
+        )}
+        <DisplaySettingsButton onClick={onOpenDisplaySettings} />
       </Group>
       <RawSqlChartInstructions
         displayType={displayType ?? DisplayType.Table}

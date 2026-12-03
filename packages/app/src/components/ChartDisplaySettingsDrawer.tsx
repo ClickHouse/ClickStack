@@ -22,7 +22,7 @@ import {
   Box,
   Button,
   Checkbox,
-  Drawer,
+  CloseButton,
   Group,
   Input,
   NumberInput,
@@ -31,7 +31,7 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { IconHelpCircle } from '@tabler/icons-react';
+import { IconHelpCircle, IconInfoCircleFilled } from '@tabler/icons-react';
 
 import { shouldFillNullsWithZero } from '@/ChartUtils';
 import { MAX_RENDERED_TIME_CHART_SERIES } from '@/defaults';
@@ -322,13 +322,21 @@ export default function ChartDisplaySettingsDrawer({
   // Log scale only means something on a numeric (distribution mode) y axis
   const showHeatmapScale = isDistributionHeatmap;
 
+  // Rendered in the chart editor's side panel (see AlertPanelLayout), so it
+  // mounts only while open and drops unapplied edits on close.
+  if (!opened) {
+    return null;
+  }
+
   return (
-    <Drawer
-      title="Display Settings"
-      opened={opened}
-      onClose={handleClose}
-      position="right"
-    >
+    <Stack pr="md" pb="md" role="dialog" aria-label="Display Settings">
+      <Group justify="space-between" wrap="nowrap">
+        <Text fw={600}>Display Settings</Text>
+        <CloseButton
+          aria-label="Close display settings"
+          onClick={handleClose}
+        />
+      </Group>
       <Stack>
         {isTimeChart && (
           <>
@@ -615,8 +623,12 @@ export default function ChartDisplaySettingsDrawer({
           setValue={setValue}
           disclaimer={
             isPerSeriesNumberFormatAllowed ? (
-              <Alert variant="outline" color="yellow" p="xs">
-                <Text size="xs" m={0}>
+              <Alert
+                variant="info"
+                icon={<IconInfoCircleFilled size={16} />}
+                py="xs"
+              >
+                <Text size="sm">
                   Format may be overridden on individual series.
                 </Text>
               </Alert>
@@ -638,6 +650,6 @@ export default function ChartDisplaySettingsDrawer({
           </Button>
         </Group>
       </Stack>
-    </Drawer>
+    </Stack>
   );
 }

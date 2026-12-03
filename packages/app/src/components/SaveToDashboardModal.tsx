@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { isBuilderSavedChartConfig } from '@hyperdx/common-utils/dist/guards';
 import { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
 import {
   Box,
@@ -15,6 +16,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { getDefaultChartName } from '@/components/ChartEditor/utils';
 import {
   Dashboard,
   Tile,
@@ -35,6 +37,17 @@ interface SaveToDashboardModalProps {
 }
 
 const CREATE_NEW_DASHBOARD_VALUE = '_new';
+
+// The explorer no longer names charts, so an unnamed chart gets a name from
+// its query when it is saved as a tile.
+function getTileName(chartConfig: SavedChartConfig): string {
+  if (chartConfig.name) return chartConfig.name;
+  if (!isBuilderSavedChartConfig(chartConfig)) return 'Untitled chart';
+  return getDefaultChartName(
+    Array.isArray(chartConfig.select) ? chartConfig.select[0] : undefined,
+    typeof chartConfig.groupBy === 'string' ? chartConfig.groupBy : undefined,
+  );
+}
 
 export default function SaveToDashboardModal({
   chartConfig,
@@ -84,7 +97,7 @@ export default function SaveToDashboardModal({
       y: position.y,
       w: size.w,
       h: size.h,
-      config: chartConfig,
+      config: { ...chartConfig, name: getTileName(chartConfig) },
     };
   };
 
@@ -204,7 +217,7 @@ export default function SaveToDashboardModal({
     <Modal
       opened={opened}
       onClose={onClose}
-      title="Save to Dashboard"
+      title="Save to dashboard"
       size="lg"
     >
       <form onSubmit={onSubmit}>
@@ -219,7 +232,7 @@ export default function SaveToDashboardModal({
                 <Text size="sm" c="dimmed">
                   Name:
                 </Text>
-                <Text size="sm">{chartConfig.name || 'Untitled Chart'}</Text>
+                <Text size="sm">{getTileName(chartConfig)}</Text>
               </Group>
               {chartConfig.displayType && (
                 <Group gap="xs">
@@ -281,7 +294,7 @@ export default function SaveToDashboardModal({
               Cancel
             </Button>
             <Button type="submit" loading={isLoading}>
-              Save to Dashboard
+              Save to dashboard
             </Button>
           </Group>
         </Stack>

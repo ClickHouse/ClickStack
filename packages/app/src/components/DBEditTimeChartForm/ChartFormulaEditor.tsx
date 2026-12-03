@@ -8,11 +8,10 @@ import {
 import { Badge } from '@clickhouse/click-ui';
 import { validateFormula } from '@hyperdx/common-utils/dist/core/formula';
 import { TextInput } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
 
 import { ChartSeriesControls } from '@/components/ChartEditor/ChartSeriesControls';
+import { SeriesCard } from '@/components/ChartEditor/SeriesCard';
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
-import SeriesNumberFormatDrawer from '@/components/SeriesNumberFormatDrawer';
 
 type ChartFormulaEditorProps = {
   control: Control<ChartEditorFormState>;
@@ -21,6 +20,8 @@ type ChartFormulaEditorProps = {
   onRemoveFormula: (index: number) => void;
   onSubmit: () => void;
   setValue: UseFormSetValue<ChartEditorFormState>;
+  /** The color the chart draws this formula in, when it has a single one. */
+  chartColor?: string;
 };
 
 /**
@@ -38,6 +39,7 @@ export function ChartFormulaEditor({
   onRemoveFormula,
   onSubmit,
   setValue,
+  chartColor,
 }: ChartFormulaEditorProps) {
   const series = useWatch({ control, name: 'series' });
   const seriesCount = Array.isArray(series) ? series.length : 0;
@@ -66,14 +68,11 @@ export function ChartFormulaEditor({
     name: `${namePrefix}numberFormat`,
   });
 
-  const [
-    isNumberFormatOpen,
-    { open: openNumberFormat, close: closeNumberFormat },
-  ] = useDisclosure(false);
-
   return (
-    <>
+    <SeriesCard color={chartColor}>
       <ChartSeriesControls
+        card
+        color={chartColor}
         control={control}
         aliasName={`${namePrefix}alias`}
         aliasPlaceholder="Formula alias"
@@ -81,7 +80,10 @@ export function ChartFormulaEditor({
         numberFormat={numberFormat}
         onSubmit={onSubmit}
         onRemove={onRemoveFormula}
-        onOpenNumberFormat={openNumberFormat}
+        onNumberFormatChange={format => {
+          setValue(`${namePrefix}numberFormat`, format.numberFormat);
+          onSubmit();
+        }}
         leadingSection={<Badge size="sm" text="Formula" state="success" />}
       />
       <Controller
@@ -116,15 +118,6 @@ export function ChartFormulaEditor({
           />
         )}
       />
-      <SeriesNumberFormatDrawer
-        opened={isNumberFormatOpen}
-        numberFormat={numberFormat}
-        onChange={format => {
-          setValue(`${namePrefix}numberFormat`, format.numberFormat);
-          onSubmit();
-        }}
-        onClose={closeNumberFormat}
-      />
-    </>
+    </SeriesCard>
   );
 }

@@ -1,20 +1,9 @@
+import { createPortal } from 'react-dom';
 import { Control, useWatch } from 'react-hook-form';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { isRangeQuery } from '@hyperdx/common-utils/dist/core/promql';
-import {
-  ActionIcon,
-  Box,
-  Button,
-  Flex,
-  Menu,
-  Switch,
-  Tooltip,
-} from '@mantine/core';
-import {
-  IconDotsVertical,
-  IconLayoutGrid,
-  IconPlayerPlay,
-} from '@tabler/icons-react';
+import { Box, Button, Flex, Switch, Tooltip } from '@mantine/core';
+import { IconLayoutGrid, IconPlayerPlay } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
 import { isPromqlDisplayType } from '@/components/ChartEditor/utils';
@@ -59,6 +48,31 @@ function DashboardFiltersToggle({
   );
 }
 
+export function canSaveToDashboard({
+  showSaveToDashboard,
+  dashboardId,
+}: {
+  showSaveToDashboard?: boolean;
+  dashboardId?: string;
+}) {
+  return !IS_LOCAL_MODE && (showSaveToDashboard ?? !dashboardId);
+}
+
+export function SaveToDashboardButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      data-testid="chart-save-to-dashboard-button"
+      variant="secondary"
+      onClick={onClick}
+      leftSection={<IconLayoutGrid size={16} />}
+      style={{ flexShrink: 0 }}
+      h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
+    >
+      Save to dashboard
+    </Button>
+  );
+}
+
 type ChartActionBarProps = {
   control: Control<ChartEditorFormState>;
   tableConnection: TableConnection;
@@ -81,6 +95,14 @@ type ChartActionBarProps = {
   onTimeRangeSearch?: (value: string) => void;
   filtersToggle?: DashboardFiltersToggleProps;
   setSaveToDashboardModalOpen: (open: boolean) => void;
+  /**
+   * When set, the time range, granularity, Run and Save controls render into
+   * this element (a page header) instead of inline. ORDER BY is part of the
+   * query, so it stays with the editor, and Save to dashboard is left to the
+   * caller (see `SaveToDashboardButton`). A page that hosts the form passes
+   * `null` until its header mounts, which renders nothing in the meantime.
+   */
+  actionsTarget?: HTMLElement | null;
 };
 
 export function ChartActionBar({
@@ -100,6 +122,7 @@ export function ChartActionBar({
   onTimeRangeSearch,
   filtersToggle,
   setSaveToDashboardModalOpen,
+  actionsTarget,
 }: ChartActionBarProps) {
   const configType = useWatch({ control, name: 'configType' });
   const displayType = useWatch({ control, name: 'displayType' });
@@ -119,83 +142,100 @@ export function ChartActionBar({
         displayType,
       }));
 
+  const showOrderBy =
+    (activeTab === 'table' || activeTab === 'pie' || activeTab === 'bar') &&
+    !isRawSqlInput &&
+    configType !== 'promql';
+
+  const orderBy = showOrderBy ? (
+    <div style={{ width: 400 }} data-testid="order-by-input">
+      <SQLInlineEditorControlled
+        parentRef={parentRef}
+        tableConnection={tableConnection}
+        sourceId={sourceId}
+        dateRange={dateRange}
+        // The default order by is the current group by value
+        placeholder={typeof groupBy === 'string' ? groupBy : ''}
+        control={control}
+        name={`orderBy`}
+        disableKeywordAutocomplete
+        onSubmit={onSubmit}
+        label="ORDER BY"
+        enableVariables
+      />
+    </div>
+  ) : null;
+
+  const controls = (
+    <>
+      {filtersToggle != null && tabQueriesData(activeTab) && (
+        <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
+          <DashboardFiltersToggle {...filtersToggle} />
+        </Flex>
+      )}
+      {tabQueriesData(activeTab) &&
+        setDisplayedTimeInputValue != null &&
+        displayedTimeInputValue != null &&
+        onTimeRangeSearch != null && (
+          <TimePicker
+            size="xs"
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={range => {
+              onTimeRangeSearch(range);
+            }}
+            onSubmit={range => {
+              onTimeRangeSearch(range);
+            }}
+          />
+        )}
+      {showGranularity && (
+        <GranularityPickerControlled
+          control={control}
+          name="granularity"
+          size="xs"
+        />
+      )}
+      {tabQueriesData(activeTab) && (
+        <Button
+          data-testid="chart-run-query-button"
+          variant="primary"
+          type="submit"
+          onClick={() => onSubmit()}
+          leftSection={<IconPlayerPlay size={16} />}
+          style={{ flexShrink: 0 }}
+          h={`${EDITOR_INPUT_HEIGHTS.xs}px`}
+        >
+          Run
+        </Button>
+      )}
+      {actionsTarget === undefined &&
+        canSaveToDashboard({ showSaveToDashboard, dashboardId }) && (
+          <SaveToDashboardButton
+            onClick={() => setSaveToDashboardModalOpen(true)}
+          />
+        )}
+    </>
+  );
+
+  if (actionsTarget !== undefined) {
+    return (
+      <>
+        {orderBy != null && (
+          <Flex justify="flex-end" mt="sm" mb="sm">
+            {orderBy}
+          </Flex>
+        )}
+        {actionsTarget != null && createPortal(controls, actionsTarget)}
+      </>
+    );
+  }
+
   return (
     <Flex justify="flex-end" mt="sm">
       <Flex gap="sm" mb="sm" align="flex-start" justify="end">
-        {filtersToggle != null && tabQueriesData(activeTab) && (
-          <Flex h={`${EDITOR_INPUT_HEIGHTS.sm}px`} align="center">
-            <DashboardFiltersToggle {...filtersToggle} />
-          </Flex>
-        )}
-        {(activeTab === 'table' ||
-          activeTab === 'pie' ||
-          activeTab === 'bar') &&
-          !isRawSqlInput &&
-          configType !== 'promql' && (
-            <div style={{ width: 400 }} data-testid="order-by-input">
-              <SQLInlineEditorControlled
-                parentRef={parentRef}
-                tableConnection={tableConnection}
-                sourceId={sourceId}
-                dateRange={dateRange}
-                // The default order by is the current group by value
-                placeholder={typeof groupBy === 'string' ? groupBy : ''}
-                control={control}
-                name={`orderBy`}
-                disableKeywordAutocomplete
-                onSubmit={onSubmit}
-                label="ORDER BY"
-                enableVariables
-              />
-            </div>
-          )}
-        {tabQueriesData(activeTab) &&
-          setDisplayedTimeInputValue != null &&
-          displayedTimeInputValue != null &&
-          onTimeRangeSearch != null && (
-            <TimePicker
-              inputValue={displayedTimeInputValue}
-              setInputValue={setDisplayedTimeInputValue}
-              onSearch={range => {
-                onTimeRangeSearch(range);
-              }}
-              onSubmit={range => {
-                onTimeRangeSearch(range);
-              }}
-            />
-          )}
-        {showGranularity && (
-          <GranularityPickerControlled control={control} name="granularity" />
-        )}
-        {tabQueriesData(activeTab) && (
-          <Button
-            data-testid="chart-run-query-button"
-            variant="primary"
-            type="submit"
-            onClick={() => onSubmit()}
-            leftSection={<IconPlayerPlay size={16} />}
-            style={{ flexShrink: 0 }}
-          >
-            Run
-          </Button>
-        )}
-        {!IS_LOCAL_MODE && (showSaveToDashboard ?? !dashboardId) && (
-          <Menu width={250}>
-            <Menu.Target>
-              <ActionIcon variant="secondary" size="input-sm">
-                <IconDotsVertical size={16} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<IconLayoutGrid size={16} />}
-                onClick={() => setSaveToDashboardModalOpen(true)}
-              >
-                Save to Dashboard
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        )}
+        {orderBy}
+        {controls}
       </Flex>
     </Flex>
   );
