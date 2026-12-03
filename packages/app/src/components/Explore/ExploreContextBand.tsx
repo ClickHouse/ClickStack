@@ -188,7 +188,6 @@ export function ExploreContextBand({
         variant="secondary"
         size="xs"
         leftSection={<IconBookmarks size={14} />}
-        rightSection={<IconChevronDown size={12} />}
         onClick={onOpenSavedViews}
         style={{ flexShrink: 0, maxWidth: 240 }}
       >
