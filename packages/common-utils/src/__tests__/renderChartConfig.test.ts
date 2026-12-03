@@ -14,6 +14,7 @@ import {
 } from '@/core/renderChartConfig';
 import { convertToCategoricalChartConfig } from '@/core/utils';
 import { adhocConditionsToFilters, filtersToQuery } from '@/filters';
+import { buildTextIndexInfoLookup } from '@/queryParser';
 import {
   BuilderChartConfig,
   ChartConfigWithOptDateRange,
@@ -59,6 +60,12 @@ describe('renderChartConfig', () => {
       getSkipIndices: jest.fn().mockResolvedValue([]),
       getSetting: jest.fn().mockResolvedValue(undefined),
       isClickHouseCloud: jest.fn().mockResolvedValue(false),
+      // Uncached, so a test's per-case column and index stubs take effect.
+      getMapColumnTextIndexes: jest
+        .fn()
+        .mockImplementation(args =>
+          buildTextIndexInfoLookup({ metadata: mockMetadata, ...args }),
+        ),
     } as unknown as jest.Mocked<Metadata>;
   });
 

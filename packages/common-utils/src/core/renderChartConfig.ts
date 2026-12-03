@@ -2778,15 +2778,15 @@ async function renderFiltersToSql(
 
   // The same Map-KV rewrite as builder tiles get in renderWhere. Like the
   // Lucene serializer's rewrite, it needs the items ALIAS column to be visible
-  // where the SQL places $__filters.
+  // where the SQL places $__filters. The cached lookup, since the fallback
+  // path reads it again right after.
   const { databaseName, tableName } = chartConfig.from;
   const textIndexInfoLookup: TextIndexInfoLookup =
     options?.filtersKvItemsRewrite !== false &&
     databaseName &&
     tableName &&
     chartConfig.filters.some(f => f.type === 'sql')
-      ? await buildTextIndexInfoLookup({
-          metadata,
+      ? await metadata.getMapColumnTextIndexes({
           databaseName,
           tableName,
           connectionId: chartConfig.connection,
@@ -2892,8 +2892,7 @@ export async function isKvItemsScopeError({
 }): Promise<boolean> {
   if (!isMissingColumnError(error)) return false;
   if (!from.databaseName || !from.tableName) return false;
-  const lookup = await buildTextIndexInfoLookup({
-    metadata,
+  const lookup = await metadata.getMapColumnTextIndexes({
     databaseName: from.databaseName,
     tableName: from.tableName,
     connectionId,

@@ -9,6 +9,7 @@ import {
 } from '@/clickhouse';
 import { ClickhouseClient } from '@/clickhouse/node';
 import { Metadata } from '@/core/metadata';
+import { buildTextIndexInfoLookup } from '@/queryParser';
 import { ChartConfigWithOptDateRange } from '@/types';
 
 describe('isAccessDeniedError', () => {
@@ -301,6 +302,11 @@ describe('BaseClickhouseClient.queryChartConfig KV items fallback', () => {
     getMaterializedColumnsLookupTable: jest.fn().mockResolvedValue(new Map()),
     isClickHouseCloud: jest.fn().mockResolvedValue(false),
     getSetting: jest.fn().mockResolvedValue(undefined),
+    getMapColumnTextIndexes: jest
+      .fn()
+      .mockImplementation(args =>
+        buildTextIndexInfoLookup({ metadata, ...args }),
+      ),
   };
 
   const config: ChartConfigWithOptDateRange = {
