@@ -3,6 +3,7 @@ import {
   filterColumnMetaByType,
   JSDataType,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import { getQueryCost } from '@hyperdx/common-utils/dist/clickhouse/node';
 import {
   getMetadata,
   tcFromSource,
@@ -96,10 +97,10 @@ type DescribeProgress = {
 async function describeSourceSchema(
   context: McpContext,
   sourceId: string,
+  metricName: string | undefined,
   signal: AbortSignal,
   progress: DescribeProgress,
 ): Promise<ToolResult> {
-  const { teamId } = context;
   const source = await getVisibleMcpSource(context, sourceId);
   if (!source) {
     return mcpUserError(
@@ -123,7 +124,14 @@ async function describeSourceSchema(
   }
 
   if (source.kind === SourceKind.Promql) {
-    return describePromqlSource({ teamId, source, meta, signal, progress });
+    return describePromqlSource({
+      context,
+      source,
+      metricName,
+      meta,
+      signal,
+      progress,
+    });
   }
 
   if (
@@ -196,6 +204,7 @@ async function describeSourceSchema(
               nextSteps: {
                 query: `Use clickstack_timeseries, clickstack_table, or clickstack_search with sourceId "${sourceId}".`,
               },
+              statistics: getQueryCost(),
             },
             null,
             2,
@@ -545,6 +554,7 @@ function formatDescribeResult({
         "Use bracket syntax for map columns: ResourceAttributes['service.name'], SpanAttributes['http.method']",
       ...(discoveryNextStep && { discovery: discoveryNextStep }),
     },
+    statistics: getQueryCost(),
   });
 
   const finalOutput = isTrimmed
@@ -598,9 +608,17 @@ export function registerDescribeSource({
           .describe(
             'The source ID to describe. Get this from clickstack_list_sources.',
           ),
+        metricName: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'PromQL sources only: list the label names of this metric. ' +
+              'Without it, a PromQL source on a ClickHouse table lists metric names only.',
+          ),
       }),
     },
-    async ({ sourceId }) => {
+    async ({ sourceId, metricName }) => {
       const progress: DescribeProgress = {};
 
       const span = trace.getActiveSpan();
@@ -634,7 +652,14 @@ export function registerDescribeSource({
       let outcome: TimeoutOutcome<ToolResult>;
       try {
         outcome = await runWithTimeout(
-          signal => describeSourceSchema(context, sourceId, signal, progress),
+          signal =>
+            describeSourceSchema(
+              context,
+              sourceId,
+              metricName,
+              signal,
+              progress,
+            ),
           { timeoutMs: DESCRIBE_TIMEOUT_MS, graceMs: DESCRIBE_BACKSTOP_MS },
         );
       } catch (e) {

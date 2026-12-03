@@ -22,6 +22,7 @@ import {
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
   tcFromSource,
@@ -153,6 +154,7 @@ import {
   type DragHandleProps,
 } from '@/components/DashboardDndContext';
 import { DashboardKioskHeader } from '@/components/DashboardKioskHeader';
+import { DashboardLiveButton } from '@/components/DashboardLiveButton';
 import DashboardTableOfContents from '@/components/DashboardTableOfContents';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
 import DBNumberChart from '@/components/DBNumberChart';
@@ -1460,6 +1462,7 @@ const Tile = ({
                     config={effectiveMarkdownConfig}
                     variables={tileVariables}
                     availableVariableNames={variableNames}
+                    dateRange={effectiveDateRange}
                   />
                 )}
               {effectiveQueriedConfig?.displayType === DisplayType.Search &&
@@ -2017,6 +2020,7 @@ function DBDashboardPage({
     filterValueEntries,
     ignoredFilterExpressions,
     ignoredVariableNames,
+    removeIgnoredFilterState,
     getFilterQueriesForSource,
     variables,
     referenceVariableValues,
@@ -2130,7 +2134,22 @@ function DBDashboardPage({
     });
   };
 
+  const handleReorderFilter = (fromIndex: number, toIndex: number) => {
+    if (!dashboard?.filters) return;
+
+    setDashboard(
+      produce(dashboard, draft => {
+        if (draft.filters) {
+          draft.filters = arrayMove(draft.filters, fromIndex, toIndex);
+        }
+      }),
+    );
+  };
+
   const [isLive, setIsLive] = useState(false);
+  const [selectedRefreshInterval, setSelectedRefreshInterval] = useState<
+    Granularity | undefined
+  >();
 
   const { control, setValue, getValues, handleSubmit } = useForm<{
     granularity: SQLInterval | 'auto';
@@ -2173,11 +2192,23 @@ function DBDashboardPage({
     isRefreshEnabled,
     manualRefreshCooloff,
     refresh,
+    refreshInterval,
+    refreshIntervalOptions,
+    isAutoRefreshInterval,
   } = useDashboardRefresh({
     searchedTimeRange,
     onTimeRangeSelect,
     isLive: isLive || isKioskMode,
+    selectedRefreshInterval,
   });
+
+  const onRefreshIntervalChange = useCallback(
+    (interval: Granularity | undefined) => {
+      setSelectedRefreshInterval(interval);
+      setIsLive(true);
+    },
+    [],
+  );
 
   const onSubmit = useCallback(() => {
     onSearch(displayedTimeInputValue);
@@ -3291,25 +3322,15 @@ function DBDashboardPage({
         }}
       />
       <GranularityPickerControlled control={control} name="granularity" />
-      <Tooltip
-        withArrow
-        label={
-          isRefreshEnabled
-            ? `Auto-refreshing with ${granularityOverride} interval`
-            : 'Enable auto-refresh'
-        }
-        fz="xs"
-        color="gray"
-      >
-        <Button
-          onClick={() => setIsLive(prev => !prev)}
-          size="sm"
-          variant={isLive ? 'primary' : 'secondary'}
-          title={isLive ? 'Disable auto-refresh' : 'Enable auto-refresh'}
-        >
-          Live
-        </Button>
-      </Tooltip>
+      <DashboardLiveButton
+        isLive={isLive}
+        onToggleLive={() => setIsLive(prev => !prev)}
+        refreshInterval={refreshInterval}
+        isAutoRefreshInterval={isAutoRefreshInterval}
+        defaultRefreshInterval={granularityOverride}
+        refreshIntervalOptions={refreshIntervalOptions}
+        onRefreshIntervalChange={onRefreshIntervalChange}
+      />
       <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
         <ActionIcon
           onClick={refresh}
@@ -3453,6 +3474,19 @@ function DBDashboardPage({
                 </List.Item>
               )}
             </List>
+            <Group>
+              <Button
+                variant="secondary"
+                size="compact-sm"
+                data-testid="remove-ignored-url-filters-button"
+                onClick={() => {
+                  removeIgnoredFilterState();
+                  setShouldShowIgnoredFiltersBanner(false);
+                }}
+              >
+                Remove ignored values from URL
+              </Button>
+            </Group>
           </Alert>
         )}
       {!isKioskMode && (
@@ -3647,6 +3681,7 @@ function DBDashboardPage({
           filters={filters}
           onSaveFilter={handleSaveFilter}
           onRemoveFilter={handleRemoveFilter}
+          onReorderFilter={handleReorderFilter}
           isLoading={isSavingDashboard || isFetchingDashboard}
           showVariableOptions
           showRequiredFilterOptions
