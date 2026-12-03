@@ -279,14 +279,19 @@ export function useSqlQueryFilterValues({
     })),
   });
 
-  const lastRefreshKeyRef = useRef(refreshKey);
+  // Keep each filter's last refresh while it waits on another filter's options.
+  const lastRefreshByFilterRef = useRef(new Map<string, string | undefined>());
   useEffect(() => {
-    if (lastRefreshKeyRef.current === refreshKey) return;
-    lastRefreshKeyRef.current = refreshKey;
-    for (const result of results) {
-      void result.refetch({ cancelRefetch: false });
-    }
-  }, [refreshKey, results]);
+    results.forEach((result, index) => {
+      const filterId = calls[index].filterId;
+      const seen = lastRefreshByFilterRef.current.has(filterId);
+      const previous = lastRefreshByFilterRef.current.get(filterId);
+      lastRefreshByFilterRef.current.set(filterId, refreshKey);
+      if (seen && previous !== refreshKey) {
+        void result.refetch({ cancelRefetch: false });
+      }
+    });
+  }, [refreshKey, results, calls]);
 
   return useMemo(() => {
     const data = new Map<

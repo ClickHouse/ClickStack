@@ -1,6 +1,7 @@
 import {
   getFilterValuesTemplate,
   getFilterVariableName,
+  isFilterReferenceableVariable,
 } from '@hyperdx/common-utils/dist/filters';
 import {
   ChartVariable,
@@ -185,12 +186,14 @@ export function getAllOptionsOutcomes({
 export function summarizeAllOptionsOutcomes({
   filters,
   allFilters,
+  allSelectedNames,
   dependenciesByName,
   loopErrors,
   outcomes,
 }: {
   filters: DashboardFilter[];
   allFilters: ReadonlyMap<string, SqlQueryDashboardFilter>;
+  allSelectedNames: ReadonlySet<string>;
   dependenciesByName: ReadonlyMap<string, string[]>;
   loopErrors: ReadonlyMap<string, string>;
   outcomes: ReadonlyMap<string, AllOptionsOutcome>;
@@ -207,6 +210,7 @@ export function summarizeAllOptionsOutcomes({
   }
   // Filters in a loop are disabled whatever their selection
   for (const filter of filters) {
+    if (!isFilterReferenceableVariable(filter)) continue;
     const name = getFilterVariableName(filter);
     const loopError = loopErrors.get(filter.id);
     if (name && loopError && !unavailableVariables.has(name)) {
@@ -227,6 +231,7 @@ export function summarizeAllOptionsOutcomes({
         values.template,
         allFilters.keys(),
         values.language,
+        allSelectedNames,
       );
     }
     const loopError = loopErrors.get(filter.id);

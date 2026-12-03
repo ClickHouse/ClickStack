@@ -100,9 +100,12 @@ export async function expandSqlQueryAllVariables(
   const dependencies = new Map(
     [...allFilters].map(([name, filter]) => [
       name,
-      getAllSelectionDependencies(filter.sqlTemplate, allFilters.keys()).filter(
-        dependency => dependency !== name,
-      ),
+      getAllSelectionDependencies(
+        filter.sqlTemplate,
+        allFilters.keys(),
+        'sql',
+        allNames,
+      ).filter(dependency => dependency !== name),
     ]),
   );
   const selections = getVariableSelections(

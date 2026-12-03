@@ -1304,7 +1304,14 @@ export type VariableReference = {
  */
 export function getVariableReferences(
   input: string,
-  { skipSqlComments }: { skipSqlComments?: boolean } = {},
+  {
+    skipSqlComments,
+    skipConditionalAllFor,
+  }: {
+    skipSqlComments?: boolean;
+    /** Skip conditions discarded by these variables being on "All". */
+    skipConditionalAllFor?: ReadonlySet<string>;
+  } = {},
 ): VariableReference[] {
   const references: VariableReference[] = [];
 
@@ -1379,7 +1386,9 @@ export function getVariableReferences(
                   guardedBy,
                 )
               : undefined;
-          if (expression != null) visit(expression, guard ?? guardedBy);
+          if (expression != null && !skipConditionalAllFor?.has(guard ?? '')) {
+            visit(expression, guard ?? guardedBy);
+          }
           break;
         }
         default:
@@ -1635,21 +1644,24 @@ export function getReferencedVariableNames(
  * The variables among `names` whose options a template needs when "All" is
  * selected on them: every reference except `$__conditionalAll` and the
  * references it guards, which "All" turns into 1=1 whatever the options.
+ * `allSelectedNames` can include guards outside `names`, such as static lists.
  * Never throws.
  */
 export function getAllSelectionDependencies(
   input: string,
   names: Iterable<string>,
   language: TemplateLanguage = 'sql',
+  allSelectedNames?: ReadonlySet<string>,
 ): string[] {
   const candidates = new Set(names);
   const { skipSqlComments } = languageSettings(language);
-  const dependencies = getVariableReferences(input, { skipSqlComments })
+  const dependencies = getVariableReferences(input, {
+    skipSqlComments,
+    skipConditionalAllFor: allSelectedNames ?? candidates,
+  })
     .filter(
       reference =>
-        candidates.has(reference.name) &&
-        reference.raw !== '$__conditionalAll' &&
-        reference.guardedBy !== reference.name,
+        candidates.has(reference.name) && reference.raw !== '$__conditionalAll',
     )
     .map(reference => reference.name);
   return Array.from(new Set(dependencies));

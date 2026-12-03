@@ -260,6 +260,30 @@ describe('SqlQueryFilterEditForm', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('previews a discarded condition without waiting on its variables', async () => {
+      const user = await renderForm(
+        'SELECT env FROM envs WHERE $__conditionalAll(cloud IN ($cloud), $env)',
+        {
+          variables: [
+            { ...cloudVariable, values: [], all: true },
+            { name: 'env', values: ['prod'], all: true },
+          ],
+          unavailableVariables: new Map([
+            ['cloud', { isLoading: false, message: 'Cloud query failed.' }],
+          ]),
+        },
+      );
+
+      await user.click(screen.getByTestId('filter-sql-preview-button'));
+
+      expect(
+        screen.queryByTestId('filter-sql-preview-unavailable'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('filter-sql-preview')).toHaveTextContent(
+        '2 values',
+      );
+    });
+
     it('waits for the dashboard to load the options it uses', async () => {
       const user = await renderForm(sql, {
         variables: [{ ...cloudVariable, values: [], all: true }],
