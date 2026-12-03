@@ -256,6 +256,73 @@ test.describe('Alert Creation', { tag: ['@alerts', '@full-stack'] }, () => {
   );
 
   test(
+    'should open the alert panel from a dashboard tile alert button',
+    { tag: '@full-stack' },
+    async ({ page }) => {
+      const ts = Date.now();
+      const tileName = `E2E Alert Button Tile ${ts}`;
+      const webhookName = `E2E Webhook Alert Button ${ts}`;
+      const webhookUrl = `https://example.com/alert-button-${ts}`;
+      const alertPanel = page.getByTestId('alert-panel');
+      const confirmButton = page.getByTestId('alert-panel-confirm-button');
+
+      await test.step('Create a dashboard with a tile that has no alert', async () => {
+        await dashboardPage.goto();
+        await dashboardPage.createNewDashboard();
+        await dashboardPage.addTile();
+        await expect(dashboardPage.chartEditor.nameInput).toBeVisible();
+        await dashboardPage.chartEditor.waitForDataToLoad();
+        await dashboardPage.chartEditor.setChartName(tileName);
+        await dashboardPage.chartEditor.runQuery();
+        const patch = dashboardPage.waitForDashboardPatch();
+        await dashboardPage.chartEditor.save();
+        await patch;
+        await expect(dashboardPage.getTiles()).toHaveCount(1);
+      });
+
+      await test.step('The alert button opens the editor on a new alert', async () => {
+        await dashboardPage.hoverOverTile(0);
+        await dashboardPage.getTileButton('alerts').click();
+
+        await expect(alertPanel.getByTestId('alert-details')).toBeVisible();
+        await expect(confirmButton).toHaveText('Add alert');
+        await expect(page.getByTestId('alert-display-name-input')).toHaveValue(
+          tileName,
+        );
+        // The chart still runs on open, despite the new alert having no webhook.
+        await expect(
+          page
+            .getByTestId('tile-editor-form')
+            .locator('.recharts-responsive-container'),
+        ).toBeVisible({ timeout: 10000 });
+        await expect(page.getByText("Webhook ID can't be empty")).toBeHidden();
+      });
+
+      await test.step('Configure the alert and save the tile', async () => {
+        await dashboardPage.chartEditor.addNewWebhookButton.click();
+        await expect(page.getByTestId('webhook-name-input')).toBeVisible();
+        await dashboardPage.chartEditor.webhookAlertModal.addWebhook(
+          'Generic',
+          webhookName,
+          webhookUrl,
+        );
+        await expect(page.getByTestId('alert-modal')).toBeHidden();
+        const patch = dashboardPage.waitForDashboardPatch();
+        await dashboardPage.chartEditor.save();
+        await patch;
+      });
+
+      await test.step('The alert button opens the editor on the saved alert', async () => {
+        await dashboardPage.hoverOverTile(0);
+        await dashboardPage.getTileButton('alerts').click();
+
+        await expect(alertPanel.getByTestId('alert-details')).toBeVisible();
+        await expect(confirmButton).toHaveText('Update alert');
+      });
+    },
+  );
+
+  test(
     'should create and update a dashboard tile alert with a custom display name and tags',
     { tag: '@full-stack' },
     async ({ page }) => {
