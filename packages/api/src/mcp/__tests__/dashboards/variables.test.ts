@@ -775,6 +775,17 @@ describe('resolveTileVariableReferences', () => {
       resolve(textReferenceTile, textReferenceFilters, selections),
     ).toEqual({ error: expect.stringContaining(error) });
   });
+
+  it('resolves a markdown tile whose text references an unselected variable', () => {
+    const markdownTile: ExternalDashboardTileWithId = {
+      ...rawSqlTile,
+      id: 'markdown',
+      config: { displayType: 'markdown', markdown: 'Showing ${src.name}' },
+    };
+    expect(resolve(markdownTile, textReferenceFilters, {})).toEqual({
+      tile: markdownTile,
+    });
+  });
 });
 
 describe('resolveDashboardVariables with data source and connection variables', () => {

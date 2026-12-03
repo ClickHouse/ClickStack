@@ -456,6 +456,8 @@ function getUnselectedTextReferences(
     variable => variable.reference?.hasSelection === false,
   );
   if (unselected.length === 0 || !isConfigTile(tile)) return [];
+  // Sends no query, and renders such a reference as nothing
+  if (tile.config.displayType === 'markdown') return [];
   let config: SavedChartConfig;
   try {
     config = convertToInternalTileConfig(tile).config;
