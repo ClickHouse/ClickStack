@@ -2560,32 +2560,6 @@ function DBDashboardPage({
     [setUrlActiveTabs],
   );
 
-  // When arriving via ?highlightedTileId, switch to the tile's tab if it
-  // isn't already active so the tile is in the DOM for the Tile-level
-  // scroll/highlight effect to take effect. Guard with a ref keyed on the
-  // highlighted id so a user manually switching tabs afterwards doesn't
-  // get reverted on the next render.
-  const handledHighlightRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!highlightedTileId || !dashboard) return;
-    if (handledHighlightRef.current === highlightedTileId) return;
-    handledHighlightRef.current = highlightedTileId;
-    const tile = dashboard.tiles.find(t => t.id === highlightedTileId);
-    if (!tile?.containerId || !tile.tabId) return;
-    const container = containers.find(c => c.id === tile.containerId);
-    if (!container || getActiveTabId(container) === tile.tabId) return;
-    setUrlActiveTabs(prev => ({
-      ...(prev ?? {}),
-      [container.id]: tile.tabId!,
-    }));
-  }, [
-    highlightedTileId,
-    dashboard,
-    containers,
-    getActiveTabId,
-    setUrlActiveTabs,
-  ]);
-
   const moveTargetContainers = useMemo(
     () => buildMoveTargets(containers),
     [containers],
@@ -2910,38 +2884,57 @@ function DBDashboardPage({
     ],
   );
 
-  // The fullscreen view renders inside its tile, so a ?fullscreenTileId link
-  // must activate the tile's tab and expand its group for the tile to mount.
-  // A tile ID that matches no tile leaves the dashboard as it is.
+  // Activate the tile's tab, and with `expand` its collapsed group, so a
+  // deep-linked tile mounts. A tile ID that matches no tile does nothing.
+  const revealTile = useCallback(
+    (tileId: string, { expand }: { expand: boolean }) => {
+      const tile = dashboard?.tiles.find(t => t.id === tileId);
+      const container = tile?.containerId
+        ? containers.find(c => c.id === tile.containerId)
+        : undefined;
+      if (!tile || !container) return;
+      const { tabId } = tile;
+      // A stale tabId never becomes active, so setting it would loop.
+      const isKnownTab = container.tabs?.some(t => t.id === tabId) ?? false;
+      if (tabId && isKnownTab && getActiveTabId(container) !== tabId) {
+        setUrlActiveTabs(prev => ({ ...(prev ?? {}), [container.id]: tabId }));
+      }
+      if (expand && isContainerCollapsed(container)) {
+        addToUrlSet(setUrlExpandedIds, container.id);
+        removeFromUrlSet(setUrlCollapsedIds, container.id);
+      }
+    },
+    [
+      dashboard,
+      containers,
+      getActiveTabId,
+      isContainerCollapsed,
+      setUrlActiveTabs,
+      addToUrlSet,
+      removeFromUrlSet,
+      setUrlCollapsedIds,
+      setUrlExpandedIds,
+    ],
+  );
+
+  // When arriving via ?highlightedTileId, switch to the tile's tab so the
+  // tile is in the DOM for the Tile-level scroll/highlight effect. Guard
+  // with a ref keyed on the highlighted id so a user manually switching tabs
+  // afterwards doesn't get reverted on the next render.
+  const handledHighlightRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!fullscreenTileId || !dashboard) return;
-    const tile = dashboard.tiles.find(t => t.id === fullscreenTileId);
-    const container = tile?.containerId
-      ? containers.find(c => c.id === tile.containerId)
-      : undefined;
-    if (!tile || !container) return;
-    const { tabId } = tile;
-    // A stale tabId never becomes active, so setting it would loop.
-    const isKnownTab = container.tabs?.some(t => t.id === tabId) ?? false;
-    if (tabId && isKnownTab && getActiveTabId(container) !== tabId) {
-      setUrlActiveTabs(prev => ({ ...(prev ?? {}), [container.id]: tabId }));
-    }
-    if (isContainerCollapsed(container)) {
-      addToUrlSet(setUrlExpandedIds, container.id);
-      removeFromUrlSet(setUrlCollapsedIds, container.id);
-    }
-  }, [
-    fullscreenTileId,
-    dashboard,
-    containers,
-    getActiveTabId,
-    isContainerCollapsed,
-    setUrlActiveTabs,
-    addToUrlSet,
-    removeFromUrlSet,
-    setUrlCollapsedIds,
-    setUrlExpandedIds,
-  ]);
+    if (!highlightedTileId || !dashboard) return;
+    if (handledHighlightRef.current === highlightedTileId) return;
+    handledHighlightRef.current = highlightedTileId;
+    revealTile(highlightedTileId, { expand: false });
+  }, [highlightedTileId, dashboard, revealTile]);
+
+  // The fullscreen view renders inside its tile, so a ?fullscreenTileId link
+  // must reveal the tile for it to mount. No ref guard: back/forward onto a
+  // fullscreen entry must reveal the tile again.
+  useEffect(() => {
+    if (fullscreenTileId) revealTile(fullscreenTileId, { expand: true });
+  }, [fullscreenTileId, revealTile]);
 
   // Collapsible-only subset, used both for bulk collapse/expand and for
   // disabling the menu items when nothing can be toggled.

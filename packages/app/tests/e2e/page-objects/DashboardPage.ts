@@ -675,7 +675,7 @@ export class DashboardPage {
    * toolbar for a single collapsed menu button.
    */
   async openTileActionsMenuById(tileId: string, { narrow = false } = {}) {
-    const tile = this.page.getByTestId(`dashboard-tile-${tileId}`);
+    const tile = this.getTileById(tileId);
     await tile.scrollIntoViewIfNeeded();
     await tile.hover();
     const trigger = narrow
@@ -2581,27 +2581,17 @@ export class DashboardPage {
     await intervalButton.click({ timeout: 10000 });
   }
 
-  /**
-   * Close the fullscreen modal by pressing Escape and wait for it to disappear.
-   */
-  async closeFullscreen() {
-    await this.page.keyboard.press('Escape');
-    await this.fullscreenTimePickerInput.waitFor({
-      state: 'hidden',
-      timeout: 5000,
-    });
-  }
-
   /** Type into the fullscreen time picker without applying the range. */
   async typeFullscreenTimeRange(text: string) {
     await this.fullscreenTimePickerInput.fill(text);
   }
 
   /**
-   * Close fullscreen with Escape even when a picker popover is open, since
-   * the first Escape then only closes the popover.
+   * Close the fullscreen modal with Escape and wait for it to disappear.
+   * Retries because with a picker popover open the first Escape only closes
+   * the popover.
    */
-  async closeFullscreenFromPicker() {
+  async closeFullscreen() {
     await expect(async () => {
       await this.page.keyboard.press('Escape');
       await expect(this.fullscreenTimePickerInput).toBeHidden({

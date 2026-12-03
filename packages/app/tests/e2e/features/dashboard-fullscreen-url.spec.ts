@@ -289,7 +289,7 @@ test.describe(
         await dashboardPage.fullscreenTimePickerInput.inputValue();
 
       await dashboardPage.typeFullscreenTimeRange('Last 3 days');
-      await dashboardPage.closeFullscreenFromPicker();
+      await dashboardPage.closeFullscreen();
       await expectFullscreenClosed();
 
       await dashboardPage.openFullscreenForTileId('tile-a');
