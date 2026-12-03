@@ -19,10 +19,13 @@
    surrounding card is gone, and takes the row's slack so the time controls keep
    their natural width. No `overflow: hidden` here, however tempting — it clips
    CodeMirror's autocomplete popup; the addon rounds its own corners instead. */
+/* Fixed, not content-sized: the time and Run controls beside it are 30px, and
+   filter pills scroll inside the field rather than growing it. */
 .field {
   display: flex;
   align-items: stretch;
   flex: 1 1 auto;
+  height: 30px;
   min-width: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--mantine-radius-default);
@@ -48,15 +51,19 @@
   }
 }
 
-/* Filter pills wrap in here, with the CodeMirror region growing beside them. */
+/* Filter pills and the CodeMirror region share one line; the pills scroll
+   sideways inside the fixed-height field. */
 .body {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   flex: 1 1 auto;
   gap: 4px;
   min-width: 0;
-  padding: 3px 8px;
+  /* Sized so the field is 30px, the height of the xs date input and Run/Live
+     buttons beside it. CodeMirror's line box is ~24.2px, not the 24px minHeight,
+     so the vertical padding is trimmed by the 0.2px it adds. */
+  padding: 1.9px 8px;
 }
 
 .editor {
@@ -108,12 +115,22 @@
    render nothing, so the editor still fills the input. */
 .filters {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
 
   &:empty {
     display: none;
+  }
+
+  /* The pill root caps itself at 88px and wraps; here it is one scrolling row. */
+  > div {
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow: visible;
   }
 }
