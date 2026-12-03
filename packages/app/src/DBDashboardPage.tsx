@@ -22,6 +22,7 @@ import {
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
   tcFromSource,
@@ -1464,6 +1465,7 @@ const Tile = ({
                     config={effectiveMarkdownConfig}
                     variables={tileVariables}
                     availableVariableNames={variableNames}
+                    dateRange={effectiveDateRange}
                   />
                 )}
               {effectiveQueriedConfig?.displayType === DisplayType.Search &&
@@ -2024,6 +2026,7 @@ function DBDashboardPage({
     filterValueEntries,
     ignoredFilterExpressions,
     ignoredVariableNames,
+    removeIgnoredFilterState,
     getFilterQueriesForSource,
     variables,
     referenceVariableValues,
@@ -2135,6 +2138,18 @@ function DBDashboardPage({
       ...dashboard,
       filters: dashboard.filters?.filter(p => p.id !== id) ?? [],
     });
+  };
+
+  const handleReorderFilter = (fromIndex: number, toIndex: number) => {
+    if (!dashboard?.filters) return;
+
+    setDashboard(
+      produce(dashboard, draft => {
+        if (draft.filters) {
+          draft.filters = arrayMove(draft.filters, fromIndex, toIndex);
+        }
+      }),
+    );
   };
 
   const [isLive, setIsLive] = useState(false);
@@ -3475,6 +3490,19 @@ function DBDashboardPage({
                 </List.Item>
               )}
             </List>
+            <Group>
+              <Button
+                variant="secondary"
+                size="compact-sm"
+                data-testid="remove-ignored-url-filters-button"
+                onClick={() => {
+                  removeIgnoredFilterState();
+                  setShouldShowIgnoredFiltersBanner(false);
+                }}
+              >
+                Remove ignored values from URL
+              </Button>
+            </Group>
           </Alert>
         )}
       {!isKioskMode && (
@@ -3669,6 +3697,7 @@ function DBDashboardPage({
           filters={filters}
           onSaveFilter={handleSaveFilter}
           onRemoveFilter={handleRemoveFilter}
+          onReorderFilter={handleReorderFilter}
           isLoading={isSavingDashboard || isFetchingDashboard}
           showVariableOptions
           showRequiredFilterOptions

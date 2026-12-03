@@ -37,6 +37,7 @@ import {
   validateSavedQuery,
   validateVariableName,
 } from '@/filters';
+import { buildReferenceChartVariables } from '@/referenceVariables';
 import type {
   AdhocDashboardFilter,
   AdhocFilterCondition,
@@ -53,6 +54,7 @@ import type {
 import {
   DASHBOARD_VARIABLE_NAME_MAX_LENGTH,
   DASHBOARD_VARIABLE_NAME_PATTERN_ANCHORED,
+  SourceKind,
 } from '@/types';
 import { isFilterSingleSelect } from '@/variables';
 
@@ -1434,6 +1436,39 @@ describe('filters', () => {
           svc([]),
         ]),
       ).toEqual(['svc']);
+    });
+
+    it('reports a data source variable only until it selects a source', () => {
+      const where = 'ServiceName IN (SELECT s FROM $src)';
+      const src = (selected: boolean) =>
+        buildReferenceChartVariables(
+          [
+            {
+              type: 'DATA_SOURCE',
+              name: 'Source',
+              variableName: 'src',
+              allowedSourceKinds: [SourceKind.Log],
+            },
+          ],
+          {
+            values: new Map([['src', selected ? 'logs' : undefined]]),
+            sources: [
+              {
+                id: 'logs',
+                name: 'Logs',
+                kind: SourceKind.Log,
+                from: { databaseName: 'default', tableName: 'logs' },
+              },
+            ],
+          },
+        )[0];
+
+      expect(getPendingFilterValuesVariables({ where }, [src(false)])).toEqual([
+        'src',
+      ]);
+      expect(getPendingFilterValuesVariables({ where }, [src(true)])).toEqual(
+        [],
+      );
     });
 
     it('reports a braced reference once, however often it appears', () => {

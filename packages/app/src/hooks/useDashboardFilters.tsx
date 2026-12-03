@@ -367,6 +367,31 @@ const useDashboardFilters = (
     };
   }, [filterValueEntries, filters, sources, connections]);
 
+  /**
+   * Drop every URL `filters=` entry that corresponds to no declared filter —
+   * the expressions in `ignoredFilterExpressions` and the variable names in
+   * `ignoredVariableNames`. Declared selections and passthrough entries stay.
+   */
+  const removeIgnoredFilterState = useCallback(() => {
+    if (ignoredExpressions.length === 0 && ignoredVariableNames.length === 0) {
+      return;
+    }
+    setFilterValueEntries(prev => {
+      const parsed = parseDashboardFilterValues(prev ?? []);
+      for (const expression of ignoredExpressions) {
+        delete parsed.byExpression[expression];
+      }
+      for (const name of ignoredVariableNames) {
+        parsed.byVariable.delete(name);
+      }
+      return serializeDashboardFilterValues({
+        byExpression: parsed.byExpression,
+        byVariable: parsed.byVariable,
+        passthrough: parsed.passthrough,
+      });
+    });
+  }, [setFilterValueEntries, ignoredExpressions, ignoredVariableNames]);
+
   // Filters as they query: source and connection variable references replaced
   // by the selections. Unselected references, and those selecting a source the
   // field can't use, are left as written.
@@ -552,6 +577,12 @@ const useDashboardFilters = (
      * whose variable was turned off.
      */
     ignoredVariableNames,
+    /**
+     * Remove every URL `filters=` entry that matches no declared filter (those
+     * in `ignoredFilterExpressions` and `ignoredVariableNames`), clearing the
+     * stale state that surfaces the warning banner. A no-op when there is none.
+     */
+    removeIgnoredFilterState,
     /**
      * Returns the subset of filter queries that should apply to a tile whose
      * source is `sourceId`. Filters with no `appliesToSourceIds` apply to all

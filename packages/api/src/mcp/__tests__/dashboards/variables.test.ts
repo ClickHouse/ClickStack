@@ -6,6 +6,7 @@ import {
   type ReferenceTargets,
   resolveDashboardVariables,
   resolveTileVariableReferences,
+  toMcpOutputFilters,
   withResolvedFilterVariableNames,
 } from '@/mcp/tools/dashboards/variables';
 import type {
@@ -326,6 +327,51 @@ describe('withResolvedFilterVariableNames', () => {
 
     expect(withResolvedFilterVariableNames([noExplicitName])).toEqual([
       { ...noExplicitName, variableName: 'Deploy_Env' },
+    ]);
+  });
+});
+
+describe('toMcpOutputFilters', () => {
+  it('keeps the mode flags on a query expression filter', () => {
+    expect(toMcpOutputFilters([variableFilter])).toEqual([variableFilter]);
+  });
+
+  it('drops the fixed mode flags after resolving the variable name', () => {
+    const unnamed = staticFilter({
+      name: 'Deploy Env',
+      variableName: undefined,
+    });
+
+    expect(toMcpOutputFilters([unnamed])).toEqual([
+      {
+        id: unnamed.id,
+        type: 'STATIC_LIST',
+        name: 'Deploy Env',
+        options: ['prod', 'staging', 'dev'],
+        variableName: 'Deploy_Env',
+      },
+    ]);
+  });
+
+  it('drops the fixed selection limits of a reference variable', () => {
+    const connection: ExternalDashboardFilterWithId = {
+      id: 'conn',
+      type: 'CONNECTION',
+      name: 'Connection',
+      variableName: 'conn',
+      minSelections: 1,
+      maxSelections: 1,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+
+    expect(toMcpOutputFilters([connection])).toEqual([
+      {
+        id: 'conn',
+        type: 'CONNECTION',
+        name: 'Connection',
+        variableName: 'conn',
+      },
     ]);
   });
 });
