@@ -314,6 +314,7 @@ const queryFn: QueryFunction<TQueryFnData, TQueryKey, TPageParam> = async ({
     const limit = parseToNumber(getSetting('limit') ?? '0');
     canSkipShortPage =
       serverSettings != null &&
+      serverSettings.size > 0 &&
       limit != null &&
       (limit === 0 || limit >= (config.limit?.limit ?? 0)) &&
       limitsByMode.every(([mode, limits]) => cannotTruncate(mode, limits));

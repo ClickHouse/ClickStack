@@ -186,10 +186,12 @@ describe('useOffsetPaginatedQuery', () => {
     jest
       .mocked(useMetadataWithSettings)
       .mockReturnValue(fromPartial(mockMetadata));
-    jest.mocked(useSource).mockReturnValue({
-      data: undefined,
-      isLoading: false,
-    } as ReturnType<typeof useSource>);
+    jest.mocked(useSource).mockReturnValue(
+      fromPartial({
+        data: undefined,
+        isLoading: false,
+      }),
+    );
   });
 
   describe('Time Window Generation', () => {
@@ -584,10 +586,12 @@ describe('useOffsetPaginatedQuery', () => {
         const querySettings: QuerySettings = Object.entries(source).map(
           ([setting, value]) => ({ setting, value }),
         );
-        jest.mocked(useSource).mockReturnValue({
-          data: { querySettings },
-          isLoading: false,
-        } as ReturnType<typeof useSource>);
+        jest.mocked(useSource).mockReturnValue(
+          fromPartial({
+            data: { querySettings },
+            isLoading: false,
+          }),
+        );
         for (const messages of [
           ['first row'],
           ['second row'],
@@ -760,15 +764,17 @@ describe('useOffsetPaginatedQuery', () => {
       mockMetadata.getSettings.mockResolvedValue(
         new Map(Object.entries({ ...nonTruncatingSettings, ...server })),
       );
-      jest.mocked(useSource).mockReturnValue({
-        data: {
-          querySettings: Object.entries(source).map(([setting, value]) => ({
-            setting,
-            value,
-          })),
-        },
-        isLoading: false,
-      } as ReturnType<typeof useSource>);
+      jest.mocked(useSource).mockReturnValue(
+        fromPartial({
+          data: {
+            querySettings: Object.entries(source).map(([setting, value]) => ({
+              setting,
+              value,
+            })),
+          },
+          isLoading: false,
+        }),
+      );
       mockReader.read
         .mockResolvedValueOnce({
           done: false,
@@ -833,6 +839,44 @@ describe('useOffsetPaginatedQuery', () => {
         ]);
       },
     );
+
+    it('does not skip a short page when server settings are empty despite source throw overrides', async () => {
+      const config = createMockChartConfig({
+        orderBy: 'message DESC',
+      });
+      mockMetadata.getSettings.mockResolvedValue(new Map());
+      jest.mocked(useSource).mockReturnValue(
+        fromPartial({
+          data: {
+            querySettings: Object.entries(nonTruncatingSettings).map(
+              ([setting, value]) => ({
+                setting,
+                value,
+              }),
+            ),
+          },
+          isLoading: false,
+        }),
+      );
+      mockReader.read
+        .mockResolvedValueOnce({
+          done: false,
+          value: [
+            { json: () => ['message'] },
+            { json: () => ['String'] },
+            { json: () => ['only row'] },
+          ],
+        })
+        .mockResolvedValueOnce({ done: true });
+
+      const { result } = renderHook(() => useOffsetPaginatedQuery(config), {
+        wrapper,
+      });
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.data?.data).toEqual([{ message: 'only row' }]);
+      expect(result.current.hasNextPage).toBe(true);
+    });
 
     it.each([
       { limit: undefined, orderBy: 'message DESC' },
