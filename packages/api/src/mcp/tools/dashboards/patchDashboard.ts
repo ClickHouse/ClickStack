@@ -41,9 +41,8 @@ export function registerPatchDashboard({
       annotations: IDEMPOTENT_DESTRUCTIVE_TOOL,
       description:
         'Make targeted updates to a dashboard without resubmitting the full object. ' +
-        'You can update dashboard-level fields (name, tags, savedFilterValues) and/or replace a single ' +
+        'You can update dashboard-level fields (name, tags, savedFilterValues, savedDateRange) and/or replace a single ' +
         'tile by tileId \u2014 all in one call. Unmentioned tiles and fields are preserved. ' +
-        'Use savedDateRange to set or clear the default time range. ' +
         "Replacing a tile overwrites its whole config; the old config's fields are not merged in. " +
         'If the new config cannot carry alerts (anything other than a line, ' +
         'stacked_line, stacked_bar, or number tile), alerts attached to that ' +
