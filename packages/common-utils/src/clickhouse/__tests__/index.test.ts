@@ -328,7 +328,7 @@ describe('BaseClickhouseClient.queryChartConfig KV items fallback', () => {
   );
   const resultSet = { json: async () => ({ data: [{ n: 1 }] }) };
 
-  const makeClient = (responses: Array<Error | typeof resultSet>) => {
+  const makeClient = (responses: Array<Error | object>) => {
     const queries: string[] = [];
     const warn = jest.fn();
     const client = new ClickhouseClient({
@@ -383,5 +383,30 @@ describe('BaseClickhouseClient.queryChartConfig KV items fallback', () => {
       client.queryChartConfig({ config, metadata, querySettings: undefined }),
     ).rejects.toThrow('LogAttributeItems');
     expect(queries).toHaveLength(2);
+  });
+
+  it('retries in any format and returns the SQL that ran', async () => {
+    const streamSet = { stream: () => 'stream' };
+    const { client, queries } = makeClient([scopeError, streamSet]);
+    const { resultSet, query } = await client.queryChartConfigResultSet({
+      config,
+      metadata,
+      querySettings: undefined,
+      format: 'JSONCompactEachRowWithNamesAndTypes',
+    });
+    expect(resultSet).toBe(streamSet);
+    expect(query.sql).toContain("LogAttributes['k'] = 'v'");
+    expect(queries).toHaveLength(2);
+  });
+
+  it('returns the rewritten SQL when the first attempt succeeds', async () => {
+    const { client } = makeClient([resultSet]);
+    const { query } = await client.queryChartConfigResultSet({
+      config,
+      metadata,
+      querySettings: undefined,
+      format: 'JSON',
+    });
+    expect(query.sql).toContain('has(`LogAttributeItems`');
   });
 });

@@ -369,6 +369,11 @@ export const wrapChSqlIfNotEmpty = (
 
   return chSql`${left}${sql}${right}`;
 };
+export type QueryChartConfigOptions = {
+  abort_signal?: AbortSignal;
+  clickhouse_settings?: Record<string, any>;
+};
+
 export class ClickHouseQueryError extends Error {
   constructor(
     message: string,
@@ -754,48 +759,44 @@ export abstract class BaseClickhouseClient {
   ): Promise<BaseResultSet<ReadableStream, Format>>;
 
   /**
-   * Render the chart config into a single ClickHouse query and return the
-   * JSON result set. Multi-series metric charts (which used to fan out into
-   * one query per series merged client-side) are composed into one UNION ALL
-   * + pivot statement by renderChartConfig, so every config is exactly one
-   * query round trip.
+   * Render the chart config into a single ClickHouse query and run it in the
+   * given format, returning the result set with the SQL that produced it.
+   * Every path that runs a chart config should go through here so it gets the
+   * same recovery: raw SQL that places $__filters above a subquery over the
+   * source table can't see the KV items column the rewrite references, so
+   * such a query is retried once with the Map subscript form.
    */
-  async queryChartConfig({
+  async queryChartConfigResultSet<Format extends DataFormat>({
     config,
     metadata,
-    opts,
     querySettings,
+    format,
+    opts,
   }: {
     config: ChartConfigWithOptDateRange;
     metadata: Metadata;
-    opts?: {
-      abort_signal?: AbortSignal;
-      clickhouse_settings?: Record<string, any>;
-    };
     querySettings: QuerySettings | undefined;
-  }): Promise<ResponseJSON<Record<string, string | number>>> {
-    config = isBuilderChartConfig(config)
-      ? setChartSelectsAlias(config)
-      : config;
+    format: Format;
+    opts?: QueryChartConfigOptions;
+  }): Promise<{
+    resultSet: BaseResultSet<ReadableStream, Format>;
+    query: ChSql;
+  }> {
     const query = await renderChartConfig(config, metadata, querySettings);
     const run = (rendered: ChSql) =>
-      this.query<'JSON'>({
+      this.query<Format>({
         query: rendered.sql,
         query_params: rendered.params,
-        format: 'JSON',
+        format,
         abort_signal: opts?.abort_signal,
         connectionId: config.connection,
         clickhouse_settings: opts?.clickhouse_settings,
         attribution: { source: config.source },
       });
 
-    let resp: Awaited<ReturnType<typeof run>>;
     try {
-      resp = await run(query);
+      return { resultSet: await run(query), query };
     } catch (error) {
-      // Raw SQL that places $__filters above a subquery over the source table
-      // can't see the KV items column the rewrite references. Fall back to
-      // the Map subscript form rather than fail a tile that used to work.
       const fallback = await renderKvItemsFallback({
         config,
         metadata,
@@ -810,9 +811,38 @@ export abstract class BaseClickhouseClient {
           '$__filters placed out of the KV items column scope; retrying without the rewrite',
         args: { source: config.source },
       });
-      resp = await run(fallback);
+      return { resultSet: await run(fallback), query: fallback };
     }
-    return resp.json<any>();
+  }
+
+  /**
+   * Render the chart config into a single ClickHouse query and return the
+   * JSON result set. Multi-series metric charts (which used to fan out into
+   * one query per series merged client-side) are composed into one UNION ALL
+   * + pivot statement by renderChartConfig, so every config is exactly one
+   * query round trip.
+   */
+  async queryChartConfig({
+    config,
+    metadata,
+    opts,
+    querySettings,
+  }: {
+    config: ChartConfigWithOptDateRange;
+    metadata: Metadata;
+    opts?: QueryChartConfigOptions;
+    querySettings: QuerySettings | undefined;
+  }): Promise<ResponseJSON<Record<string, string | number>>> {
+    const { resultSet } = await this.queryChartConfigResultSet({
+      config: isBuilderChartConfig(config)
+        ? setChartSelectsAlias(config)
+        : config,
+      metadata,
+      querySettings,
+      format: 'JSON',
+      opts,
+    });
+    return resultSet.json<any>();
   }
 
   /**

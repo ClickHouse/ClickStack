@@ -2778,8 +2778,8 @@ async function renderFiltersToSql(
 
   // The same Map-KV rewrite as builder tiles get in renderWhere. Like the
   // Lucene serializer's rewrite, it needs the items ALIAS column to be visible
-  // where the SQL places $__filters. The cached lookup, since the fallback
-  // path reads it again right after.
+  // where the SQL places $__filters. Read through the metadata cache, since
+  // the fallback path reads the same lookup again.
   const { databaseName, tableName } = chartConfig.from;
   const textIndexInfoLookup: TextIndexInfoLookup =
     options?.filtersKvItemsRewrite !== false &&
@@ -2878,7 +2878,8 @@ export function renderSourceFiltersToSql({
 //   legacy:   Missing columns: 'X' while processing query: 'SELECT ...'
 // Only the quoted name right after the lead phrase is used. The rest of the
 // message repeats the query, which contains the items column whenever a
-// filter was rewritten, so searching the whole message matched any typo.
+// filter was rewritten, so a search over the whole message would match any
+// unknown identifier.
 const MISSING_IDENTIFIER_RE =
   /(?:identifier|Missing columns:) [`']([^`']+)[`']/;
 
