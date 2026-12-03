@@ -350,6 +350,7 @@ export type ExternalAlert = {
   scheduleOffsetMinutes?: number;
   scheduleStartAt?: string | null;
   numConsecutiveWindows?: number | null;
+  numConsecutiveWindowsToResolve?: number | null;
   renotifyIntervalMinutes?: number | null;
   thresholdType: AlertThresholdType;
   source?: string;
@@ -524,6 +525,8 @@ export function translateAlertDocumentToExternalAlert(
     }),
     scheduleStartAt: transformScheduleStartAt(alertObj.scheduleStartAt),
     numConsecutiveWindows: alertObj.numConsecutiveWindows ?? null,
+    numConsecutiveWindowsToResolve:
+      alertObj.numConsecutiveWindowsToResolve ?? null,
     renotifyIntervalMinutes: alertObj.renotifyIntervalMinutes ?? null,
     thresholdType: alertObj.thresholdType,
     source: alertObj.source,

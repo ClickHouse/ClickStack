@@ -259,6 +259,13 @@ export const mcpSaveAlertSchema = z.object({
       'omit to keep the stored value or send null to clear it.',
   ),
 
+  numConsecutiveWindowsToResolve: alertNumConsecutiveWindowsSchema.describe(
+    'Resolve a firing alert only after its condition passes in this many ' +
+      'consecutive evaluation windows; until then it stays in ALERT and ' +
+      'sends no resolve notification. 1 resolves on the first. On update, ' +
+      'omit to keep the stored value or send null to clear it.',
+  ),
+
   // Channel
   channel: mcpAlertChannelSchema.optional(),
   channels: z

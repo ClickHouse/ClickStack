@@ -123,6 +123,7 @@ const formatAlertResponse = (
       'updatedAt',
       'executionErrors',
       'numConsecutiveWindows',
+      'numConsecutiveWindowsToResolve',
       'renotifyIntervalMinutes',
     ]),
     tileId: alert.tileId ?? undefined,

@@ -1469,40 +1469,51 @@ export const processAlert = async (
       return true;
     };
 
-    const numWindowsToLookBack = alert.numConsecutiveWindows ?? 1;
+    // The group's history rows for the `count` windows before this one,
+    // newest first. recentHistoryMap is sorted newest-first and spans the
+    // longer of the fire and resolve lookbacks.
+    const previousWindows = (groupKey: string, count: number) => {
+      const since = fns.subMinutes(
+        nowInMinsRoundDown,
+        count * windowSizeInMins,
+      );
+      return (
+        recentHistoryMap?.get(computeHistoryMapKey(alert.id, groupKey)) ?? []
+      ).filter(h => h.createdAt >= since);
+    };
+
+    const numWindowsToFire = alert.numConsecutiveWindows ?? 1;
 
     const shouldFireBasedOnConsecutiveWindows = (
       groupKey?: string,
     ): boolean => {
-      if (numWindowsToLookBack <= 1) {
+      if (numWindowsToFire <= 1) {
         return true;
       }
-
-      // recentHistoryMap entries are pre-filtered to the lookback window and
-      // sorted newest-first, so take the most recent M-1 for this group.
-      const key = computeHistoryMapKey(alert.id, groupKey || '');
-      const groupHistories = recentHistoryMap?.get(key) ?? [];
-      const relevant = groupHistories.slice(0, numWindowsToLookBack - 1);
-
+      const relevant = previousWindows(groupKey || '', numWindowsToFire - 1);
       return (
-        relevant.length === numWindowsToLookBack - 1 &&
+        relevant.length === numWindowsToFire - 1 &&
         relevant.every(
           h => h.state === AlertState.ALERT || h.state === AlertState.PENDING,
         )
       );
     };
 
+    const isResolving = (
+      previousHistory: AggregatedAlertHistory | undefined,
+      currentHistory: IAlertHistory,
+    ) =>
+      (previousHistory?.state === AlertState.ALERT ||
+        previousHistory?.state === AlertState.PENDING) &&
+      previousHistory?.fired !== false &&
+      currentHistory.state === AlertState.OK;
+
     const sendNotificationIfResolved = async (
       previousHistory: AggregatedAlertHistory | undefined,
       currentHistory: IAlertHistory,
       groupKey: string,
     ) => {
-      if (
-        (previousHistory?.state === AlertState.ALERT ||
-          previousHistory?.state === AlertState.PENDING) &&
-        previousHistory?.fired !== false &&
-        currentHistory.state === AlertState.OK
-      ) {
+      if (isResolving(previousHistory, currentHistory)) {
         const lastValue =
           currentHistory.lastValues[currentHistory.lastValues.length - 1];
         await trySendNotification({
@@ -1518,6 +1529,39 @@ export const processAlert = async (
             groupValuesToAttributes(previousHistory?.groupValues),
         });
       }
+    };
+
+    const numWindowsToResolve = alert.numConsecutiveWindowsToResolve ?? 1;
+
+    // A firing group that passes stays in ALERT, without notifying, until it
+    // has passed in numWindowsToResolve consecutive windows. A held window is
+    // stored as an ALERT row with counts 0 (no breaching bucket), which is how
+    // later evaluations tell it from a breaching one. Like
+    // numConsecutiveWindows, this applies to the threshold evaluation only.
+    const resolveOrHold = async (
+      previousHistory: AggregatedAlertHistory | undefined,
+      history: IAlertHistory,
+      groupKey: string,
+    ) => {
+      if (numWindowsToResolve > 1 && isResolving(previousHistory, history)) {
+        const relevant = previousWindows(groupKey, numWindowsToResolve - 1);
+        const passedLongEnough =
+          relevant.length === numWindowsToResolve - 1 &&
+          relevant.every(h => h.state === AlertState.ALERT && h.counts === 0);
+        if (!passedLongEnough) {
+          history.state = AlertState.ALERT;
+          history.fired = true;
+          // Carried so the re-notify interval keeps running and a later
+          // resolve of a vanished group still has its values.
+          history.lastNotifiedAt ??= previousHistory?.lastNotifiedAt;
+          history.groupValues ??=
+            attributesToGroupValues(groupAttributes.get(groupKey) ?? {}) ??
+            previousHistory?.groupValues ??
+            undefined;
+          return;
+        }
+      }
+      await sendNotificationIfResolved(previousHistory, history, groupKey);
     };
 
     let persisted = false;
@@ -1689,7 +1733,7 @@ export const processAlert = async (
       }
 
       // Auto-resolve
-      await sendNotificationIfResolved(previous, history, '');
+      await resolveOrHold(previous, history, '');
 
       // Single-value evaluations always cover exactly the current window.
       evaluationAnalytics.backfilledBuckets = 0;
@@ -1914,7 +1958,7 @@ export const processAlert = async (
         }
       }
 
-      await sendNotificationIfResolved(groupPrevious, history, groupKey);
+      await resolveOrHold(groupPrevious, history, groupKey);
     }
 
     // Save all history records and update alert state
@@ -1988,6 +2032,8 @@ export interface AggregatedAlertHistory {
   fired?: boolean;
   lastNotifiedAt?: Date;
   groupValues?: GroupValue[] | null;
+  /** The row's `counts`; set on recentHistoryMap rows only. */
+  counts?: number;
 }
 
 // Floor/cap for the previous-history lookback window. The lookback only needs
@@ -2208,19 +2254,31 @@ export const getPreviousAlertHistories = async (
   return merged;
 };
 
+// How many windows before the current one an alert's fire or resolve
+// decision reads: M-1 for numConsecutiveWindows, R-1 for
+// numConsecutiveWindowsToResolve.
+const getConsecutiveWindowLookback = (alert: IAlert): number =>
+  Math.max(
+    alert.numConsecutiveWindows ?? 1,
+    alert.numConsecutiveWindowsToResolve ?? 1,
+  ) - 1;
+
 /**
- * For alerts that use multi-window lookback (numConsecutiveWindows > 1),
- * batch-fetch the per-group history needed to decide whether the alert condition
- * has been met in M consecutive windows.
+ * For alerts that use multi-window lookback (numConsecutiveWindows > 1 or
+ * numConsecutiveWindowsToResolve > 1), batch-fetch the per-group history
+ * needed to decide whether the alert condition has been met (or has passed)
+ * in consecutive windows.
  *
- * Alerts with numConsecutiveWindows <= 1 are skipped entirely (no query is run).
+ * Alerts with neither setting above 1 are skipped entirely (no query is run).
  *
  * For each multi-window alert we fetch the AlertHistory records whose createdAt
- * falls in [windowStart - (M-1)*window, windowStart), sorted newest-first, then
- * bucket them by group. processAlert takes the most recent M-1 per group and
- * requires every one of them to be ALERT/PENDING to fire. The window start is
- * computed with getAlertWindowStart so it matches the window processAlert
- * evaluates for the same `now`.
+ * falls in [windowStart - N*window, windowStart), where N is the longer of the
+ * two lookbacks, sorted newest-first, then bucket them by group. processAlert
+ * takes the rows of the last M-1 windows per group and requires every one of
+ * them to be ALERT/PENDING to fire, and the rows of the last R-1 windows to be
+ * held windows to resolve. The window start is computed with
+ * getAlertWindowStart so it matches the window processAlert evaluates for the
+ * same `now`.
  */
 export const getConsecutiveWindowHistories = async (
   alerts: IAlert[],
@@ -2230,7 +2288,7 @@ export const getConsecutiveWindowHistories = async (
   const map = new Map<string, AggregatedAlertHistory[]>();
 
   const multiWindowAlerts = alerts.filter(
-    alert => (alert.numConsecutiveWindows ?? 1) > 1,
+    alert => getConsecutiveWindowLookback(alert) > 0,
   );
   if (multiWindowAlerts.length === 0) {
     return map;
@@ -2243,7 +2301,7 @@ export const getConsecutiveWindowHistories = async (
   const results = await Promise.all(
     multiWindowAlerts.map(alert =>
       queue.add(async () => {
-        const numWindowsToLookBack = alert.numConsecutiveWindows ?? 1;
+        const windowsToLookBack = getConsecutiveWindowLookback(alert);
         const windowSizeInMins = ms(alert.interval) / 60000;
         let windowStart: Date;
         try {
@@ -2260,8 +2318,7 @@ export const getConsecutiveWindowHistories = async (
           return undefined;
         }
         const earliestAllowedTime = new Date(
-          windowStart.getTime() -
-            (numWindowsToLookBack - 1) * windowSizeInMins * 60_000,
+          windowStart.getTime() - windowsToLookBack * windowSizeInMins * 60_000,
         );
         const id = new mongoose.Types.ObjectId(alert.id);
         // Tight-bounds range scan on {alert: 1, createdAt: -1}; the
@@ -2273,7 +2330,7 @@ export const getConsecutiveWindowHistories = async (
         // Unlike getPreviousAlertHistories, this deliberately materializes
         // the result array: the consumer needs every row (sorted), so
         // streaming saves nothing, and the row count is bounded by the small
-        // numConsecutiveWindows lookback rather than the full history window.
+        // consecutive-window lookback rather than the full history window.
         const rows = await AlertHistory.find(
           {
             alert: id,
@@ -2282,7 +2339,7 @@ export const getConsecutiveWindowHistories = async (
             // must not affect consecutive-window counting.
             state: { $ne: AlertState.ERROR },
           },
-          { group: 1, state: 1, createdAt: 1, fired: 1 },
+          { group: 1, state: 1, createdAt: 1, fired: 1, counts: 1 },
         ).lean();
         const histories: AggregatedAlertHistory[] = rows
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
@@ -2292,6 +2349,7 @@ export const getConsecutiveWindowHistories = async (
             state: row.state,
             group: row.group,
             fired: row.fired,
+            counts: row.counts,
           }));
         return { alertId: alert.id, histories };
       }),

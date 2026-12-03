@@ -336,6 +336,8 @@ export const makeAlert = (
 
     // Multi-window alerting
     numConsecutiveWindows: alert.numConsecutiveWindows ?? null,
+    numConsecutiveWindowsToResolve:
+      alert.numConsecutiveWindowsToResolve ?? null,
     renotifyIntervalMinutes: alert.renotifyIntervalMinutes ?? null,
   };
 };

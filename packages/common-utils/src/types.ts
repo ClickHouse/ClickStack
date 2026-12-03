@@ -1155,6 +1155,7 @@ export const AlertBaseObjectSchema = z.object({
     })
     .optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  numConsecutiveWindowsToResolve: alertNumConsecutiveWindowsSchema,
   renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
@@ -3339,6 +3340,7 @@ export const AlertsPageItemSchema = z.object({
     .optional(),
   executionErrors: z.array(AlertErrorSchema).optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  numConsecutiveWindowsToResolve: alertNumConsecutiveWindowsSchema,
   renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
