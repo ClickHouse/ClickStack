@@ -18,10 +18,7 @@ import {
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
 import { getAllSelectionDependencies } from '@hyperdx/common-utils/dist/variables';
-import {
-  ALL_SELECTION_MAX_OPTIONS,
-  getAllOptionsLoopErrors,
-} from '@hyperdx/common-utils/dist/variableSelection';
+import { ALL_SELECTION_MAX_OPTIONS } from '@hyperdx/common-utils/dist/variableSelection';
 import { Alert, Button, Code, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -267,7 +264,7 @@ export const SqlQueryFilterEditForm = ({
     sourceTables = 'unknown';
   }
 
-  const validateSqlTemplate = (value: unknown, form: FilterFormValues) => {
+  const validateSqlTemplate = (value: unknown) => {
     if (typeof value !== 'string' || !value.trim()) {
       return 'This field is required';
     }
@@ -277,21 +274,7 @@ export const SqlQueryFilterEditForm = ({
       variables,
       sourceTables,
     });
-    if (error) return error;
-    // The dashboard would disable a filter in a loop with "All"
-    const edited = {
-      id: '',
-      type: 'SQL_QUERY' as const,
-      name: form.name,
-      variableName: form.variableName,
-      sqlTemplate: value,
-      allowAll: form.allowAll,
-      maxSelections: form.isSingleSelect ? 1 : undefined,
-      isVariableEnabled: true,
-    };
-    return (
-      getAllOptionsLoopErrors([...otherFilters, edited]).get(edited) ?? true
-    );
+    return error ?? true;
   };
 
   return (

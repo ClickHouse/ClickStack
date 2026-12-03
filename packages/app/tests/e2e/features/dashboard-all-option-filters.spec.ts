@@ -5,7 +5,10 @@
  */
 import { DashboardPage } from '../page-objects/DashboardPage';
 import { expect, test } from '../utils/base-test';
-import { DEFAULT_CONNECTION_NAME } from '../utils/constants';
+import {
+  DEFAULT_CONNECTION_NAME,
+  DEFAULT_LOGS_SOURCE_NAME,
+} from '../utils/constants';
 import { expectFiltersParam } from '../utils/filters-param';
 
 const ENVIRONMENTS = ['prod', 'staging', 'dev'];
@@ -171,6 +174,47 @@ test.describe(
             { exact: false },
           ),
       ).toBeVisible();
+    });
+
+    test('refuses a loop saved from the SQL expression filter editor', async ({
+      page,
+    }) => {
+      const dashboardPage = new DashboardPage(page);
+      await dashboardPage.goto();
+      await dashboardPage.createNewDashboard();
+      await dashboardPage.openEditFiltersModal();
+      await dashboardPage.addCustomFilter(
+        'Tier',
+        DEFAULT_LOGS_SOURCE_NAME,
+        'ServiceName',
+        {
+          variableName: 'tier',
+        },
+      );
+      await dashboardPage.addSqlQueryFilterToDashboard({
+        name: 'Cloud',
+        connectionName: DEFAULT_CONNECTION_NAME,
+        sql: "SELECT 'aws' AS cloud WHERE $__filter(cloud, $tier)",
+        variableName: 'cloud',
+        allowAll: true,
+      });
+      await dashboardPage.openEditFilterForm('Tier');
+      await dashboardPage.fillFilterDropdownValuesWhere({
+        value: '$__filter(ServiceName, $cloud)',
+        language: 'sql',
+      });
+      await page.getByTestId('save-filter-button').click();
+
+      await expect(page.getByTestId('filter-save-error')).toContainText(
+        'Cloud and Tier reference each other in their options queries',
+      );
+
+      await dashboardPage.fillFilterDropdownValuesWhere({
+        value: '1=1',
+        language: 'sql',
+      });
+      await page.getByTestId('save-filter-button').click();
+      await expect(dashboardPage.getFilterItemByName('Tier')).toBeVisible();
     });
 
     test('shows an error on tiles and editor previews when the query returns over 1,000 options', async ({
