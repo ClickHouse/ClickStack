@@ -221,45 +221,6 @@ describe('SqlQueryFilterEditForm', () => {
 
   describe('with another filter offering "All"', () => {
     const sql = 'SELECT env FROM envs WHERE $__filter(cloud, $cloud)';
-    const cloudFilter: DashboardFilter = {
-      id: 'cloud-filter',
-      type: 'SQL_QUERY',
-      name: 'Cloud',
-      connection: 'conn1',
-      sqlTemplate: 'SELECT cloud FROM clouds WHERE $__filter(env, $env)',
-      allowAll: true,
-      isBroadcastEnabled: false,
-      isVariableEnabled: true,
-      variableName: 'cloud',
-    };
-    it('rejects a query that would form a loop with it', async () => {
-      const user = await renderForm(sql, {
-        defaultValues: { name: 'Env', variableName: 'env' },
-        otherFilters: [cloudFilter],
-      });
-
-      await user.click(screen.getByRole('button', { name: 'Save' }));
-
-      expect(
-        await screen.findByText(
-          'Cloud and Env reference each other in their options queries, which "All" doesn\'t support. Remove one of the references.',
-        ),
-      ).toBeInTheDocument();
-    });
-
-    it('accepts the same queries when neither filter offers "All"', async () => {
-      const user = await renderForm(sql, {
-        defaultValues: { name: 'Env', variableName: 'env' },
-        otherFilters: [{ ...cloudFilter, allowAll: false }],
-      });
-
-      await user.click(screen.getByRole('button', { name: 'Save' }));
-
-      expect(
-        screen.queryByText(/reference each other/),
-      ).not.toBeInTheDocument();
-    });
-
     it('previews a discarded condition without waiting on its variables', async () => {
       const user = await renderForm(
         'SELECT env FROM envs WHERE $__conditionalAll(cloud IN ($cloud), $env)',

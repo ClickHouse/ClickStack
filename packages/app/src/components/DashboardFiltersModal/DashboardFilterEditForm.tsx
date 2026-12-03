@@ -12,6 +12,7 @@ import {
   DashboardFilterType,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 import {
   Alert,
   Box,
@@ -249,6 +250,14 @@ export const DashboardFilterEditForm = ({
         onSubmit={handleSubmit(values => {
           try {
             const validated = toSavedFilter(values);
+            const loopError = getAllOptionsLoopErrors([
+              ...otherFilters,
+              validated,
+            ]).get(validated);
+            if (loopError) {
+              setError('root', { message: loopError });
+              return;
+            }
             onSave(validated);
           } catch {
             // The field rules should make this unreachable
