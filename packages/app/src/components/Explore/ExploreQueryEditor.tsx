@@ -156,6 +156,11 @@ export function ExploreQueryEditor({
     [fields],
   );
 
+  // The pills already say what is filtered; an example beside them reads as more input.
+  const hasFilterPills =
+    searchFilters != null &&
+    filterStateToExpression(searchFilters.filters) != null;
+
   const handleRemoveLastFilter = useCallback(() => {
     if (searchFilters == null) {
       return false;
@@ -247,13 +252,17 @@ export function ExploreQueryEditor({
         }
         onRemoveLastFilter={handleRemoveLastFilter}
         fields={identifiers}
+        // Empty, not undefined: QueryEditor defaults an undefined placeholder
+        // back to its own text.
         placeholder={
-          placeholder ??
-          (language === 'sql'
-            ? // The addon already says WHERE, so the placeholder spends its
-              // width on an example instead of repeating the label.
-              "ServiceName = 'checkout' AND SeverityText = 'error'"
-            : 'Search this source, e.g. service:checkout')
+          hasFilterPills
+            ? ''
+            : (placeholder ??
+              (language === 'sql'
+                ? // The addon already says WHERE, so the placeholder spends its
+                  // width on an example instead of repeating the label.
+                  "ServiceName = 'checkout' AND SeverityText = 'error'"
+                : 'Search this source, e.g. service:checkout'))
         }
         onSubmit={handleSubmit}
         onBlur={() => ingestWhere(stringValue, true)}
