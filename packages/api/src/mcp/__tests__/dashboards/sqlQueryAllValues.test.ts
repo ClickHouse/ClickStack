@@ -165,6 +165,42 @@ describe('expandSqlQueryAllVariables', () => {
     await result;
   });
 
+  it('does not wait on a query referenced only in a discarded condition', async () => {
+    let release = () => {};
+    const released = new Promise<void>(resolve => (release = resolve));
+    mockQuery.mockImplementation(async () => {
+      await released;
+      return { json: async () => ({ data: [] }) };
+    });
+    const envFilter: ExternalDashboardFilterWithId = fromAny({
+      id: 'env-filter',
+      name: 'Environment',
+      variableName: 'env',
+      type: 'STATIC_LIST',
+      options: ['prod'],
+      allowAll: true,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    });
+    const result = expand([
+      regionFilter,
+      envFilter,
+      sqlFilter(
+        'Zone',
+        'SELECT zone FROM zones WHERE $__conditionalAll(region IN ($region), $env)',
+      ),
+    ]);
+    await new Promise(resolve => setImmediate(resolve));
+
+    try {
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+      expect(queryFor('zones')).not.toContain('region IN');
+    } finally {
+      release();
+      await result;
+    }
+  });
+
   it('warns when the options request took the whole time limit', async () => {
     respondWith(['eu-west'], 30_200);
 

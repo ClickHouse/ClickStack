@@ -342,6 +342,71 @@ describe('useExpandedSqlQueryVariables', () => {
       expect(mockQuery).toHaveBeenCalledTimes(2);
     });
 
+    it.each([false, true])(
+      'refreshes a temporarily blocked dependent (reads time range: %s)',
+      async readsTimeRange => {
+        const filters = [
+          {
+            ...regionFilter,
+            sqlTemplate: 'SELECT region FROM regions WHERE $__timeFilter(ts)',
+          },
+          {
+            ...zoneFilter,
+            sqlTemplate:
+              zoneFilter.sqlTemplate +
+              (readsTimeRange ? ' AND $__timeFilter(ts)' : ''),
+          },
+        ];
+        const variables = [allRegion, all('zone')];
+        let zoneOptions = ['eu-1'];
+        mockQuery.mockImplementation(async ({ query }: { query: string }) => ({
+          json: async () => ({
+            data: (query.includes('FROM regions') ? ['eu'] : zoneOptions).map(
+              value => ({ value }),
+            ),
+          }),
+        }));
+        const { result, rerender } = renderHook(
+          ({ dateRange }: DashboardProps) => {
+            const expanded = useExpandedSqlQueryVariables({
+              filters,
+              variables,
+              dateRange,
+            });
+            useSqlQueryFilterValues({
+              filters: filters.filter(
+                filter => !expanded.unavailableByFilterId.has(filter.id),
+              ),
+              variables: expanded.variables,
+              dateRange,
+            });
+            return expanded;
+          },
+          { wrapper, initialProps: { dateRange: firstRange } },
+        );
+        await waitFor(() =>
+          expect(result.current.variables?.[1].values).toEqual(['eu-1']),
+        );
+        expect(mockQuery).toHaveBeenCalledTimes(2);
+
+        zoneOptions = ['eu-1', 'eu-2'];
+        rerender({ dateRange: refreshedRange });
+
+        await waitFor(() =>
+          expect(result.current.variables?.[1].values).toEqual(zoneOptions),
+        );
+        expect(mockQuery).toHaveBeenCalledTimes(4);
+
+        zoneOptions = ['eu-1', 'eu-2', 'eu-3'];
+        rerender({ dateRange: [new Date(121_000), new Date(122_000)] });
+
+        await waitFor(() =>
+          expect(result.current.variables?.[1].values).toEqual(zoneOptions),
+        );
+        expect(mockQuery).toHaveBeenCalledTimes(6);
+      },
+    );
+
     it("doesn't refetch for an equal time range", async () => {
       const { result, rerender } = renderDashboard(
         'SELECT region FROM regions',
@@ -461,6 +526,21 @@ describe('useExpandedSqlQueryVariables', () => {
       expect(unavailableByFilterId.has(regionFilter.id)).toBe(false);
     });
 
+    it('does not block a condition discarded by a static-list "All"', () => {
+      responders[regionFilter.id] = () => ({ error: 'boom' });
+      const guarded = {
+        ...regionDependent,
+        where: '$__conditionalAll(Region IN ($region), $env)',
+      };
+
+      const { unavailableByFilterId } = render(
+        [allRegion, { ...all('env'), values: ['dev', 'prod'] }],
+        { filters: [regionFilter, staticFilter, guarded] },
+      );
+
+      expect(unavailableByFilterId.has(guarded.id)).toBe(false);
+    });
+
     it("passes a failed dependency's error on", () => {
       responders[regionFilter.id] = () => ({ error: 'boom' });
 
@@ -553,6 +633,32 @@ describe('useExpandedSqlQueryVariables', () => {
       expect(unavailableVariables.get('tier')).toEqual(error);
       expect(unavailableByFilterId.get(cloudFilter.id)).toEqual(error);
       expect(unavailableByFilterId.get(tierFilter.id)).toEqual(error);
+    });
+
+    it('does not assign a broadcast-only filter error to an unrelated variable', () => {
+      const broadcastFilter: QueryExpressionDashboardFilter = {
+        id: 'broadcast-region',
+        type: 'QUERY_EXPRESSION',
+        name: 'Region',
+        expression: 'Region',
+        source: 'logs',
+        where: '$__filter(Cloud, $cloud)',
+        isBroadcastEnabled: true,
+        isVariableEnabled: false,
+      };
+      const regionVariable: StaticListDashboardFilter = {
+        ...staticFilter,
+        name: 'Allowed regions',
+        variableName: 'Region',
+        options: ['eu'],
+      };
+      const { unavailableVariables, unavailableByFilterId } = render(
+        [all('cloud'), all('tier'), { name: 'Region', values: ['eu'] }],
+        { filters: [cloudFilter, tierFilter, broadcastFilter, regionVariable] },
+      );
+
+      expect(unavailableByFilterId.get(broadcastFilter.id)).toEqual(error);
+      expect(unavailableVariables.has('Region')).toBe(false);
     });
 
     it('disables them whatever is selected', () => {

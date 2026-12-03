@@ -103,13 +103,13 @@ export const SqlQueryFilterEditForm = ({
   unavailableVariables,
 }: SqlQueryFilterEditFormProps) => {
   const { errors } = useFormState({ control });
+  const variables = useChartVariables();
   const { data: sources } = useSources();
 
   const [connection, source, sqlTemplate] = useWatch({
     control,
     name: ['connection', 'source', 'sqlTemplate'],
   });
-  const variables = useChartVariables();
   const isSourceVariable = parseVariableReference(source) != null;
   // Source and connection variables preview, and are validated, as the source
   // and connection they currently select.
@@ -210,6 +210,12 @@ export const SqlQueryFilterEditForm = ({
       getAllSelectionDependencies(
         preview.filter.sqlTemplate,
         unavailableVariables.keys(),
+        'sql',
+        new Set(
+          preview.variables
+            ?.filter(variable => variable.all)
+            .map(variable => variable.name),
+        ),
       ),
     );
     return getUnavailableVariablesMessage(

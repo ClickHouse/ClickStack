@@ -73,17 +73,21 @@ export function useExpandedSqlQueryVariables({
     [filters],
   );
 
+  const allNames = useMemo(
+    () =>
+      new Set(
+        variables?.filter(variable => variable.all).map(({ name }) => name),
+      ),
+    [variables],
+  );
   const allFilters = useMemo(() => {
-    const allNames = new Set(
-      variables?.filter(variable => variable.all).map(({ name }) => name),
-    );
     const byName = new Map<string, SqlQueryDashboardFilter>();
     for (const filter of filters.filter(isSqlQueryFilter)) {
       const name = getFilterVariableName(filter);
       if (name && allNames.has(name)) byName.set(name, filter);
     }
     return byName;
-  }, [filters, variables]);
+  }, [filters, allNames]);
 
   const dependenciesByName = useMemo(
     () =>
@@ -93,10 +97,12 @@ export function useExpandedSqlQueryVariables({
           getAllSelectionDependencies(
             filter.sqlTemplate,
             allFilters.keys(),
+            'sql',
+            allNames,
           ).filter(dependency => dependency !== name),
         ]),
       ),
-    [allFilters],
+    [allFilters, allNames],
   );
 
   // The options the queries below run with. A query waiting on another "All"
@@ -172,11 +178,20 @@ export function useExpandedSqlQueryVariables({
       ...summarizeAllOptionsOutcomes({
         filters,
         allFilters,
+        allSelectedNames: allNames,
         dependenciesByName,
         loopErrors,
         outcomes,
       }),
     }),
-    [filters, allFilters, dependenciesByName, loopErrors, outcomes, queries],
+    [
+      filters,
+      allFilters,
+      allNames,
+      dependenciesByName,
+      loopErrors,
+      outcomes,
+      queries,
+    ],
   );
 }
