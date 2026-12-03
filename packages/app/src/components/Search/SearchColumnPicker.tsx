@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
+import { Badge } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { TSource } from '@hyperdx/common-utils/dist/types';
 import {
-  Badge,
   Box,
   Button,
   Checkbox,
@@ -133,9 +133,7 @@ export function SearchColumnPicker({
   };
 
   const countBadge = (
-    <Badge size="sm" variant="light" color="gray" radius="sm">
-      {selectedColumns.length}
-    </Badge>
+    <Badge size="sm" state="neutral" text={String(selectedColumns.length)} />
   );
 
   return (

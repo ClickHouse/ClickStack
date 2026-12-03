@@ -61,7 +61,7 @@ interface Props {
   closeOnClickOutside?: boolean;
   keepOpenSelector?: string;
   rememberWidth?: boolean;
-  tableBarRightSection?: React.ReactNode;
+  tableBarLeftSection?: React.ReactNode;
   /** Show the rows of this hand-written statement instead of `config`'s. */
   rawSqlConfig?: RawSqlRowTableConfig;
 }
@@ -95,7 +95,7 @@ export default function DBSqlRowTableWithSideBar({
   closeOnClickOutside = true,
   keepOpenSelector = DEFAULT_KEEP_OPEN_SELECTOR,
   rememberWidth = false,
-  tableBarRightSection,
+  tableBarLeftSection,
   rawSqlConfig,
 }: Props) {
   const { data: sourceData } = useSource({ id: sourceId });
@@ -159,7 +159,7 @@ export default function DBSqlRowTableWithSideBar({
           onError={onError}
           tableId={tableId}
           errorVariant={errorVariant}
-          tableBarRightSection={tableBarRightSection}
+          tableBarLeftSection={tableBarLeftSection}
         />
       ) : (
         <DBSqlRowTable
@@ -186,7 +186,7 @@ export default function DBSqlRowTableWithSideBar({
           selectionResetKey={selectionResetKey}
           onSelectedRowsChange={onSelectedRowsChange}
           onResolvedColumnsChange={onResolvedColumnsChange}
-          tableBarRightSection={tableBarRightSection}
+          tableBarLeftSection={tableBarLeftSection}
         />
       )}
     </ExploreRowSidePanelProvider>

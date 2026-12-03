@@ -380,7 +380,7 @@ export const RawLogTable = memo(
     getRowWhere,
     variant = 'default',
     onRemoveColumn,
-    tableBarRightSection,
+    tableBarLeftSection,
     formatPatternColumn = false,
   }: {
     wrapLines?: boolean;
@@ -427,11 +427,11 @@ export const RawLogTable = memo(
     onRemoveColumn?: (column: string) => void;
     /** When defined (including `null`), the table actions move from the header
      *  into a bar attached to the top of the table, with this at its right end. */
-    tableBarRightSection?: React.ReactNode;
+    tableBarLeftSection?: React.ReactNode;
     /** Highlight Drain templates. Explore only. */
     formatPatternColumn?: boolean;
   }) => {
-    const hasTableBar = tableBarRightSection !== undefined;
+    const hasTableBar = tableBarLeftSection !== undefined;
     const dedupedRows = useMemo(() => {
       const lIds = new Set();
       const returnedRows = dedupRows
@@ -1077,8 +1077,9 @@ export const RawLogTable = memo(
             gap="sm"
             data-testid="search-results-table-bar"
           >
-            <Group gap="sm" wrap="nowrap">
+            <Group gap="sm" wrap="nowrap" align="center">
               {rowSelectionMenu}
+              {tableBarLeftSection}
             </Group>
             <Group gap="sm" wrap="nowrap" align="center">
               <TableDisplaySettings
@@ -1109,12 +1110,6 @@ export const RawLogTable = memo(
                 {csvAction}
                 {settingsAction}
               </Group>
-              {tableBarRightSection != null && (
-                <>
-                  <Divider orientation="vertical" />
-                  {tableBarRightSection}
-                </>
-              )}
             </Group>
           </Group>
         )}
@@ -1661,7 +1656,7 @@ function DBSqlRowTableComponent({
   tableId,
   errorVariant,
   onResolvedColumnsChange,
-  tableBarRightSection,
+  tableBarLeftSection,
 }: {
   config: BuilderChartConfigWithDateRange;
   sourceId?: string;
@@ -1695,7 +1690,7 @@ function DBSqlRowTableComponent({
   tableId?: string;
   errorVariant?: ChartErrorStateVariant;
   onResolvedColumnsChange?: (meta: ColumnMetaType[]) => void;
-  tableBarRightSection?: React.ReactNode;
+  tableBarLeftSection?: React.ReactNode;
 }) {
   const { data: me } = api.useMe();
   const { toggleColumn, displayedColumns: contextDisplayedColumns } =
@@ -1937,7 +1932,7 @@ function DBSqlRowTableComponent({
         variant={variant}
         onRemoveColumn={toggleColumn ? onRemoveColumnFromTable : undefined}
         tableId={tableId}
-        tableBarRightSection={tableBarRightSection}
+        tableBarLeftSection={tableBarLeftSection}
       />
     </>
   );
@@ -1967,7 +1962,7 @@ function DBRawSqlRowTableComponent({
   onError,
   tableId,
   errorVariant,
-  tableBarRightSection,
+  tableBarLeftSection,
 }: {
   config: RawSqlRowTableConfig;
   sourceId?: string;
@@ -1987,7 +1982,7 @@ function DBRawSqlRowTableComponent({
   onError?: (error: Error | ClickHouseQueryError) => void;
   tableId?: string;
   errorVariant?: ChartErrorStateVariant;
-  tableBarRightSection?: React.ReactNode;
+  tableBarLeftSection?: React.ReactNode;
 }) {
   const { data, isFetching, isError, error } = useOffsetPaginatedQuery(config, {
     enabled,
@@ -2052,7 +2047,7 @@ function DBRawSqlRowTableComponent({
       source={source}
       getRowWhere={getRowWhere}
       tableId={tableId}
-      tableBarRightSection={tableBarRightSection}
+      tableBarLeftSection={tableBarLeftSection}
     />
   );
 }

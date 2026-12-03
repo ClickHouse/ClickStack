@@ -3582,7 +3582,7 @@ function DBExplorePage() {
                         queryKeyPrefix={QUERY_KEY_PREFIX}
                         onScroll={onTableScroll}
                         onError={handleTableError}
-                        tableBarRightSection={listTableBarActions}
+                        tableBarLeftSection={listTableBarActions}
                       />
                     </Box>
                   ) : isSqlUiMode ? (
@@ -3840,7 +3840,7 @@ function DBExplorePage() {
                             initialSortBy={initialSortBy}
                             enableSmallFirstWindow
                             onResolvedColumnsChange={onResolvedColumnsChange}
-                            tableBarRightSection={listTableBarActions}
+                            tableBarLeftSection={listTableBarActions}
                           />
                         )}
                     </Box>

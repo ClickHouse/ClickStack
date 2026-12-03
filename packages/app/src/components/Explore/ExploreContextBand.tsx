@@ -1,9 +1,9 @@
+import { Badge } from '@clickhouse/click-ui';
 import { AlertState } from '@hyperdx/common-utils/dist/types';
-import { Badge, Button, Flex, Group, Menu, Text } from '@mantine/core';
+import { Button, Flex, Group, Menu, Text } from '@mantine/core';
 import {
   IconBell,
   IconBookmarks,
-  IconCheck,
   IconChevronDown,
   IconDeviceFloppy,
   IconPlus,
@@ -34,40 +34,31 @@ function SaveStatusPill({
   if (!savedSearchId) {
     return (
       <Badge
-        variant="outline"
-        color="gray"
         size="sm"
-        radius="sm"
+        state="neutral"
+        text="Unsaved"
         data-testid="save-status-pill"
-      >
-        Unsaved
-      </Badge>
+      />
     );
   }
   if (isDirty) {
     return (
       <Badge
-        variant="light"
-        color="yellow"
         size="sm"
-        radius="sm"
+        state="warning"
+        text="edited"
         data-testid="save-status-pill"
-      >
-        edited
-      </Badge>
+      />
     );
   }
   return (
     <Badge
-      variant="light"
-      color="green"
       size="sm"
-      radius="sm"
-      leftSection={<IconCheck size={12} />}
+      state="success"
+      icon="check"
+      text="Saved"
       data-testid="save-status-pill"
-    >
-      Saved
-    </Badge>
+    />
   );
 }
 
