@@ -1733,6 +1733,22 @@ export function resolveSavedQueryLanguage(params: {
   return undefined;
 }
 
+// Date's limit: a saved range past it renders as Invalid Date and the dashboard
+// page throws on load.
+const MAX_DATE_MS = 8.64e15;
+
+export const externalSavedDateRangeSchema = SavedDateRangeSchema.refine(
+  range =>
+    range.type === 'relative'
+      ? range.value > 0 && range.value <= MAX_DATE_MS / 1000
+      : range.value.every(v => Math.abs(v) <= MAX_DATE_MS) &&
+        range.value[0] < range.value[1],
+  {
+    message:
+      'A relative range needs a positive number of seconds; a historical range needs [startMs, endMs] with start before end',
+  },
+);
+
 const dashboardBodyBaseShape = {
   name: z.string().max(1024),
   tiles: externalDashboardTileListSchema,
@@ -1742,7 +1758,7 @@ const dashboardBodyBaseShape = {
   savedFilterValues: z
     .array(externalDashboardSavedFilterValueSchema)
     .optional(),
-  savedDateRange: SavedDateRangeSchema.nullish(),
+  savedDateRange: externalSavedDateRangeSchema.nullish(),
   // The internal `DashboardContainerSchema` already caps individual
   // container/tab/title sizes; the array cap mirrors what the editor
   // would ever generate.

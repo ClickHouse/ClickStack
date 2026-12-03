@@ -3147,26 +3147,50 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *       type: object
  *       nullable: true
  *       description: Default time range when opening the dashboard.
+ *       oneOf:
+ *         - $ref: '#/components/schemas/RelativeSavedDateRange'
+ *         - $ref: '#/components/schemas/HistoricalSavedDateRange'
+ *       discriminator:
+ *         propertyName: type
+ *         mapping:
+ *           relative: '#/components/schemas/RelativeSavedDateRange'
+ *           historical: '#/components/schemas/HistoricalSavedDateRange'
+ *
+ *     RelativeSavedDateRange:
+ *       type: object
+ *       description: A range ending now.
  *       required: [type, value]
  *       properties:
  *         type:
  *           type: string
- *           enum: [relative, historical]
- *           description: Whether the range is relative or historical.
+ *           enum: [relative]
+ *           description: Range kind.
  *           example: relative
  *         value:
- *           description: Relative duration in seconds or historical bounds in epoch milliseconds.
- *           oneOf:
- *             - type: number
- *               description: Duration in seconds for a relative range.
- *               example: 3600
- *             - type: array
- *               description: '[startMs, endMs] in epoch milliseconds for a historical range.'
- *               minItems: 2
- *               maxItems: 2
- *               items:
- *                 type: number
- *               example: [1700000000000, 1700003600000]
+ *           type: number
+ *           exclusiveMinimum: true
+ *           minimum: 0
+ *           description: Duration in seconds.
+ *           example: 3600
+ *
+ *     HistoricalSavedDateRange:
+ *       type: object
+ *       description: A fixed range.
+ *       required: [type, value]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [historical]
+ *           description: Range kind.
+ *           example: historical
+ *         value:
+ *           type: array
+ *           description: '[startMs, endMs] in epoch milliseconds, start before end.'
+ *           minItems: 2
+ *           maxItems: 2
+ *           items:
+ *             type: number
+ *           example: [1700000000000, 1700003600000]
  *
  *     Dashboard:
  *       type: object

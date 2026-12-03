@@ -8938,12 +8938,21 @@ describe('External API v2 Dashboards - new format', () => {
       expect(fetched.body.data.savedDateRange).toBeNull();
     });
 
-    it('returns 400 for a relative range with a string value', async () => {
+    it.each([
+      ['a string relative value', { type: 'relative', value: '1d' }],
+      ['a non-positive relative value', { type: 'relative', value: 0 }],
+      [
+        'a relative value past the Date range',
+        { type: 'relative', value: 1e13 },
+      ],
+      ['a historical end before start', { type: 'historical', value: [2, 1] }],
+      [
+        'a historical value past the Date range',
+        { type: 'historical', value: [0, 1e20] },
+      ],
+    ])('returns 400 for %s', async (_, savedDateRange) => {
       await authRequest('post', BASE_URL)
-        .send({
-          ...dashboard,
-          savedDateRange: { type: 'relative', value: '1d' },
-        })
+        .send({ ...dashboard, savedDateRange })
         .expect(400);
     });
 

@@ -3778,13 +3778,55 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
       expect((await Dashboard.findById(id))?.savedDateRange).toBeNull();
     });
 
-    it('rejects a relative range with a string value', async () => {
+    it('keeps the saved range when a save or patch omits it', async () => {
       const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
         ...dashboard,
-        savedDateRange: { type: 'relative', value: '1d' },
+        savedDateRange: relativeRange,
       });
-      expect(result.isError).toBe(true);
-      expect(getFirstText(result)).toContain('savedDateRange');
+      expect(result.isError).toBeFalsy();
+      const { id } = JSON.parse(getFirstText(result));
+
+      const resaved = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        id,
+      });
+      expect(resaved.isError).toBeFalsy();
+      const patched = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        { dashboardId: id, name: 'Renamed' },
+      );
+      expect(patched.isError).toBeFalsy();
+      expect((await Dashboard.findById(id))?.savedDateRange).toEqual(
+        relativeRange,
+      );
+    });
+
+    it.each([
+      ['a string relative value', { type: 'relative', value: '1d' }],
+      ['a non-positive relative value', { type: 'relative', value: -60 }],
+      ['a historical end before start', { type: 'historical', value: [2, 1] }],
+    ])('rejects %s on save and patch', async (_, savedDateRange) => {
+      const saved = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        savedDateRange,
+      });
+      expect(saved.isError).toBe(true);
+      expect(getFirstText(saved)).toContain('savedDateRange');
+
+      const created = await callTool(
+        ctx.client!,
+        'clickstack_save_dashboard',
+        dashboard,
+      );
+      const { id } = JSON.parse(getFirstText(created));
+      const patched = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        { dashboardId: id, savedDateRange },
+      );
+      expect(patched.isError).toBe(true);
+      expect((await Dashboard.findById(id))?.savedDateRange).toBeUndefined();
     });
   });
 

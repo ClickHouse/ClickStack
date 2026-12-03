@@ -25,7 +25,6 @@ import {
   PromqlLabelDashboardFilterSchema,
   PromqlQueryTypeSchema,
   PromqlReducerSchema,
-  SavedDateRangeSchema,
   SearchConditionTrimmedLanguageSchema,
   SourceKind,
   SQLIntervalSchema,
@@ -40,6 +39,7 @@ import {
 } from '@/mcp/tools/query/schemas';
 import { QUERYABLE_METRIC_KINDS } from '@/mcp/tools/sources/metricKinds';
 import { mcpUnion } from '@/mcp/utils/errors';
+import { externalSavedDateRangeSchema } from '@/routers/external-api/v2/utils/dashboards';
 import {
   externalAdhocSavedFilterValueSchema,
   externalSqlSavedFilterValueSchema,
@@ -2310,9 +2310,11 @@ export const mcpSavedFilterValuesParam = z
 
 export type McpSavedFilterValues = z.infer<typeof mcpSavedFilterValuesParam>;
 
-export const mcpSavedDateRangeParam = SavedDateRangeSchema.nullish().describe(
-  'Default dashboard time range as relative seconds, a historical [startMs, endMs] pair in epoch milliseconds, or null to clear it.',
-);
+export const mcpSavedDateRangeParam = externalSavedDateRangeSchema
+  .nullish()
+  .describe(
+    'Default dashboard time range as relative seconds, a historical [startMs, endMs] pair in epoch milliseconds, or null to clear it.',
+  );
 
 const mcpPatchDashboardSchema = z.object({
   dashboardId: objectIdSchema.describe(
