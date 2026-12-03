@@ -29,13 +29,13 @@ import {
   isTimeSeriesDisplayType,
 } from '@hyperdx/common-utils/dist/core/utils';
 import { timeBucketByGranularity } from '@hyperdx/common-utils/dist/core/utils';
-import { getDashboardVariableDeclarations } from '@hyperdx/common-utils/dist/filters';
 import {
   isBuilderChartConfig,
   isPromqlSavedChartConfig,
   isRawSqlChartConfig,
   isRawSqlSavedChartConfig,
 } from '@hyperdx/common-utils/dist/guards';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   ALERT_NOTIFICATION_TARGETS_LIMIT,
   AlertErrorType,
@@ -889,12 +889,7 @@ const getChartConfigFromAlert = (
     });
   } else if (details.taskType === AlertTaskType.TILE) {
     // Substitute empty selections for each variable the dashboard defines
-    const variables = getDashboardVariableDeclarations(
-      details.dashboard.filters,
-    ).map(declaration => ({
-      ...declaration,
-      values: [],
-    }));
+    const variables = getEmptyDashboardVariables(details.dashboard.filters);
 
     const config = buildAlertChartConfigFromSavedConfig({
       alertId: alert.id,

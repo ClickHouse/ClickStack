@@ -1,6 +1,7 @@
 import React from 'react';
 // The `mock` prefix is required for a jest.mock factory to close over it.
 import { useController as mockUseController } from 'react-hook-form';
+import { buildReferenceChartVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AlertThresholdType,
   DashboardFilter,
@@ -1899,9 +1900,15 @@ describe('DBEditTimeChartForm - Alerts on data source variables', () => {
 
     await userEvent.selectOptions(sourceSelector, '$metrics');
     expect(screen.getByText(removalNotice)).toBeInTheDocument();
-    expect(screen.queryByTestId('alert-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('alert-button')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     await userEvent.selectOptions(sourceSelector, 'metric-source');
+    expect(screen.getByTestId('alert-button')).not.toHaveAttribute(
+      'aria-disabled',
+    );
     expect(screen.queryByText(removalNotice)).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('chart-save-button'));
 
@@ -1924,5 +1931,40 @@ describe('DBEditTimeChartForm - Alerts on data source variables', () => {
     const saved = onSave.mock.calls[0][0];
     expect(saved.source).toBe('$metrics');
     expect(saved.alert).toBeUndefined();
+  });
+
+  it('saves a raw SQL tile without its alert while its text references a variable, even an invalid one', async () => {
+    const onSave = jest.fn();
+    renderWithMantine(
+      <QueryClientProvider client={queryClient}>
+        <ReferenceVariablesProvider
+          filters={[metricsVariable]}
+          values={new Map([['metrics', 'metric-source']])}
+        >
+          <DBEditTimeChartForm
+            chartConfig={{
+              configType: 'sql',
+              displayType: DisplayType.Number,
+              name: 'Raw SQL tile',
+              connection: 'default',
+              // No time filters, which an alert would require
+              sqlTemplate: 'SELECT count() FROM ${metrics.table.gauge}',
+              // No webhook picked, so the alert alone would block the save
+              alert: DEFAULT_TILE_ALERT,
+            }}
+            variables={buildReferenceChartVariables([metricsVariable])}
+            dateRange={[new Date('2024-01-01'), new Date('2024-01-02')]}
+            dashboardId="dashboard-1"
+            onSave={onSave}
+          />
+        </ReferenceVariablesProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(removalNotice)).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('chart-save-button'));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].alert).toBeUndefined();
   });
 });

@@ -9361,6 +9361,84 @@ describe('External API v2 Dashboards - new format', () => {
 
       expect(await Alert.findById(alert._id)).toBeNull();
     });
+
+    describe('tiles whose text references the variable', () => {
+      const where = 'SpanName:"${traces.name}"';
+      const createTileAlert = async (dashboardId: string, tileId: string) => {
+        const webhook = await Webhook.create({
+          name: `Webhook ${tileId}`,
+          service: WebhookService.Slack,
+          url: 'https://hooks.slack.com/test',
+          team: team._id,
+        });
+        return Alert.create({
+          team: team._id,
+          dashboard: dashboardId,
+          tileId,
+          source: AlertSource.TILE,
+          threshold: 100,
+          interval: '1h',
+          thresholdType: AlertThresholdType.ABOVE,
+          channel: { type: 'webhook', webhookId: webhook._id.toString() },
+        });
+      };
+      const withWhere = (tile: ExternalDashboardTile) => ({
+        ...tile,
+        config: {
+          ...tile.config,
+          select: [{ aggFn: 'count', where, whereLanguage: 'lucene' }],
+        },
+      });
+
+      it('deletes the alert of a tile whose text starts referencing the variable', async () => {
+        const created = await authRequest('post', BASE_URL)
+          .send({
+            name: 'Variable Dashboard',
+            tiles: [makeExternalTile({ sourceId: traceSource._id.toString() })],
+            tags: [],
+            filters: [connectionFilter, dataSourceFilter],
+          })
+          .expect(200);
+        const { id: dashboardId, tiles } = created.body.data;
+        const alert = await createTileAlert(dashboardId, tiles[0].id);
+
+        await authRequest('put', `${BASE_URL}/${dashboardId}`)
+          .send({ ...created.body.data, tiles: [withWhere(tiles[0])] })
+          .expect(200);
+
+        expect(await Alert.findById(alert._id)).toBeNull();
+      });
+
+      it('deletes only that alert when a filter edit declares the variable', async () => {
+        const tile = makeExternalTile({ sourceId: traceSource._id.toString() });
+        const created = await authRequest('post', BASE_URL)
+          .send({
+            name: 'Variable Dashboard',
+            tiles: [withWhere(tile), tile],
+            tags: [],
+          })
+          .expect(200);
+        const { id: dashboardId, tiles } = created.body.data;
+        const referencingAlert = await createTileAlert(
+          dashboardId,
+          tiles[0].id,
+        );
+        const otherAlert = await createTileAlert(dashboardId, tiles[1].id);
+
+        await authRequest('put', `${BASE_URL}/${dashboardId}`)
+          .send({
+            ...created.body.data,
+            filters: [connectionFilter, dataSourceFilter].map(filter => ({
+              ...filter,
+              id: new ObjectId().toString(),
+            })),
+          })
+          .expect(200);
+
+        expect(await Alert.findById(referencingAlert._id)).toBeNull();
+        expect(await Alert.findById(otherAlert._id)).not.toBeNull();
+      });
+    });
   });
 
   describe('ad hoc filters', () => {
