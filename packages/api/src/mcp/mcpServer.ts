@@ -8,6 +8,7 @@ import alertsTools from './tools/alerts/index';
 import dashboardsTools from './tools/dashboards/index';
 import {
   BUILDER_TOOLS_LIST,
+  NOT_REASONS_TO_USE_SQL,
   SQL_FALLBACK_CRITERIA,
 } from './tools/query/builderCatalog';
 import queryTools from './tools/query/index';
@@ -15,6 +16,7 @@ import savedSearchesTools from './tools/savedSearches/index';
 import sourcesTools from './tools/sources/index';
 import traceTools from './tools/trace/index';
 import { McpContext } from './tools/types';
+import { isPromqlEnabled } from './utils/promql';
 import { createRegisterTool } from './utils/registerTool';
 
 const SERVER_INSTRUCTIONS = [
@@ -31,10 +33,25 @@ const SERVER_INSTRUCTIONS = [
   'A single-source aggregation, top-N, time-series, or row browse must always',
   'use a builder tool.',
   '',
+  'NOT reasons to use SQL — builders cover these needs:',
+  NOT_REASONS_TO_USE_SQL,
+  '',
   'Discovery flow: clickstack_list_sources → clickstack_describe_source → query.',
   'Fetch the query_guide prompt for detailed syntax, and create_dashboard for',
   'dashboard authoring.',
 ].join('\n');
+
+const PROMQL_INSTRUCTIONS =
+  'PromQL sources (kind "promql") hold Prometheus metrics: query them with\n' +
+  'clickstack_promql. The builder tools do not read them; clickstack_sql only\n' +
+  'inspects the raw tags and samples of a ClickHouse TimeSeries table.';
+
+/** The instructions a client sees. PromQL is mentioned only while it is enabled. */
+function serverInstructions(context: McpContext): string {
+  return isPromqlEnabled(context)
+    ? `${SERVER_INSTRUCTIONS}\n\n${PROMQL_INSTRUCTIONS}`
+    : SERVER_INSTRUCTIONS;
+}
 
 // Served by the app; omitted when FRONTEND_URL is unset because MCP icon
 // sources must be absolute URLs. String concatenation (not `new URL`) keeps
@@ -61,7 +78,7 @@ const SERVER_INFO: Implementation = {
 
 export function createServer(context: McpContext) {
   const server = new McpServer(SERVER_INFO, {
-    instructions: SERVER_INSTRUCTIONS,
+    instructions: serverInstructions(context),
   });
 
   const registerTool = createRegisterTool(server, context);

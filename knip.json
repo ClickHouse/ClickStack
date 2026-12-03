@@ -2,7 +2,10 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/__tests__/*.test.mjs"]
+      "entry": [
+        "scripts/__tests__/*.test.mjs",
+        "scripts/ci/__tests__/*.test.mjs"
+      ]
     },
     "packages/app": {
       "entry": ["pages/**/*.{ts,tsx}", "scripts/*.js", "tests/e2e/**/*.ts"],
@@ -12,7 +15,6 @@
         "src/components/Explore/owned/**": ["exports", "types", "nsExports"]
       },
       "ignoreDependencies": [
-        "eslint-config-next",
         "@chromatic-com/storybook",
         "@storybook/addon-themes",
         "react-is"
@@ -35,6 +37,9 @@
       "project": ["src/**/*.ts"],
       "ignoreDependencies": ["@stryker-mutator/core"],
       "ignoreBinaries": ["stryker"]
+    },
+    "packages/cli": {
+      "ignoreBinaries": ["claude"]
     },
     "packages/hdx-eval": {
       "project": ["src/**/*.ts"],

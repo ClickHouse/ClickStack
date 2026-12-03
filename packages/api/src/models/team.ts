@@ -46,6 +46,8 @@ export default mongoose.model<ITeam>(
       fieldMetadataDisabled: Boolean,
       parallelizeWhenPossible: Boolean,
       filterKeysFetchLimit: Number,
+      maxExemplars: Number,
+      filterValuesExactByDefault: Boolean,
     },
     {
       timestamps: true,

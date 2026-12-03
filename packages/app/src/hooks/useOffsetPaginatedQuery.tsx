@@ -13,10 +13,10 @@ import {
   type QueryAttribution,
 } from '@hyperdx/common-utils/dist/clickhouse';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
-import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import {
   isFirstOrderByAscending,
   isTimestampExpressionInFirstOrderBy,
+  MAX_TABLE_ROWS,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
   isBuilderChartConfig,
@@ -36,7 +36,6 @@ import {
 
 import api from '@/api';
 import { getClickhouseClient } from '@/clickhouse';
-import { MAX_TABLE_ROWS } from '@/HDXMultiSeriesTableChart';
 import { useMetadataWithSettings } from '@/hooks/useMetadata';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useQueryAttribution } from '@/queryAttribution';
@@ -254,12 +253,6 @@ const queryFn: QueryFunction<TQueryFnData, TQueryKey, TPageParam> = async ({
       }
     : config;
 
-  const query = await renderChartConfig(
-    windowedConfig,
-    metadata,
-    source?.querySettings,
-  );
-
   // Create abort signal from timeout if provided
   const abortController = queryTimeout ? new AbortController() : undefined;
   if (abortController && queryTimeout) {
@@ -288,15 +281,18 @@ const queryFn: QueryFunction<TQueryFnData, TQueryKey, TPageParam> = async ({
     clickHouseSettings.result_overflow_mode = 'break';
   }
 
-  const resultSet =
-    await clickhouseClient.query<'JSONCompactEachRowWithNamesAndTypes'>({
-      query: query.sql,
-      query_params: query.params,
+  const { resultSet, query } = await clickhouseClient.queryChartConfigResultSet(
+    {
+      config: windowedConfig,
+      metadata,
+      querySettings: source?.querySettings,
       format: 'JSONCompactEachRowWithNamesAndTypes',
-      abort_signal: abortController?.signal || signal,
-      connectionId: config.connection,
-      clickhouse_settings: clickHouseSettings,
-    });
+      opts: {
+        abort_signal: abortController?.signal || signal,
+        clickhouse_settings: clickHouseSettings,
+      },
+    },
+  );
 
   const stream = resultSet.stream();
 

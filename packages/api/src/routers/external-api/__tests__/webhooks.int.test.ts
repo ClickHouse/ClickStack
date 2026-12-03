@@ -1,4 +1,5 @@
 import { WebhookService } from '@hyperdx/common-utils/dist/types';
+import { fromAny } from '@total-typescript/shoehorn';
 import { ObjectId } from 'mongodb';
 import request, { SuperAgentTest } from 'supertest';
 
@@ -305,11 +306,13 @@ describe('External API v2 Webhooks', () => {
       // fails externalWebhookSchema parsing on read. meta.total counts every
       // stored row (countDocuments) while data drops the unparseable one, so
       // data.length can be less than meta.total — this documents that skew.
-      await Webhook.collection.insertOne({
-        team: team._id,
-        name: 'Broken Webhook',
-        service: 'not-a-real-service',
-      } as any);
+      await Webhook.collection.insertOne(
+        fromAny({
+          team: team._id,
+          name: 'Broken Webhook',
+          service: 'not-a-real-service',
+        }),
+      );
 
       const response = await authRequest('get', WEBHOOKS_BASE_URL).expect(200);
 
@@ -329,6 +332,27 @@ describe('External API v2 Webhooks', () => {
         .post(WEBHOOKS_BASE_URL)
         .send(MOCK_SLACK_WEBHOOK)
         .expect(401);
+    });
+
+    it('should round-trip titleEmoji through create and list', async () => {
+      const response = await authRequest('post', WEBHOOKS_BASE_URL)
+        .send({ ...MOCK_SLACK_WEBHOOK, titleEmoji: false })
+        .expect(200);
+      expect(response.body.data.titleEmoji).toBe(false);
+
+      const stored = await Webhook.findById(response.body.data.id).lean();
+      expect(stored?.titleEmoji).toBe(false);
+
+      const list = await authRequest('get', WEBHOOKS_BASE_URL).expect(200);
+      expect(list.body.data[0].titleEmoji).toBe(false);
+    });
+
+    it('should leave titleEmoji unset when not provided', async () => {
+      const response = await authRequest('post', WEBHOOKS_BASE_URL)
+        .send(MOCK_SLACK_WEBHOOK)
+        .expect(200);
+
+      expect(response.body.data).not.toHaveProperty('titleEmoji');
     });
 
     it('should create a Slack webhook and never return sensitive fields', async () => {
@@ -635,6 +659,36 @@ describe('External API v2 Webhooks', () => {
       expect(stored?.description).toBeUndefined();
     });
 
+    it('should set titleEmoji on update and clear it when omitted', async () => {
+      const created = await Webhook.create({
+        ...MOCK_SLACK_WEBHOOK,
+        team: team._id,
+      });
+      const base = {
+        name: MOCK_SLACK_WEBHOOK.name,
+        service: WebhookService.Slack,
+        url: MOCK_SLACK_WEBHOOK.url,
+      };
+
+      const set = await authRequest(
+        'put',
+        `${WEBHOOKS_BASE_URL}/${created._id}`,
+      )
+        .send({ ...base, titleEmoji: false })
+        .expect(200);
+      expect(set.body.data.titleEmoji).toBe(false);
+      expect((await Webhook.findById(created._id).lean())?.titleEmoji).toBe(
+        false,
+      );
+
+      await authRequest('put', `${WEBHOOKS_BASE_URL}/${created._id}`)
+        .send(base)
+        .expect(200);
+      expect(
+        (await Webhook.findById(created._id).lean())?.titleEmoji,
+      ).toBeUndefined();
+    });
+
     it('should preserve omitted queryParams when the destination is unchanged', async () => {
       const created = await Webhook.create({
         ...MOCK_GENERIC_WEBHOOK,
@@ -796,14 +850,17 @@ describe('External API v2 Webhooks', () => {
         team: team._id,
       });
 
-      const spy = jest.spyOn(Webhook, 'findOne').mockImplementationOnce((() =>
-        (async () => {
-          await Webhook.updateOne(
-            { _id: created._id },
-            { $set: { url: 'https://example.com/moved-concurrently' } },
-          );
-          return staleDoc;
-        })()) as any);
+      const spy = jest.spyOn(Webhook, 'findOne').mockImplementationOnce(
+        fromAny(() =>
+          (async () => {
+            await Webhook.updateOne(
+              { _id: created._id },
+              { $set: { url: 'https://example.com/moved-concurrently' } },
+            );
+            return staleDoc;
+          })(),
+        ),
+      );
 
       try {
         const response = await authRequest(
@@ -839,11 +896,14 @@ describe('External API v2 Webhooks', () => {
         team: team._id,
       });
 
-      const spy = jest.spyOn(Webhook, 'findOne').mockImplementationOnce((() =>
-        (async () => {
-          await Webhook.deleteOne({ _id: created._id });
-          return staleDoc;
-        })()) as any);
+      const spy = jest.spyOn(Webhook, 'findOne').mockImplementationOnce(
+        fromAny(() =>
+          (async () => {
+            await Webhook.deleteOne({ _id: created._id });
+            return staleDoc;
+          })(),
+        ),
+      );
 
       try {
         await authRequest('put', `${WEBHOOKS_BASE_URL}/${created._id}`)

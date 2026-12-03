@@ -30,7 +30,11 @@ import {
   IconToggleRight,
 } from '@tabler/icons-react';
 
-import { RowWhereResult, WithClause } from '@/hooks/useRowWhere';
+import { RowWhereResult } from '@/hooks/useRowWhere';
+import { useSessionLogEvents } from '@/hooks/useSessionLogEvents';
+import type { SessionIdKey } from '@/utils/sessionId';
+import type { SessionEventNavigate } from '@/utils/sessionLogEvents';
+import { buildSessionEventFilters } from '@/utils/sessions';
 
 import SearchWhereInput from './components/SearchInput/SearchWhereInput';
 import useFieldExpressionGenerator from './hooks/useFieldExpressionGenerator';
@@ -47,6 +51,7 @@ const MemoPlaybar = memo(Playbar);
 function useSessionChartConfigs({
   traceSource,
   rumSessionId,
+  sessionIdKey,
   where,
   whereLanguage,
   start,
@@ -55,6 +60,7 @@ function useSessionChartConfigs({
 }: {
   traceSource: TTraceSource;
   rumSessionId: string;
+  sessionIdKey?: SessionIdKey;
   where: string;
   whereLanguage?: SearchConditionLanguage;
   start: Date;
@@ -96,6 +102,15 @@ function useSessionChartConfigs({
         valueExpression: `${getTraceSourceFieldExpression(traceSource.eventAttributesExpression ?? 'SpanAttributes', 'http.url')}`,
         alias: 'http.url',
       },
+      ...['url.full', 'http.request.method', 'http.response.status_code'].map(
+        key => ({
+          valueExpression: getTraceSourceFieldExpression(
+            traceSource.eventAttributesExpression ?? 'SpanAttributes',
+            key,
+          ),
+          alias: key,
+        }),
+      ),
       {
         // Using toString here because Javascript does not have the precision to accurately represent this
         valueExpression: `toString(cityHash64(${traceSource.traceIdExpression}, ${traceSource.parentSpanIdExpression}, ${traceSource.spanIdExpression}))`,
@@ -140,43 +155,18 @@ function useSessionChartConfigs({
     ];
   }, [traceSource, getTraceSourceFieldExpression]);
 
-  // Events shown in the highlighted tab
-  const highlightedEventsFilter = useMemo(
-    () => ({
-      type: 'lucene' as const,
-      condition: `${traceSource.resourceAttributesExpression}.rum.sessionId:"${rumSessionId}"
-    AND (
-      ${traceSource.eventAttributesExpression}.http.status_code:>299
-      OR ${traceSource.eventAttributesExpression}.component:"error"
-      OR ${traceSource.spanNameExpression}:"routeChange"
-      OR ${traceSource.spanNameExpression}:"documentLoad"
-      OR ${traceSource.spanNameExpression}:"intercom.onShow"
-      OR ScopeName:"custom-action"
-    )`,
-    }),
-    [traceSource, rumSessionId],
+  const eventFilters = useMemo(
+    () =>
+      buildSessionEventFilters({
+        traceSource,
+        sessionId: rumSessionId,
+        sessionIdKey,
+      }),
+    [traceSource, rumSessionId, sessionIdKey],
   );
 
-  const allEventsFilter = useMemo(() => {
-    if (!getTraceSourceFieldExpression) return undefined;
-    return {
-      type: 'lucene' as const,
-      condition: `${traceSource.resourceAttributesExpression}.rum.sessionId:"${rumSessionId}"
-    AND (
-      ${traceSource.eventAttributesExpression}.http.status_code:*
-      OR ${traceSource.eventAttributesExpression}.component:"console"
-      OR ${traceSource.eventAttributesExpression}.component:"error"
-      OR ${traceSource.spanNameExpression}:"routeChange"
-      OR ${traceSource.spanNameExpression}:"documentLoad"
-      OR ${traceSource.spanNameExpression}:"intercom.onShow"
-      OR ScopeName:"custom-action"
-    )`,
-    };
-  }, [traceSource, rumSessionId, getTraceSourceFieldExpression]);
-
   const eventsConfig = useMemo<ChartConfigWithOptDateRange | undefined>(() => {
-    if (!getTraceSourceFieldExpression || !select || !allEventsFilter)
-      return undefined;
+    if (!getTraceSourceFieldExpression || !select) return undefined;
     return {
       select: select,
       from: traceSource.from,
@@ -193,9 +183,7 @@ function useSessionChartConfigs({
         limit: 4000,
         offset: 0,
       },
-      filters: [
-        tab === 'highlighted' ? highlightedEventsFilter : allEventsFilter,
-      ],
+      filters: eventFilters[tab === 'highlighted' ? 'highlighted' : 'all'],
     };
   }, [
     select,
@@ -205,8 +193,7 @@ function useSessionChartConfigs({
     where,
     whereLanguage,
     tab,
-    highlightedEventsFilter,
-    allEventsFilter,
+    eventFilters,
     getTraceSourceFieldExpression,
   ]);
 
@@ -242,14 +229,14 @@ export default function SessionSubpanel({
 }: {
   traceSource: TTraceSource;
   sessionSource: TSessionSource;
-  session: { serviceName: string };
+  session: { serviceName: string; sessionIdKey?: SessionIdKey };
   rumSessionId: string;
   start: Date;
   end: Date;
   initialTs?: number;
   whereLanguage?: SearchConditionLanguage;
   onLanguageChange?: (lang: 'sql' | 'lucene') => void;
-  onEventNavigate?: (rowId: string, aliasWith: WithClause[]) => void;
+  onEventNavigate?: SessionEventNavigate;
 }) {
   const [tsQuery, setTsQuery] = useQueryState(
     'ts',
@@ -257,9 +244,7 @@ export default function SessionSubpanel({
   );
   const prevTsQuery = usePrevious(tsQuery);
 
-  const [focus, _setFocus] = useState<
-    { ts: number; setBy: string } | undefined
-  >(
+  const [focus, setFocus] = useState<{ ts: number; setBy: string } | undefined>(
     initialTs != null
       ? {
           ts: initialTs,
@@ -270,7 +255,9 @@ export default function SessionSubpanel({
 
   useEffect(() => {
     if (prevTsQuery == null && tsQuery != null) {
-      _setFocus({ ts: tsQuery, setBy: 'url' });
+      // The URL is the source of truth for a ts that appears after mount.
+      // oxlint-disable-next-line react/set-state-in-effect
+      setFocus({ ts: tsQuery, setBy: 'url' });
     }
   }, [prevTsQuery, tsQuery]);
 
@@ -286,16 +273,16 @@ export default function SessionSubpanel({
     };
   }, [setTsQuery]);
 
-  const setFocus = useCallback(
+  const updateFocus = useCallback(
     (focus: { ts: number; setBy: string }) => {
       if (focus.setBy === 'player') {
         debouncedSetTsQuery(focus.ts);
       } else {
         setTsQuery(focus.ts);
       }
-      _setFocus(focus);
+      setFocus(focus);
     },
-    [_setFocus, setTsQuery, debouncedSetTsQuery],
+    [setFocus, setTsQuery, debouncedSetTsQuery],
   );
   const [playerState, setPlayerState] = useState<'paused' | 'playing'>(
     'paused',
@@ -373,11 +360,22 @@ export default function SessionSubpanel({
   const { eventsConfig, aliasMap } = useSessionChartConfigs({
     traceSource,
     rumSessionId,
+    sessionIdKey: session.sessionIdKey,
     where: searchedQuery,
     whereLanguage,
     start,
     end,
     tab,
+  });
+  const logEvents = useSessionLogEvents({
+    traceSource,
+    sessionId: rumSessionId,
+    sessionIdKey: session.sessionIdKey,
+    serviceName: session.serviceName,
+    dateRange: eventsDateRange,
+    tab,
+    searchedQuery,
+    onEventNavigate,
   });
 
   const [playerFullWidth, setPlayerFullWidth] = useState(false);
@@ -402,18 +400,18 @@ export default function SessionSubpanel({
   }, [setPlayerState]);
 
   const skipBackward = useCallback(() => {
-    setFocus({
+    updateFocus({
       ts: Math.max((focus?.ts ?? minTs) - 15000, minTs),
       setBy: 'skip-backward',
     });
-  }, [setFocus, focus?.ts, minTs]);
+  }, [updateFocus, focus?.ts, minTs]);
 
   const skipForward = useCallback(() => {
-    setFocus({
+    updateFocus({
       ts: Math.min((focus?.ts ?? minTs) + 15000, maxTs),
       setBy: 'skip-forward',
     });
-  }, [setFocus, focus?.ts, minTs, maxTs]);
+  }, [updateFocus, focus?.ts, minTs, maxTs]);
 
   const { control, handleSubmit } = useForm({
     values: {
@@ -435,17 +433,17 @@ export default function SessionSubpanel({
   );
   const onSessionEventTimeClick = useCallback(
     (ts: number) => {
-      setFocus({ ts, setBy: 'timeline' });
+      updateFocus({ ts, setBy: 'timeline' });
     },
-    [setFocus],
+    [updateFocus],
   );
   const setPlayerTime = useCallback(
     (ts: number) => {
       if (focus?.setBy !== 'player' || focus?.ts !== ts) {
-        setFocus({ ts, setBy: 'player' });
+        updateFocus({ ts, setBy: 'player' });
       }
     },
-    [focus, setFocus],
+    [focus, updateFocus],
   );
 
   return (
@@ -499,6 +497,7 @@ export default function SessionSubpanel({
             eventsFollowPlayerPosition={eventsFollowPlayerPosition}
             aliasMap={aliasMap}
             queriedConfig={eventsConfig}
+            logEvents={logEvents}
             onClick={onSessionEventClick}
             focus={focus}
             onTimeClick={onSessionEventTimeClick}
@@ -519,6 +518,7 @@ export default function SessionSubpanel({
               serviceName: session.serviceName,
               sourceId: sessionSource.id,
               sessionId: rumSessionId,
+              sessionIdKey: session.sessionIdKey,
               dateRange: [start, end],
             }}
             playerSpeed={playerSpeed}
@@ -538,9 +538,10 @@ export default function SessionSubpanel({
               playerState={playerState}
               setPlayerState={setPlayerState}
               focus={focus}
-              setFocus={setFocus}
+              setFocus={updateFocus}
               playbackRange={playbackRange}
               queriedConfig={eventsConfig}
+              logEvents={logEvents.events}
             />
           )}
         </div>

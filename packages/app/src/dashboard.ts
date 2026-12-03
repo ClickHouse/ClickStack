@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { parseAsJson, useQueryState } from 'nuqs';
+import { useQueryState } from 'nuqs';
 import {
   DashboardContainer,
   DashboardFilter,
@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { hashCode } from '@/utils';
 
+import { parseAsJsonEncoded } from './utils/queryParsers';
 import api, {
   hdxServer,
   useCompleteOnboardingTask,
@@ -37,6 +38,12 @@ export type Tile = {
   containerId?: string;
   tabId?: string;
 };
+
+// Copied tiles must not carry alerts: saving a dashboard creates every tile's
+// alert server-side, without the user seeing an alert editor.
+export function withoutAlert(tile: Tile): Tile {
+  return { ...tile, config: { ...tile.config, alert: undefined } };
+}
 
 export type Dashboard = {
   id: string;
@@ -232,7 +239,7 @@ export function useDashboard({
 
   const [localDashboard, setLocalDashboard] = useQueryState(
     'dashboard',
-    parseAsJson<Dashboard>(),
+    parseAsJsonEncoded<Dashboard>(),
   );
 
   const updateDashboard = useUpdateDashboard();
@@ -254,7 +261,7 @@ export function useDashboard({
       enabled: dashboardId != null,
     });
 
-  const [isSetting, setIsSettingDashboard] = useState(false);
+  const [isSetting, setIsSetting] = useState(false);
 
   const isLocalDashboard = dashboardId == null;
 
@@ -293,14 +300,14 @@ export function useDashboard({
         }
         onSuccess?.();
       } else {
-        setIsSettingDashboard(true);
+        setIsSetting(true);
         return updateDashboard.mutate(newDashboard, {
           onSuccess: () => {
-            setIsSettingDashboard(false);
+            setIsSetting(false);
             onSuccess?.();
           },
           onError: e => {
-            setIsSettingDashboard(false);
+            setIsSetting(false);
             notifications.show({
               color: 'red',
               title: 'Unable to save dashboard',

@@ -32,6 +32,29 @@ hb.registerHelper('floor', (value: unknown): string => {
   return String(Math.floor(num));
 });
 
+const DATE_FORMATS = ['iso', 'seconds', 'ms'] as const;
+
+/**
+ * Formats a timestamp (epoch ms, or a date string) as `iso`, `seconds` or `ms`.
+ * Returns an empty string when the input can't be read as a date.
+ */
+hb.registerHelper('formatDate', (value: unknown, format: unknown): string => {
+  if (!DATE_FORMATS.some(f => f === format)) {
+    throw new Error(
+      `Unknown date format "${typeof format === 'string' ? format : ''}". Expected one of: ${DATE_FORMATS.join(', ')}.`,
+    );
+  }
+  if (value == null || value === '') return '';
+  const ms =
+    typeof value === 'number' || /^\d+$/.test(String(value))
+      ? Number(value)
+      : Date.parse(String(value));
+  if (!Number.isFinite(ms)) return '';
+  if (format === 'seconds') return String(Math.floor(ms / 1000));
+  if (format === 'ms') return String(ms);
+  return new Date(ms).toISOString();
+});
+
 /** Reads the helper name off the trailing options argument Handlebars passes. */
 function helperName(args: unknown[]): string {
   const options = args.at(-1);
@@ -70,7 +93,7 @@ const KNOWN_HELPERS = {
 function parseAndCompile(
   template: string,
   strict: boolean,
-): HandlebarsTemplateDelegate {
+): Handlebars.TemplateDelegate {
   // hb.compile() defers parsing until the first render, which would push
   // syntax errors out to every render call. Parse up front and hand compile()
   // the AST instead, so a malformed template fails here, once.
@@ -83,7 +106,7 @@ function parseAndCompile(
 }
 
 type CompileResult =
-  | { delegate: HandlebarsTemplateDelegate }
+  | { delegate: Handlebars.TemplateDelegate }
   | { error: unknown };
 
 const strictCache = new Map<string, CompileResult>();
@@ -93,7 +116,7 @@ function compileCached(
   cache: Map<string, CompileResult>,
   template: string,
   strict: boolean,
-): HandlebarsTemplateDelegate {
+): Handlebars.TemplateDelegate {
   let result = cache.get(template);
   if (!result) {
     try {
@@ -111,7 +134,7 @@ function compileCached(
  * Compile a template whose render throws if it references a key that isn't in
  * the context.
  */
-export function compileStrict(template: string): HandlebarsTemplateDelegate {
+export function compileStrict(template: string): Handlebars.TemplateDelegate {
   return compileCached(strictCache, template, true);
 }
 
@@ -119,7 +142,7 @@ export function compileStrict(template: string): HandlebarsTemplateDelegate {
  * Compile a template whose render leaves missing keys empty. Throws on invalid
  * syntax.
  */
-export function compileLenient(template: string): HandlebarsTemplateDelegate {
+export function compileLenient(template: string): Handlebars.TemplateDelegate {
   return compileCached(lenientCache, template, false);
 }
 

@@ -19,6 +19,7 @@ import {
 } from '@/core/metadata';
 import {
   renderChartConfig,
+  renderKvItemsFallback,
   setChartSelectsAlias,
 } from '@/core/renderChartConfig';
 import {
@@ -368,6 +369,11 @@ export const wrapChSqlIfNotEmpty = (
 
   return chSql`${left}${sql}${right}`;
 };
+export type QueryChartConfigOptions = {
+  abort_signal?: AbortSignal;
+  clickhouse_settings?: Record<string, any>;
+};
+
 export class ClickHouseQueryError extends Error {
   constructor(
     message: string,
@@ -753,6 +759,63 @@ export abstract class BaseClickhouseClient {
   ): Promise<BaseResultSet<ReadableStream, Format>>;
 
   /**
+   * Render the chart config into a single ClickHouse query and run it in the
+   * given format, returning the result set with the SQL that produced it.
+   * Every path that runs a chart config should go through here so it gets the
+   * same recovery: raw SQL that places $__filters above a subquery over the
+   * source table can't see the KV items column the rewrite references, so
+   * such a query is retried once with the Map subscript form.
+   */
+  async queryChartConfigResultSet<Format extends DataFormat>({
+    config,
+    metadata,
+    querySettings,
+    format,
+    opts,
+  }: {
+    config: ChartConfigWithOptDateRange;
+    metadata: Metadata;
+    querySettings: QuerySettings | undefined;
+    format: Format;
+    opts?: QueryChartConfigOptions;
+  }): Promise<{
+    resultSet: BaseResultSet<ReadableStream, Format>;
+    query: ChSql;
+  }> {
+    const query = await renderChartConfig(config, metadata, querySettings);
+    const run = (rendered: ChSql) =>
+      this.query<Format>({
+        query: rendered.sql,
+        query_params: rendered.params,
+        format,
+        abort_signal: opts?.abort_signal,
+        connectionId: config.connection,
+        clickhouse_settings: opts?.clickhouse_settings,
+        attribution: { source: config.source },
+      });
+
+    try {
+      return { resultSet: await run(query), query };
+    } catch (error) {
+      const fallback = await renderKvItemsFallback({
+        config,
+        metadata,
+        querySettings,
+        error,
+        rendered: query,
+      });
+      if (!fallback) throw error;
+      this.customLogger?.warn({
+        module: 'clickhouse',
+        message:
+          '$__filters placed out of the KV items column scope; retrying without the rewrite',
+        args: { source: config.source },
+      });
+      return { resultSet: await run(fallback), query: fallback };
+    }
+  }
+
+  /**
    * Render the chart config into a single ClickHouse query and return the
    * JSON result set. Multi-series metric charts (which used to fan out into
    * one query per series merged client-side) are composed into one UNION ALL
@@ -767,27 +830,19 @@ export abstract class BaseClickhouseClient {
   }: {
     config: ChartConfigWithOptDateRange;
     metadata: Metadata;
-    opts?: {
-      abort_signal?: AbortSignal;
-      clickhouse_settings?: Record<string, any>;
-    };
+    opts?: QueryChartConfigOptions;
     querySettings: QuerySettings | undefined;
   }): Promise<ResponseJSON<Record<string, string | number>>> {
-    config = isBuilderChartConfig(config)
-      ? setChartSelectsAlias(config)
-      : config;
-    const query = await renderChartConfig(config, metadata, querySettings);
-
-    const resp = await this.query<'JSON'>({
-      query: query.sql,
-      query_params: query.params,
+    const { resultSet } = await this.queryChartConfigResultSet({
+      config: isBuilderChartConfig(config)
+        ? setChartSelectsAlias(config)
+        : config,
+      metadata,
+      querySettings,
       format: 'JSON',
-      abort_signal: opts?.abort_signal,
-      connectionId: config.connection,
-      clickhouse_settings: opts?.clickhouse_settings,
-      attribution: { source: config.source },
+      opts,
     });
-    return resp.json<any>();
+    return resultSet.json<any>();
   }
 
   /**

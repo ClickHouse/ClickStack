@@ -1,11 +1,12 @@
 import PQueue from '@esm2cjs/p-queue';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import { parseTimeRange, runConfigTile } from '@/mcp/tools/query/helpers';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
-import { runWithTimeout } from '@/mcp/utils/timeout';
+import { isPromqlEnabled } from '@/mcp/utils/promql';
+import { withDeadline } from '@/mcp/utils/timeout';
 import Dashboard from '@/models/dashboard';
 import {
   convertToExternalDashboard,
@@ -18,7 +19,12 @@ import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
 } from './validation';
-import { mcpVariableValuesParam, resolveDashboardVariables } from './variables';
+import {
+  getReferenceTargets,
+  mcpVariableValuesParam,
+  resolveDashboardVariables,
+  resolveTileVariableReferences,
+} from './variables';
 
 /**
  * How many tiles to query against ClickHouse at once. Kept lowish so a batch
@@ -66,53 +72,30 @@ function isMarkdownTile(tile: ExternalDashboardTileWithId): boolean {
 }
 
 /**
- * Marker error so the per-tile catch can render a clear timeout message.
- * Raised both when a started query overruns the deadline and when a queued
- * tile's deadline has already passed before it could start.
- *
- * @internal Exported for testing only.
+ * A successful tile query payload: `{ result: <data>, ... }`, where `<data>`
+ * is either an array of rows or an object carrying a `data: [...]` array (see
+ * formatQueryResult in query/helpers.ts).
  */
-export class TileDeadlineError extends Error {
-  constructor() {
-    super('Tile query exceeded the batch wall-clock deadline');
-    this.name = 'TileDeadlineError';
-  }
-}
+const tilePayloadSchema = z.object({
+  result: z.union([
+    z.array(z.unknown()).transform(rows => ({ rows, statistics: undefined })),
+    z
+      .object({
+        data: z.array(z.unknown()),
+        // ClickHouse's own read counts, present on builder and raw SQL tiles.
+        // Incomplete counts are dropped rather than failing the summary.
+        statistics: z
+          .object({ rows_read: z.number(), bytes_read: z.number() })
+          .optional()
+          .catch(undefined),
+      })
+      .transform(({ data, statistics }) => ({ rows: data, statistics })),
+  ]),
+});
 
 /**
- * Run `startWork` under a SHARED absolute deadline (epoch millis) — every tile
- * in a batch passes the same `deadlineAt`, making the budget whole-call.
- *
- * `startWork` is a thunk, not an already-started promise, so the deadline is
- * checked BEFORE the query is issued: once the budget is spent, tiles PQueue
- * schedules during the drain fail fast without touching ClickHouse.
- *
- * A tile that did start runs under `runWithTimeout`: at the deadline its
- * query is cancelled and the tile rejects with `TileDeadlineError`.
- *
- * @internal Exported for testing only.
- */
-export async function withDeadline<T>(
-  startWork: (signal: AbortSignal) => Promise<T>,
-  deadlineAt: number,
-): Promise<T> {
-  const remaining = deadlineAt - Date.now();
-  // Budget already spent — fail fast without starting the work at all.
-  if (remaining <= 0) {
-    throw new TileDeadlineError();
-  }
-  const outcome = await runWithTimeout(startWork, { timeoutMs: remaining });
-  if (outcome.timedOut) {
-    throw new TileDeadlineError();
-  }
-  return outcome.value;
-}
-
-/**
- * Derive a compact data summary from a successful tile query payload. The
- * payload shape is `{ result: <data>, ... }` where `<data>` is either an array
- * of rows or an object carrying a `data: [...]` array (see formatQueryResult in
- * query/helpers.ts). Anything we can't confidently read as rows is reported as
+ * Derive a compact data summary from a successful tile query payload.
+ * Anything we can't confidently read as rows is reported as
  * `hasData: undefined` rather than guessed.
  *
  * @internal Exported for testing only.
@@ -120,6 +103,8 @@ export async function withDeadline<T>(
 export function summarizeRows(text: string): {
   hasData?: boolean;
   rowCount?: number;
+  rowsRead?: number;
+  bytesRead?: number;
 } {
   let parsed: unknown;
   try {
@@ -127,23 +112,16 @@ export function summarizeRows(text: string): {
   } catch {
     return {};
   }
-  if (parsed == null || typeof parsed !== 'object' || !('result' in parsed)) {
-    return {};
-  }
-  const result: unknown = parsed.result;
-  let rows: unknown[] | undefined;
-  if (Array.isArray(result)) {
-    rows = result;
-  } else if (
-    result != null &&
-    typeof result === 'object' &&
-    'data' in result &&
-    Array.isArray(result.data)
-  ) {
-    rows = result.data;
-  }
-  if (rows == null) return {};
-  return { hasData: rows.length > 0, rowCount: rows.length };
+  const payload = tilePayloadSchema.safeParse(parsed);
+  if (!payload.success) return {};
+  const { rows, statistics } = payload.data.result;
+  return {
+    hasData: rows.length > 0,
+    rowCount: rows.length,
+    ...(statistics
+      ? { rowsRead: statistics.rows_read, bytesRead: statistics.bytes_read }
+      : {}),
+  };
 }
 
 type TileSummary = {
@@ -153,6 +131,10 @@ type TileSummary = {
   status: 'ok' | 'error' | 'skipped';
   hasData?: boolean;
   rowCount?: number;
+  /** Wall time of the tile's query, from when it started (not queued). */
+  elapsedMs?: number;
+  rowsRead?: number;
+  bytesRead?: number;
   error?: string;
   warnings?: string[];
 };
@@ -181,7 +163,11 @@ export function registerQueryTiles({
         'unrecognized tile IDs come back as unknownTileIds rather than failing. ' +
         'At most 50 tiles run per call; any beyond that are returned as ' +
         'unrunTileIds — call again with those as tileIds to run the remainder. ' +
-        'Drill into a specific failing tile with clickstack_query_tile.',
+        'Drill into a specific failing tile with clickstack_query_tile. ' +
+        'Each tile that ran reports elapsedMs, its wall time; builder and SQL ' +
+        'tiles also report rowsRead and bytesRead when available (event-pattern ' +
+        'tiles do not). PromQL tiles report only elapsedMs: the Prometheus API ' +
+        'returns no read counts.',
       inputSchema: z.object({
         dashboardId: objectIdSchema.describe(
           'Dashboard ID, from clickstack_get_dashboard (no id lists dashboards) ' +
@@ -225,7 +211,7 @@ export function registerQueryTiles({
       }
 
       const externalDashboard = convertToExternalDashboard(dashboard, {
-        hidePromqlTiles: true,
+        hidePromql: !isPromqlEnabled(context),
       });
       const allTiles = externalDashboard.tiles;
 
@@ -272,6 +258,8 @@ export function registerQueryTiles({
         .slice(MAX_TILES_PER_CALL)
         .map(t => t.id);
 
+      const referenceTargets = await getReferenceTargets(context);
+
       // Fix one shared deadline for the whole batch that every tile races.
       const deadlineAt = Date.now() + BATCH_DEADLINE_MS;
 
@@ -293,6 +281,17 @@ export function registerQueryTiles({
               return { ...base, status: 'skipped' };
             }
 
+            const resolvedTile = resolveTileVariableReferences(
+              tile,
+              externalDashboard.filters,
+              variableValues,
+              externalDashboard.savedFilterValues,
+              referenceTargets,
+            );
+            if ('error' in resolvedTile) {
+              return { ...base, status: 'error', error: resolvedTile.error };
+            }
+
             // Run the query under the shared deadline. It's passed as a thunk
             // so withDeadline can skip issuing it entirely once the budget is
             // spent (see withDeadline). withDeadline hands the thunk an
@@ -302,20 +301,30 @@ export function registerQueryTiles({
             // results; the try/catch covers an unexpected throw or a deadline
             // timeout, folding either into a status:'error' entry so one
             // misbehaving tile never rejects the whole batch.
+            // Set when the query starts, so a tile the deadline skipped
+            // reports no time rather than 0.
+            let started: number | undefined;
+            const elapsed = () =>
+              started === undefined
+                ? {}
+                : { elapsedMs: Math.round(performance.now() - started) };
             try {
-              const result = await withDeadline(
-                signal =>
-                  runConfigTile(teamId.toString(), tile, startDate, endDate, {
-                    abortSignal: signal,
-                    variables,
-                  }),
-                deadlineAt,
-              );
+              const result = await withDeadline(signal => {
+                started = performance.now();
+                return runConfigTile(
+                  context,
+                  resolvedTile.tile,
+                  startDate,
+                  endDate,
+                  { abortSignal: signal, variables },
+                );
+              }, deadlineAt);
 
               if ('isError' in result && result.isError) {
                 return {
                   ...base,
                   status: 'error',
+                  ...elapsed(),
                   error: result.content?.[0]?.text ?? 'Unknown error',
                 };
               }
@@ -331,6 +340,7 @@ export function registerQueryTiles({
               return {
                 ...base,
                 status: 'ok',
+                ...elapsed(),
                 ...summarizeRows(text),
                 ...(warnings.length > 0 ? { warnings } : {}),
               };
@@ -338,6 +348,7 @@ export function registerQueryTiles({
               return {
                 ...base,
                 status: 'error',
+                ...elapsed(),
                 error: err instanceof Error ? err.message : String(err),
               };
             }

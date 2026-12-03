@@ -21,9 +21,8 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { zodResolver } from '@hookform/resolvers/zod';
-import HyperDX from '@hyperdx/browser';
 import {
   ClickHouseQueryError,
   ColumnMeta,
@@ -132,9 +131,9 @@ import {
   useUpdateSavedSearch,
 } from '@/savedSearch';
 import { getEventBody, useSource, useSources } from '@/source';
-import { useBrandDisplayName } from '@/theme/ThemeProvider';
 import { parseRelativeTimeQuery, useNewTimeQuery } from '@/timeQuery';
 import { formatDurationMs, useLocalStorage, usePrevious } from '@/utils';
+import { recordAction } from '@/utils/browserTelemetry';
 import { metricTableConnections } from '@/utils/metricTableConnections';
 
 import ChartSQLPreview, { SQLPreview } from './components/ChartSQLPreview';
@@ -214,6 +213,7 @@ import {
   parseAsSortingStateString,
   parseAsStringEncoded,
 } from './utils/queryParsers';
+import { useBrandDisplayName } from './brand';
 import { getPreviousDateRange } from './ChartUtils';
 import { LOCAL_STORE_CONNECTIONS_KEY } from './connection';
 import { DBSearchPageAlertModal } from './DBSearchPageAlertModal';
@@ -1153,7 +1153,7 @@ function useSearchTelemetry({
   // telemetry.
   useEffect(() => {
     if (completedSearch == null || !completedSearch.emit) return;
-    HyperDX.addAction('search executed', {
+    recordAction('search executed', {
       latency_ms: completedSearch.latency_ms,
       source_id: completedSearch.source_id,
     });
@@ -2793,7 +2793,7 @@ function DBExplorePage() {
     setNewSourceModalOpened(true);
   }, []);
 
-  const [isDrawerChildModalOpen, setDrawerChildModalOpen] = useState(false);
+  const [isDrawerChildModalOpen, setIsDrawerChildModalOpen] = useState(false);
 
   const rowTableContext = useMemo(
     () => ({
@@ -2806,7 +2806,7 @@ function DBExplorePage() {
       sqlOnlySearchUrl: true,
       dbSqlRowTableConfig,
       isChildModalOpen: isDrawerChildModalOpen,
-      setChildModalOpen: setDrawerChildModalOpen,
+      setChildModalOpen: setIsDrawerChildModalOpen,
       // The row side panel is only used by the List view (log/trace sources).
       source:
         searchedSource?.kind === SourceKind.Metric ? undefined : searchedSource,

@@ -1,7 +1,9 @@
 import express from 'express';
+import omit from 'lodash/omit';
 
 import { EXTERNAL_API_RATE_LIMIT_MAX } from '@/config';
-import { validateUserAccessKey } from '@/middleware/auth';
+import { parseBody } from '@/middleware/bodyParser';
+import { orgKeyAuthChain } from '@/middleware/orgApiKeySurface';
 import alertsRouter from '@/routers/external-api/v2/alerts';
 import chartsRouter from '@/routers/external-api/v2/charts';
 import connectionsRouter from '@/routers/external-api/v2/connections';
@@ -23,54 +25,42 @@ const defaultRateLimiter = rateLimiter({
   keyGenerator: rateLimiterKeyGenerator,
 });
 
-router.get('/', validateUserAccessKey, (req, res) => {
+// Every v2 route authenticates the same way. Mounted once at the router level
+// so a sub-route added later inherits the guard instead of silently skipping
+// it. The rate limiter still runs first.
+const authenticate = orgKeyAuthChain('api');
+
+// The root is a cheap key-validity probe and was never rate limited; keep it
+// out of the shared per-key bucket.
+router.get('/', authenticate, (req, res) => {
+  const user = req.user?.toJSON();
   res.json({
     version: 'v2',
-    user: req.user?.toJSON(),
+    // A service account's accessKey is its org key hash; don't hand it out.
+    user: user?.isVirtual ? omit(user, 'accessKey') : user,
   });
 });
 
-router.use('/alerts', defaultRateLimiter, validateUserAccessKey, alertsRouter);
+router.use(defaultRateLimiter);
+router.use(authenticate);
+router.use(parseBody);
 
-router.use('/charts', defaultRateLimiter, validateUserAccessKey, chartsRouter);
+router.use('/alerts', alertsRouter);
 
-router.use(
-  '/connections',
-  defaultRateLimiter,
-  validateUserAccessKey,
-  connectionsRouter,
-);
+router.use('/charts', chartsRouter);
 
-router.use(
-  '/dashboards',
-  defaultRateLimiter,
-  validateUserAccessKey,
-  dashboardRouter,
-);
+router.use('/connections', connectionsRouter);
 
-router.use(
-  '/sources',
-  defaultRateLimiter,
-  validateUserAccessKey,
-  sourcesRouter,
-);
+router.use('/dashboards', dashboardRouter);
 
-router.use(
-  '/saved-searches',
-  defaultRateLimiter,
-  validateUserAccessKey,
-  savedSearchesRouter,
-);
+router.use('/sources', sourcesRouter);
 
-router.use('/search', defaultRateLimiter, validateUserAccessKey, searchRouter);
+router.use('/saved-searches', savedSearchesRouter);
 
-router.use(
-  '/webhooks',
-  defaultRateLimiter,
-  validateUserAccessKey,
-  webhooksRouter,
-);
+router.use('/search', searchRouter);
 
-router.use('/team', defaultRateLimiter, validateUserAccessKey, teamRouter);
+router.use('/webhooks', webhooksRouter);
+
+router.use('/team', teamRouter);
 
 export default router;

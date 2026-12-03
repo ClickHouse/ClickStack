@@ -49,6 +49,28 @@ test.describe('Saved Search Functionality', () => {
     await searchPage.goto();
   });
 
+  test(
+    'should open a newly saved search without reloading the page',
+    { tag: ['@search', '@full-stack'] },
+    async () => {
+      /**
+       * Saving used to leave the page through `window.location`, which reloads
+       * the whole app and 404s on the static ClickStack export, where
+       * /search/<id> has no exported document.
+       */
+      await searchPage.performSearch('ServiceName:frontend');
+      await searchPage.markDocument();
+
+      await searchPage.openSaveSearchModal();
+      await searchPage.savedSearchModal.saveSearchAndWaitForNavigation(
+        `Client Side Nav ${Date.now()}`,
+      );
+
+      expect(await searchPage.hasSurvivedReload()).toBe(true);
+      await searchPage.table.waitForRowsToPopulate(true);
+    },
+  );
+
   // TODO: Expand this test to include:
   // - Add tags
   // - Verify search appears in sidebar
@@ -472,9 +494,16 @@ test.describe('Saved Search Functionality', () => {
       await test.step('Navigate to sessions page', async () => {
         await page.goto('/sessions');
         await expect(page.getByTestId('sessions-page')).toBeVisible();
+        // Settling the sessions page before going back keeps this
+        // deterministic: it writes its default time range to the URL as a
+        // *pushed* history entry shortly after mount, so whether Back lands on
+        // the saved search or on bare /sessions otherwise comes down to which
+        // happens first.
+        await page.waitForURL(/\/sessions\?.*\bfrom=/);
       });
 
       await test.step('Use browser back button', async () => {
+        await page.goBack(); // undoes the sessions time-range entry
         await page.goBack();
         await expect(page.getByTestId('search-page')).toBeVisible();
       });
@@ -800,6 +829,84 @@ test.describe('Saved Search Functionality', () => {
         await expect(selectEditor).toContainText(
           'upper(ServiceName) as service_upper',
         );
+      });
+    },
+  );
+
+  test(
+    'should open a saved search with its saved time range',
+    { tag: ['@search'] },
+    async ({ page }) => {
+      const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+      let savedSearchUrl = '';
+
+      await test.step('Save a search that opens on the past 1 day', async () => {
+        await searchPage.timePicker.selectRelativeTime('Last 1 days');
+        await searchPage.openSaveSearchModal();
+        await searchPage.savedSearchModal.expectOpensWith(
+          'Opens with the past 1 day',
+        );
+        await searchPage.savedSearchModal.saveSearchAndWaitForNavigation(
+          `Saved Time Range ${Date.now()}`,
+        );
+        const id = page.url().match(/\/search\/([a-f0-9]+)/)?.[1];
+        expect(id).toBeDefined();
+        savedSearchUrl = `/search/${id}`;
+      });
+
+      await test.step('Open the saved search with no time in the URL', async () => {
+        await page.goto('/search/list');
+        await page.goto(savedSearchUrl);
+        await page.waitForURL(
+          url => url.searchParams.get('isLive') === 'false',
+        );
+        const url = new URL(page.url());
+        const span =
+          Number(url.searchParams.get('to')) -
+          Number(url.searchParams.get('from'));
+        expect(Math.abs(span - ONE_DAY_MS)).toBeLessThanOrEqual(2000);
+      });
+
+      await test.step('Back returns to the previous page', async () => {
+        await page.goBack();
+        await expect(page).toHaveURL(/\/search\/list/);
+      });
+    },
+  );
+
+  test(
+    'should open a saved search in live tail with its saved interval',
+    { tag: ['@search'] },
+    async ({ page }) => {
+      const ONE_HOUR_MS = 60 * 60 * 1000;
+      let savedSearchUrl = '';
+
+      await test.step('Save a search that opens in a 1 hour live tail', async () => {
+        await searchPage.timePicker.open();
+        await searchPage.timePicker.enableRelativeTime();
+        await searchPage.timePicker.selectTimeInterval('Last 1 hour');
+        await searchPage.openSaveSearchModal();
+        await searchPage.savedSearchModal.expectOpensWith(
+          'Opens in live tail for the past 1 hour',
+        );
+        await searchPage.savedSearchModal.saveSearchAndWaitForNavigation(
+          `Saved Live Interval ${Date.now()}`,
+        );
+        const id = page.url().match(/\/search\/([a-f0-9]+)/)?.[1];
+        expect(id).toBeDefined();
+        savedSearchUrl = `/search/${id}`;
+      });
+
+      await test.step('Open the saved search with no time in the URL', async () => {
+        await page.goto('/search/list');
+        await page.goto(savedSearchUrl);
+        await page.waitForURL(
+          url => url.searchParams.get('liveInterval') === String(ONE_HOUR_MS),
+        );
+        expect(new URL(page.url()).searchParams.get('isLive')).not.toBe(
+          'false',
+        );
+        await expect(searchPage.timePicker.input).toHaveValue('Last 1 hour');
       });
     },
   );

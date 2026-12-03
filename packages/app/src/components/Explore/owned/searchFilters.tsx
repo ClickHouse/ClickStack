@@ -27,10 +27,12 @@ export const IS_ROOT_SPAN_COLUMN_NAME = 'isRootSpan';
 export const escapeFilterStateKeys = (
   filters: FilterState,
   knownColumns: Set<string>,
+  jsonColumns: Set<string>,
 ): FilterState => {
   const escaped: FilterState = {};
   for (const [key, value] of Object.entries(filters)) {
-    escaped[toQuotedClickHouseKeyExpression(key, knownColumns)] = value;
+    escaped[toQuotedClickHouseKeyExpression(key, knownColumns, jsonColumns)] =
+      value;
   }
   return escaped;
 };
@@ -85,11 +87,14 @@ export const areFiltersEqual = (a: FilterState, b: FilterState) => {
 // filtersToQuery; re-export so existing `@/searchFilters` importers keep working.
 export { parseQuery };
 
+const EMPTY_JSON_COLUMNS = new Set<string>();
+
 export const useSearchPageFilterState = ({
   searchQuery = [],
   onFilterChange,
   dateTimeColumns,
   knownColumns,
+  jsonColumns,
 }: {
   searchQuery?: Filter[];
   onFilterChange: (filters: Filter[]) => void;
@@ -100,22 +105,30 @@ export const useSearchPageFilterState = ({
    * (eg. service-name --> `service-name`).
    **/
   knownColumns: Set<string>;
+  /** Native JSON columns, so dotted keys under them are written as JSON paths. */
+  jsonColumns?: Set<string>;
 }) => {
-  // Access knownColumns through a ref so the returned mutators (which depend on
-  // updateFilterQuery) keep stable identities across knownColumns reference
-  // changes. The known columns are only used by the mutators, which are called
-  // on user input, not render, so avoid re-render by using a stable ref.
+  // Access knownColumns and jsonColumns through refs so the returned mutators
+  // (which depend on updateFilterQuery) keep stable identities across reference
+  // changes. They are only used by the mutators, which are called on user
+  // input, not render, so avoid re-render by using stable refs.
   const knownColumnsRef = useRef<Set<string>>(knownColumns);
   useEffect(() => {
     knownColumnsRef.current = knownColumns;
   }, [knownColumns]);
+  const jsonColumnsRef = useRef<Set<string>>(jsonColumns ?? EMPTY_JSON_COLUMNS);
+  useEffect(() => {
+    jsonColumnsRef.current = jsonColumns ?? EMPTY_JSON_COLUMNS;
+  }, [jsonColumns]);
 
   // Persisted filters carry canonical (escaped) keys; convert back to the clean
   // keys the sidebar/comparisons use as they enter in-memory FilterState.
   const parsedQuery = useMemo(() => {
     try {
       return {
-        filters: unescapeFilterStateKeys(parseQuery(searchQuery).filters),
+        filters: unescapeFilterStateKeys(
+          parseQuery(searchQuery, { parseComparisons: true }).filters,
+        ),
       };
     } catch (e) {
       console.error(e);
@@ -140,6 +153,7 @@ export const useSearchPageFilterState = ({
       const escapedFilters = escapeFilterStateKeys(
         newFilters,
         knownColumnsRef.current,
+        jsonColumnsRef.current,
       );
       onFilterChange(filtersToQuery(escapedFilters, { dateTimeColumns }));
     },

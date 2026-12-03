@@ -51,6 +51,7 @@ import {
   IconSitemap,
 } from '@tabler/icons-react';
 
+import api from '@/api';
 import { FilterSettingsPanel } from '@/components/DBSearchPageFilters/FilterSettingsPopover';
 import { NestedFilterGroup } from '@/components/DBSearchPageFilters/NestedFilterGroup';
 import {
@@ -461,10 +462,10 @@ const FilterGroupBody = ({
 }) => {
   const [search, setSearch] = useState('');
   // "Show More" button when there's lots of options
-  const [shouldShowMore, setShowMore] = useState(false);
+  const [shouldShowMore, setShouldShowMore] = useState(false);
   // Track recently moved items for highlight animation
   const [recentlyMoved, setRecentlyMoved] = useState<Set<string | boolean>>(
-    new Set(),
+    () => new Set(),
   );
   // For live searches, don't refresh percentages when date range changes
   const [dateRange, setDateRange] = useState<[Date, Date]>(
@@ -736,7 +737,7 @@ const FilterGroupBody = ({
             }
             onClick={() => {
               // When show more is clicked, immediately show all and also fetch more from server.
-              setShowMore(!shouldShowMore);
+              setShouldShowMore(!shouldShowMore);
               if (!shouldShowMore) {
                 onLoadMore?.(name);
               }
@@ -908,7 +909,7 @@ export const FilterGroup = ({
   distributionKey,
   onRangeChange,
 }: FilterGroupProps) => {
-  const [isExpanded, setExpanded] = useState(isDefaultExpanded ?? false);
+  const [isExpanded, setIsExpanded] = useState(isDefaultExpanded ?? false);
   const [showDistributions, setShowDistributions] = useState(false);
   const [isFetchingDistribution, setIsFetchingDistribution] = useState(false);
 
@@ -922,7 +923,7 @@ export const FilterGroup = ({
   const toggleShowDistributions = useCallback(() => {
     setShowDistributions(prev => {
       if (!prev) {
-        setExpanded(true);
+        setIsExpanded(true);
       }
       return !prev;
     });
@@ -934,7 +935,8 @@ export const FilterGroup = ({
 
   useEffect(() => {
     if (isDefaultExpanded) {
-      setExpanded(true);
+      // oxlint-disable-next-line react/set-state-in-effect
+      setIsExpanded(true);
     }
   }, [isDefaultExpanded]);
 
@@ -956,7 +958,7 @@ export const FilterGroup = ({
       classNames={{ chevron: classes.chevron }}
       value={isExpanded ? displayName : null}
       onChange={v => {
-        setExpanded(v === displayName);
+        setIsExpanded(v === displayName);
       }}
     >
       <Accordion.Item value={displayName} data-testid={dataTestId}>
@@ -1139,10 +1141,14 @@ const DBSearchPageFiltersComponent = ({
     'hdx-shared-filters-expanded',
     true,
   );
-  const [showAllValues, setShowAllValues] = useLocalStorage(
+  const { data: me } = api.useMe();
+  // null = user hasn't chosen, so fall back to the team default
+  const [userShowAllValues, setShowAllValues] = useLocalStorage<boolean | null>(
     'hdx-show-all-filter-values',
-    true,
+    null,
   );
+  const teamShowAllValues = !me?.team?.filterValuesExactByDefault;
+  const showAllValues = userShowAllValues ?? teamShowAllValues;
   const { size, startResize } = useResizable(16, 'left');
 
   const { data: source } = useSource({ id: sourceId });
@@ -1154,6 +1160,10 @@ const DBSearchPageFiltersComponent = ({
     [source, tableConnections],
   );
   const { data: jsonColumns } = useJsonColumns(sourceTableConnection);
+  const jsonColumnSet = useMemo(
+    () => new Set(jsonColumns ?? []),
+    [jsonColumns],
+  );
 
   // Special case for live tail
   const [dateRange, setDateRange] = useState<[Date, Date]>(
@@ -1471,6 +1481,7 @@ const DBSearchPageFiltersComponent = ({
                 sqlKey: toQuotedClickHouseKeyExpression(
                   child.key,
                   knownColumns,
+                  jsonColumnSet,
                 ),
               }))}
               selectedValues={group.children.reduce((acc, child) => {
@@ -1537,6 +1548,7 @@ const DBSearchPageFiltersComponent = ({
             const facetSqlKey = toQuotedClickHouseKeyExpression(
               facet.key,
               knownColumns,
+              jsonColumnSet,
             );
             return (
               <FilterGroup
@@ -1616,6 +1628,7 @@ const DBSearchPageFiltersComponent = ({
       setFilterRange,
       tableMetadata,
       knownColumns,
+      jsonColumnSet,
       extraFacetKeys,
     ],
   );
@@ -1684,6 +1697,9 @@ const DBSearchPageFiltersComponent = ({
                 onResetSharedFilters={resetSharedFilters}
                 showAllValues={showAllValues}
                 onShowAllValuesChange={setShowAllValues}
+                teamShowAllValues={teamShowAllValues}
+                isShowAllValuesOverridden={userShowAllValues != null}
+                onResetShowAllValues={() => setShowAllValues(null)}
               />
               {onCollapse && (
                 <Tooltip label="Hide filters" position="bottom">

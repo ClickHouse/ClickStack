@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { ClickHouseQueryError } from '@hyperdx/common-utils/dist/clickhouse';
+import type { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/browser';
 import {
   ChartConfigWithDateRange,
   PromqlConfigWithDateRange,
@@ -10,6 +11,7 @@ import {
   UseQueryResult,
 } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import useOffsetPaginatedQuery from '@/hooks/useOffsetPaginatedQuery';
 
@@ -81,7 +83,7 @@ import { queryPromqlChartConfig } from '@/utils/promqlChartQuery';
 const createMockChartConfig = (
   overrides: Partial<ChartConfigWithDateRange> = {},
 ): ChartConfigWithDateRange =>
-  ({
+  fromPartial({
     timestampValueExpression: 'Timestamp',
     connection: 'foo',
     from: {
@@ -98,7 +100,7 @@ const createMockChartConfig = (
     },
     orderBy: 'Timestamp DESC',
     ...overrides,
-  }) as ChartConfigWithDateRange;
+  });
 
 describe('useOffsetPaginatedQuery', () => {
   // Increase timeout for complex async operations
@@ -140,20 +142,40 @@ describe('useOffsetPaginatedQuery', () => {
 
     mockClickhouseClient = {
       query: jest.fn(() => Promise.resolve({ stream: () => mockStream })),
+      // Mirrors the real method minus the fallback, so the assertions below on
+      // renderChartConfig and query arguments keep seeing the hook's inputs.
+      queryChartConfigResultSet: jest.fn(
+        async ({
+          config,
+          metadata,
+          querySettings,
+          format,
+          opts,
+        }: Parameters<ClickhouseClient['queryChartConfigResultSet']>[0]) => {
+          const query = await renderChartConfig(
+            config,
+            metadata,
+            querySettings,
+          );
+          const resultSet = await mockClickhouseClient.query({
+            query: query.sql,
+            query_params: query.params,
+            format,
+            abort_signal: opts?.abort_signal,
+            connectionId: config.connection,
+            clickhouse_settings: opts?.clickhouse_settings,
+          });
+          return { resultSet, query };
+        },
+      ),
     };
 
     // Reset and set up the mock to return a fresh client each time
-    (
-      getClickhouseClient as jest.MockedFunction<typeof getClickhouseClient>
-    ).mockReset();
-    (
-      getClickhouseClient as jest.MockedFunction<typeof getClickhouseClient>
-    ).mockReturnValue(mockClickhouseClient);
+    jest.mocked(getClickhouseClient).mockReset();
+    jest.mocked(getClickhouseClient).mockReturnValue(mockClickhouseClient);
 
     // Mock renderChartConfig
-    (
-      renderChartConfig as jest.MockedFunction<typeof renderChartConfig>
-    ).mockResolvedValue({
+    jest.mocked(renderChartConfig).mockResolvedValue({
       sql: 'SELECT * FROM traces',
       params: {},
     });
@@ -162,7 +184,9 @@ describe('useOffsetPaginatedQuery', () => {
     mockMetadata = {
       getSetting: jest.fn().mockResolvedValue(null),
     };
-    jest.mocked(useMetadataWithSettings).mockReturnValue(mockMetadata as any);
+    jest
+      .mocked(useMetadataWithSettings)
+      .mockReturnValue(fromPartial(mockMetadata));
   });
 
   describe('Time Window Generation', () => {
