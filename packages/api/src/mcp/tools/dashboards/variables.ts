@@ -32,6 +32,7 @@ import { z } from 'zod/v3';
 import type { McpContext } from '@/mcp/tools/types';
 import { getMcpConnections } from '@/mcp/utils/connections';
 import { getMcpSources } from '@/mcp/utils/sources';
+import type { ISource } from '@/models/source';
 import {
   convertToInternalTileConfig,
   type ExternalDashboard,
@@ -189,16 +190,19 @@ export async function getReferenceTargets(
     getMcpConnections(context),
   ]);
   return {
-    sources: sources.map(source => ({
-      id: source._id.toString(),
-      name: source.name,
-      from: source.from,
-      metricTables:
-        source.kind === SourceKind.Metric ? source.metricTables : undefined,
-      kind: source.kind,
-      connection: source.connection.toString(),
-      disabled: source.disabled,
-    })),
+    sources: sources.map(document => {
+      const source = document.toObject<ISource>();
+      return {
+        id: source._id.toString(),
+        name: source.name,
+        from: source.from,
+        metricTables:
+          source.kind === SourceKind.Metric ? source.metricTables : undefined,
+        kind: source.kind,
+        connection: source.connection.toString(),
+        disabled: source.disabled,
+      };
+    }),
     connections: connections.map(c => ({
       id: c._id.toString(),
       name: c.name,
