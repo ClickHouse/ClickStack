@@ -9,6 +9,7 @@ import {
   alertDisplayNameSchema,
   alertNoteSchema,
   alertNumConsecutiveWindowsSchema,
+  alertRenotifyIntervalMinutesSchema,
   alertTagsSchema,
   AlertThresholdType,
   BackgroundChartSchema,
@@ -1311,6 +1312,7 @@ const alertBaseSchema = z.object({
   displayName: alertDisplayNameSchema,
   tags: alertTagsSchema,
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // External v2 alert schema. Inline alerts carry their chart config in the

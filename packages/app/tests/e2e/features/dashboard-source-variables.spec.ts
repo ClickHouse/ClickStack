@@ -84,7 +84,10 @@ test.describe(
         await expect(editor.alertButton).toBeVisible();
         await editor.setChartName('Variable tile');
         await editor.selectSource('$logs');
-        await expect(editor.alertButton).toHaveCount(0);
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await editor.save();
         await expect(dashboardPage.getTiles()).toHaveCount(1);
         await expect(
@@ -112,7 +115,10 @@ test.describe(
       await test.step('The editor keeps the reference', async () => {
         await dashboardPage.editTile(0);
         await expect(editor.source).toHaveValue('$logs');
-        await expect(editor.alertButton).toHaveCount(0);
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await editor.save();
       });
 
@@ -228,7 +234,10 @@ test.describe(
         await expect(editor.alertButton).toBeVisible();
         await editor.selectConnection('$cluster');
         await editor.selectSource('$logs');
-        await expect(editor.alertButton).toHaveCount(0);
+        await expect(editor.alertButton).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await editor.typeSqlQuery('SELECT count() FROM $__sourceTable');
         await editor.save();
         await expect(

@@ -17,6 +17,7 @@ import {
 
 const mockQuery = jest.fn();
 const mockRenderSourceFiltersToSql = jest.fn();
+const mockIsKvItemsScopeError = jest.fn();
 let mockSources: { data?: TSource[]; isLoading: boolean } = {
   data: [],
   isLoading: false,
@@ -34,6 +35,7 @@ jest.mock('@/hooks/useMetadata', () => ({
 jest.mock('@hyperdx/common-utils/dist/core/renderChartConfig', () => ({
   renderSourceFiltersToSql: (...args: unknown[]) =>
     mockRenderSourceFiltersToSql(...args),
+  isKvItemsScopeError: (...args: unknown[]) => mockIsKvItemsScopeError(...args),
 }));
 
 const logs: TSource = {
@@ -93,6 +95,7 @@ describe('useSqlQueryFilterValues', () => {
   beforeEach(() => {
     mockSources = { data: [logs], isLoading: false };
     mockRenderSourceFiltersToSql.mockReset();
+    mockIsKvItemsScopeError.mockReset().mockResolvedValue(false);
     mockQuery.mockReset();
     respondWith([{ value: 'prod' }, { value: 'dev' }]);
     const queryClient = new QueryClient({
@@ -220,6 +223,49 @@ describe('useSqlQueryFilterValues', () => {
       );
       expect(mockQuery.mock.calls[0][0].query).toContain(
         "(ServiceName = 'api')",
+      );
+    });
+
+    it('re-expands $__filters without the KV items rewrite when its column is out of scope', async () => {
+      mockRenderSourceFiltersToSql
+        .mockResolvedValueOnce("(has(`LogAttributeItems`, 'k=v'))")
+        .mockResolvedValueOnce("(LogAttributes['k'] = 'v')");
+      mockIsKvItemsScopeError.mockResolvedValue(true);
+      mockQuery
+        .mockRejectedValueOnce(
+          new ClickHouseQueryError(
+            'Unknown expression or function identifier `LogAttributeItems`',
+            'SELECT',
+          ),
+        )
+        .mockResolvedValueOnce({
+          json: async () => ({ data: [{ value: 'v' }] }),
+        });
+
+      const { result } = renderFilters(
+        [
+          filter({
+            source: 'logs',
+            sqlTemplate:
+              'SELECT 1 FROM (SELECT * FROM $__sourceTable) WHERE $__filters',
+          }),
+        ],
+        [],
+        () => [{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }],
+      );
+
+      await waitFor(() => expect(result.current.isFetching).toBe(false));
+
+      expect(result.current.isError).toBe(false);
+      expect(result.current.data.get('sql1')?.values).toEqual(['v']);
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+      expect(mockQuery.mock.calls[1][0].query).toContain(
+        "(LogAttributes['k'] = 'v')",
+      );
+      expect(mockRenderSourceFiltersToSql).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          options: { filtersKvItemsRewrite: false },
+        }),
       );
     });
 

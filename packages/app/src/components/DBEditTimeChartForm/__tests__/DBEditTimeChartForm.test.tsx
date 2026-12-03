@@ -1,6 +1,7 @@
 import React from 'react';
 // The `mock` prefix is required for a jest.mock factory to close over it.
 import { useController as mockUseController } from 'react-hook-form';
+import { buildReferenceChartVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AlertThresholdType,
   DashboardFilter,
@@ -648,6 +649,99 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
     ).not.toBeInTheDocument();
   });
 
+  describe('opened from a tile alert button', () => {
+    // Runnable, like a saved tile: the tile editor runs it on open.
+    const tileConfig: SavedChartConfig = {
+      ...defaultChartConfig,
+      displayType: DisplayType.Number,
+      select: [
+        {
+          aggFn: 'avg',
+          aggCondition: '',
+          aggConditionLanguage: 'lucene' as const,
+          valueExpression: 'Value',
+          metricType: MetricsDataType.Gauge,
+          metricName: 'test.metric.gauge',
+        },
+      ],
+    };
+
+    const renderFromAlertButton = (
+      props: Partial<React.ComponentProps<typeof DBEditTimeChartForm>> = {},
+    ) =>
+      renderAlertComponent({
+        chartConfig: tileConfig,
+        autoRun: true,
+        defaultAlertPanelOpened: true,
+        ...props,
+      });
+
+    it('runs the chart and starts on a new alert', async () => {
+      renderFromAlertButton();
+
+      expect(await screen.findByText('Number Chart')).toBeInTheDocument();
+      expect(screen.getByTestId('alert-panel')).toContainElement(
+        screen.getByTestId('alert-details'),
+      );
+      // The new alert has no webhook yet, which the first run ignores.
+      expect(
+        screen.queryByText("Webhook ID can't be empty"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('select-webhook')).not.toHaveFocus();
+      expect(
+        screen.getByTestId('alert-panel-confirm-button'),
+      ).toHaveTextContent('Add alert');
+      expect(screen.getByTestId('alert-display-name-input')).toHaveValue(
+        'Test Chart',
+      );
+    });
+
+    it('starts on a new alert for a chart it cannot run yet', async () => {
+      // No source to run against, so nothing runs on open.
+      renderFromAlertButton({
+        chartConfig: { ...tileConfig, source: 'missing-source' },
+      });
+
+      expect(await screen.findByTestId('alert-panel')).toContainElement(
+        screen.getByTestId('alert-details'),
+      );
+    });
+
+    it('ignores the new alert on a first run by hand', async () => {
+      // As on a tile with nothing to run on open, like raw SQL with no source.
+      renderFromAlertButton({ autoRun: false });
+
+      await userEvent.click(
+        await screen.findByTestId('chart-run-query-button'),
+      );
+
+      expect(await screen.findByText('Number Chart')).toBeInTheDocument();
+      expect(
+        screen.queryByText("Webhook ID can't be empty"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('select-webhook')).not.toHaveFocus();
+    });
+
+    it('discards that alert when its panel is closed', async () => {
+      renderFromAlertButton();
+
+      await userEvent.click(
+        await screen.findByTestId('close-alert-panel-button'),
+      );
+
+      expect(screen.queryByTestId('alert-details')).not.toBeInTheDocument();
+      expect(screen.getByTestId('alert-button')).toHaveTextContent('Add alert');
+    });
+
+    it('adds no alert where the editor offers none', async () => {
+      renderFromAlertButton({ dashboardId: undefined });
+
+      expect(await screen.findByText('Number Chart')).toBeInTheDocument();
+      expect(screen.queryByTestId('alert-panel')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('alert-details')).not.toBeInTheDocument();
+    });
+  });
+
   describe('with an existing alert', () => {
     const renderWithExistingAlert = (
       alert: NonNullable<SavedChartConfig['alert']>,
@@ -676,6 +770,17 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
       );
 
       await userEvent.click(screen.getByTestId('alert-button'));
+
+      expect(screen.getByTestId('alert-panel')).toContainElement(
+        screen.getByTestId('alert-details'),
+      );
+      expect(
+        screen.getByTestId('alert-panel-confirm-button'),
+      ).toHaveTextContent('Update alert');
+    });
+
+    it('starts on it when opened from a tile alert button', () => {
+      renderWithExistingAlert(completeAlert, { defaultAlertPanelOpened: true });
 
       expect(screen.getByTestId('alert-panel')).toContainElement(
         screen.getByTestId('alert-details'),
@@ -717,6 +822,19 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
       await userEvent.click(screen.getByTestId('alert-button'));
 
       expect(nameInput()).toHaveValue('');
+    });
+
+    it('reverts edits closed without updating when opened from a tile alert button', async () => {
+      renderWithExistingAlert(
+        { ...completeAlert, displayName: 'Saved' },
+        { defaultAlertPanelOpened: true },
+      );
+
+      await userEvent.type(nameInput(), ' renamed');
+      await userEvent.click(screen.getByTestId('close-alert-panel-button'));
+      await userEvent.click(screen.getByTestId('alert-button'));
+
+      expect(nameInput()).toHaveValue('Saved');
     });
 
     it('keeps edits confirmed with Update alert', async () => {
@@ -1782,9 +1900,15 @@ describe('DBEditTimeChartForm - Alerts on data source variables', () => {
 
     await userEvent.selectOptions(sourceSelector, '$metrics');
     expect(screen.getByText(removalNotice)).toBeInTheDocument();
-    expect(screen.queryByTestId('alert-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('alert-button')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     await userEvent.selectOptions(sourceSelector, 'metric-source');
+    expect(screen.getByTestId('alert-button')).not.toHaveAttribute(
+      'aria-disabled',
+    );
     expect(screen.queryByText(removalNotice)).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('chart-save-button'));
 
@@ -1807,5 +1931,40 @@ describe('DBEditTimeChartForm - Alerts on data source variables', () => {
     const saved = onSave.mock.calls[0][0];
     expect(saved.source).toBe('$metrics');
     expect(saved.alert).toBeUndefined();
+  });
+
+  it('saves a raw SQL tile without its alert while its text references a variable, even an invalid one', async () => {
+    const onSave = jest.fn();
+    renderWithMantine(
+      <QueryClientProvider client={queryClient}>
+        <ReferenceVariablesProvider
+          filters={[metricsVariable]}
+          values={new Map([['metrics', 'metric-source']])}
+        >
+          <DBEditTimeChartForm
+            chartConfig={{
+              configType: 'sql',
+              displayType: DisplayType.Number,
+              name: 'Raw SQL tile',
+              connection: 'default',
+              // No time filters, which an alert would require
+              sqlTemplate: 'SELECT count() FROM ${metrics.table.gauge}',
+              // No webhook picked, so the alert alone would block the save
+              alert: DEFAULT_TILE_ALERT,
+            }}
+            variables={buildReferenceChartVariables([metricsVariable])}
+            dateRange={[new Date('2024-01-01'), new Date('2024-01-02')]}
+            dashboardId="dashboard-1"
+            onSave={onSave}
+          />
+        </ReferenceVariablesProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(removalNotice)).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('chart-save-button'));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].alert).toBeUndefined();
   });
 });

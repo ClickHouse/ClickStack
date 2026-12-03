@@ -531,11 +531,11 @@ test.describe(
       expect(new Set(labels).size).toBe(labels.length);
     });
 
-    test('keeps time-only ticks after the first below daily granularity', async ({
+    test('keeps time-only ticks after the first below daily granularity within a day', async ({
       page,
     }) => {
       const chartExplorerPage = new ChartExplorerPage(page);
-      await runTimeChart(chartExplorerPage, 2, '1 Hour Granularity');
+      await runTimeChart(chartExplorerPage, 0.5, '1 Hour Granularity');
 
       await expect
         .poll(
@@ -548,6 +548,26 @@ test.describe(
       expect(first).toMatch(DATE_AND_TIME_LABEL);
       for (const label of rest) {
         expect(label).toMatch(TIME_ONLY_LABEL);
+      }
+    });
+
+    test('shows the date on every tick below daily granularity over a multi-day range', async ({
+      page,
+    }) => {
+      const chartExplorerPage = new ChartExplorerPage(page);
+      await runTimeChart(chartExplorerPage, 2, '1 Hour Granularity');
+
+      await expect
+        .poll(
+          async () => (await chartExplorerPage.getTimeChartXAxisLabels())[1],
+          { timeout: 15000 },
+        )
+        .toMatch(DATE_AND_SHORT_TIME_LABEL);
+      const [first, ...rest] =
+        await chartExplorerPage.getTimeChartXAxisLabels();
+      expect(first).toMatch(DATE_AND_TIME_LABEL);
+      for (const label of rest) {
+        expect(label).toMatch(DATE_AND_SHORT_TIME_LABEL);
       }
     });
   },

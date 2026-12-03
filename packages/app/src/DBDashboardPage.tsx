@@ -25,6 +25,7 @@ import {
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
   tcFromSource,
@@ -508,6 +509,7 @@ const Tile = ({
   dateRange,
   onDuplicateClick,
   onEditClick,
+  onAlertClick,
   onDeleteClick,
   onUpdateChart,
   onMoveToGroup,
@@ -545,7 +547,7 @@ const Tile = ({
   dateRange: [Date, Date];
   onDuplicateClick: () => void;
   onEditClick: () => void;
-  onAddAlertClick?: () => void;
+  onAlertClick: () => void;
   onDeleteClick: () => void;
   onUpdateChart?: (chart: Tile) => void;
   onMoveToGroup?: (containerId: string | undefined, tabId?: string) => void;
@@ -1072,9 +1074,12 @@ const Tile = ({
     return url && addTimeZone(url);
   }, [dateRange, queriedConfig, source, addTimeZone]);
 
-  // An alert must query one fixed source and connection
+  // An alert must query one fixed source and connection, and runs with every
+  // variable unselected, so text referencing one would render as nothing.
   const supportsAlerts =
-    !usesReferenceVariable && savedChartConfigSupportsAlerts(chart.config);
+    !usesReferenceVariable &&
+    savedChartConfigSupportsAlerts(chart.config) &&
+    !tileVariables?.some(variable => variable.reference != null);
 
   const hoverToolbar = useMemo(() => {
     if (readOnly) return null;
@@ -1123,7 +1128,7 @@ const Tile = ({
                   data-testid={`tile-alerts-button-${chart.id}`}
                   variant="subtle"
                   size="sm"
-                  onClick={onEditClick}
+                  onClick={onAlertClick}
                 >
                   <IconBell size={16} />
                 </ActionIcon>
@@ -1137,7 +1142,7 @@ const Tile = ({
                 data-testid={`tile-alerts-button-${chart.id}`}
                 variant="subtle"
                 size="sm"
-                onClick={onEditClick}
+                onClick={onAlertClick}
                 mr={4}
               >
                 <IconBellPlus size={16} />
@@ -1220,6 +1225,7 @@ const Tile = ({
     onDeleteClick,
     onDuplicateClick,
     onEditClick,
+    onAlertClick,
     onMoveToGroup,
     openFullscreen,
     readOnly,
@@ -1252,7 +1258,7 @@ const Tile = ({
               leftSection={
                 alert ? <IconBell size={14} /> : <IconBellPlus size={14} />
               }
-              onClick={onEditClick}
+              onClick={onAlertClick}
             >
               {alertTooltip}
             </Menu.Item>
@@ -1303,6 +1309,7 @@ const Tile = ({
     onDeleteClick,
     onDuplicateClick,
     onEditClick,
+    onAlertClick,
     onMoveToGroup,
     openFullscreen,
     readOnly,
@@ -1537,6 +1544,7 @@ const Tile = ({
                     config={effectiveMarkdownConfig}
                     variables={tileVariables}
                     availableVariableNames={variableNames}
+                    dateRange={effectiveDateRange}
                   />
                 )}
               {effectiveQueriedConfig?.displayType === DisplayType.Search &&
@@ -1773,6 +1781,7 @@ const Tile = ({
 const EditTileModal = ({
   dashboardId,
   chart,
+  defaultAlertPanelOpened,
   onClose,
   onSave,
   isSaving,
@@ -1783,6 +1792,7 @@ const EditTileModal = ({
 }: {
   dashboardId?: string;
   chart: Tile | undefined;
+  defaultAlertPanelOpened?: boolean;
   onClose: () => void;
   dateRange: [Date, Date];
   isSaving?: boolean;
@@ -1869,6 +1879,7 @@ const EditTileModal = ({
                   onDirtyChange={setHasUnsavedChanges}
                   isDashboardForm
                   autoRun
+                  defaultAlertPanelOpened={defaultAlertPanelOpened}
                 />
               </SqlVariablesProvider>
             </IsolatedChartSyncProvider>
@@ -2141,6 +2152,7 @@ function DBDashboardPage({
     filterValueEntries,
     ignoredFilterExpressions,
     ignoredVariableNames,
+    removeIgnoredFilterState,
     getFilterQueriesForSource,
     variables,
     referenceVariableValues,
@@ -2252,6 +2264,18 @@ function DBDashboardPage({
       ...dashboard,
       filters: dashboard.filters?.filter(p => p.id !== id) ?? [],
     });
+  };
+
+  const handleReorderFilter = (fromIndex: number, toIndex: number) => {
+    if (!dashboard?.filters) return;
+
+    setDashboard(
+      produce(dashboard, draft => {
+        if (draft.filters) {
+          draft.filters = arrayMove(draft.filters, fromIndex, toIndex);
+        }
+      }),
+    );
   };
 
   const [isLive, setIsLive] = useState(false);
@@ -2459,6 +2483,7 @@ function DBDashboardPage({
   }, [dashboard, isLocalDashboard, setDashboard]);
 
   const [editedTile, setEditedTile] = useState<undefined | Tile>();
+  const [isEditingTileAlert, setIsEditingTileAlert] = useState(false);
 
   const containers = useMemo(
     () => dashboard?.containers ?? [],
@@ -2664,7 +2689,14 @@ function DBDashboardPage({
           chart={resolvedChart}
           referenceVariableNames={referenceVariableNamesByTileId.get(chart.id)}
           dateRange={searchedTimeRange}
-          onEditClick={() => setEditedTile(chart)}
+          onEditClick={() => {
+            setIsEditingTileAlert(false);
+            setEditedTile(chart);
+          }}
+          onAlertClick={() => {
+            setIsEditingTileAlert(true);
+            setEditedTile(chart);
+          }}
           readOnly={isKioskMode}
           isLive={isRefreshEnabled}
           isLiveMode={isLive || isKioskMode}
@@ -3016,6 +3048,7 @@ function DBDashboardPage({
       return !t.containerId;
     });
     const pos = calculateNextTilePosition(targetTiles, newW);
+    setIsEditingTileAlert(false);
     setEditedTile({
       id: makeId(),
       x: pos.x,
@@ -3541,6 +3574,7 @@ function DBDashboardPage({
         <EditTileModal
           dashboardId={dashboardId}
           chart={editedTile}
+          defaultAlertPanelOpened={isEditingTileAlert}
           onClose={() => {
             if (!isSaving) setEditedTile(undefined);
           }}
@@ -3629,6 +3663,19 @@ function DBDashboardPage({
                 </List.Item>
               )}
             </List>
+            <Group>
+              <Button
+                variant="secondary"
+                size="compact-sm"
+                data-testid="remove-ignored-url-filters-button"
+                onClick={() => {
+                  removeIgnoredFilterState();
+                  setShouldShowIgnoredFiltersBanner(false);
+                }}
+              >
+                Remove ignored values from URL
+              </Button>
+            </Group>
           </Alert>
         )}
       {!isKioskMode && (
@@ -3823,6 +3870,7 @@ function DBDashboardPage({
           filters={filters}
           onSaveFilter={handleSaveFilter}
           onRemoveFilter={handleRemoveFilter}
+          onReorderFilter={handleReorderFilter}
           isLoading={isSavingDashboard || isFetchingDashboard}
           showVariableOptions
           showRequiredFilterOptions

@@ -27,7 +27,6 @@ import { AlertHistoryCardList } from '@/components/alerts/AlertHistoryCards';
 import { AlertPropertiesSummary } from '@/components/alerts/AlertPropertiesSummary';
 import { AlertRowMenu } from '@/components/alerts/AlertRowMenu';
 import { AlertStateBadge } from '@/components/alerts/AlertStateBadge';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import type { AlertsPageItem } from '@/types';
 import { getAlertSourceLabel, getAlertSourceUrl } from '@/utils/alerts';
 
@@ -146,9 +145,7 @@ export const AlertDetails = React.memo(function AlertDetails({
   // "Open <source>" and falls back to its own wording when blank.
   const linkTitle = alert.source ? sourceLabel : '';
 
-  const nameHref = IS_ALERT_DETAILS_ENABLED
-    ? `/alerts/${alert._id}`
-    : alertUrl || undefined;
+  const nameHref = `/alerts/${alert._id}`;
 
   return (
     <div data-testid={`alert-card-${alert._id}`} className={styles.alertRow}>
@@ -157,29 +154,20 @@ export const AlertDetails = React.memo(function AlertDetails({
 
         <Stack gap={2}>
           <div>
-            {/* With alert details enabled, the alert name is the entry point
-                to its status page; the source tile / saved search moves to a
-                secondary link on the right. An alert whose source cannot be
-                resolved — a deleted dashboard, say — has no destination at
-                all, so its name is plain text rather than a link to nowhere. */}
-            {nameHref ? (
-              <Link
-                data-testid={`alert-link-${alert._id}`}
-                href={nameHref}
-                className={styles.alertLink}
-                title={IS_ALERT_DETAILS_ENABLED ? 'Alert details' : linkTitle}
-              >
-                <Group gap={2}>
-                  {alertIcon}
-                  {alertName}
-                </Group>
-              </Link>
-            ) : (
-              <Group gap={2} data-testid={`alert-name-${alert._id}`}>
+            {/* The alert name is the entry point to its details page; the
+                source tile / saved search moves to a secondary link on the
+                right. */}
+            <Link
+              data-testid={`alert-link-${alert._id}`}
+              href={nameHref}
+              className={styles.alertLink}
+              title="Alert details"
+            >
+              <Group gap={2}>
                 {alertIcon}
                 {alertName}
               </Group>
-            )}
+            </Link>
           </div>
           <AlertPropertiesSummary alert={alert} />
           {alert.createdBy && (
@@ -208,7 +196,7 @@ export const AlertDetails = React.memo(function AlertDetails({
         </Flex>
         <AlertRowMenu
           alert={alert}
-          alertUrl={IS_ALERT_DETAILS_ENABLED ? alertUrl : undefined}
+          alertUrl={alertUrl}
           linkTitle={linkTitle}
           alertName={alert.displayName}
         />

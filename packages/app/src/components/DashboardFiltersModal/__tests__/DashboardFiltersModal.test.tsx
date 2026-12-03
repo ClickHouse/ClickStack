@@ -62,6 +62,10 @@ jest.mock('@/components/DashboardFiltersModal/SqlQueryFilterEditForm', () => ({
   ),
 }));
 
+// The first test pays for the initial Mantine modal and Combobox render and
+// types character by character, which can exceed Jest's 5s default on a busy CI runner.
+jest.setTimeout(15_000);
+
 const EXISTING_FILTER: DashboardFilter = {
   id: 'other',
   type: 'QUERY_EXPRESSION',
@@ -525,5 +529,101 @@ describe('DashboardFiltersModal', () => {
         `dashboard-filter-required-attr-${EXISTING_STATIC_FILTER.name}`,
       ),
     ).toBeNull();
+  });
+
+  describe('reordering', () => {
+    const renderWithReorder = (
+      filters: DashboardFilter[],
+      props: Partial<React.ComponentProps<typeof DashboardFiltersModal>> = {},
+    ) => {
+      const onReorderFilter = jest.fn();
+      renderWithMantine(
+        <DashboardFiltersModal
+          opened
+          filters={filters}
+          showVariableOptions
+          showRequiredFilterOptions
+          onClose={jest.fn()}
+          onSaveFilter={jest.fn()}
+          onRemoveFilter={jest.fn()}
+          onReorderFilter={onReorderFilter}
+          {...props}
+        />,
+      );
+      return { onReorderFilter, user: userEvent.setup() };
+    };
+
+    it('moves a filter down by its index', async () => {
+      const { onReorderFilter, user } = renderWithReorder([
+        EXISTING_FILTER,
+        EXISTING_STATIC_FILTER,
+      ]);
+
+      await user.click(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      );
+
+      expect(onReorderFilter).toHaveBeenCalledWith(0, 1);
+    });
+
+    it('moves a filter up by its index', async () => {
+      const { onReorderFilter, user } = renderWithReorder([
+        EXISTING_FILTER,
+        EXISTING_STATIC_FILTER,
+      ]);
+
+      await user.click(
+        screen.getByTestId(
+          `move-filter-up-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      );
+
+      expect(onReorderFilter).toHaveBeenCalledWith(1, 0);
+    });
+
+    it('disables up on the first filter and down on the last', () => {
+      renderWithReorder([EXISTING_FILTER, EXISTING_STATIC_FILTER]);
+
+      expect(
+        screen.getByTestId(`move-filter-up-button-${EXISTING_FILTER.name}`),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(
+          `move-filter-down-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeEnabled();
+    });
+
+    // A reorder saves and the list only reflects it once the save round-trips,
+    // so the controls lock while a save is in flight to stop a second click
+    // reordering against the stale order.
+    it('disables every reorder control while a save is in flight', () => {
+      renderWithReorder([EXISTING_FILTER, EXISTING_STATIC_FILTER], {
+        isLoading: true,
+      });
+
+      expect(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(
+          `move-filter-up-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      ).toBeDisabled();
+    });
+
+    it('hides reorder controls without an onReorderFilter handler', () => {
+      renderModal({ filters: [EXISTING_FILTER] });
+
+      expect(
+        screen.queryByTestId(`move-filter-up-button-${EXISTING_FILTER.name}`),
+      ).toBeNull();
+      expect(
+        screen.queryByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeNull();
+    });
   });
 });

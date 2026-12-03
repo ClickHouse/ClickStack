@@ -4,6 +4,7 @@ import {
   getAdhocFilterTargetsForTile,
   getBlockingRequiredFilterNames,
   getBlockingRequiredFilters,
+  getFiltersDeclaringVariables,
   getUnsatisfiedRequiredFilters,
   parseDashboardFilterValues,
   resolveFilterSelection,
@@ -22,6 +23,7 @@ import type {
   SavedChartConfig,
   StaticListDashboardFilter,
 } from '@/types';
+import { SourceKind } from '@/types';
 
 const filter = (
   overrides: Partial<QueryExpressionDashboardFilter> = {},
@@ -655,6 +657,30 @@ describe('dashboardFilterValues', () => {
     });
   });
 
+  describe('getFiltersDeclaringVariables', () => {
+    const dataSource: DashboardFilter = {
+      id: 'ds',
+      type: 'DATA_SOURCE',
+      name: 'Logs source',
+      variableName: 'logs',
+      allowedSourceKinds: [SourceKind.Log],
+      minSelections: 1,
+      maxSelections: 1,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const env = staticFilter();
+
+    it('matches value and data source variables by name', () => {
+      expect(
+        getFiltersDeclaringVariables([env, dataSource], ['logs', 'env']),
+      ).toEqual([env, dataSource]);
+      expect(getFiltersDeclaringVariables([env, dataSource], ['logs'])).toEqual(
+        [dataSource],
+      );
+    });
+  });
+
   describe('getBlockingRequiredFilters', () => {
     const names = (
       filters: DashboardFilter[],
@@ -702,6 +728,33 @@ describe('dashboardFilterValues', () => {
         'Environment',
       ]);
       expect(names(filters, { referencedVariableNames: [] })).toEqual([]);
+    });
+
+    it('blocks a tile whose text references a data source variable', () => {
+      const dataSource: DashboardFilter = {
+        id: 'ds',
+        type: 'DATA_SOURCE',
+        name: 'Logs source',
+        variableName: 'logs',
+        allowedSourceKinds: [SourceKind.Log],
+        minSelections: 1,
+        maxSelections: 1,
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+
+      expect(
+        names([dataSource], {
+          referencedVariableNames: ['logs'],
+          consumesBroadcastFilters: false,
+        }),
+      ).toEqual(['Logs source']);
+      expect(
+        names([dataSource], {
+          referencedVariableNames: [],
+          consumesBroadcastFilters: false,
+        }),
+      ).toEqual([]);
     });
 
     // A filter with no explicit variableName is still referenced by the token
