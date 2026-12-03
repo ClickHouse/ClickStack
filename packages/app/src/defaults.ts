@@ -66,14 +66,13 @@ export function getStackedBarSeriesCap(bucketCount: number): number {
 
 /**
  * Resolve the effective client-side render cap from a tile's `seriesLimit`
- * (see SharedChartSettingsSchema): null/undefined → `defaultCap`, exactly 0 →
+ * (see SharedChartSettingsSchema): null/undefined → the default cap, exactly 0 →
  * unlimited (Infinity), a positive integer N → N. Anything else (NaN, negative,
  * non-integer — possible via the Mixed Mongo field or unvalidated form state)
- * falls back to `defaultCap` so a bad value can't silently disable the guard.
+ * falls back to the default cap so a bad value can't silently disable the guard.
  */
 export function resolveRenderedSeriesCap(
   seriesLimit: number | null | undefined,
-  defaultCap: number = MAX_RENDERED_TIME_CHART_SERIES,
 ): number {
   if (seriesLimit === 0) {
     return Number.POSITIVE_INFINITY;
@@ -83,7 +82,7 @@ export function resolveRenderedSeriesCap(
     !Number.isInteger(seriesLimit) ||
     seriesLimit < 0
   ) {
-    return defaultCap;
+    return MAX_RENDERED_TIME_CHART_SERIES;
   }
   return seriesLimit;
 }

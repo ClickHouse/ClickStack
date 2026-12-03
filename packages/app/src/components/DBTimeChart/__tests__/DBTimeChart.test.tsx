@@ -401,6 +401,49 @@ describe('DBTimeChart', () => {
       ).toBeInTheDocument();
     });
 
+    it('counts series, not lines, when a chart has several value columns', async () => {
+      const SERIES = 60;
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: {
+            data: Array.from({ length: SERIES }, (_, i) => ({
+              timestamp: 1704067200,
+              count: i + 1,
+              avg: i + 1,
+              group: `g${i}`,
+            })),
+            meta: [
+              { name: 'timestamp', type: 'DateTime' },
+              { name: 'count', type: 'UInt64' },
+              { name: 'avg', type: 'Float64' },
+              { name: 'group', type: 'String' },
+            ],
+            rows: SERIES,
+            isComplete: true,
+          },
+          isLoading: false,
+          isError: false,
+          isSuccess: true,
+          isPlaceholderData: false,
+        }),
+      );
+      renderWithMantine(
+        <DBTimeChart
+          config={{ ...groupByConfig, displayType: DisplayType.StackedBar }}
+        />,
+      );
+
+      // Two lines per series, so the 100-line cap fits 50 of the 60 series.
+      const button = screen.getByRole('button', {
+        name: 'Draw the top 50 series',
+      });
+      await userEvent.hover(button);
+      // 48 half-hour buckets fit 31 lines, so 15 whole series.
+      expect(
+        await screen.findByText(/showing the top 15 by peak value/),
+      ).toBeInTheDocument();
+    });
+
     it('lets an explicit seriesLimit lift the stacked bar draw limit', async () => {
       renderWithMantine(
         <DBTimeChart

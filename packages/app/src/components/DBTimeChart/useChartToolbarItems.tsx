@@ -18,7 +18,6 @@ import DateRangeIndicator from '@/components/charts/DateRangeIndicator';
 import DisplaySwitcher from '@/components/charts/DisplaySwitcher';
 import HiddenSeriesIndicator from '@/components/charts/HiddenSeriesIndicator';
 import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
-import { HARD_LINES_LIMIT } from '@/HDXMultiSeriesTimeChart';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 
 const PROMQL_REDUCE_CARDINALITY_HINT =
@@ -37,6 +36,8 @@ type UseChartToolbarItemsArgs = {
   renderedSeriesCount: number;
   /** Rendered series past the chart's draw cap. */
   undrawnSeriesCount: number;
+  /** Series drawn once "load all" lifts a lower draw cap. */
+  loadAllDrawCount: number;
   // Derived from the hook rather than hand-copied, so a change to its shape is
   // a type error here instead of a field that quietly stops being read.
   mvOptimizationData: ReturnType<typeof useMVOptimizationExplanation>['data'];
@@ -68,6 +69,7 @@ export function useChartToolbarItems({
   mvOptimizationData,
   renderedSeriesCount,
   undrawnSeriesCount,
+  loadAllDrawCount,
   queriedConfig,
   showDateRangeIndicator,
   showDisplaySwitcher,
@@ -157,11 +159,9 @@ export function useChartToolbarItems({
           hiddenSeriesCount={hiddenSeriesCount}
           renderedSeriesCount={renderedSeriesCount}
           undrawnSeriesCount={undrawnSeriesCount}
-          // With nothing dropped, load all only lifts a lower draw limit.
+          // With nothing dropped, load all only draws more of the loaded series.
           loadAllDrawCount={
-            hiddenSeriesCount > 0
-              ? undefined
-              : Math.min(HARD_LINES_LIMIT, renderedSeriesCount)
+            hiddenSeriesCount > 0 ? undefined : loadAllDrawCount
           }
           // Offered only while still capped AND when load-all would actually
           // raise the cap (loadAllHandler is undefined otherwise), so the
@@ -214,6 +214,7 @@ export function useChartToolbarItems({
     hiddenSeriesCount,
     renderedSeriesCount,
     undrawnSeriesCount,
+    loadAllDrawCount,
     loadAllHandler,
   ]);
 }

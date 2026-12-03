@@ -1341,13 +1341,6 @@ describe('ChartUtils', () => {
         MAX_RENDERED_TIME_CHART_SERIES,
       );
     });
-
-    it('uses the given default cap only when no valid limit is set', () => {
-      expect(resolveRenderedSeriesCap(null, 25)).toBe(25);
-      expect(resolveRenderedSeriesCap(NaN, 25)).toBe(25);
-      expect(resolveRenderedSeriesCap(80, 25)).toBe(80);
-      expect(resolveRenderedSeriesCap(0, 25)).toBe(Number.POSITIVE_INFINITY);
-    });
   });
 
   describe('getStackedBarSeriesCap', () => {

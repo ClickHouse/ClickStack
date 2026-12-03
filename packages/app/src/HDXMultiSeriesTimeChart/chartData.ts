@@ -136,46 +136,64 @@ export function hasSeriesSelection(
 
 /**
  * The series actually drawn on the chart: the selection (legend isolate,
- * checkbox filter, or table search) capped to `maxSeries`. The selection
+ * checkbox filter, or table search) capped to `maxLines` lines. The selection
  * is applied FIRST, so an explicitly chosen series always draws even if it
  * ranks beyond the limit. Applying the cap first would slice out a chosen
  * low-ranked series, leaving an empty chart while its stats still show in the
- * legend table. Over the cap, the series with the largest peak in
- * `graphResults` are kept (lineData is in color order, not value order), and
- * kept series stay in lineData order so stacking and colors don't shift.
- * Exported for unit testing.
+ * legend table.
+ *
+ * Over the cap, whole groups are kept, largest peak in `graphResults` first, so
+ * a group's lines (one per value column, plus previous-period lines) are drawn
+ * or dropped together. `groupKeyByDataKey` maps each line to its group (see
+ * formatResponseForTimeChart); lines missing from it group by
+ * currentPeriodKey. Kept lines stay in lineData order so stacking and colors
+ * don't shift. Exported for unit testing.
  */
 export function getVisibleLineData(
   lineData: LineData[],
   selectedSeriesNames: Set<string> | undefined,
   graphResults: Record<string, unknown>[],
-  maxSeries: number = HARD_LINES_LIMIT,
+  maxLines: number = HARD_LINES_LIMIT,
+  groupKeyByDataKey?: Map<string, string>,
 ): LineData[] {
   const selected = getSelectedLineData(lineData, selectedSeriesNames);
-  if (selected.length <= maxSeries) {
+  if (selected.length <= maxLines) {
     return selected;
   }
-  // Keyed by currentPeriodKey so a current/previous-period pair ranks together.
+  const groupOf = (ld: LineData) =>
+    groupKeyByDataKey?.get(ld.dataKey) ?? ld.currentPeriodKey;
+  const lineCountByGroup = new Map<string, number>();
+  for (const ld of selected) {
+    const group = groupOf(ld);
+    lineCountByGroup.set(group, (lineCountByGroup.get(group) ?? 0) + 1);
+  }
   const peakByGroup = new Map<string, number>();
   for (const row of graphResults) {
     for (const ld of selected) {
       const value = row[ld.dataKey];
       if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      const group = groupOf(ld);
       const peak = Math.abs(value);
-      if (peak > (peakByGroup.get(ld.currentPeriodKey) ?? -1)) {
-        peakByGroup.set(ld.currentPeriodKey, peak);
+      if (peak > (peakByGroup.get(group) ?? -1)) {
+        peakByGroup.set(group, peak);
       }
     }
   }
-  const peakOf = (ld: LineData) => peakByGroup.get(ld.currentPeriodKey) ?? 0;
-  const keptKeys = new Set(
-    selected
-      .map((ld, index) => ({ ld, index }))
-      .sort((a, b) => peakOf(b.ld) - peakOf(a.ld) || a.index - b.index)
-      .slice(0, maxSeries)
-      .map(({ ld }) => ld.dataKey),
+  // Map keys iterate in first-seen order, so the sort's tiebreak is lineData
+  // order.
+  const ranked = Array.from(lineCountByGroup.keys()).sort(
+    (a, b) => (peakByGroup.get(b) ?? 0) - (peakByGroup.get(a) ?? 0),
   );
-  return selected.filter(ld => keptKeys.has(ld.dataKey));
+  const keptGroups = new Set<string>();
+  let lineCount = 0;
+  for (const group of ranked) {
+    const groupLines = lineCountByGroup.get(group) ?? 0;
+    // Always keep the top group, even if it alone exceeds the cap.
+    if (keptGroups.size > 0 && lineCount + groupLines > maxLines) break;
+    keptGroups.add(group);
+    lineCount += groupLines;
+  }
+  return selected.filter(ld => keptGroups.has(groupOf(ld)));
 }
 
 /**

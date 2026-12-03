@@ -1113,6 +1113,57 @@ describe('getVisibleLineData', () => {
     expect(visible.map(l => l.dataKey)).toEqual(['b', 'c']);
   });
 
+  it("keeps or drops a group's lines together", () => {
+    // Two value columns per group: avg and max lines share a group key.
+    const lineData = ['a', 'b', 'c'].flatMap(g => [
+      makeLine(`avg · ${g}`),
+      makeLine(`max · ${g}`),
+    ]);
+    const groupKeyByDataKey = new Map(
+      lineData.map(l => [l.dataKey, l.dataKey.slice(-1)]),
+    );
+    const visible = getVisibleLineData(
+      lineData,
+      undefined,
+      [
+        {
+          'avg · a': 50,
+          'max · a': 50,
+          'avg · b': 1,
+          'max · b': 1,
+          'avg · c': 1,
+          'max · c': 100,
+        },
+      ],
+      4,
+      groupKeyByDataKey,
+    );
+    // c ranks first on its max line alone, and its small avg line comes along.
+    expect(visible.map(l => l.dataKey)).toEqual([
+      'avg · a',
+      'max · a',
+      'avg · c',
+      'max · c',
+    ]);
+  });
+
+  it('keeps the top group even when it alone exceeds the cap', () => {
+    const lineData = [makeLine('avg · a'), makeLine('max · a'), makeLine('b')];
+    const groupKeyByDataKey = new Map([
+      ['avg · a', 'a'],
+      ['max · a', 'a'],
+      ['b', 'b'],
+    ]);
+    const visible = getVisibleLineData(
+      lineData,
+      undefined,
+      [{ 'avg · a': 5, 'max · a': 5, b: 1 }],
+      1,
+      groupKeyByDataKey,
+    );
+    expect(visible.map(l => l.dataKey)).toEqual(['avg · a', 'max · a']);
+  });
+
   it('ranks a current/previous-period pair by their shared peak', () => {
     const current = Array.from({ length: HARD_LINES_LIMIT }, (_, i) =>
       makeLine(`series-${i}`),
