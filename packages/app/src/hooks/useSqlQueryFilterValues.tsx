@@ -12,7 +12,10 @@ import {
 import {
   getSqlFilters,
   getSqlQueryFilterSourceTables,
+  isSqlQueryFilterValuesCutOff,
   renderSqlQueryFilterValuesQuery,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
+  toSqlQueryFilterValues,
 } from '@hyperdx/common-utils/dist/filters';
 import { hasMacro } from '@hyperdx/common-utils/dist/macros';
 import {
@@ -39,9 +42,6 @@ import { useMetadataWithSettings } from './useMetadata';
 export const SQL_QUERY_FILTER_VALUES_QUERY_KEY =
   'dashboard-filter-sql-query-values';
 
-/** Seconds a filter's values query may run before ClickHouse stops it. */
-const MAX_EXECUTION_SECONDS = 30;
-
 type RenderedValuesQuery = ReturnType<typeof renderSqlQueryFilterValuesQuery>;
 
 type ValuesCall = RenderedValuesQuery & {
@@ -53,6 +53,13 @@ type ValuesCall = RenderedValuesQuery & {
   broadcastFilters: Filter[];
 };
 
+/** A values query's result. */
+type QueriedValues = {
+  values: string[];
+  /** The query was cut off at its time limit, so `values` may be incomplete. */
+  isCutOff: boolean;
+};
+
 export type DashboardState = {
   dateRange: [Date, Date];
   /** The dashboard's variables and their current selections, if any */
@@ -60,14 +67,6 @@ export type DashboardState = {
   /** The dashboard filter selections that broadcast to the given source */
   getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
 };
-
-/** Rows from the values query, without nulls or repeats, in query order. */
-export const toFilterValues = (rows: { value: string | null }[]): string[] =>
-  Array.from(
-    new Set(
-      rows.map(row => row.value).filter((value): value is string => !!value),
-    ),
-  );
 
 /**
  * A filter's values query with every macro but `$__filters` expanded, since
@@ -212,7 +211,7 @@ export function useSqlQueryFilterValues({
 
   const attribution = useMetadataQueryAttribution();
 
-  const results: UseQueryResult<string[]>[] = useQueries({
+  const results: UseQueryResult<QueriedValues>[] = useQueries({
     queries: calls.map(call => ({
       queryKey: [SQL_QUERY_FILTER_VALUES_QUERY_KEY, ...valuesCallKey(call)],
       // Keep the last values while a new range or selection loads, rather than
@@ -223,6 +222,8 @@ export function useSqlQueryFilterValues({
         !(error instanceof ClickHouseQueryError) && failureCount < 1,
       refetchOnWindowFocus: false,
       queryFn: async ({ signal }) => {
+        // Reset by each attempt, so a cut-off reflects the query that answered.
+        let startedAt = Date.now();
         const run = async (options?: RenderChartConfigOptions) => {
           const { sql, params } = await renderValuesCall(call, {
             metadata,
@@ -230,17 +231,14 @@ export function useSqlQueryFilterValues({
             dateRange,
             options,
           });
+          startedAt = Date.now();
           return getClickhouseClient({ attribution }).query<'JSON'>({
             query: sql,
             query_params: params,
             format: 'JSON',
             abort_signal: signal,
             connectionId: call.connection,
-            clickhouse_settings: {
-              max_execution_time: MAX_EXECUTION_SECONDS,
-              // On timeout, list the values read so far instead of failing.
-              timeout_overflow_mode: 'break',
-            },
+            clickhouse_settings: SQL_QUERY_FILTER_VALUES_SETTINGS,
           });
         };
         let response;
@@ -264,13 +262,19 @@ export function useSqlQueryFilterValues({
         const result = (await response.json()) as ResponseJSON<{
           value: string | null;
         }>;
-        return toFilterValues(result.data ?? []);
+        return {
+          values: toSqlQueryFilterValues(result.data ?? []),
+          isCutOff: isSqlQueryFilterValuesCutOff(Date.now() - startedAt),
+        };
       },
     })),
   });
 
   return useMemo(() => {
-    const data = new Map<string, { values: string[]; isLoading: boolean }>();
+    const data = new Map<
+      string,
+      { values: string[]; isLoading: boolean; isCutOff?: boolean }
+    >();
     const erroredFilterIds = new Set<string>();
     const filterErrorMessages = new Map<string, string>();
 
@@ -278,8 +282,9 @@ export function useSqlQueryFilterValues({
       const call = calls[index];
       if (!call) return;
       data.set(call.filterId, {
-        values: result.data ?? [],
+        values: result.data?.values ?? [],
         isLoading: result.isLoading,
+        ...(result.data?.isCutOff ? { isCutOff: true } : {}),
       });
       if (result.isError) {
         erroredFilterIds.add(call.filterId);

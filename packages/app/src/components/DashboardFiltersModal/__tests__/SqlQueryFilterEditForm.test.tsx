@@ -187,6 +187,24 @@ describe('SqlQueryFilterEditForm', () => {
     mockUseSqlQueryFilterGeneratedSql.mockReturnValue({ data: undefined });
   });
 
+  it.each([false, true])(
+    'explains SQL All dependencies with single-select=%s',
+    isSingleSelect => {
+      renderWithMantine(
+        <Harness defaultValues={{ allowAll: false, isSingleSelect }} />,
+      );
+
+      const help = screen.getByText(/In this options query,/);
+      expect(help).toBeVisible();
+      expect(help).toHaveTextContent(
+        '"All" on another SQL query filter means no constraint: $__filter and $__conditionalAll become 1=1, while a bare $variable becomes NULL.',
+      );
+      expect(help).toHaveTextContent(
+        'Static-list "All" still supplies its option values.',
+      );
+    },
+  );
+
   it('suggests time macros but not source or interval macros', () => {
     renderWithMantine(<Harness />);
 

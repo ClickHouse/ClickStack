@@ -26,6 +26,7 @@ import {
   isFilterVariableEnabled,
   isQueryExpressionFilter,
   isRenderablePinnedFilter,
+  isSqlQueryFilterValuesCutOff,
   mergeAdhocConditions,
   parseQuery,
   renderSqlQueryFilterValuesQuery,
@@ -33,6 +34,7 @@ import {
   resolvePromqlLabelFilterMatch,
   serializeFilterState,
   SQL_QUERY_FILTER_VALUES_LIMIT,
+  toSqlQueryFilterValues,
   validateDashboardFilterQueries,
   validateSavedFilterValues,
   validateSavedQuery,
@@ -1421,6 +1423,27 @@ describe('filters', () => {
           dateRange,
         }),
       ).toThrow(/unknown variable/);
+    });
+  });
+
+  describe('isSqlQueryFilterValuesCutOff', () => {
+    it('is true once the request took the whole time limit', () => {
+      expect(isSqlQueryFilterValuesCutOff(30_020)).toBe(true);
+      expect(isSqlQueryFilterValuesCutOff(29_900)).toBe(false);
+    });
+  });
+
+  describe('toSqlQueryFilterValues', () => {
+    it('drops nulls, empty strings, and repeats, keeping query order', () => {
+      expect(
+        toSqlQueryFilterValues([
+          { value: 'b' },
+          { value: null },
+          { value: 'a' },
+          { value: '' },
+          { value: 'b' },
+        ]),
+      ).toEqual(['b', 'a']);
     });
   });
 

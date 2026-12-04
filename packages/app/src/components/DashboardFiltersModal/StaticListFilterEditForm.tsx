@@ -48,7 +48,10 @@ export const StaticListFilterEditForm = ({
         />
       </CustomInputWrapper>
 
-      <AllOptionCheckbox control={control} />
+      <AllOptionCheckbox
+        control={control}
+        description="Selects every option at once. $variable and $__filter get every option, and $__conditionalAll expands to 1=1."
+      />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>
