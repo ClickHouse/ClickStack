@@ -1299,6 +1299,19 @@ Only add one when the default is wrong. \${service:sqlstring} is redundant in a 
   markdown   a, b                 <empty>     the default in markdown tiles; markdown syntax in values is escaped
   sqlidentifier \`a\`, \`b c\`      <empty>     backtick-quotes each value, for a table, database, or column name
 
+DATA_SOURCE AND CONNECTION VARIABLES IN TEXT
+
+Besides sourceId / connectionId, a DATA_SOURCE or CONNECTION variable can be referenced in any text input. Use the braced form to read a field.
+  $src / \${src}                 the source's database.table (a connection's name)
+  \${src.table}                  the table name
+  \${src.database}               the database name
+  \${src.name}                   the source's (or connection's) display name
+  \${src.id}                     the source's (or connection's) ID
+  \${src.table.<type>}           a metric source's gauge, sum, histogram, summary, or exponential_histogram table. Always required for a metric source.
+In SQL, table and database references default to the sqlidentifier format (FROM $src renders FROM \`default\`.\`otel_logs\`) and names to sqlstring. In markdown, every field defaults to markdown. Formats combine with fields, as in \${src.name:csv}. On the dashboard, a tile that references an unselected variable waits for a selection, like one with sourceId: "$src"; a markdown tile renders the reference as nothing. $__filter and $__conditionalAll do not accept these variables.
+  sqlTemplate: "SELECT count() FROM $src WHERE $__timeFilter(Timestamp)"
+  markdown: "Showing \${src.name}"
+
 BUILDER TILES
 
 Every expression on a builder tile accepts variable references, in either language. The two MACROS additionally work in every SQL-language expression: a select item's where, the tile-level where on search / heatmap / event_patterns tiles, having, groupBy, and orderBy. There is no tile-level where on table / line / stacked_bar / number / pie / bar tiles, so those carry the macro on each select item. Set whereLanguage: "sql" on whichever input carries one.
