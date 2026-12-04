@@ -74,6 +74,8 @@ type ChartEditorControlsProps = {
   additionalWarnings?: string[];
   /** Whether this editor offers an alert (see EditTimeChartForm.enableAlerts). */
   alertsEnabled?: boolean;
+  /** Why an alert can't be added; shows the alert button disabled. */
+  alertsDisabledReason?: string;
   /** Hides the alert editor's remove control. */
   isAlertRequired?: boolean;
   isRawSqlInput: boolean;
@@ -110,6 +112,7 @@ export function ChartEditorControls({
   alert,
   additionalWarnings,
   alertsEnabled,
+  alertsDisabledReason,
   isAlertRequired,
   isRawSqlInput,
   dashboardId,
@@ -189,7 +192,7 @@ export function ChartEditorControls({
   const showAlertButton =
     (alert != null && !isRawSqlInput) ||
     (displayTypeSupportsBuilderAlerts(displayType) &&
-      alertsEnabled &&
+      (alertsEnabled || alertsDisabledReason != null) &&
       !IS_LOCAL_MODE);
 
   const alertWarning = useMemo(
@@ -512,6 +515,7 @@ export function ChartEditorControls({
               {showAlertButton && (
                 <AlertPanelButton
                   hasAlert={alert != null}
+                  disabledReason={alertsDisabledReason}
                   warning={alertWarning}
                   onAddAlert={() =>
                     setValue('alert', {

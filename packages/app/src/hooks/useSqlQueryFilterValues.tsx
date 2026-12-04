@@ -4,7 +4,11 @@ import {
   ResponseJSON,
 } from '@hyperdx/common-utils/dist/clickhouse';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
-import { renderSourceFiltersToSql } from '@hyperdx/common-utils/dist/core/renderChartConfig';
+import {
+  isKvItemsScopeError,
+  RenderChartConfigOptions,
+  renderSourceFiltersToSql,
+} from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import {
   getSqlFilters,
   getSqlQueryFilterSourceTables,
@@ -128,7 +132,11 @@ export async function renderValuesCall(
     metadata,
     variables,
     dateRange,
-  }: Pick<DashboardState, 'variables' | 'dateRange'> & { metadata: Metadata },
+    options,
+  }: Pick<DashboardState, 'variables' | 'dateRange'> & {
+    metadata: Metadata;
+    options?: RenderChartConfigOptions;
+  },
 ): Promise<RenderedValuesQuery> {
   if (!call.source || call.broadcastFilters.length === 0) {
     return call;
@@ -137,6 +145,7 @@ export async function renderValuesCall(
     source: call.source,
     filters: call.broadcastFilters,
     metadata,
+    options,
   });
   return renderSqlQueryFilterValuesQuery({
     sqlTemplate: call.sqlTemplate,
@@ -214,13 +223,14 @@ export function useSqlQueryFilterValues({
         !(error instanceof ClickHouseQueryError) && failureCount < 1,
       refetchOnWindowFocus: false,
       queryFn: async ({ signal }) => {
-        const { sql, params } = await renderValuesCall(call, {
-          metadata,
-          variables,
-          dateRange,
-        });
-        const result = (await getClickhouseClient({ attribution })
-          .query<'JSON'>({
+        const run = async (options?: RenderChartConfigOptions) => {
+          const { sql, params } = await renderValuesCall(call, {
+            metadata,
+            variables,
+            dateRange,
+            options,
+          });
+          return getClickhouseClient({ attribution }).query<'JSON'>({
             query: sql,
             query_params: params,
             format: 'JSON',
@@ -231,8 +241,29 @@ export function useSqlQueryFilterValues({
               // On timeout, list the values read so far instead of failing.
               timeout_overflow_mode: 'break',
             },
-          })
-          .then(res => res.json())) as ResponseJSON<{ value: string | null }>;
+          });
+        };
+        let response;
+        try {
+          response = await run();
+        } catch (error) {
+          // Same fallback as queryChartConfig: the filter's SQL may place
+          // $__filters where the KV items column is out of scope.
+          const isScopeError =
+            call.source != null &&
+            call.broadcastFilters.some(f => f.type === 'sql') &&
+            (await isKvItemsScopeError({
+              error,
+              metadata,
+              from: call.source.from,
+              connectionId: call.connection,
+            }));
+          if (!isScopeError) throw error;
+          response = await run({ filtersKvItemsRewrite: false });
+        }
+        const result = (await response.json()) as ResponseJSON<{
+          value: string | null;
+        }>;
         return toFilterValues(result.data ?? []);
       },
     })),

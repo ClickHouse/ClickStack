@@ -29,13 +29,13 @@ import {
   isTimeSeriesDisplayType,
 } from '@hyperdx/common-utils/dist/core/utils';
 import { timeBucketByGranularity } from '@hyperdx/common-utils/dist/core/utils';
-import { getDashboardVariableDeclarations } from '@hyperdx/common-utils/dist/filters';
 import {
   isBuilderChartConfig,
   isPromqlSavedChartConfig,
   isRawSqlChartConfig,
   isRawSqlSavedChartConfig,
 } from '@hyperdx/common-utils/dist/guards';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   ALERT_NOTIFICATION_TARGETS_LIMIT,
   AlertErrorType,
@@ -889,12 +889,7 @@ const getChartConfigFromAlert = (
     });
   } else if (details.taskType === AlertTaskType.TILE) {
     // Substitute empty selections for each variable the dashboard defines
-    const variables = getDashboardVariableDeclarations(
-      details.dashboard.filters,
-    ).map(declaration => ({
-      ...declaration,
-      values: [],
-    }));
+    const variables = getEmptyDashboardVariables(details.dashboard.filters);
 
     const config = buildAlertChartConfigFromSavedConfig({
       alertId: alert.id,
@@ -1340,7 +1335,7 @@ export const processAlert = async (
     // Resolves true when a dispatch was attempted (even if delivery later
     // fails — failures surface via executionErrors, mirroring the threshold
     // path which marks history.fired before dispatching), and false when the
-    // send was suppressed entirely (silenced).
+    // send was suppressed entirely (silenced, or inside the re-notify interval).
     const trySendNotification = async ({
       group,
       totalCount,
@@ -1360,6 +1355,19 @@ export const processAlert = async (
       // execution may still send a notification. Subsequent alert checks will
       // respect the silenced state. This trade-off maintains architectural
       // separation from direct database access.
+      // Opt-in re-notify interval: a group that was already firing carries its
+      // last notification time forward, silenced or not, so the previous
+      // evaluation is all this needs to read.
+      const renotifyMinutes =
+        state === AlertState.ALERT ? alert.renotifyIntervalMinutes : undefined;
+      if (renotifyMinutes) {
+        const previous = previousMap.get(computeHistoryMapKey(alert.id, group));
+        getOrCreateHistory(group).lastNotifiedAt =
+          previous?.state === AlertState.ALERT
+            ? previous.lastNotifiedAt
+            : undefined;
+      }
+
       if ((alert.silenced?.until?.getTime() ?? 0) > Date.now()) {
         alertEvaluationsCounter.add(1, { outcome: 'skipped_silenced' });
         logger.info(
@@ -1370,6 +1378,19 @@ export const processAlert = async (
           'Skipped firing alert due to silence',
         );
         return false;
+      }
+
+      if (renotifyMinutes) {
+        const history = getOrCreateHistory(group);
+        if (
+          history.lastNotifiedAt &&
+          nowInMinsRoundDown <
+            fns.addMinutes(history.lastNotifiedAt, renotifyMinutes)
+        ) {
+          alertEvaluationsCounter.add(1, { outcome: 'skipped_renotify' });
+          return false;
+        }
+        history.lastNotifiedAt = nowInMinsRoundDown;
       }
 
       alertEvaluationsCounter.add(1, {
@@ -1865,7 +1886,8 @@ export const processAlert = async (
 
       const hitAlertThisRun = latestAlertContext.has(groupKey);
 
-      // If it hit ALERT during this run, send the notification (re-notifying every tick if it continuously breaches)
+      // If it hit ALERT during this run, send the notification (re-notifying every tick
+      // if it continuously breaches, unless renotifyIntervalMinutes spaces them out)
       if (hitAlertThisRun) {
         const context = latestAlertContext.get(groupKey);
         if (context) {
@@ -1959,6 +1981,7 @@ export interface AggregatedAlertHistory {
   state: AlertState;
   group?: string;
   fired?: boolean;
+  lastNotifiedAt?: Date;
   groupValues?: GroupValue[] | null;
 }
 
@@ -1997,7 +2020,7 @@ export const getAlertHistoryLookbackMs = (interval: AlertInterval): number => {
 /** Latest AlertHistory row per alert, minus the fat `lastValues` array. */
 export type LatestAlertHistory = Pick<
   AggregatedAlertHistory,
-  'createdAt' | 'state' | 'group' | 'fired'
+  'createdAt' | 'state' | 'group' | 'fired' | 'lastNotifiedAt'
 >;
 
 /**
@@ -2043,6 +2066,7 @@ export const getLatestAlertHistories = async (
             state: 1,
             group: 1,
             fired: 1,
+            lastNotifiedAt: 1,
           },
         )
           .sort({ createdAt: -1 })
@@ -2063,6 +2087,7 @@ export const getLatestAlertHistories = async (
               state: latest.state,
               group: latest.group,
               fired: latest.fired,
+              lastNotifiedAt: latest.lastNotifiedAt,
             }
           : null,
       ]),
@@ -2133,6 +2158,7 @@ export const getPreviousAlertHistories = async (
             state: 1,
             createdAt: 1,
             fired: 1,
+            lastNotifiedAt: 1,
             groupValues: 1,
           },
         )
@@ -2153,6 +2179,7 @@ export const getPreviousAlertHistories = async (
               state: row.state,
               group: row.group,
               fired: row.fired,
+              lastNotifiedAt: row.lastNotifiedAt,
               groupValues: row.groupValues,
             });
           }

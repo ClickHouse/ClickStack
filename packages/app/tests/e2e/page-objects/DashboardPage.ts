@@ -675,7 +675,7 @@ export class DashboardPage {
    * toolbar for a single collapsed menu button.
    */
   async openTileActionsMenuById(tileId: string, { narrow = false } = {}) {
-    const tile = this.page.getByTestId(`dashboard-tile-${tileId}`);
+    const tile = this.getTileById(tileId);
     await tile.scrollIntoViewIfNeeded();
     await tile.hover();
     const trigger = narrow
@@ -1185,6 +1185,43 @@ export class DashboardPage {
 
   getFilterItemByName(name: string) {
     return this.page.getByTestId(`dashboard-filter-item-${name}`);
+  }
+
+  /**
+   * The display names of the filters in the Edit Filters modal's list, in the
+   * order they are rendered. Used to assert reordering.
+   */
+  async getFilterListItemNames(): Promise<string[]> {
+    const items = this.page
+      .getByTestId('dashboard-filters-list')
+      .locator('[data-testid^="dashboard-filter-item-"]');
+    const count = await items.count();
+    const names: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const testId = await items.nth(i).getAttribute('data-testid');
+      names.push((testId ?? '').replace('dashboard-filter-item-', ''));
+    }
+    return names;
+  }
+
+  /** Move a filter up one position in the Edit Filters modal's list. */
+  async moveFilterUp(name: string) {
+    await this.page.getByTestId(`move-filter-up-button-${name}`).click();
+  }
+
+  /** Move a filter down one position in the Edit Filters modal's list. */
+  async moveFilterDown(name: string) {
+    await this.page.getByTestId(`move-filter-down-button-${name}`).click();
+  }
+
+  /** The up control for a filter row, for asserting its disabled state. */
+  getMoveFilterUpButton(name: string): Locator {
+    return this.page.getByTestId(`move-filter-up-button-${name}`);
+  }
+
+  /** The down control for a filter row, for asserting its disabled state. */
+  getMoveFilterDownButton(name: string): Locator {
+    return this.page.getByTestId(`move-filter-down-button-${name}`);
   }
 
   /** The filters list's summary of which sources a filter broadcasts to. */
@@ -2313,6 +2350,21 @@ export class DashboardPage {
       .click();
   }
 
+  /**
+   * The ignored-URL-filters banner's "Remove ignored values from URL" button, which
+   * strips the stale `filters=` state and clears the banner in one click.
+   */
+  get removeIgnoredUrlFiltersButton() {
+    return this.ignoredUrlFiltersBanner.getByTestId(
+      'remove-ignored-url-filters-button',
+    );
+  }
+
+  /** Click the banner's "Remove ignored values from URL" button. */
+  async removeIgnoredUrlFilters() {
+    await this.removeIgnoredUrlFiltersButton.click();
+  }
+
   // ---- Chart annotation helpers ----
 
   /**
@@ -2529,14 +2581,132 @@ export class DashboardPage {
     await intervalButton.click({ timeout: 10000 });
   }
 
+  /** Type into the fullscreen time picker without applying the range. */
+  async typeFullscreenTimeRange(text: string) {
+    await this.fullscreenTimePickerInput.fill(text);
+  }
+
   /**
-   * Close the fullscreen modal by pressing Escape and wait for it to disappear.
+   * Close the fullscreen modal with Escape and wait for it to disappear.
+   * Retries because with a picker popover open the first Escape only closes
+   * the popover.
    */
   async closeFullscreen() {
-    await this.page.keyboard.press('Escape');
+    await expect(async () => {
+      await this.page.keyboard.press('Escape');
+      await expect(this.fullscreenTimePickerInput).toBeHidden({
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 10000 });
+  }
+
+  get fullscreenGranularityPicker() {
+    return this.fullscreenModalBody.getByTestId('granularity-picker');
+  }
+
+  async changeFullscreenGranularity(granularity: string) {
+    await this.fullscreenGranularityPicker.click();
+    // The dashboard's own granularity dropdown keeps its options mounted.
+    await this.page
+      .locator('[role="option"]', { hasText: granularity })
+      .filter({ visible: true })
+      .click();
+  }
+
+  /** Open the dashboard with the given query params already in the URL. */
+  async gotoDashboardWithParams(
+    dashboardId: string,
+    params: Record<string, string>,
+  ) {
+    const query = new URLSearchParams(params).toString();
+    await this.page.goto(`/dashboards/${dashboardId}?${query}`);
+  }
+
+  getTileById(tileId: string): Locator {
+    return this.page.getByTestId(`dashboard-tile-${tileId}`);
+  }
+
+  /** Click the toolbar fullscreen button of the tile with this id. */
+  async openFullscreenForTileId(tileId: string) {
+    const tile = this.getTileById(tileId);
+    await tile.scrollIntoViewIfNeeded();
+    await tile.hover();
+    await this.page.getByTestId(`tile-fullscreen-button-${tileId}`).click();
     await this.fullscreenTimePickerInput.waitFor({
-      state: 'hidden',
-      timeout: 5000,
+      state: 'visible',
+      timeout: 10000,
     });
+  }
+
+  /**
+   * The dashboard's own time picker input. The fullscreen modal portals its
+   * picker after the page content, so the first match is the dashboard's.
+   */
+  get dashboardTimePickerInput() {
+    return this.page.getByTestId('time-picker-input').first();
+  }
+
+  /** Press the `f` shortcut while hovering the tile with this id. */
+  async pressFullscreenHotkeyOnTile(tileId: string) {
+    await this.getTileById(tileId).hover();
+    await this.pressFullscreenHotkey();
+  }
+
+  async pressFullscreenHotkey() {
+    await this.page.keyboard.press('f');
+  }
+
+  /**
+   * Fire `visibilitychange` as if the browser tab were hidden or shown again.
+   * Headless Chromium keeps every page visible, so override the property.
+   */
+  async setTabHidden(hidden: boolean) {
+    await this.page.evaluate(isHidden => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (isHidden ? 'hidden' : 'visible'),
+      });
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => isHidden,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  }
+
+  async goBack() {
+    await this.page.goBack();
+  }
+
+  async goForward() {
+    await this.page.goForward();
+  }
+
+  getFullscreenTileIdParam(): string | null {
+    return new URL(this.page.url()).searchParams.get('fullscreenTileId');
+  }
+
+  /** The range and granularity picked inside the fullscreen view. */
+  getFullscreenViewParams() {
+    const params = new URL(this.page.url()).searchParams;
+    return {
+      from: params.get('fullscreenFrom'),
+      to: params.get('fullscreenTo'),
+      granularity: params.get('fullscreenGranularity'),
+    };
+  }
+
+  /** All query params except the fullscreen ones, for comparing URL state. */
+  getUrlParamsExceptFullscreen(): Record<string, string> {
+    const params = new URL(this.page.url()).searchParams;
+    for (const key of [
+      'fullscreenTileId',
+      'fullscreenFrom',
+      'fullscreenTo',
+      'fullscreenGranularity',
+    ]) {
+      params.delete(key);
+    }
+    return Object.fromEntries(params.entries());
   }
 }

@@ -49,6 +49,7 @@ describe('buildSqlVariableCompletions', () => {
         '${service:csv}',
         '${service:regex}',
         '${service:lucene}',
+        '${service:sqlidentifier}',
       ]),
     );
   });
