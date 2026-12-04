@@ -1660,6 +1660,32 @@ async function renderGroupBy(
   );
 }
 
+/**
+ * One ChSql per group-by column (groupBy may be an array or a comma-separated
+ * string), for tuple(...) and per-column `IS NOT NULL` checks.
+ * splitAndTrimWithBracket respects []/()/quotes so it won't split inside
+ * Map['a,b']. Aliases are stripped: an `AS "alias"` suffix is a syntax error
+ * there (unlike the outer GROUP BY).
+ */
+async function renderGroupByColumns(
+  groupBy: NonNullable<BuilderChartConfigWithOptDateRangeEx['groupBy']>,
+  chartConfig: BuilderChartConfigWithOptDateRangeEx,
+  metadata: Metadata,
+): Promise<ChSql[]> {
+  if (typeof groupBy === 'string') {
+    return splitAndTrimWithBracket(groupBy).map(
+      col => chSql`${{ UNSAFE_RAW_SQL: col }}`,
+    );
+  }
+  const rendered = await renderSelectList(
+    groupBy.map(col => ({ ...col, alias: undefined })),
+    chartConfig,
+    metadata,
+    { mergeRatio: false },
+  );
+  return Array.isArray(rendered) ? rendered : [rendered];
+}
+
 async function renderSeriesLimitCte(
   chartConfig: BuilderChartConfigWithOptDateRangeEx,
   metadata: Metadata,
@@ -1709,25 +1735,11 @@ async function renderSeriesLimitCte(
       ])
     : [];
 
-  // One ChSql per group-by column (groupBy may be an array or a comma-separated
-  // string). splitAndTrimWithBracket respects []/()/quotes so it won't split
-  // inside Map['a,b']; the per-column null filter below needs them separated.
-  let groupByCols: ChSql[];
-  if (typeof chartConfig.groupBy === 'string') {
-    groupByCols = splitAndTrimWithBracket(chartConfig.groupBy).map(
-      col => chSql`${{ UNSAFE_RAW_SQL: col }}`,
-    );
-  } else {
-    // Strip aliases: these go inside tuple(...)/`IS NOT NULL`, where an
-    // `AS "alias"` suffix is a syntax error (unlike the outer GROUP BY).
-    const rendered = await renderSelectList(
-      chartConfig.groupBy.map(col => ({ ...col, alias: undefined })),
-      chartConfig,
-      metadata,
-      { mergeRatio: false },
-    );
-    groupByCols = Array.isArray(rendered) ? rendered : [rendered];
-  }
+  const groupByCols = await renderGroupByColumns(
+    chartConfig.groupBy,
+    chartConfig,
+    metadata,
+  );
   const groupByTuple = concatChSql(',', groupByCols);
 
   // Rank by the value the chart actually plots, so "top N" means top N by what
@@ -1783,6 +1795,111 @@ async function renderSeriesLimitCte(
   const predicate = chSql`tuple(${groupByTuple}) IN (SELECT \`group\` FROM \`__hdx_series_limit\`)`;
 
   return { cte, predicate };
+}
+
+// Internal columns of the metric series limit (see renderMetricSeriesLimit).
+const SERIES_LIMIT_GROUP_ALIAS = '__hdx_series_group';
+const SERIES_LIMIT_PEAK_ALIAS = '__hdx_series_peak';
+const SERIES_LIMIT_POSITION_ALIAS = '__hdx_series_position';
+
+/**
+ * seriesLimit for a single-series metric chart. renderSeriesLimitCte can't be
+ * used: the chart reads the CTE chain built by translateMetricChartConfig, and
+ * ClickHouse inlines a CTE at each reference, so a ranking CTE over it would
+ * run the whole metric pipeline twice. Instead, window functions rank the
+ * (group, time bucket) rows the query already computes, in the same pass. The
+ * ranking matches renderSeriesLimitCte: each group's highest bucket value of
+ * the select over the queried range, ties broken by the group values, and
+ * groups with a NULL component left out. Two differences: rows that HAVING
+ * removes are not ranked, and seriesLimitDateRange is not read (metric charts
+ * are not chunked, see fetchDataInChunks).
+ *
+ * A config with a custom orderBy or compareToPreviousPeriod is not capped: the
+ * wrapper only sees the output columns, where an orderBy expression may not
+ * resolve, and each period of a comparison would keep its own top N.
+ *
+ * `rawChartConfig` is the config before translateMetricChartConfig,
+ * `chartConfig` the translated one.
+ */
+async function renderMetricSeriesLimit(
+  rawChartConfig: BuilderChartConfigWithOptDateRangeEx,
+  chartConfig: BuilderChartConfigWithOptDateRangeEx,
+  metadata: Metadata,
+): Promise<
+  | {
+      /** Columns appended to the query's SELECT list. */
+      columns: ChSql;
+      /** Condition ANDed to the query's WHERE. */
+      where: ChSql;
+      /** Wraps the query (up to HAVING) to keep the top N groups. */
+      wrap: (query: ChSql) => ChSql;
+      /** ORDER BY of the wrapped query, which sees only the output columns. */
+      orderBy: ChSql;
+    }
+  | undefined
+> {
+  const { seriesLimit, select } = rawChartConfig;
+  if (
+    !hasPositiveSeriesLimit(seriesLimit) ||
+    !isUsingGroupBy(rawChartConfig) ||
+    !isUsingGranularity(rawChartConfig) ||
+    rawChartConfig.selectGroupBy === false ||
+    !Array.isArray(select) ||
+    select.length === 0 ||
+    (rawChartConfig.orderBy?.length ?? 0) > 0 ||
+    rawChartConfig.compareToPreviousPeriod
+  ) {
+    return undefined;
+  }
+
+  let group: ChSql;
+  let partitionBy: ChSql;
+  let value: ChSql;
+  let groupNotNull: ChSql;
+  if (isHistogramClassSelect(select[0])) {
+    // The histogram translation computes each bucket's value in its CTEs and
+    // packs the group-by values into one Array column (the value column name
+    // mirrors translateMetricChartConfig).
+    group = chSql`\`${GROUP_ALIAS}\``;
+    partitionBy = group;
+    value = chSql`"${{ UNSAFE_RAW_SQL: select[0].alias || 'Value' }}"`;
+    groupNotNull = chSql`NOT arrayExists(x -> x IS NULL, ${group})`;
+  } else if (Array.isArray(chartConfig.select)) {
+    const groupByCols = await renderGroupByColumns(
+      rawChartConfig.groupBy,
+      chartConfig,
+      metadata,
+    );
+    partitionBy = concatChSql(',', groupByCols);
+    group = chSql`tuple(${partitionBy})`;
+    // The aggregate the query computes per (group, bucket), bare inside max().
+    const rendered = await renderSelectList(
+      chartConfig.select.map(col => ({ ...col, alias: undefined })),
+      chartConfig,
+      metadata,
+      { mergeRatio: false },
+    );
+    value = Array.isArray(rendered) ? rendered[0] : rendered;
+    groupNotNull = concatChSql(
+      ' AND ',
+      groupByCols.map(g => chSql`${g} IS NOT NULL`),
+    );
+  } else {
+    return undefined;
+  }
+
+  return {
+    columns: chSql`${group} AS \`${SERIES_LIMIT_GROUP_ALIAS}\`,max(${value}) OVER (PARTITION BY ${partitionBy}) AS \`${SERIES_LIMIT_PEAK_ALIAS}\``,
+    where: groupNotNull,
+    // dense_rank gives every row of a group that group's position.
+    wrap: query =>
+      chSql`SELECT * EXCEPT (\`${SERIES_LIMIT_GROUP_ALIAS}\`, \`${SERIES_LIMIT_PEAK_ALIAS}\`, \`${SERIES_LIMIT_POSITION_ALIAS}\`) FROM (SELECT *, dense_rank() OVER (ORDER BY \`${SERIES_LIMIT_PEAK_ALIAS}\` DESC, \`${SERIES_LIMIT_GROUP_ALIAS}\`) AS \`${SERIES_LIMIT_POSITION_ALIAS}\` FROM (${query})) WHERE \`${SERIES_LIMIT_POSITION_ALIAS}\` <= ${{ Int32: seriesLimit }}`,
+    // renderOrderBy's bucket expression reads columns that are out of scope
+    // here, so sort by the bucket alias.
+    orderBy: isUsingGranularity(chartConfig)
+      ? chSql`\`${FIXED_TIME_BUCKET_EXPR_ALIAS}\``
+      : chSql``,
+  };
 }
 
 async function renderHaving(
@@ -3387,6 +3504,10 @@ async function renderMultiSeriesMetricChartConfig(
         having: undefined,
         orderBy: undefined,
         limit: undefined,
+        // A branch that kept its own top N groups would drop rows the other
+        // series need (a ratio's denominator, a formula's operand), so the
+        // composed query is not capped.
+        seriesLimit: undefined,
       };
       const rendered = await renderChartConfig(
         branchConfig,
@@ -3704,14 +3825,34 @@ export async function renderChartConfig(
       : seriesCap.predicate;
   }
 
-  return concatChSql(' ', [
-    chSql`${withClauses?.sql ? chSql`WITH ${withClauses}` : ''}`,
-    chSql`SELECT ${select}`,
+  // A metric chart has no source table for that CTE to re-scan, so it ranks
+  // its groups within this query instead.
+  const metricSeriesCap = isMetricChartConfig(substitutedChartConfig)
+    ? await renderMetricSeriesLimit(
+        substitutedChartConfig,
+        chartConfig,
+        metadata,
+      )
+    : undefined;
+  if (metricSeriesCap) {
+    where = where.sql
+      ? concatChSql(' AND ', where, metricSeriesCap.where)
+      : metricSeriesCap.where;
+  }
+
+  const query = concatChSql(' ', [
+    chSql`SELECT ${select}${metricSeriesCap ? chSql`,${metricSeriesCap.columns}` : ''}`,
     chSql`FROM ${from}`,
     chSql`${where.sql ? chSql`WHERE ${where}` : ''}`,
     chSql`${groupBy?.sql ? chSql`GROUP BY ${groupBy}` : ''}`,
     chSql`${having?.sql ? chSql`HAVING ${having}` : ''}`,
-    chSql`${orderBy?.sql ? chSql`ORDER BY ${orderBy}` : ''}`,
+  ]);
+  const outerOrderBy = metricSeriesCap?.orderBy ?? orderBy;
+
+  return concatChSql(' ', [
+    chSql`${withClauses?.sql ? chSql`WITH ${withClauses}` : ''}`,
+    metricSeriesCap ? metricSeriesCap.wrap(query) : query,
+    chSql`${outerOrderBy?.sql ? chSql`ORDER BY ${outerOrderBy}` : ''}`,
     //chSql`${fill?.sql ? chSql`WITH FILL ${fill}` : ''}`,
     chSql`${limit?.sql ? chSql`LIMIT ${limit}` : ''}`,
 
