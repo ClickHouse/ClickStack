@@ -76,8 +76,15 @@ const HDXMarkdownChart = memo(
       // Without variables in scope nothing is substituted, so a `$word` is prose.
       if (!markdown || !names?.length) return toolbarItems;
 
-      // Only names are checked for markdown, so the selections don't matter.
-      const allVariables = names.map(name => ({ name, values: [] }));
+      // Unreferenced names only need to exist; referenced ones keep their
+      // reference data, which decides whether a field like `${src.name}` is valid.
+      const allVariables = names.map(
+        name =>
+          referencedVariables?.find(variable => variable.name === name) ?? {
+            name,
+            values: [],
+          },
+      );
       const issues = validateVariableReferencesInTemplate(
         markdown,
         allVariables,
