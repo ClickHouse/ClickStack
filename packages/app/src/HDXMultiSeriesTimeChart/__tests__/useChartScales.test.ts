@@ -57,6 +57,7 @@ const scales = (overrides: Partial<typeof baseArgs> = {}) => {
       visibleLineData: getVisibleLineData(
         args.lineData,
         args.selectedSeriesNames,
+        args.graphResults,
       ),
       axisNumberFormat: undefined,
     }),
