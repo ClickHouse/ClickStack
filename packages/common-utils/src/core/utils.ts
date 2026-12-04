@@ -1237,6 +1237,54 @@ export const removeTrailingDirection = (s: string) => {
   return s;
 };
 
+/**
+ * Index of the `)` closing the `(` at `start`, or -1 when it is unclosed.
+ *
+ * Quote-aware: parens inside single- or double-quoted strings don't count, so
+ * `$__conditionalAll(col = 'a)b', $name)` terminates where it should.
+ */
+export function findBalancedParens(input: string, start: number): number {
+  let depth = 0;
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+
+  for (let i = start; i < input.length; i++) {
+    const c = input.charAt(i);
+
+    if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
+      inDoubleQuote = !inDoubleQuote;
+      continue;
+    }
+    if (c === "'" && !inDoubleQuote && !isQuoteEscapedByBackslash(input, i)) {
+      inSingleQuote = !inSingleQuote;
+      continue;
+    }
+    if (inSingleQuote || inDoubleQuote) continue;
+
+    if (c === '(') {
+      depth++;
+    } else if (c === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+
+  return -1;
+}
+
+// A sort expression can hold several keys ("a DESC, b DESC") or a tuple
+// ("(a, b) DESC"); only the first key decides the leading sort.
+const getLeadingSortKey = (expression: string): string => {
+  let key = splitAndTrimWithBracket(expression)[0] ?? '';
+  key = removeTrailingDirection(key);
+
+  if (key.startsWith('(') && findBalancedParens(key, 0) === key.length - 1) {
+    key = splitAndTrimWithBracket(key.slice(1, -1))[0] ?? '';
+  }
+
+  return key;
+};
+
 export const isTimestampExpressionInFirstOrderBy = (
   config: BuilderChartConfigWithOptTimestamp,
 ) => {
@@ -1253,9 +1301,9 @@ export const isTimestampExpressionInFirstOrderBy = (
     config.timestampValueExpression,
   );
 
-  return timestampValueExpressions.some(tve =>
-    firstOrderingExpression.includes(tve),
-  );
+  const leadingKey = getLeadingSortKey(firstOrderingExpression);
+
+  return timestampValueExpressions.some(tve => leadingKey.includes(tve));
 };
 
 export const isFirstOrderByAscending = (
