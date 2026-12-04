@@ -1,5 +1,93 @@
 # @hyperdx/common-utils
 
+## 0.37.0
+
+### Minor Changes
+
+- 4d26b57a6: feat: alerts get an opt-in "Re-notify every N minutes" setting (`renotifyIntervalMinutes`). While an alert keeps firing it notifies at most once per interval; unset keeps today's behaviour of notifying on every evaluation. Resolve notifications are unchanged.
+- 4188b80fe: feat: exemplar overlay for metric and PromQL time charts
+
+  Time charts on metric and PromQL sources can overlay exemplars — individual
+  trace-linked data points — via the "Show exemplars" toggle in the chart
+  editor's display settings. Hovering a marker shows the exemplar's own value and time plus trace metadata
+  from a configurable trace source, with a button to open the trace.
+
+  Off by default for the whole deployment behind `NEXT_PUBLIC_ENABLE_EXEMPLARS`,
+  and per-chart behind the toggle. How many markers a chart draws is a team
+  setting, Max Exemplars per Chart.
+
+  Markers are sampled the way Grafana samples them: bucketed at the chart's
+  granularity, keeping the slowest trace in each bucket plus any further trace more
+  than 2σ below it. The overlay shows the shape of the latency distribution rather
+  than tracing the top of the chart.
+
+  A marker sits at the trace's own measurement, so it is only shown where that is
+  honest: a single non-ratio histogram series with no group by, aggregated in a way
+  that leaves the axis on the observation scale, and for PromQL an expression that
+  plots a duration. Markers outside the rendered window, or below a fitted y-axis
+  floor, are dropped rather than moved — and the count is surfaced on the chart.
+
+- 2c0e20fe5: feat: saved searches remember the selected time range (e.g. past 1 day or a live tail interval) and open with it instead of live tail
+- f6d716cb6: feat: Add the sqlidentifier variable format and field references to data source and connection variables
+- e9b9e5082: feat: Block alerts on tiles whose text references a data source or connection variable
+
+### Patch Changes
+
+- d6280844a: fix: use the Map KV items index for ad hoc and dashboard filters on Map keys.
+  These filters render `toString(Map['k']) = 'v'`, which the `has(<items>, ...)`
+  rewrite previously skipped, so the query decoded the whole Map for every row.
+- b362d339a: fix: show the date on every x-axis tick of time charts at daily granularity or
+  coarser, instead of repeating the time (e.g. `00:00:00`) after the first tick.
+  When a daily bucket doesn't start at midnight in the display time zone, the tick
+  shows the date and time.
+- dceb21d14: feat: more global vars for dashboard links
+
+  - Row-click link templates can use `{{__from}}`, `{{__to}}`, `{{__timezone}}`,
+    `{{__url_time_range}}`, `{{__all_variables}}`, and a
+    `{{formatDate <value> "iso"|"seconds"|"ms"}}` helper. External links now carry
+    the time range this way.
+  - Dashboard links can set a destination filter by variable name
+    (`kind: "variableTemplate"`), so static list filters can be prefilled.
+  - Dashboard links can carry the current dashboard's filters over
+    (`includeCurrentFilters`).
+  - Markdown tiles expand `$__from`, `$__to`, `$__timezone`,
+    `$__url_time_range` and `$__all_variables`, and a new `${var:url}` format
+    URL-encodes variable values.
+
+- a1a5eacde: fix: MCP `emerging_signals` mines both windows in one Drain tree, in a fixed
+  order (baseline first), and compares them by cluster, so a token that is
+  constant in one window and varies in the other no longer splits a pattern into
+  one "new" and one "gone". New messages that Drain merges into a baseline pattern
+  are reported as `new_variant`, so they aren't hidden by the merge, and baseline
+  messages that stop while the rest of their pattern goes on are reported as
+  `gone_variant`. The baseline window excludes its end, so a row at the boundary
+  is counted once.
+- f36e6788f: fix: Don't refetch the search histogram when a table column is added or removed
+- 325ae6315: fix: run at most four filter value text index reads at once per connection in
+  each browser tab or API process. The search filter panel used to start every
+  batch together, so on a slow service one page load held about ten proxy requests
+  open per Map column.
+- 210ba59a7: feat(mcp): `clickstack_event_patterns`, `clickstack_emerging_signals` and
+  `clickstack_describe_source` return `statistics` (`elapsed`, `rows_read`,
+  `bytes_read`, `queries`), summed over the ClickHouse queries of the call. A
+  query cost meter in the node ClickHouse client (`withQueryCost`) adds up the
+  statistics of each JSON result.
+- b51ddb9d5: fix: apply source query settings to metric explorer, metric name, attribute, and Kubernetes facet lookups
+- 73ec0d573: feat: let organization API keys be restricted to the MCP server or the
+  External API. A key created without a restriction keeps working on both, as
+  does a personal access key. This closes the bypass where an MCP-only key could
+  call `/api/v2` and read connections hidden from agents.
+- 57baeaff3: fix: use the Map KV items index for SQL filters expanded by `$__filters` in raw
+  SQL tiles and SQL query dashboard filters, as Lucene filters already do. When
+  `$__filters` sits where the items column is out of scope, such as above a
+  `SELECT *` subquery, the query is retried with the previous Map subscript form.
+- 3bdbf7f20: feat: show the generated SQL, with variables and macros filled in, in the SQL query filter preview
+- c3928c77d: fix: Fix table sorting for formula, group by, and multi-series metric aliases
+- 099aa089e: fix: PromQL label lookups with `match[]` work on ClickHouse 26.11, which
+  requires the `return_columns` argument of `timeSeriesSelector()`
+- 210f3e2c4: chore: move to the zod 4 package (^4.6.6) while keeping the zod 3 API through
+  `zod/v3` imports. Schemas and validation behavior are unchanged.
+
 ## 0.36.1
 
 ### Patch Changes
