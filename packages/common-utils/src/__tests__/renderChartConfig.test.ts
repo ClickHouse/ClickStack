@@ -1156,6 +1156,14 @@ describe('renderChartConfig', () => {
         },
       );
 
+      it('caps a chart whose orderBy is only whitespace', async () => {
+        const sql = await renderMetricSql(MetricsDataType.Gauge, {
+          orderBy: '  ',
+          seriesLimit: 2,
+        });
+        expect(sql).toContain('__hdx_series_position');
+      });
+
       // Each period would keep its own top N, so a kept group could lose its
       // previous-period line.
       it.each([

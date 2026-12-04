@@ -24,6 +24,7 @@ import {
   convertGranularityToSeconds,
   extractSettingsClauseFromEnd,
   getFirstTimestampValueExpression,
+  hasNonEmptyOrderBy,
   hasPositiveSeriesLimit,
   joinQuerySettings,
   optimizeTimestampValueExpression,
@@ -1846,7 +1847,7 @@ async function renderMetricSeriesLimit(
     rawChartConfig.selectGroupBy === false ||
     !Array.isArray(select) ||
     select.length === 0 ||
-    (rawChartConfig.orderBy?.length ?? 0) > 0 ||
+    hasNonEmptyOrderBy(rawChartConfig.orderBy) ||
     rawChartConfig.compareToPreviousPeriod
   ) {
     return undefined;
