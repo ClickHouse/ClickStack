@@ -1017,12 +1017,14 @@ describe('DefaultAlertProvider', () => {
           state: AlertState.ALERT,
           group: 'a',
           fired: true,
+          includesFiringGroups: true,
         });
         await AlertHistory.create({
           alert: alert._id,
           createdAt: lastEvaluation,
           state: AlertState.OK,
           group: 'b',
+          includesFiringGroups: true,
         });
 
         const findSpy = jest.spyOn(AlertHistory, 'find');
@@ -1064,6 +1066,11 @@ describe('DefaultAlertProvider', () => {
         [
           'has a threshold that cannot be checked',
           { thresholdType: AlertThresholdType.BETWEEN, thresholdMax: null },
+          undefined,
+        ],
+        [
+          'was last evaluated while a value of 0 breached (edited from BELOW 1)',
+          { thresholdType: AlertThresholdType.ABOVE, threshold: 1 },
           undefined,
         ],
       ])(

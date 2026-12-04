@@ -483,8 +483,13 @@ async function loadAlerts(): Promise<AlertTask[]> {
   // evaluation (below), one row per group, instead of scanning every row in
   // the lookback. A registered evaluator does not run that loop, and an
   // evaluator lookup or threshold check that throws is left for processAlert
-  // to report, so these keep the scan.
+  // to report, so these keep the scan. So does an alert whose last evaluation
+  // did not run that loop (its threshold or evaluator changed since, or it
+  // predates the flag): the scan finds the groups that evaluation left out.
   const needsLookbackScan = (alert: IAlert) => {
+    if (!latestHistories.get(alert.id)?.includesFiringGroups) {
+      return true;
+    }
     try {
       return findAlertEvaluator(alert) != null || doesExceedThreshold(alert, 0);
     } catch (e) {
