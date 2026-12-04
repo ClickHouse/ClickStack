@@ -91,9 +91,11 @@ export function registerQueryTile({
         );
       }
 
+      const referenceTargets = await getReferenceTargets(context);
       const resolvedVariables = resolveDashboardVariables(
-        externalDashboard.filters,
+        externalDashboard,
         variableValues,
+        referenceTargets,
       );
       if ('error' in resolvedVariables) {
         return mcpUserError(resolvedVariables.error);
@@ -104,7 +106,7 @@ export function registerQueryTile({
         externalDashboard.filters,
         variableValues,
         externalDashboard.savedFilterValues,
-        await getReferenceTargets(context),
+        referenceTargets,
       );
       if ('error' in resolvedTile) {
         return mcpUserError(resolvedTile.error);

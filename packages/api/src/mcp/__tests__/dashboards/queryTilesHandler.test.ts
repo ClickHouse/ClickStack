@@ -22,7 +22,7 @@ jest.mock('@/mcp/tools/dashboards/variables', () => {
   return {
     ...actual,
     getReferenceTargets: () =>
-      Promise.resolve({ sources: [], connectionIds: new Set() }),
+      Promise.resolve({ sources: [], connections: [] }),
   };
 });
 

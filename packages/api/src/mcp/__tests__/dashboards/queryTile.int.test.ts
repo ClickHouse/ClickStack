@@ -1454,5 +1454,70 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       expect(result.isError).toBe(true);
       expect(getFirstText(result)).toContain('$traces variable');
     });
+
+    it("expands a metric source variable's table field in a raw SQL tile", async () => {
+      const metricSource = await Source.create({
+        kind: SourceKind.Metric,
+        team: ctx.team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: '' },
+        timestampValueExpression: 'TimeUnix',
+        connection: ctx.connection._id,
+        metricTables: {
+          [MetricsDataType.Gauge.toLowerCase()]: DEFAULT_METRICS_TABLE.GAUGE,
+        },
+        name: 'Gauge Metrics',
+      });
+      const dashboard = await new Dashboard({
+        name: 'Metric variable dashboard',
+        tiles: [
+          {
+            id: 'metric-sql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              configType: 'sql',
+              name: 'Gauge table',
+              displayType: 'table',
+              connection: ctx.connection._id.toString(),
+              sqlTemplate:
+                'SELECT ${metrics.table.gauge:sqlstring} AS gauge_table',
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'metrics-filter',
+            type: 'DATA_SOURCE',
+            name: 'Metrics source',
+            variableName: 'metrics',
+            allowedSourceKinds: [SourceKind.Metric],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        savedFilterValues: [
+          {
+            type: 'variable',
+            name: 'metrics',
+            values: [metricSource._id.toString()],
+          },
+        ],
+        team: ctx.team._id,
+      }).save();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'metric-sql-tile',
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).result.data).toEqual([
+        { gauge_table: DEFAULT_METRICS_TABLE.GAUGE },
+      ]);
+    });
   });
 });

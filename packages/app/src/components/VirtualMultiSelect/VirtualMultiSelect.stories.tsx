@@ -50,3 +50,17 @@ export default meta;
 type Story = StoryObj<typeof VirtualMultiSelect>;
 
 export const Primary: Story = {};
+
+/** Many selected values collapse behind a "+N more" toggle. */
+export const Overflow: Story = {
+  decorators: [
+    (Story, ctx) => {
+      const [values, setValues] = useState<string[]>(data.slice(0, 6));
+      return (
+        <Box maw={256}>
+          <Story args={{ ...ctx.args, data, values, onChange: setValues }} />
+        </Box>
+      );
+    },
+  ],
+};

@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import {
+  Button,
   CheckIcon,
   CloseButton,
   Combobox,
@@ -17,6 +18,10 @@ import {
   useCombobox,
 } from '@mantine/core';
 import { useVirtualizer } from '@tanstack/react-virtual';
+
+// Mirrors ad hoc filters: collapse past the first few selected values so a
+// filter with many selections doesn't grow the filter bar tall.
+const MAX_COLLAPSED_PILLS = 3;
 
 type VirtualMultiSelectProps = {
   data: string[];
@@ -46,6 +51,12 @@ export function VirtualMultiSelect({
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const [search, setSearch] = useState('');
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  const hiddenCount = isExpanded
+    ? 0
+    : Math.max(0, values.length - MAX_COLLAPSED_PILLS);
+  const visibleValues = values.slice(0, values.length - hiddenCount);
 
   const sorted = useMemo(() => {
     return sort ? data.toSorted((a, b) => a.localeCompare(b)) : data;
@@ -158,7 +169,7 @@ export function VirtualMultiSelect({
               })}
         >
           <Pill.Group>
-            {values.map(item => (
+            {visibleValues.map(item => (
               <Pill
                 key={item}
                 withRemoveButton
@@ -171,6 +182,25 @@ export function VirtualMultiSelect({
                 {item}
               </Pill>
             ))}
+
+            {values.length > MAX_COLLAPSED_PILLS && (
+              <Button
+                variant="subtle"
+                size="compact-xs"
+                disabled={disabled}
+                onClick={event => {
+                  // Keep the toggle from opening the dropdown or stealing focus
+                  // into the search field.
+                  event.stopPropagation();
+                  setIsExpanded(expanded => !expanded);
+                }}
+                data-testid={
+                  dataTestId ? `${dataTestId}-toggle-more` : undefined
+                }
+              >
+                {isExpanded ? 'Show less' : `+${hiddenCount} more`}
+              </Button>
+            )}
 
             <Combobox.EventsTarget>
               <PillsInput.Field
