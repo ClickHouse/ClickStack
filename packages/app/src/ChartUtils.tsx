@@ -1126,6 +1126,9 @@ export function formatResponseForTimeChart({
     isSingleValueColumn,
     hiddenSeriesCount,
     renderedSeriesCount,
+    // Logical group of each series, for counting other subsets (e.g. the drawn
+    // ones) in the same unit as renderedSeriesCount.
+    groupKeyByDataKey,
   };
 }
 

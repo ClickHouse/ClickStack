@@ -34,6 +34,10 @@ type UseChartToolbarItemsArgs = {
   /** Render every series, bypassing the cap; undefined when that is a no-op. */
   loadAllHandler: (() => void) | undefined;
   renderedSeriesCount: number;
+  /** Rendered series past the chart's draw cap. */
+  undrawnSeriesCount: number;
+  /** Series drawn once "load all" lifts a lower draw cap. */
+  loadAllDrawCount: number;
   // Derived from the hook rather than hand-copied, so a change to its shape is
   // a type error here instead of a field that quietly stops being read.
   mvOptimizationData: ReturnType<typeof useMVOptimizationExplanation>['data'];
@@ -64,6 +68,8 @@ export function useChartToolbarItems({
   loadAllHandler,
   mvOptimizationData,
   renderedSeriesCount,
+  undrawnSeriesCount,
+  loadAllDrawCount,
   queriedConfig,
   showDateRangeIndicator,
   showDisplaySwitcher,
@@ -146,12 +152,17 @@ export function useChartToolbarItems({
       );
     }
 
-    if (hiddenSeriesCount > 0) {
+    if (hiddenSeriesCount + undrawnSeriesCount > 0) {
       allToolbarItems.push(
         <HiddenSeriesIndicator
           key="db-time-chart-hidden-series-indicator"
           hiddenSeriesCount={hiddenSeriesCount}
           renderedSeriesCount={renderedSeriesCount}
+          undrawnSeriesCount={undrawnSeriesCount}
+          // With nothing dropped, load all only draws more of the loaded series.
+          loadAllDrawCount={
+            hiddenSeriesCount > 0 ? undefined : loadAllDrawCount
+          }
           // Offered only while still capped AND when load-all would actually
           // raise the cap (loadAllHandler is undefined otherwise), so the
           // notice never advertises a no-op click.
@@ -202,6 +213,8 @@ export function useChartToolbarItems({
     queriedConfig,
     hiddenSeriesCount,
     renderedSeriesCount,
+    undrawnSeriesCount,
+    loadAllDrawCount,
     loadAllHandler,
   ]);
 }

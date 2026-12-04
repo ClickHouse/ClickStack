@@ -29,10 +29,12 @@ import {
   mergeAdhocConditions,
 } from '@hyperdx/common-utils/dist/filters';
 import {
+  buildReferenceChartVariables,
   getConnectionVariableFilters,
   getReferenceVariableFilters,
   getSourceVariableFilters,
   isSourceOfferedByVariable,
+  ReferenceVariableSource,
   ReferenceVariableValues,
   resolveFilterReferences,
   resolveVariableReference,
@@ -149,12 +151,11 @@ const useDashboardFilters = (
     /**
      * The team's sources. While given, a data source variable's selection
      * may name a source instead of holding its ID, and a selection that the
-     * variable no longer offers counts as no selection.
+     * variable no longer offers counts as no selection. Text references to
+     * the variable (`$src`, `${src.table}`) read the selected source's tables.
      */
-    sources?: readonly Pick<
-      TSource,
-      'id' | 'name' | 'kind' | 'connection' | 'disabled'
-    >[];
+    sources?: readonly (ReferenceVariableSource &
+      Pick<TSource, 'kind' | 'connection' | 'disabled'>)[];
     /**
      * The team's connections. While given, a connection variable's selection
      * may name a connection instead of holding its ID.
@@ -356,6 +357,13 @@ const useDashboardFilters = (
         selectedId(filter.id),
       ]),
     );
+    variables.push(
+      ...buildReferenceChartVariables(filters, {
+        values: referenceVariableValues,
+        sources,
+        connections,
+      }),
+    );
 
     return {
       selectionByFilterId,
@@ -414,6 +422,19 @@ const useDashboardFilters = (
           .map(result => [result.filter.id, result[key]]),
       );
     const resolvedFilters = resolved.map(({ filter }) => filter);
+    // A selection whose source or connection is still loading, or unknown,
+    // expands text references to nothing, so it blocks tiles like no selection.
+    const unselectedReferenceNames = new Set(
+      variables
+        .filter(variable => variable.reference?.hasSelection === false)
+        .map(variable => variable.name),
+    );
+    const unsatisfied = new Set([
+      ...getUnsatisfiedRequiredFilters(resolvedFilters, selectionByFilterId),
+      ...getReferenceVariableFilters(resolvedFilters)
+        .filter(({ name }) => unselectedReferenceNames.has(name))
+        .map(({ filter }) => filter),
+    ]);
     return {
       resolvedFilters,
       unresolvedReferenceVariablesByFilterId: byFilterId('unresolvedVariables'),
@@ -422,12 +443,17 @@ const useDashboardFilters = (
       ),
       // Resolved, so their source scopes match the resolved tile sources that
       // getBlockingRequiredFilters compares them with
-      unsatisfiedRequiredFilters: getUnsatisfiedRequiredFilters(
-        resolvedFilters,
-        selectionByFilterId,
+      unsatisfiedRequiredFilters: resolvedFilters.filter(filter =>
+        unsatisfied.has(filter),
       ),
     };
-  }, [filters, referenceVariableValues, sources, selectionByFilterId]);
+  }, [
+    filters,
+    referenceVariableValues,
+    sources,
+    selectionByFilterId,
+    variables,
+  ]);
 
   /** Returns the set of rendered filter conditions corresponding to filters matching the given predicate */
   const getFiltersQueriesFor = useCallback(

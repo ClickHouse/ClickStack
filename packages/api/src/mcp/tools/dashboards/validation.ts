@@ -21,6 +21,7 @@ import {
   INTERVAL_MACROS,
   TIME_RANGE_MACROS,
 } from '@hyperdx/common-utils/dist/macros';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AdhocFilterSourceType,
   AdhocFilterValue,
@@ -190,9 +191,7 @@ export function getFilterVariableWarnings(
 ): string[] {
   if (!filters?.length) return [];
 
-  const variables = getDashboardVariableDeclarations(filters).map(
-    declaration => ({ ...declaration, values: [] }),
-  );
+  const variables = getEmptyDashboardVariables(filters);
   const declaredNames = new Set(variables.map(variable => variable.name));
 
   // A map from variable name to to the name of the filter that collects it but is not variable-enabled.
@@ -363,9 +362,7 @@ export function getTileVariableWarnings(
   tiles: ExternalDashboardTileWithId[],
   filters: FilterForVariableDeclaration[] | undefined,
 ): string[] {
-  const variables = getDashboardVariableDeclarations(filters).map(
-    declaration => ({ ...declaration, values: [] }),
-  );
+  const variables = getEmptyDashboardVariables(filters);
 
   const warnings: string[] = [];
   tiles.forEach((tile, index) => {
