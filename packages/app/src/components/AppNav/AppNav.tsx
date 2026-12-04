@@ -20,7 +20,7 @@ import {
 } from '@tabler/icons-react';
 
 import api from '@/api';
-import { useLogomark, useWordmark } from '@/brand';
+import { useWordmark } from '@/brand';
 import { AlertStatusIcon } from '@/components/AlertStatusIcon';
 import { InstanceLabel } from '@/components/AppNav/InstanceLabel';
 import { useMobileNavOverlay } from '@/components/AppNav/useMobileNavOverlay';
@@ -34,10 +34,14 @@ import OnboardingChecklist from '@/OnboardingChecklist';
 import { useSavedSearches } from '@/savedSearch';
 import { getTimeZoneShortName } from '@/timeZone';
 import { useDisplayTimeZone } from '@/useDisplayTimeZone';
-import { UserPreferencesModal } from '@/UserPreferencesModal';
+import {
+  UserPreferencesModal,
+  useUserPreferencesModal,
+} from '@/UserPreferencesModal';
 
 import {
   AppNavCloudBanner,
+  AppNavCollapsedLogo,
   AppNavContext,
   AppNavHelpMenu,
   AppNavLink,
@@ -106,7 +110,6 @@ const NAV_LINKS: NavLinkConfig[] = [
 
 export default function AppNav({ fixed = false }: { fixed?: boolean }) {
   const wordmark = useWordmark();
-  const logomark = useLogomark({ size: 22 });
 
   useEffect(() => {
     let redirectUrl;
@@ -285,10 +288,11 @@ export default function AppNav({ fixed = false }: { fixed?: boolean }) {
     [query.dashboardId],
   );
 
-  const [
-    UserPreferencesOpen,
-    { close: closeUserPreferences, open: openUserPreferences },
-  ] = useDisclosure(false);
+  const {
+    opened: UserPreferencesOpen,
+    close: closeUserPreferences,
+    open: openUserPreferences,
+  } = useUserPreferencesModal();
 
   const timeZone = useDisplayTimeZone();
   const timeZoneShortName = timeZone && getTimeZoneShortName(timeZone);
@@ -384,7 +388,7 @@ export default function AppNav({ fixed = false }: { fixed?: boolean }) {
           >
             <Link href="/search" className={styles.logoLink}>
               {isCollapsed ? (
-                <div className={styles.logoIconWrapper}>{logomark}</div>
+                <AppNavCollapsedLogo />
               ) : (
                 <Group
                   gap="xs"

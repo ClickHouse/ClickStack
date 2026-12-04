@@ -1,6 +1,8 @@
 import {
   ONBOARDING_TASK_IDS,
   type OnboardingData,
+  type OrgApiKeySurface,
+  OrgApiKeySurfaceSchema,
 } from '@hyperdx/common-utils/dist/types';
 // @ts-expect-error don't install the @types for this package, as it conflicts with mongoose
 import passportLocalMongoose from '@hyperdx/passport-local-mongoose';
@@ -17,6 +19,18 @@ export interface IUser {
   name: string;
   // Optional for docs predating this field; the `me` route defaults it.
   onboardingData?: OnboardingData;
+  // A service account: no sign-in, not listed as a team member.
+  isVirtual: boolean;
+  // Set only on virtual users backing an org API key, whose accessKey holds the
+  // key's SHA-256. createdBy is what marks a virtual user as one.
+  expiresAt?: Date | null;
+  lastUsedAt?: Date | null;
+  revokedAt?: Date | null;
+  createdBy?: ObjectId;
+  // Only meaningful on an org-key virtual user (isVirtual with createdBy);
+  // requireOrgKeySurface ignores it everywhere else. Absent means every
+  // surface; a list means only those surfaces.
+  allowedSurfaces?: OrgApiKeySurface[];
   team: ObjectId;
 }
 
@@ -35,6 +49,22 @@ const UserSchema = new Schema(
       default: function genUUID() {
         return uuidv4();
       },
+    },
+    isVirtual: {
+      type: Boolean,
+      default: false,
+    },
+    expiresAt: Date,
+    lastUsedAt: Date,
+    revokedAt: Date,
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // Org API keys only; see requireOrgKeySurface. Mongoose defaults array
+    // paths to [], which would read as "no surfaces", so default: undefined
+    // keeps an unrestricted key indistinguishable from one created before this
+    // field existed.
+    allowedSurfaces: {
+      type: [{ type: String, enum: OrgApiKeySurfaceSchema.options }],
+      default: undefined,
     },
     onboardingData: {
       type: new Schema<OnboardingData>(

@@ -1,8 +1,15 @@
 import { Provider } from 'jotai';
 import type { ReactElement } from 'react';
 import type { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
-import { renderHook, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import {
   appendSelectWithAdditionalKeys,
@@ -55,11 +62,13 @@ describe('RawLogTable', () => {
     jest.clearAllMocks();
     jest
       .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
-      .mockReturnValue({
-        data: {},
-        isLoading: false,
-        error: null,
-      } as any);
+      .mockReturnValue(
+        fromPartial({
+          data: {},
+          isLoading: false,
+          error: null,
+        }),
+      );
 
     // Suppress console errors for expected errors in tests. Keeps the test output clean.
     jest.spyOn(console, 'error').mockImplementation(() => {
@@ -195,14 +204,16 @@ describe('RawLogTable', () => {
     it('Should reference alias map when possible', async () => {
       jest
         .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
-        .mockReturnValue({
-          data: {
-            col1: 'col1_alias',
-            col2: 'col2_alias',
-          },
-          isLoading: false,
-          error: null,
-        } as any);
+        .mockReturnValue(
+          fromPartial({
+            data: {
+              col1: 'col1_alias',
+              col2: 'col2_alias',
+            },
+            isLoading: false,
+            error: null,
+          }),
+        );
 
       const callback = jest.fn();
       renderWithMantine(
@@ -275,6 +286,206 @@ describe('RawLogTable', () => {
       const headers = container.querySelectorAll('th');
       expect(headers).toHaveLength(2);
       expect((headers[0] as HTMLElement).style.width).not.toBe('250px');
+    });
+
+    it('saves the width a column is dragged to', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable {...baseProps} tableId="t1" />,
+      );
+      const header = container.querySelector('th[data-column-id="col1"]');
+      if (!(header instanceof HTMLElement)) throw new Error('No col1 header');
+
+      // From the default 160px, 40px to the right
+      fireEvent.mouseDown(within(header).getByTestId('column-resize-handle'), {
+        clientX: 100,
+      });
+      fireEvent.mouseMove(document, { clientX: 140 });
+      fireEvent.mouseUp(document, { clientX: 140 });
+
+      expect(
+        JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}'),
+      ).toEqual({ col1: 200 });
+      expect(header.style.width).toBe('200px');
+    });
+  });
+
+  describe('Fit column to content', () => {
+    const CHAR_WIDTH = 8;
+    const VIEWPORT_HEIGHT = 900;
+    const TABLE_WIDTH = 1000;
+
+    // jsdom does no layout. Give the scroll container a screenful of height so
+    // the virtualizer mounts the rows and a 1000px width, and report the
+    // hidden copies the fit measures as 8px per character of text.
+    let rectSpy: jest.SpyInstance;
+    let clientHeightSpy: jest.SpyInstance;
+    let clientWidthSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const width =
+            this.style.visibility === 'hidden'
+              ? (this.textContent ?? '').length * CHAR_WIDTH
+              : 0;
+          const height =
+            this.dataset.testid === 'search-results-table'
+              ? VIEWPORT_HEIGHT
+              : 23;
+          return {
+            width,
+            height,
+            top: 0,
+            left: 0,
+            right: width,
+            bottom: height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientHeightSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockReturnValue(VIEWPORT_HEIGHT);
+      clientWidthSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockReturnValue(TABLE_WIDTH);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+      clientWidthSpy.mockRestore();
+    });
+
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    const getHeaderCell = (container: HTMLElement, columnId: string) => {
+      const header = container.querySelector(
+        `th[data-column-id="${columnId}"]`,
+      );
+      if (!(header instanceof HTMLElement)) {
+        throw new Error(`No header cell for ${columnId}`);
+      }
+      return header;
+    };
+
+    const fitColumn = (container: HTMLElement, columnId: string) =>
+      userEvent.dblClick(
+        within(getHeaderCell(container, columnId)).getByTestId(
+          'column-resize-handle',
+        ),
+      );
+
+    const storedSizes = (): unknown =>
+      JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}');
+
+    it('narrows a column to its widest value when its resize handle is double-clicked', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[
+            { col1: 'abc', col2: 'x' },
+            { col1: 'abcdefghij', col2: 'y' },
+          ]}
+        />,
+      );
+      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
+
+      await fitColumn(container, 'col1');
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe(
+        `${'abcdefghij'.length * CHAR_WIDTH}px`,
+      );
+      expect(storedSizes()).toEqual({ col1: 80 });
+    });
+
+    it('caps a fitted column at half the visible table width', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'x'.repeat(100), col2: 'y' }]}
+        />,
+      );
+
+      await fitColumn(container, 'col1');
+
+      expect(storedSizes()).toEqual({ col1: TABLE_WIDTH / 2 });
+    });
+
+    it('caps a fitted column by the table width at the time of the double-click', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'x'.repeat(100), col2: 'y' }]}
+        />,
+      );
+
+      // The table narrowed after the width the component last recorded.
+      clientWidthSpy.mockReturnValue(600);
+      try {
+        await fitColumn(container, 'col1');
+      } finally {
+        clientWidthSpy.mockReturnValue(TABLE_WIDTH);
+      }
+
+      expect(storedSizes()).toEqual({ col1: 300 });
+    });
+
+    it('returns the last column to filling the table', async () => {
+      window.localStorage.setItem(
+        't1-column-sizes',
+        JSON.stringify({ col1: 200, col2: 300 }),
+      );
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'a', col2: 'y'.repeat(200) }]}
+        />,
+      );
+      expect(getHeaderCell(container, 'col2').style.width).toBe('300px');
+
+      await fitColumn(container, 'col2');
+
+      expect(storedSizes()).toEqual({ col1: 200 });
+      // What col1's 200px leaves of the 1000px table
+      expect(getHeaderCell(container, 'col2').style.width).toBe('800px');
+    });
+
+    it('does not fit columns of a table that does not save its widths', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          rows={[{ col1: 'abcdefghij', col2: 'y' }]}
+        />,
+      );
+      const handle = within(getHeaderCell(container, 'col1')).getByTestId(
+        'column-resize-handle',
+      );
+      expect(handle.getAttribute('title')).toBeNull();
+
+      await fitColumn(container, 'col1');
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
+      expect(getHeaderCell(container, 'col2').style.width).toBe('840px');
     });
   });
 
@@ -1197,5 +1408,86 @@ describe('useConfigWithAdditionalSelect', () => {
     expect(result.current?.select).toBe(
       'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_offset',
     );
+  });
+
+  describe('with a row key expression', () => {
+    const metadataLoading = () => {
+      mockUseTableMetadata.mockReturnValue({ data: undefined });
+      mockUseColumns.mockReturnValue({ data: undefined });
+      mockUseMergeTreeSettings.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+      });
+    };
+
+    it('restricts the row lookup to the listed columns', () => {
+      metadataLoading();
+
+      const { result } = renderHook(() =>
+        useConfigWithAdditionalSelect(
+          config,
+          'source-id',
+          'ServiceName, Timestamp, _block_number, _block_offset',
+        ),
+      );
+
+      expect(result.current?.select).toBe(
+        'Timestamp,ServiceName,Body,_block_number,_block_offset',
+      );
+      expect(result.current?.additionalKeysLength).toBe(2);
+      expect(result.current?.rowKeyColumns).toEqual(
+        new Set(['ServiceName', 'Timestamp', '_block_number', '_block_offset']),
+      );
+      expect(result.current?.rowKeyColumns?.has('Body')).toBe(false);
+    });
+
+    it('returns a config without waiting for table metadata or settings', () => {
+      metadataLoading();
+
+      const { result } = renderHook(() =>
+        useConfigWithAdditionalSelect(
+          config,
+          'source-id',
+          'Timestamp, _block_number, _block_offset',
+        ),
+      );
+
+      expect(mockUseTableMetadata).toHaveBeenCalledWith(expect.anything(), {
+        enabled: false,
+      });
+      expect(mockUseColumns).toHaveBeenCalledWith(expect.anything(), {
+        enabled: false,
+      });
+      expect(mockUseMergeTreeSettings).toHaveBeenCalledWith('conn', {
+        enabled: false,
+      });
+      expect(result.current).toBeDefined();
+    });
+
+    it('does not split inside function calls', () => {
+      metadataLoading();
+
+      const { result } = renderHook(() =>
+        useConfigWithAdditionalSelect(
+          config,
+          'source-id',
+          'toYYYYMM(event_date), service, _block_number, _block_offset',
+        ),
+      );
+
+      expect(result.current?.select).toBe(
+        'Timestamp,ServiceName,Body,event_date,service,_block_number,_block_offset,toYYYYMM(event_date)',
+      );
+      expect(result.current?.additionalKeysLength).toBe(5);
+      expect(result.current?.rowKeyColumns).toEqual(
+        new Set([
+          'toYYYYMM(event_date)',
+          'service',
+          '_block_number',
+          '_block_offset',
+          'event_date',
+        ]),
+      );
+    });
   });
 });

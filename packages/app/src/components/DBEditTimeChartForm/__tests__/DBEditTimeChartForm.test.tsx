@@ -1,8 +1,11 @@
 import React from 'react';
 // The `mock` prefix is required for a jest.mock factory to close over it.
 import { useController as mockUseController } from 'react-hook-form';
+import { buildReferenceChartVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AlertThresholdType,
+  DashboardFilter,
+  DataSourceDashboardFilter,
   DisplayType,
   MetricsDataType,
   SavedChartConfig,
@@ -13,6 +16,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import DBEditTimeChartForm from '@/components/DBEditTimeChartForm';
+import { ReferenceVariablesProvider } from '@/components/sourceSelectUtils';
 import { useSource } from '@/source';
 import { DEFAULT_TILE_ALERT } from '@/utils/alerts';
 
@@ -40,6 +44,8 @@ jest.mock('@/hooks/useFetchMetricMetadata', () => ({
 
 jest.mock('@/hooks/useMetadata', () => ({
   useMetadataWithSettings: jest.fn().mockReturnValue({}),
+  // The raw SQL editor's completions
+  useMultipleAllFields: jest.fn().mockReturnValue({ data: [] }),
   useGetKeyValues: jest.fn().mockReturnValue({
     data: [
       {
@@ -188,6 +194,7 @@ jest.mock('../../SourceSelect', () => ({
         <option value="metric-source">Metric Source</option>
         <option value="log-source">Logs</option>
         <option value="other-source">Other Source</option>
+        <option value="$metrics">$metrics</option>
       </select>
     );
   },
@@ -642,6 +649,99 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
     ).not.toBeInTheDocument();
   });
 
+  describe('opened from a tile alert button', () => {
+    // Runnable, like a saved tile: the tile editor runs it on open.
+    const tileConfig: SavedChartConfig = {
+      ...defaultChartConfig,
+      displayType: DisplayType.Number,
+      select: [
+        {
+          aggFn: 'avg',
+          aggCondition: '',
+          aggConditionLanguage: 'lucene' as const,
+          valueExpression: 'Value',
+          metricType: MetricsDataType.Gauge,
+          metricName: 'test.metric.gauge',
+        },
+      ],
+    };
+
+    const renderFromAlertButton = (
+      props: Partial<React.ComponentProps<typeof DBEditTimeChartForm>> = {},
+    ) =>
+      renderAlertComponent({
+        chartConfig: tileConfig,
+        autoRun: true,
+        defaultAlertPanelOpened: true,
+        ...props,
+      });
+
+    it('runs the chart and starts on a new alert', async () => {
+      renderFromAlertButton();
+
+      expect(await screen.findByText('Number Chart')).toBeInTheDocument();
+      expect(screen.getByTestId('alert-panel')).toContainElement(
+        screen.getByTestId('alert-details'),
+      );
+      // The new alert has no webhook yet, which the first run ignores.
+      expect(
+        screen.queryByText("Webhook ID can't be empty"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('select-webhook')).not.toHaveFocus();
+      expect(
+        screen.getByTestId('alert-panel-confirm-button'),
+      ).toHaveTextContent('Add alert');
+      expect(screen.getByTestId('alert-display-name-input')).toHaveValue(
+        'Test Chart',
+      );
+    });
+
+    it('starts on a new alert for a chart it cannot run yet', async () => {
+      // No source to run against, so nothing runs on open.
+      renderFromAlertButton({
+        chartConfig: { ...tileConfig, source: 'missing-source' },
+      });
+
+      expect(await screen.findByTestId('alert-panel')).toContainElement(
+        screen.getByTestId('alert-details'),
+      );
+    });
+
+    it('ignores the new alert on a first run by hand', async () => {
+      // As on a tile with nothing to run on open, like raw SQL with no source.
+      renderFromAlertButton({ autoRun: false });
+
+      await userEvent.click(
+        await screen.findByTestId('chart-run-query-button'),
+      );
+
+      expect(await screen.findByText('Number Chart')).toBeInTheDocument();
+      expect(
+        screen.queryByText("Webhook ID can't be empty"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('select-webhook')).not.toHaveFocus();
+    });
+
+    it('discards that alert when its panel is closed', async () => {
+      renderFromAlertButton();
+
+      await userEvent.click(
+        await screen.findByTestId('close-alert-panel-button'),
+      );
+
+      expect(screen.queryByTestId('alert-details')).not.toBeInTheDocument();
+      expect(screen.getByTestId('alert-button')).toHaveTextContent('Add alert');
+    });
+
+    it('adds no alert where the editor offers none', async () => {
+      renderFromAlertButton({ dashboardId: undefined });
+
+      expect(await screen.findByText('Number Chart')).toBeInTheDocument();
+      expect(screen.queryByTestId('alert-panel')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('alert-details')).not.toBeInTheDocument();
+    });
+  });
+
   describe('with an existing alert', () => {
     const renderWithExistingAlert = (
       alert: NonNullable<SavedChartConfig['alert']>,
@@ -670,6 +770,17 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
       );
 
       await userEvent.click(screen.getByTestId('alert-button'));
+
+      expect(screen.getByTestId('alert-panel')).toContainElement(
+        screen.getByTestId('alert-details'),
+      );
+      expect(
+        screen.getByTestId('alert-panel-confirm-button'),
+      ).toHaveTextContent('Update alert');
+    });
+
+    it('starts on it when opened from a tile alert button', () => {
+      renderWithExistingAlert(completeAlert, { defaultAlertPanelOpened: true });
 
       expect(screen.getByTestId('alert-panel')).toContainElement(
         screen.getByTestId('alert-details'),
@@ -711,6 +822,19 @@ describe('DBEditTimeChartForm - Add/delete alerts for display type Number', () =
       await userEvent.click(screen.getByTestId('alert-button'));
 
       expect(nameInput()).toHaveValue('');
+    });
+
+    it('reverts edits closed without updating when opened from a tile alert button', async () => {
+      renderWithExistingAlert(
+        { ...completeAlert, displayName: 'Saved' },
+        { defaultAlertPanelOpened: true },
+      );
+
+      await userEvent.type(nameInput(), ' renamed');
+      await userEvent.click(screen.getByTestId('close-alert-panel-button'));
+      await userEvent.click(screen.getByTestId('alert-button'));
+
+      expect(nameInput()).toHaveValue('Saved');
     });
 
     it('keeps edits confirmed with Update alert', async () => {
@@ -1583,5 +1707,264 @@ describe('DBEditTimeChartForm - Inline alerts', () => {
 
     expect(screen.getByTestId('alert-details')).toBeInTheDocument();
     expect(screen.queryByTestId('remove-alert-button')).not.toBeInTheDocument();
+  });
+});
+
+describe('DBEditTimeChartForm - Raw SQL data source variables', () => {
+  const logsVariable: DataSourceDashboardFilter = {
+    id: 'logs',
+    type: 'DATA_SOURCE',
+    name: 'logs',
+    variableName: 'logs',
+    allowedSourceKinds: [SourceKind.Log],
+    minSelections: 1,
+    maxSelections: 1,
+    isBroadcastEnabled: false,
+    isVariableEnabled: true,
+  };
+
+  const rawSqlConfig: SavedChartConfig = {
+    configType: 'sql',
+    displayType: DisplayType.Table,
+    name: 'Raw SQL tile',
+    source: '$logs',
+    connection: 'conn-2',
+    sqlTemplate: 'SELECT count() FROM $__sourceTable',
+  };
+
+  const renderWithSelection = (sourceId: string) =>
+    renderWithMantine(
+      <QueryClientProvider client={queryClient}>
+        <ReferenceVariablesProvider
+          filters={[logsVariable]}
+          values={new Map([['logs', sourceId]])}
+        >
+          <DBEditTimeChartForm
+            chartConfig={rawSqlConfig}
+            dateRange={[new Date('2024-01-01'), new Date('2024-01-02')]}
+            dashboardId="dashboard-1"
+          />
+        </ReferenceVariablesProvider>
+      </QueryClientProvider>,
+    );
+
+  const logSource = (connection: string) => ({
+    id: 'logs-source',
+    kind: SourceKind.Log,
+    name: 'Logs',
+    from: { databaseName: 'default', tableName: 'otel_logs' },
+    connection,
+    timestampValueExpression: 'Timestamp',
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("blocks the preview when the variable's source is on another connection", async () => {
+    mockUseSourceData(logSource('conn-1'));
+    renderWithSelection('logs-source');
+
+    expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(
+      "The selected data source is on a different connection than this tile's query.",
+    );
+  });
+
+  it('blocks only on the unselected variable once filters are not applied', async () => {
+    const globalFilter: DashboardFilter = {
+      id: 'service',
+      type: 'QUERY_EXPRESSION',
+      name: 'Service',
+      expression: 'ServiceName',
+      source: 'logs-source',
+      minSelections: 1,
+      isGlobalRequirement: true,
+    };
+    mockUseSourceData(undefined);
+    renderWithMantine(
+      <QueryClientProvider client={queryClient}>
+        <ReferenceVariablesProvider filters={[logsVariable]} values={new Map()}>
+          <DBEditTimeChartForm
+            chartConfig={rawSqlConfig}
+            dateRange={[new Date('2024-01-01'), new Date('2024-01-02')]}
+            dashboardId="dashboard-1"
+            getDashboardFilters={() => []}
+            unsatisfiedRequiredFilters={[logsVariable, globalFilter]}
+          />
+        </ReferenceVariablesProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId('preview-missing-required-filters'),
+    ).toHaveTextContent(
+      /^Missing required filters or variables: logs, Service\. Select a value for each required filter, or turn off “Apply filters” to preview this tile without them\.$/,
+    );
+
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Apply filters' }),
+    );
+
+    expect(
+      screen.getByTestId('preview-missing-required-filters'),
+    ).toHaveTextContent(
+      /^Missing required filters or variables: logs\. Select a value for each one to preview this tile\.$/,
+    );
+  });
+
+  it("previews when the variable's source is on the tile's connection", async () => {
+    mockUseSourceData(logSource('conn-2'));
+    renderWithSelection('logs-source');
+
+    await screen.findByTestId('chart-run-query-button');
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument();
+  });
+});
+
+describe('DBEditTimeChartForm - Alerts on data source variables', () => {
+  const metricsVariable: DataSourceDashboardFilter = {
+    id: 'metrics',
+    type: 'DATA_SOURCE',
+    name: 'metrics',
+    variableName: 'metrics',
+    allowedSourceKinds: [SourceKind.Metric],
+    minSelections: 1,
+    maxSelections: 1,
+    isBroadcastEnabled: false,
+    isVariableEnabled: true,
+  };
+
+  const series = {
+    aggFn: 'avg' as const,
+    aggCondition: '',
+    aggConditionLanguage: 'lucene' as const,
+    valueExpression: 'Value',
+    metricType: MetricsDataType.Gauge,
+    metricName: 'test.metric.gauge',
+  };
+
+  const completeAlert = {
+    ...DEFAULT_TILE_ALERT,
+    channels: [{ type: 'webhook' as const, webhookId: 'webhook-1' }],
+  };
+
+  const renderWithAlert = (
+    alert: NonNullable<SavedChartConfig['alert']>,
+    onSave: jest.Mock,
+  ) =>
+    renderWithMantine(
+      <QueryClientProvider client={queryClient}>
+        <ReferenceVariablesProvider
+          filters={[metricsVariable]}
+          values={new Map([['metrics', 'metric-source']])}
+        >
+          <DBEditTimeChartForm
+            chartConfig={{
+              ...defaultChartConfig,
+              displayType: DisplayType.Number,
+              select: [series],
+              alert,
+            }}
+            dateRange={[new Date('2024-01-01'), new Date('2024-01-02')]}
+            dashboardId="dashboard-1"
+            onSave={onSave}
+          />
+        </ReferenceVariablesProvider>
+      </QueryClientProvider>,
+    );
+
+  const removalNotice = /This tile's alert will be removed when you save\./;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseSource.mockImplementation(({ id }: { id?: string }) => ({
+      data:
+        id === 'metric-source'
+          ? {
+              id: 'metric-source',
+              kind: SourceKind.Metric,
+              name: 'Test Metric Source',
+              from: { databaseName: 'default', tableName: '' },
+              connection: 'default',
+              timestampValueExpression: 'Timestamp',
+              metricTables: { gauge: 'metrics.gauge' },
+            }
+          : undefined,
+    }));
+  });
+
+  it('keeps the alert when the source goes to a variable and back', async () => {
+    const onSave = jest.fn();
+    renderWithAlert(completeAlert, onSave);
+    const sourceSelector = screen.getByTestId('source-selector');
+
+    await userEvent.selectOptions(sourceSelector, '$metrics');
+    expect(screen.getByText(removalNotice)).toBeInTheDocument();
+    expect(screen.getByTestId('alert-button')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    await userEvent.selectOptions(sourceSelector, 'metric-source');
+    expect(screen.getByTestId('alert-button')).not.toHaveAttribute(
+      'aria-disabled',
+    );
+    expect(screen.queryByText(removalNotice)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('chart-save-button'));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].alert).toMatchObject(completeAlert);
+  });
+
+  it('saves without the alert while the source is a variable, even an invalid one', async () => {
+    const onSave = jest.fn();
+    // No webhook picked, so the alert alone would block the save
+    renderWithAlert(DEFAULT_TILE_ALERT, onSave);
+
+    await userEvent.selectOptions(
+      screen.getByTestId('source-selector'),
+      '$metrics',
+    );
+    await userEvent.click(screen.getByTestId('chart-save-button'));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.source).toBe('$metrics');
+    expect(saved.alert).toBeUndefined();
+  });
+
+  it('saves a raw SQL tile without its alert while its text references a variable, even an invalid one', async () => {
+    const onSave = jest.fn();
+    renderWithMantine(
+      <QueryClientProvider client={queryClient}>
+        <ReferenceVariablesProvider
+          filters={[metricsVariable]}
+          values={new Map([['metrics', 'metric-source']])}
+        >
+          <DBEditTimeChartForm
+            chartConfig={{
+              configType: 'sql',
+              displayType: DisplayType.Number,
+              name: 'Raw SQL tile',
+              connection: 'default',
+              // No time filters, which an alert would require
+              sqlTemplate: 'SELECT count() FROM ${metrics.table.gauge}',
+              // No webhook picked, so the alert alone would block the save
+              alert: DEFAULT_TILE_ALERT,
+            }}
+            variables={buildReferenceChartVariables([metricsVariable])}
+            dateRange={[new Date('2024-01-01'), new Date('2024-01-02')]}
+            dashboardId="dashboard-1"
+            onSave={onSave}
+          />
+        </ReferenceVariablesProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(removalNotice)).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('chart-save-button'));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].alert).toBeUndefined();
   });
 });

@@ -14,6 +14,7 @@ import {
 } from '@/filters';
 import { isPromqlSavedChartConfig, isRawSqlSavedChartConfig } from '@/guards';
 import { hasMacro, isMissingFiltersMacro } from '@/macros';
+import { getReferenceVariableFilters } from '@/referenceVariables';
 import {
   AdhocDashboardFilter,
   AdhocFilterValue,
@@ -262,6 +263,26 @@ export function getAdhocFilterTargetsForTile(
 }
 
 /**
+ * The filters that declare a variable named in `names`: value variables, and
+ * data source and connection variables, whether a field or text references them.
+ */
+export function getFiltersDeclaringVariables<T extends DashboardFilter>(
+  filters: T[],
+  names: Iterable<string>,
+): T[] {
+  const named = new Set(names);
+  const declaring = new Set(
+    [
+      ...getDashboardVariableFilters(filters),
+      ...getReferenceVariableFilters(filters),
+    ]
+      .filter(({ name }) => named.has(name))
+      .map(({ filter }) => filter),
+  );
+  return filters.filter(filter => declaring.has(filter));
+}
+
+/**
  * The subset of `unsatisfiedRequiredFilters` that blocks the given tile.
  *
  * A tile is blocked if any of the following conditions hold:
@@ -269,6 +290,8 @@ export function getAdhocFilterTargetsForTile(
  * 2. The tile references the filter's variable.
  * 3. The filter applies via broadcast to the tile's source, and the tile
  *    applies broadcast conditions (`consumesBroadcastFilters`).
+ * 4. The filter is a data source or connection variable the tile's stored
+ *    config references.
  */
 export function getBlockingRequiredFilters(
   unsatisfiedRequiredFilters: DashboardFilter[],
@@ -277,19 +300,21 @@ export function getBlockingRequiredFilters(
     referencedVariableNames?: readonly string[];
     /** Whether the tile's query applies broadcast filter conditions. */
     consumesBroadcastFilters: boolean;
+    /** The reference variables the tile's stored config references. */
+    referenceVariableNames?: readonly string[];
   },
 ): DashboardFilter[] {
-  const referencedNamesSet = new Set(tile.referencedVariableNames ?? []);
-  const referencedFilterIds = new Set(
-    getDashboardVariableFilters(unsatisfiedRequiredFilters)
-      .filter(({ name }) => referencedNamesSet.has(name))
-      .map(({ filter }) => filter.id),
+  const referencedFilters = new Set(
+    getFiltersDeclaringVariables(unsatisfiedRequiredFilters, [
+      ...(tile.referencedVariableNames ?? []),
+      ...(tile.referenceVariableNames ?? []),
+    ]),
   );
 
   return unsatisfiedRequiredFilters.filter(
     filter =>
       isFilterGlobalRequirement(filter) ||
-      referencedFilterIds.has(filter.id) ||
+      referencedFilters.has(filter) ||
       (tile.consumesBroadcastFilters &&
         doesFilterApplyToSource(filter, tile.sourceId)),
   );
@@ -301,15 +326,19 @@ export function getBlockingRequiredFilterNames({
   sourceId,
   unsatisfiedRequiredFilters,
   referencedVariables,
+  referenceVariableNames,
 }: {
   config: SavedChartConfig | ChartConfigWithOptDateRange;
   sourceId: string | undefined;
   unsatisfiedRequiredFilters: DashboardFilter[] | undefined;
   /** The tile's variables, already narrowed to the ones it references. */
   referencedVariables: readonly { name: string }[] | undefined;
+  /** The reference variables the tile's stored config references. */
+  referenceVariableNames?: readonly string[];
 }): string[] {
   return getBlockingRequiredFilters(unsatisfiedRequiredFilters ?? [], {
     sourceId,
+    referenceVariableNames,
     referencedVariableNames: referencedVariables?.map(
       variable => variable.name,
     ),

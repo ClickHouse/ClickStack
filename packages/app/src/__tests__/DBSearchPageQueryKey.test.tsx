@@ -7,6 +7,7 @@ import {
 
 import { DBTimeChart } from '@/components/DBTimeChart';
 import SearchTotalCountChart from '@/components/SearchTotalCountChart';
+import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 
 // Mock the API and hooks
 jest.mock('@/hooks/useResultColumnFilterKeys', () => ({
@@ -21,6 +22,13 @@ jest.mock('@/api', () => ({
       isLoading: false,
     }),
   },
+}));
+
+// Exemplar hooks need a QueryClientProvider (via useMetadataWithSettings) and
+// are irrelevant to queryKey consistency, so stub them out.
+jest.mock('@/hooks/useExemplars', () => ({
+  useExemplars: () => ({ exemplars: [], isLoading: false, isError: false }),
+  useExemplarTraceMeta: () => ({ data: null, isLoading: false }),
 }));
 
 jest.mock('@/hooks/useMVOptimizationExplanation', () => ({
@@ -72,11 +80,11 @@ jest.mock('@/ChartUtils', () => ({
 }));
 
 describe('DBSearchPage QueryKey Consistency', () => {
-  let mockUseQueriedChartConfig: jest.Mock;
+  const mockUseQueriedChartConfig: jest.Mock = jest.mocked(
+    useQueriedChartConfig,
+  );
 
-  beforeEach(async () => {
-    mockUseQueriedChartConfig = (await import('@/hooks/useChartConfig'))
-      .useQueriedChartConfig as any;
+  beforeEach(() => {
     mockUseQueriedChartConfig.mockClear();
   });
 

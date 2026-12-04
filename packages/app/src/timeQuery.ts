@@ -43,9 +43,11 @@ function isInputTimeQueryLive(inputTimeQuery: string) {
   return inputTimeQuery === '' || inputTimeQuery.includes(LIVE_TAIL_TIME_QUERY);
 }
 
-export function parseRelativeTimeQuery(interval: number): [Date, Date] {
-  // eslint-disable-next-line no-restricted-syntax
-  const end = startOfSecond(new Date());
+export function parseRelativeTimeQuery(
+  interval: number,
+  nowMs?: number,
+): [Date, Date] {
+  const end = startOfSecond(nowMs != null ? new Date(nowMs) : new Date());
   return [subMilliseconds(end, interval), end];
 }
 
@@ -244,7 +246,7 @@ export function useTimeQuery({
     ) {
       // If we haven't set a live tail time range yet, but we're ready and should be in live tail, let's just return one right now
       // this is due to the first interval of live tail not kicking in until 2 seconds after our first render
-      // eslint-disable-next-line no-restricted-syntax
+      // eslint-disable-next-line react-hooks/purity
       const end = startOfSecond(new Date());
       const newLiveTailTimeRange: [Date, Date] = [
         sub(end, { minutes: 15 }),
@@ -254,7 +256,7 @@ export function useTimeQuery({
     } else {
       // We're not ready yet, safe to return anything.
       // Downstream querying components need to be disabled on isReady
-      // eslint-disable-next-line no-restricted-syntax
+      // eslint-disable-next-line react-hooks/purity
       return [new Date(), new Date()];
     }
   }, [
@@ -278,7 +280,6 @@ export function useTimeQuery({
     );
   }, [isReady, isLiveEnabled, timeRangeQuery, inputTimeQuery]);
   const refreshLiveTailTimeRange = () => {
-    // eslint-disable-next-line no-restricted-syntax
     const end = startOfSecond(new Date());
     setLiveTailTimeRange([sub(end, { minutes: 15 }), end]);
   };
@@ -328,7 +329,6 @@ export function useTimeQuery({
     ],
   );
 
-  // eslint-disable-next-line react-hooks/refs
   return {
     isReady, // Don't search until we know what we want to do
     isLive,
@@ -390,6 +390,14 @@ export type UseTimeQueryInputType = {
   updateInput?: boolean;
 };
 
+type TimeRangeSelectOptions = {
+  /**
+   * Defaults to 'push'. Use 'replace' for programmatic writes that should not
+   * add a Back entry, such as applying a saved search's stored range on load.
+   */
+  history?: 'push' | 'replace';
+};
+
 export type UseTimeQueryReturnType = {
   isReady: boolean;
   displayedTimeInputValue: string;
@@ -400,6 +408,7 @@ export type UseTimeQueryReturnType = {
     start: Date,
     end: Date,
     displayedTimeInputValue?: string | null,
+    options?: TimeRangeSelectOptions,
   ) => void;
   from: number | null;
   to: number | null;
@@ -432,13 +441,13 @@ export function useNewTimeQuery({
 
   const [
     deprecatedDisplayedTimeInputValue,
-    deprecatedSetDisplayedTimeInputValue,
+    setDeprecatedDisplayedTimeInputValue,
   ] = useState<string>(() => {
     return initialDisplayValue ?? dateRangeToString(initialTimeRange, timeZone);
   });
 
   const _setDisplayedTimeInputValue =
-    setDisplayedTimeInputValue ?? deprecatedSetDisplayedTimeInputValue;
+    setDisplayedTimeInputValue ?? setDeprecatedDisplayedTimeInputValue;
 
   const [{ from, to }, setTimeRangeQuery] = useQueryStates(
     timeRangeQueryStateMap,
@@ -447,7 +456,7 @@ export function useNewTimeQuery({
     },
   );
 
-  const [searchedTimeRange, setSearchedTimeRange] = useState<[Date, Date]>(
+  const [searchedTimeRange, setSearchedTimeRange] = useState<[Date, Date]>(() =>
     from != null && to != null
       ? [new Date(from), new Date(to)]
       : initialTimeRange,
@@ -510,8 +519,16 @@ export function useNewTimeQuery({
     searchedTimeRange,
     onSearch,
     onTimeRangeSelect: useCallback(
-      (start: Date, end: Date, displayedTimeInputValue?: string | null) => {
-        setTimeRangeQuery({ from: start.getTime(), to: end.getTime() });
+      (
+        start: Date,
+        end: Date,
+        displayedTimeInputValue?: string | null,
+        options?: TimeRangeSelectOptions,
+      ) => {
+        setTimeRangeQuery(
+          { from: start.getTime(), to: end.getTime() },
+          options?.history ? { history: options.history } : undefined,
+        );
         setSearchedTimeRange([start, end]);
         const dateRangeStr = dateRangeToString([start, end], timeZone);
         if (displayedTimeInputValue !== null) {
