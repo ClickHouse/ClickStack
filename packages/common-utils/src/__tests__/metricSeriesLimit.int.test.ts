@@ -223,8 +223,13 @@ describe('seriesLimit on metric charts (integration)', () => {
       MINUTES.map(minute => ({ host, minute })),
     );
     // h4 and h5 tie for the highest value.
-    const tieValue = (host: string) =>
-      ({ h1: 10, h2: 20, h3: 30, h4: 50, h5: 50 })[host];
+    const tieValues = new Map([
+      ['h1', 10],
+      ['h2', 20],
+      ['h3', 30],
+      ['h4', 50],
+      ['h5', 50],
+    ]);
 
     await client.insert({
       table: `${DATABASE}.${GAUGE_TABLE}`,
@@ -239,7 +244,7 @@ describe('seriesLimit on metric charts (integration)', () => {
         })),
         ...hostMinutes.map(({ host, minute }) => ({
           ...commonFields('repro.tie', minute, host),
-          Value: tieValue(host),
+          Value: tieValues.get(host),
         })),
       ],
       format: 'JSONEachRow',
