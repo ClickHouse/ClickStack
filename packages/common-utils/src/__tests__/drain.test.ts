@@ -26,6 +26,18 @@ describe('Drain', () => {
       'ttl',
       '30s',
     ]);
+    expect(model.getContentAsTokens('')).toEqual([]);
+    expect(model.getContentAsTokens('   ')).toEqual([]);
+    expect(model.getContentAsTokens('[]()')).toEqual([]);
+  });
+
+  it('test_add_log_message_ignores_boundary_delimiters', () => {
+    const model = new Drain(4, 0.4, 100, null, ['[', ']']);
+    const [first] = model.addLogMessage('[INFO] cache miss');
+    const [second, changeType] = model.addLogMessage('INFO cache miss');
+    expect(second.clusterId).toBe(first.clusterId);
+    expect(changeType).toBe('none');
+    expect(second.getTemplate()).toBe('INFO cache miss');
   });
 
   it('test_add_log_message', () => {
@@ -294,5 +306,22 @@ describe('TemplateMiner', () => {
 
     expect(params).not.toBeNull();
     expect(params!.length).toBeGreaterThan(0);
+  });
+
+  it('extract_parameters_with_boundary_delimiters', () => {
+    const config = new TemplateMinerConfig();
+    config.drainExtraDelimiters = ['(', ')'];
+    config.maskingInstructions = [];
+    const miner = new TemplateMiner(config);
+
+    miner.addLogMessage('(user alice logged in)');
+    const { templateMined } = miner.addLogMessage('(user bob logged in)');
+
+    expect(templateMined).toBe('user <*> logged in');
+    expect(
+      miner
+        .extractParameters(templateMined, '(user bob logged in)', false)
+        ?.map(p => p.value),
+    ).toEqual(['bob']);
   });
 });

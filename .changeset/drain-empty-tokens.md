@@ -1,5 +1,5 @@
 ---
-"@hyperdx/common-utils": patch
+'@hyperdx/common-utils': patch
 ---
 
 fix: a Drain miner with extra delimiters set drops the empty token (like
