@@ -6,6 +6,324 @@ PR — keep the `hyperdx-release-notes` comment marker intact when editing so yo
 edits survive regeneration. Per-package detail lives in each
 `packages/*/CHANGELOG.md`.
 
+## v2.48.0 — 2026-12-04
+
+<!-- hyperdx-release-notes version=2.48.0 inputs=4b280328bb24 -->
+
+**Exemplar overlays and a team settings sidebar**
+
+Time charts on metric and PromQL sources can now overlay exemplars — individual
+trace-linked data points you can hover for trace metadata and open the trace
+from — behind the `NEXT_PUBLIC_ENABLE_EXEMPLARS` flag and a per-chart toggle.
+Team settings has been rebuilt as a sidebar with one page per setting and a
+search box that jumps straight to an individual setting, live mode now lets
+you pick how often a dashboard refreshes, and alerts take an opt-in "Re-notify
+every N minutes" setting so one that keeps firing no longer notifies on every
+evaluation. The alert details page is now enabled in every deployment, so the
+`NEXT_PUBLIC_ENABLE_ALERT_DETAILS` flag that gated it is gone. This release also
+closes an authentication gap in the preset ingestion API key added in v2.47.0: if
+you set `ENABLE_INGESTION_API_KEY` on a deployment where no team had been created
+yet, the collector's OTLP receiver accepted telemetry without any authentication,
+so upgrade if you run the app image with that variable set. Failed password
+logins are now limited to 10 per email every two minutes, the API no longer
+parses a request body before it knows who sent it, organisation API keys can be
+restricted to the MCP server or the External API, alert webhooks identify
+themselves as `ClickStack-Alerts`, so receivers that blocked the old default
+User-Agent will start accepting them, and the image itself picks up the latest
+Alpine security fixes and Node 22.23.5.
+
+### 💥 Breaking Changes
+
+- **`NEXT_PUBLIC_ENABLE_ALERT_DETAILS` has been removed**: the alert details page
+  (`/alerts/:id`) is now enabled in every deployment, so private, OSS and
+  LogHouse environments get the same page cloud already had, and the flag that
+  gated it no longer has any effect. Remove it from your deployment
+  configuration; if you were leaving it unset to keep the page hidden, it is now
+  reachable for everyone.
+
+### ✨ New Features
+
+- **A sidebar and a search box for team settings**: team settings now has a
+  sidebar with one page per setting, and a search box that finds individual
+  settings — "Parallelize queries when possible", for instance — and jumps to
+  them, so you no longer have to know which tab a setting lived under. API keys
+  and organisation API keys share one page, and old `?tab=` links redirect to
+  the new pages.
+- **Alerts can re-notify on an interval instead of every evaluation**: an alert
+  takes a new opt-in "Re-notify every N minutes" setting
+  (`renotifyIntervalMinutes`), and while it keeps firing it notifies at most once
+  per interval — so a long-running incident no longer pages you on every check.
+  Leave it unset and the alert behaves exactly as it does today, and resolve
+  notifications are unchanged either way.
+- **Saved searches remember their time range**: a saved search now keeps the
+  time range you selected — the past 1 day, say, or a live tail interval — and
+  opens with it instead of always starting in live tail, so a search you come
+  back to shows the window it was written for.
+- **Organisation API keys can be restricted to one surface**: an organisation
+  API key can now be limited to the MCP server or to the External API, so a key
+  you hand to an agent can no longer call `/api/v2` and read connections that are
+  hidden from agents. A key created without a restriction keeps working on both,
+  as does a personal access key, so nothing changes for the keys you already
+  have.
+- **Pattern mining can read just the start of each body**: the MCP tools
+  `clickstack_event_patterns` and `clickstack_emerging_signals` take a new
+  `maxBodyChars` argument that truncates each body in the query itself, so long
+  stack traces and dumps collapse into patterns you can drill into instead of
+  each one looking unique.
+- **MCP query results report what they cost**: `clickstack_query_tiles` now
+  reports each tile's wall time as `elapsedMs`, plus the rows and bytes read for
+  builder and SQL tiles, and PromQL results from `clickstack_promql` and
+  `clickstack_query_tile` carry `elapsedMs` too — so an agent working through a
+  dashboard can tell which tile is the expensive one rather than guessing.
+  `clickstack_event_patterns`, `clickstack_emerging_signals` and
+  `clickstack_describe_source` report theirs as `statistics` — `elapsed`,
+  `rows_read`, `bytes_read` and `queries`, summed over every ClickHouse query a
+  single call made.
+- **SQL query filters preview the SQL they generate**: the SQL query filter
+  preview now shows the generated SQL with variables and macros filled in, so
+  you can see exactly what will run against your source before you apply the
+  filter.
+- **Field references and a `sqlidentifier` format for source and connection
+  variables**: data source and connection variables now carry field references,
+  so what you write can reach the fields of the source a variable points at, and
+  the new `sqlidentifier` variable format renders a value as a quoted ClickHouse
+  identifier for the places SQL expects a table or column name rather than a
+  literal.
+- **Tile text can reference data source and connection variables**: the text on a
+  dashboard tile can now reference `DATA_SOURCE` and `CONNECTION` variables, so
+  the words around a chart name the source or connection the dashboard is
+  currently pointed at instead of being written for one of them. The MCP
+  dashboard tools expand those references in tile text as well, so an agent
+  reading a tile sees the resolved values rather than the raw reference.
+- **More global variables for dashboard links**: a row-click link template can
+  now use `{{__from}}`, `{{__to}}`, `{{__timezone}}`, `{{__url_time_range}}` and
+  `{{__all_variables}}`, along with a
+  `{{formatDate <value> "iso"|"seconds"|"ms"}}` helper, so an external link
+  carries the time range you were reading. A dashboard link can also set a
+  destination filter by variable name (`kind: "variableTemplate"`), which lets a
+  static list filter be prefilled, and can carry the current dashboard's filters
+  over with `includeCurrentFilters`. Markdown tiles expand `$__from`, `$__to`,
+  `$__timezone`, `$__url_time_range` and `$__all_variables`, and a new
+  `${var:url}` format URL-encodes a variable's value.
+- **Pick a dashboard's live mode refresh interval**: live mode no longer refreshes
+  on a fixed cadence — you can choose an interval from 30 seconds up to the
+  default for the dashboard's time range, so a wall-mounted dashboard can poll
+  as often as you actually need it to.
+- **Reorder a dashboard's filters and variables**: the edit filters modal now
+  shows up/down controls on each filter, and the order you set there drives both
+  the modal list and the filter bar — so the filters you reach for most can sit
+  first instead of wherever they happened to be created.
+- **Clear ignored filter values out of a dashboard's URL**: the dashboard warning
+  banner now carries a "Remove ignored values from URL" button, so when a link
+  you opened holds filter values the dashboard is ignoring you can strip them
+  from the URL in one click instead of editing it by hand.
+- **Share a single dashboard tile by link**: a tile opened fullscreen is now held
+  in the dashboard's URL, so you can send someone that one tile rather than the
+  whole dashboard. `fullscreenTileId` names the tile, and `fullscreenFrom`,
+  `fullscreenTo` and `fullscreenGranularity` carry the range and granularity you
+  picked inside the fullscreen view, separately from the dashboard's own. Opening
+  the link lands on that tile in fullscreen, browser back and forward step
+  through the view, and the dashboard's other URL parameters are kept.
+- **Fit a search results column to its content**: double-click a column's resize
+  handle in the search results table to size it to what it holds, instead of
+  dragging the handle until it looks about right. A fitted column stops at 600px
+  or half the visible table width, and the last column goes back to filling the
+  table.
+
+### 🧪 Experimental
+
+- **Exemplar overlays on metric and PromQL time charts**: a time chart on a
+  metric or PromQL source can overlay exemplars — individual trace-linked data
+  points — with the "Show exemplars" toggle in the chart editor's display
+  settings. Hovering a marker shows the exemplar's own value and time plus trace
+  metadata from a trace source you nominate, with a button to open the trace.
+  Markers are sampled the way Grafana samples them: bucketed at the chart's
+  granularity, keeping the slowest trace in each bucket plus any further trace
+  more than 2σ below it, so the overlay shows the shape of the latency
+  distribution rather than tracing the top of the chart. A marker sits at the
+  trace's own measurement, so it is only drawn where that is honest — a single
+  non-ratio histogram series with no group by, aggregated in a way that leaves
+  the axis on the observation scale, or for PromQL an expression that plots a
+  duration — and markers outside the rendered window, or below a fitted y-axis
+  floor, are dropped rather than moved, with the count surfaced on the chart.
+  Off for the whole deployment unless you set `NEXT_PUBLIC_ENABLE_EXEMPLARS`,
+  and off per chart until you turn the toggle on; how many markers a chart draws
+  is the team setting Max Exemplars per Chart.
+- **Exemplar settings on API- and agent-authored tiles**: `enableExemplars` and
+  `exemplarTraceSourceId` are now accepted on line and stacked-bar tiles through
+  the external v2 API and the MCP dashboard tools, survive the tile conversion in
+  both directions, and are documented in the OpenAPI spec — previously they
+  validated on write and were dropped before persistence, so they could not be
+  set through any surface. `exemplarTraceSourceId` has to be an ObjectId naming a
+  source that exists for your team and is actually a Trace source, so a tile can
+  no longer save cleanly with every marker's "view trace" link pointing nowhere.
+
+### 🔧 Improvements
+
+- **Filters on Map keys use the key=value index**: an ad hoc or dashboard filter
+  on a Map key renders as `toString(Map['k']) = 'v'`, a shape the
+  `has(<items>, ...)` rewrite skipped, so the query decoded the whole Map for
+  every row it read. Those filters now go through the Map's KV items index like
+  the rest, as do SQL filters expanded by `$__filters` in raw SQL tiles and SQL
+  query dashboard filters, which Lucene filters already did. Where `$__filters`
+  sits somewhere the items column is out of scope — above a `SELECT *` subquery,
+  say — the query is retried with the previous Map subscript form.
+- **Filter value lookups no longer tie up a connection**: the search filter panel
+  started every batch of filter value text index reads at once, so on a slow
+  service a single page load held about ten proxy requests open per Map column.
+  At most four of those reads now run at a time per connection in each browser
+  tab or API process, leaving room for the queries you are actually waiting on.
+- **Dashboard filters collapse a long list of selections**: every dashboard
+  filter type now hides the selected values past the first three behind a
+  "+N more" toggle, as ad hoc filters already did, so a filter with many
+  selections no longer stretches the filters bar down the page.
+- **Stacked bar charts draw only the series that fit**: a stacked bar chart now
+  draws as many series as fit in 1,500 bars by default, rather than working
+  through every one of them, and the hidden-series warning counts the series past
+  that draw limit — so a high-cardinality group by renders instead of grinding.
+- **Claude Sonnet 5.5 is the default for the Anthropic assistant**: the
+  assistant now uses Claude Sonnet 5.5 by default, and its rates are included in
+  the LLM cost estimates, so those estimates stay accurate on the new default.
+- **"Copy debug info" reports each connection's ClickHouse version**: the debug
+  info report now includes the ClickHouse server version behind every
+  connection, so a bug report carries the version your queries actually ran
+  against without anyone having to go and ask for it.
+- **ClickHouse proxy spans record the server version**: a query that goes through
+  the ClickHouse proxy now carries the server's version on its span, as
+  `hyperdx.clickhouse_proxy.clickhouse.version`, so when you monitor your own
+  deployment you can compare query errors and latency either side of a ClickHouse
+  upgrade.
+- **Alerts are blocked on tiles whose text references a variable**: a dashboard
+  tile whose text references a data source or connection variable can no longer
+  have an alert saved on it. What such a tile reads depends on the variable
+  selection in front of you, which an alert check has no way to pin down, so the
+  tile is refused when you set the alert rather than leaving you with one you
+  can't rely on.
+- **A tighter search results row**: the row above the search results now leads
+  with the group by, followed by the result count and a shorter
+  `2,895 rows scanned · 216ms` summary, with the actions on the right, and its
+  copy is in sentence case.
+- **The onboarding checklist reads more clearly**: the checklist's step circles
+  are drawn with more contrast, and the first incomplete step is no longer
+  singled out, since you can start whichever step you like rather than working
+  through them in order.
+
+### 🐛 Bug Fixes
+
+- **The preset ingestion key is enforced before a team exists**: with
+  `ENABLE_INGESTION_API_KEY` set and no team created yet, the app image's OTLP
+  receiver accepted data without authentication, so anyone who could reach the
+  endpoint on a fresh deployment could write to it. The receiver now requires the
+  `INGESTION_API_KEY` you set, so a collector pointed at a brand-new deployment
+  has to present that key.
+- **Failed password logins are rate-limited**: an email address can now make at
+  most 10 failed password login attempts every two minutes, so a password is no
+  longer open to being guessed at full speed.
+- **Request bodies are read only after the caller is authenticated**: an
+  anonymous request could make the API parse up to 32 MB of body before it
+  answered 401. The body is now read once the caller is known, and public routes
+  such as login and register accept bodies up to 100 KB, while signed-in users
+  and API keys keep the 32 MB limit.
+- **Alert webhooks send a ClickStack User-Agent**: generic and incident.io alert
+  webhooks went out as `User-Agent: undici`, which some receivers' firewalls
+  reject with a 403. They now send `ClickStack-Alerts/<version>`, and a
+  User-Agent you set in the webhook's own headers still takes precedence.
+- **Long alert messages no longer break Slack notifications**: an alert whose
+  message ran past Slack's 3,000-character limit for a block failed to send at
+  all, so the notification you were relying on never arrived. Those alerts now
+  notify Slack successfully.
+- **Table charts sort on formula, group-by and multi-series aliases**: clicking
+  one of those columns in a table chart did not sort by it, because the aliased
+  column was not matched to the underlying series. Sorting now follows the column
+  you clicked.
+- **Source query settings apply to metric and facet lookups**: the metric
+  explorer, and the metric name, attribute and Kubernetes facet lookups behind
+  it, ran without the query settings configured on the source. They now use
+  them, so those lists behave like the rest of your queries against that source.
+- **Time charts label every x-axis tick with its date**: a time chart bucketed by
+  a day or longer repeated the time — `00:00:00` — on every tick after the first,
+  leaving you to count buckets to work out which day you were looking at. Each
+  tick now shows its date, and a daily bucket that doesn't start at midnight in
+  the display time zone shows the date and the time. Finer buckets over a range
+  spanning more than a day — the last 7 days at 12 hour granularity, say —
+  repeated only the time of day after the first tick as well, and now show the
+  date and the time too.
+- **Drilling down from a zero-value chart point filters to zero**: clicking a
+  time chart point whose value was 0 searched every event in that time bucket
+  rather than the ones it was drawn from. It now filters to events with a value
+  of 0, as it already did for every other value.
+- **Adding or removing a table column no longer reloads the search histogram**:
+  changing the columns shown in the search results table refetched the histogram
+  above them, so you waited on a query whose result could not have changed. The
+  histogram now stays as it is.
+- **The time picker closes when you click away from it**: the time picker stayed
+  open once opened, including on top of the row side panel you get from clicking
+  a search result. It now closes on a click outside it or on Escape.
+- **Shared Chart Explorer and temporary dashboard links survive being pasted**:
+  the URL state for Chart Explorer and temporary dashboards is now
+  percent-encoded, so a link you send through Slack or Teams, or paste into a
+  terminal, arrives whole instead of being cut short at the first character the
+  receiving app won't carry.
+- **A tile's alert button opens straight onto the alert panel**: the alert button
+  on a dashboard tile now opens the tile editor with the alert panel already
+  showing — on the tile's existing alert, or on a new one — instead of an editor
+  where "Add alert" had to be clicked again.
+- **The "discard unsaved changes" confirm opens above the edit alert modal**: the
+  confirm used to open behind the modal, which left the modal impossible to
+  close. It now sits on top, so you can answer it and get out of the editor.
+- **The collapsed side nav's links and Help button have accessible names**: with
+  the nav collapsed to icons, the page links and the logo link had no text, so
+  screen readers announced each of them only as "link", and the Help button was
+  announced only as "button" — or as "New updates available" when a release was
+  unseen. The labels now stay in the page, visually hidden.
+- **PromQL label lookups work on ClickHouse 26.11**: a label lookup with
+  `match[]` failed on ClickHouse 26.11, which requires the `return_columns`
+  argument of `timeSeriesSelector()`. Those lookups now pass it, so they resolve
+  on 26.11 as they do on earlier versions.
+- **Describing a PromQL source no longer runs out of memory**: the MCP tool
+  `clickstack_describe_source`, pointed at a PromQL source over a ClickHouse
+  TimeSeries table, could exhaust memory on a large table. It now reads metric
+  names from the tags table with no time window, and lists label names for a
+  single metric when you pass the new `metricName` argument.
+- **Emerging signals no longer reports one pattern as both new and gone**: the
+  MCP tool `clickstack_emerging_signals` mines both windows in a single Drain
+  tree, in a fixed order with the baseline first, and compares them by cluster,
+  so a token that is constant in one window and varies in the other no longer
+  splits a pattern into one "new" entry and one that has gone. A new message that
+  Drain merges into a baseline pattern is reported as `new_variant` rather than
+  hidden by the merge, a baseline message that stops while the rest of its
+  pattern carries on is reported as `gone_variant`, and the baseline window
+  excludes its end, so a row on the boundary is counted once.
+- **Dashboard filters and tiles read over MCP can be written straight back**: a
+  filter from `clickstack_get_dashboard`, or a tile from
+  `clickstack_get_dashboard_tile`, could not be passed back unchanged to
+  `clickstack_save_dashboard` or `clickstack_patch_dashboard`, because the output
+  carried filter fields the save schema rejects. MCP output now leaves out the
+  fields a filter type fixes to one value, and `clickstack_patch_dashboard`
+  accepts an optional `tile.id`, which must match `tileId`.
+- **MCP tool calls reject unknown arguments**: an argument a tool doesn't define
+  was silently ignored, so a misspelt argument name left the tool running on its
+  defaults and quietly answering a different question. Such a call is now
+  rejected, so the mistake surfaces and can be corrected.
+
+### 📦 Build / Packaging
+
+- **Alpine security fixes in the HyperDX image**: the image now runs
+  `apk upgrade` as it is built, so it carries the Alpine security fixes — OpenSSL
+  and zlib among them — released after the Node and ClickHouse base images were
+  built. Node also moves from 22.23.4 to 22.23.5 in the image and in `.nvmrc`.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.47.0 → 2.48.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2480)
+- `@hyperdx/app` 2.47.0 → 2.48.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2480)
+- `@hyperdx/common-utils` 0.36.1 → 0.37.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0370)
+- `@hyperdx/otel-collector` 2.47.0 → 2.48.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2480)
+
+<!-- /hyperdx-package-list -->
+
 ## v2.47.0 — 2026-11-23
 
 <!-- hyperdx-release-notes version=2.47.0 inputs=ef75e537752a -->
