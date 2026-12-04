@@ -26,6 +26,8 @@ const COMPLETION_FORMATS: Record<
     sqlstring:
       "Quoted and comma-separated, escaped for SQL. e.g. 'a', 'b', 'c'",
     csv: 'Comma-separated and unquoted. Not SQL-escaped. e.g. a,b,c',
+    sqlidentifier:
+      'Comma-separated identifiers, each backtick-quoted. e.g. `a`, `b c`',
     regex: 'A regex alternation. Regex escaped. e.g. (a|b|c)',
     lucene:
       'An OR of quoted terms, for Lucene inputs. e.g. ("a" OR "b" OR "c"). Quote the reference (field:"$var") for exact-match behavior. Leave unquoted (field:$var) for substring matching.',

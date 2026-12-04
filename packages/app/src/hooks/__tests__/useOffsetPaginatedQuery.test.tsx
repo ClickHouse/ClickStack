@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { ClickHouseQueryError } from '@hyperdx/common-utils/dist/clickhouse';
+import type { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/browser';
 import {
   ChartConfigWithDateRange,
   PromqlConfigWithDateRange,
@@ -158,6 +159,32 @@ describe('useOffsetPaginatedQuery', () => {
 
     mockClickhouseClient = {
       query: jest.fn(() => Promise.resolve({ stream: () => mockStream })),
+      // Mirrors the real method minus the fallback, so the assertions below on
+      // renderChartConfig and query arguments keep seeing the hook's inputs.
+      queryChartConfigResultSet: jest.fn(
+        async ({
+          config,
+          metadata,
+          querySettings,
+          format,
+          opts,
+        }: Parameters<ClickhouseClient['queryChartConfigResultSet']>[0]) => {
+          const query = await renderChartConfig(
+            config,
+            metadata,
+            querySettings,
+          );
+          const resultSet = await mockClickhouseClient.query({
+            query: query.sql,
+            query_params: query.params,
+            format,
+            abort_signal: opts?.abort_signal,
+            connectionId: config.connection,
+            clickhouse_settings: opts?.clickhouse_settings,
+          });
+          return { resultSet, query };
+        },
+      ),
     };
 
     // Reset and set up the mock to return a fresh client each time

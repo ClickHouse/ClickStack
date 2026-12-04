@@ -36,6 +36,7 @@ import {
   escapePromqlStringValue,
   formatVariableValues,
   getVariableReferences,
+  hasSelection,
   substituteVariables,
 } from '@/variables';
 
@@ -1170,8 +1171,8 @@ export function isReferenceVariableFilterType(
 
 /** Type guard for reference variable filters; see `isReferenceVariableFilterType`. */
 export function isReferenceVariableFilter<
-  T extends { type: DashboardFilterKind },
->(filter: T): filter is Extract<T, { type: 'DATA_SOURCE' | 'CONNECTION' }> {
+  T extends { type?: DashboardFilterKind },
+>(filter: T): filter is T & { type: 'DATA_SOURCE' | 'CONNECTION' } {
   return isReferenceVariableFilterType(filter.type);
 }
 
@@ -1494,9 +1495,11 @@ export type FilterForVariableDeclaration = {
 
 /**
  * The variable-enabled filters a dashboard declares, paired with the name each
- * one answers to, in filter order. Data source variables are left out: their
- * value selects a tile's source or connection and is never substituted into
- * query text.
+ * one answers to, in filter order. Data source and connection variables are
+ * left out: their selection is an ID that text references read fields of, not
+ * values to render, so they are built separately by
+ * `buildReferenceChartVariables`. To match a filter by name across both, use
+ * `getFiltersDeclaringVariables`.
  */
 export function getDashboardVariableFilters<
   T extends FilterForVariableDeclaration,
@@ -1637,7 +1640,7 @@ export function getPendingFilterValuesVariables(
   if (variables == null || !where.trim() || whereLanguage !== 'sql') return [];
 
   const emptyVariableNames = new Set(
-    variables.filter(v => v.values.length === 0).map(v => v.name),
+    variables.filter(v => !hasSelection(v)).map(v => v.name),
   );
   if (emptyVariableNames.size === 0) return [];
 

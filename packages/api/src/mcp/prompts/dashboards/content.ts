@@ -1297,6 +1297,7 @@ Only add one when the default is wrong. \${service:sqlstring} is redundant in a 
   promql     a  or  (a|b)         ""  or  .*  the default in PromQL; a single-select variable (maxSelections: 1) renders its raw value for {label="$var"}, a multi-select one an escaped regex for {label=~"$var"}
   csv        a,b                  <empty>     use INSIDE a string literal
   markdown   a, b                 <empty>     the default in markdown tiles; markdown syntax in values is escaped
+  sqlidentifier \`a\`, \`b c\`      <empty>     backtick-quotes each value, for a table, database, or column name
 
 BUILDER TILES
 

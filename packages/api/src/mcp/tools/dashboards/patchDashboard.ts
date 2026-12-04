@@ -263,6 +263,7 @@ export function registerPatchDashboard({
           teamId,
           internalTiles: patchedTileInDb,
           existingTileIds,
+          filters: updatedDashboard.filters,
         });
       }
 

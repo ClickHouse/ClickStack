@@ -2175,7 +2175,7 @@ describe('validateVariableReferencesInTemplate', () => {
     it('warns about an unknown format', () => {
       expect(markdown('${service:nope}', [SERVICE]).warnings).toEqual([
         '${service:nope} uses an unknown format, so no variables are substituted. ' +
-          'Expected one of: sqlstring, regex, csv, lucene, markdown, promql, url.',
+          'Expected one of: sqlstring, sqlidentifier, regex, csv, lucene, markdown, promql, url.',
       ]);
     });
 
