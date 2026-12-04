@@ -198,7 +198,7 @@ export function toPromqlSamples(
 
 /** Chart rows, shaped like a ClickHouse response. */
 export type PromqlChartRows = {
-  data: Record<string, string | number>[];
+  data: Record<string, string | number | null>[];
   meta: { name: string; type: string }[];
   rows: number;
   /** Time series only: each series' labels, by series name. */
@@ -279,20 +279,14 @@ function labelColumns(expressions: PromqlExpressionSamples[]): string[] {
   return [...(hasName ? ['__name__'] : []), ...[...keys].sort()];
 }
 
-/** Every sample of every series, lazily, so a capped caller stops reading early. */
-function* samples(expressions: PromqlExpressionSamples[]) {
-  for (const { result } of expressions) {
-    for (const { metric, values } of result) {
-      const labelValues = new Map(Object.entries(metric));
-      for (const [ts, value] of values) yield { labelValues, ts, value };
-    }
-  }
-}
-
 /**
- * Rows for a table tile: one per sample, with a column per Prometheus label,
- * including __name__, plus Timestamp and Value column. Every row carries the
- * same keys in the same order.
+ * Rows for a table tile: one per series for an instant query, one per sample
+ * for a range query, with a column per Prometheus label, including __name__,
+ * plus Timestamp and Value column(s). A tile with several expressions gets one
+ * value column per expression, joined on the label set (and timestamp for
+ * range queries) the way a builder table gives one column per select item;
+ * series that share a key get one row and the expressions they miss stay
+ * null. Every row carries the same keys in the same order.
  */
 export function toPromqlTableRows(
   expressions: PromqlExpressionSamples[],
@@ -300,31 +294,89 @@ export function toPromqlTableRows(
 ): PromqlChartRows {
   const labels = labelColumns(expressions);
   const taken = new Set(labels);
-  const timeColumn = expressions.some(({ isBucketed }) => isBucketed)
+  const isBucketed = expressions.some(({ isBucketed }) => isBucketed);
+  const timeColumn = isBucketed
     ? uniqueColumnName('Timestamp', taken)
     : undefined;
   if (timeColumn) taken.add(timeColumn);
-  const valueColumn = uniqueColumnName('Value', taken);
+  const namedExpressions = expressions.map((expression, index) => {
+    // A lone expression keeps the plain "Value" column tiles already have;
+    // several are named after their alias, falling back to Value_1, Value_2…
+    const column = uniqueColumnName(
+      expressions.length <= 1
+        ? 'Value'
+        : expression.alias?.trim() || `Value_${index + 1}`,
+      taken,
+    );
+    taken.add(column);
+    return { expression, column };
+  });
+  // An empty result still describes the table it would have filled.
+  const valueColumns =
+    namedExpressions.length > 0
+      ? namedExpressions.map(({ column }) => column)
+      : ['Value'];
 
-  // Cap the rows here, before the caller holds every sample.
-  const data: Record<string, string | number>[] = [];
-  for (const { labelValues, ts, value } of samples(expressions)) {
-    if (data.length >= maxRows) break;
-    const row: [string, string | number][] = [];
-    if (timeColumn) row.push([timeColumn, new Date(ts * 1000).toISOString()]);
-    for (const label of labels) {
-      row.push([label, labelValues.get(label) ?? '']);
+  // defineProperty, not row[key] = value: a "__proto__" label would otherwise
+  // replace the row's prototype instead of becoming an own property.
+  const setCell = (
+    row: Record<string, string | number | null>,
+    column: string,
+    cell: string | number | null,
+  ) => {
+    Object.defineProperty(row, column, {
+      value: cell,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  };
+
+  // Cap the rows here, before the caller holds every sample. The cap counts
+  // joined rows, so a series shared by several expressions counts once.
+  const rowsByKey = new Map<string, Record<string, string | number | null>>();
+  let capped = false;
+  for (const { expression, column } of namedExpressions) {
+    for (const { metric, values } of expression.result) {
+      // A Map, not metric[label]: label keys like "__proto__" would otherwise
+      // read Object.prototype instead of the series' own value.
+      const labelValues = new Map(Object.entries(metric));
+      const labelKey = JSON.stringify(
+        labels.map(label => labelValues.get(label) ?? ''),
+      );
+      for (const [ts, value] of values) {
+        const key = isBucketed ? `${ts} ${labelKey}` : labelKey;
+        let row = rowsByKey.get(key);
+        if (row == null) {
+          if (rowsByKey.size >= maxRows) {
+            capped = true;
+            break;
+          }
+          row = {};
+          if (timeColumn) {
+            setCell(row, timeColumn, new Date(ts * 1000).toISOString());
+          }
+          for (const label of labels) {
+            setCell(row, label, labelValues.get(label) ?? '');
+          }
+          for (const valueColumn of valueColumns)
+            setCell(row, valueColumn, null);
+          rowsByKey.set(key, row);
+        }
+        setCell(row, column, value);
+      }
+      if (capped) break;
     }
-    row.push([valueColumn, value]);
-    data.push(Object.fromEntries(row));
+    if (capped) break;
   }
+  const data = [...rowsByKey.values()];
 
   return {
     data,
     meta: [
       ...(timeColumn ? [{ name: timeColumn, type: 'DateTime64(3)' }] : []),
       ...labels.map(name => ({ name, type: 'String' })),
-      { name: valueColumn, type: 'Float64' },
+      ...valueColumns.map(name => ({ name, type: 'Float64' })),
     ],
     rows: data.length,
   };
