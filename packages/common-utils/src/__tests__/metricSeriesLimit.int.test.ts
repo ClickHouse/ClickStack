@@ -222,6 +222,9 @@ describe('seriesLimit on metric charts (integration)', () => {
     const hostMinutes = HOSTS.flatMap(host =>
       MINUTES.map(minute => ({ host, minute })),
     );
+    // h4 and h5 tie for the highest value.
+    const tieValue = (host: string) =>
+      ({ h1: 10, h2: 20, h3: 30, h4: 50, h5: 50 })[host];
 
     await client.insert({
       table: `${DATABASE}.${GAUGE_TABLE}`,
@@ -233,6 +236,10 @@ describe('seriesLimit on metric charts (integration)', () => {
         ...spikePoints.map(({ host, minute, value }) => ({
           ...commonFields('repro.spike', minute, host),
           Value: value,
+        })),
+        ...hostMinutes.map(({ host, minute }) => ({
+          ...commonFields('repro.tie', minute, host),
+          Value: tieValue(host),
         })),
       ],
       format: 'JSONEachRow',
@@ -369,6 +376,40 @@ describe('seriesLimit on metric charts (integration)', () => {
       expect(limited.data).toHaveLength(2 * bucketCount);
     },
   );
+
+  it.each([
+    [MetricsDataType.Gauge, 'avg', 5],
+    [MetricsDataType.Gauge, 'avg', 8],
+    [MetricsDataType.Histogram, 'count', 5],
+    [MetricsDataType.Histogram, 'count', 8],
+  ] as const)(
+    'keeps every %s series when seriesLimit is at least the number of groups (%s, %p)',
+    async (metricType, aggFn, seriesLimit) => {
+      const unlimited = await queryMetricChart(metricType, 'repro.many', aggFn);
+      const limited = await queryMetricChart(
+        metricType,
+        'repro.many',
+        aggFn,
+        seriesLimit,
+      );
+
+      expect(limited.data).toHaveLength(unlimited.data.length);
+      expect(seriesByHost(limited)).toEqual(seriesByHost(unlimited));
+    },
+  );
+
+  // renderSeriesLimitCte orders by the peak, then by the group values.
+  it('breaks a tie on the peak by the group values', async () => {
+    const top1 = seriesByHost(
+      await queryMetricChart(MetricsDataType.Gauge, 'repro.tie', 'avg', 1),
+    );
+    const top2 = seriesByHost(
+      await queryMetricChart(MetricsDataType.Gauge, 'repro.tie', 'avg', 2),
+    );
+
+    expect([...top1.keys()]).toEqual(['h4']);
+    expect([...top2.keys()].sort()).toEqual(['h4', 'h5']);
+  });
 
   it('ranks groups by their highest bucket, as a log chart does', async () => {
     const metricHosts = [
