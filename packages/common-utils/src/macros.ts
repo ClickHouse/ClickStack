@@ -7,7 +7,7 @@ import {
   PromqlMacroName,
 } from './core/promql';
 import { injectPromqlLabelMatchers } from './core/promqlLabelInjection';
-import { splitAndTrimWithBracket } from './core/utils';
+import { findBalancedParens, splitAndTrimWithBracket } from './core/utils';
 import { MacroExpansionError, MalformedMacroArgsError } from './macroErrors';
 import { RawSqlQueryParam, renderQueryParam } from './rawSqlParams';
 import {
@@ -23,7 +23,6 @@ import {
 import {
   expandTemplate,
   expandVariableToken,
-  findBalancedParens,
   hasVariableMacro,
   VARIABLE_MACRO_NAMES,
   VariableContext,
