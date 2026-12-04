@@ -35,6 +35,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
   savedQuery: 1,
   savedQueryLanguage: 1,
   savedFilterValues: 1,
+  savedDateRange: 1,
   containers: 1,
 } as const;
 
@@ -3142,6 +3143,55 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *               type: string
  *               description: Unique dashboard filter key ID
  *
+ *     SavedDateRange:
+ *       type: object
+ *       nullable: true
+ *       description: Default time range when opening the dashboard.
+ *       oneOf:
+ *         - $ref: '#/components/schemas/RelativeSavedDateRange'
+ *         - $ref: '#/components/schemas/HistoricalSavedDateRange'
+ *       discriminator:
+ *         propertyName: type
+ *         mapping:
+ *           relative: '#/components/schemas/RelativeSavedDateRange'
+ *           historical: '#/components/schemas/HistoricalSavedDateRange'
+ *
+ *     RelativeSavedDateRange:
+ *       type: object
+ *       description: A range ending now.
+ *       required: [type, value]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [relative]
+ *           description: Range kind.
+ *           example: relative
+ *         value:
+ *           type: number
+ *           exclusiveMinimum: true
+ *           minimum: 0
+ *           description: Duration in seconds.
+ *           example: 3600
+ *
+ *     HistoricalSavedDateRange:
+ *       type: object
+ *       description: A fixed range.
+ *       required: [type, value]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [historical]
+ *           description: Range kind.
+ *           example: historical
+ *         value:
+ *           type: array
+ *           description: '[startMs, endMs] in epoch milliseconds, start before end.'
+ *           minItems: 2
+ *           maxItems: 2
+ *           items:
+ *             type: number
+ *           example: [1700000000000, 1700003600000]
+ *
  *     Dashboard:
  *       type: object
  *       description: Dashboard with tiles and configuration
@@ -3192,6 +3242,10 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           description: Optional default dashboard filter values restored when loading the dashboard.
  *           items:
  *             $ref: '#/components/schemas/SavedFilterValue'
+ *         savedDateRange:
+ *           description: Saved time range, or null when unset.
+ *           allOf:
+ *             - $ref: '#/components/schemas/SavedDateRange'
  *         containers:
  *           type: array
  *           description: Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.
@@ -3248,6 +3302,10 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           description: Optional default dashboard filter values to persist on the dashboard.
  *           items:
  *             $ref: '#/components/schemas/SavedFilterValue'
+ *         savedDateRange:
+ *           description: Default time range to save on the dashboard.
+ *           allOf:
+ *             - $ref: '#/components/schemas/SavedDateRange'
  *         containers:
  *           type: array
  *           description: Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.
@@ -3304,6 +3362,10 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           description: Optional default dashboard filter values to persist on the dashboard.
  *           items:
  *             $ref: '#/components/schemas/SavedFilterValue'
+ *         savedDateRange:
+ *           description: Omit to keep the saved time range or use null to clear it.
+ *           allOf:
+ *             - $ref: '#/components/schemas/SavedDateRange'
  *         containers:
  *           type: array
  *           description: Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.
@@ -3815,6 +3877,7 @@ router.post(
         savedQuery,
         savedQueryLanguage,
         savedFilterValues,
+        savedDateRange,
         containers,
       } = req.body;
 
@@ -3844,6 +3907,7 @@ router.post(
         savedQuery,
         savedQueryLanguage: normalizedSavedQueryLanguage,
         savedFilterValues,
+        savedDateRange,
         team: teamId,
         ...(containers !== undefined ? { containers } : {}),
       }).save();
@@ -4031,6 +4095,7 @@ router.put(
         savedQuery,
         savedQueryLanguage,
         savedFilterValues,
+        savedDateRange,
         containers,
       } = req.body ?? {};
 
@@ -4095,6 +4160,9 @@ router.put(
       }
       if (savedFilterValues !== undefined) {
         setPayload.savedFilterValues = savedFilterValues;
+      }
+      if (savedDateRange !== undefined) {
+        setPayload.savedDateRange = savedDateRange;
       }
       if (containers !== undefined) {
         setPayload.containers = containers;

@@ -3683,6 +3683,153 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
     });
   });
 
+  describe('savedDateRange', () => {
+    const dashboard = {
+      name: 'Dashboard with a default time range',
+      tiles: [],
+    };
+    const relativeRange = { type: 'relative', value: 3600 };
+    const historicalRange = {
+      type: 'historical',
+      value: [1700000000000, 1700003600000],
+    };
+
+    it('sets a relative range on save and returns it on get', async () => {
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        savedDateRange: relativeRange,
+      });
+      expect(result.isError).toBeFalsy();
+      const created = JSON.parse(getFirstText(result));
+      expect(created.savedDateRange).toEqual(relativeRange);
+
+      const fetched = await callTool(ctx.client!, 'clickstack_get_dashboard', {
+        id: created.id,
+      });
+      expect(fetched.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(fetched)).savedDateRange).toEqual(
+        relativeRange,
+      );
+    });
+
+    it('sets and clears the saved range when saving an existing dashboard', async () => {
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        savedDateRange: relativeRange,
+      });
+      expect(result.isError).toBeFalsy();
+      const { id } = JSON.parse(getFirstText(result));
+
+      const updated = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        id,
+        savedDateRange: historicalRange,
+      });
+      expect(updated.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(updated)).savedDateRange).toEqual(
+        historicalRange,
+      );
+
+      const cleared = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        id,
+        savedDateRange: null,
+      });
+      expect(cleared.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(cleared)).savedDateRange).toBeNull();
+      expect((await Dashboard.findById(id))?.savedDateRange).toBeNull();
+    });
+
+    it('sets and clears the saved range in a range-only patch', async () => {
+      const result = await callTool(
+        ctx.client!,
+        'clickstack_save_dashboard',
+        dashboard,
+      );
+      expect(result.isError).toBeFalsy();
+      const { id } = JSON.parse(getFirstText(result));
+
+      const patched = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        {
+          dashboardId: id,
+          savedDateRange: historicalRange,
+        },
+      );
+      expect(patched.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(patched)).savedDateRange).toEqual(
+        historicalRange,
+      );
+      expect((await Dashboard.findById(id))?.savedDateRange).toEqual(
+        historicalRange,
+      );
+
+      const cleared = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        {
+          dashboardId: id,
+          savedDateRange: null,
+        },
+      );
+      expect(cleared.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(cleared)).savedDateRange).toBeNull();
+      expect((await Dashboard.findById(id))?.savedDateRange).toBeNull();
+    });
+
+    it('keeps the saved range when a save or patch omits it', async () => {
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        savedDateRange: relativeRange,
+      });
+      expect(result.isError).toBeFalsy();
+      const { id } = JSON.parse(getFirstText(result));
+
+      const resaved = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        id,
+      });
+      expect(resaved.isError).toBeFalsy();
+      const patched = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        { dashboardId: id, name: 'Renamed' },
+      );
+      expect(patched.isError).toBeFalsy();
+      expect((await Dashboard.findById(id))?.savedDateRange).toEqual(
+        relativeRange,
+      );
+    });
+
+    it.each([
+      ['a string relative value', { type: 'relative', value: '1d' }],
+      ['a non-positive relative value', { type: 'relative', value: -60 }],
+      ['a historical end before start', { type: 'historical', value: [2, 1] }],
+    ])('rejects %s on save and patch', async (_, savedDateRange) => {
+      const saved = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        ...dashboard,
+        savedDateRange,
+      });
+      expect(saved.isError).toBe(true);
+      expect(getFirstText(saved)).toContain('savedDateRange');
+
+      const created = await callTool(
+        ctx.client!,
+        'clickstack_save_dashboard',
+        dashboard,
+      );
+      const { id } = JSON.parse(getFirstText(created));
+      const patched = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        { dashboardId: id, savedDateRange },
+      );
+      expect(patched.isError).toBe(true);
+      expect((await Dashboard.findById(id))?.savedDateRange).toBeUndefined();
+    });
+  });
+
   describe('savedFilterValues', () => {
     const tile = (sourceId: string) => ({
       name: 'Volume',

@@ -334,6 +334,7 @@ describe('External API v2 Dashboards - old format', () => {
           savedQuery: null,
           savedQueryLanguage: null,
           savedFilterValues: [],
+          savedDateRange: null,
         },
       });
 
@@ -2075,6 +2076,7 @@ describe('External API v2 Dashboards - new format', () => {
           savedQuery: null,
           savedQueryLanguage: null,
           savedFilterValues: [],
+          savedDateRange: null,
         },
       });
 
@@ -8883,6 +8885,83 @@ describe('External API v2 Dashboards - new format', () => {
       const [returnedTile] = getResp.body.data.tiles;
       expect(returnedTile.containerId).toBe('real');
       expect(returnedTile.tabId).toBeUndefined();
+    });
+  });
+
+  describe('savedDateRange', () => {
+    const dashboard = {
+      name: 'Dashboard with a default time range',
+      tiles: [],
+    };
+    const relativeRange = { type: 'relative', value: 3600 };
+    const historicalRange = {
+      type: 'historical',
+      value: [1700000000000, 1700003600000],
+    };
+
+    it('returns the saved relative range on create, get, and list', async () => {
+      const created = await authRequest('post', BASE_URL)
+        .send({ ...dashboard, savedDateRange: relativeRange })
+        .expect(200);
+      expect(created.body.data.savedDateRange).toEqual(relativeRange);
+
+      const id = created.body.data.id;
+      const fetched = await authRequest('get', `${BASE_URL}/${id}`).expect(200);
+      expect(fetched.body.data.savedDateRange).toEqual(relativeRange);
+
+      const listed = await authRequest('get', BASE_URL).expect(200);
+      expect(listed.body.data).toContainEqual(
+        expect.objectContaining({ id, savedDateRange: relativeRange }),
+      );
+    });
+
+    it('sets, preserves, and clears the saved range on PUT', async () => {
+      const created = await authRequest('post', BASE_URL)
+        .send({ ...dashboard, savedDateRange: relativeRange })
+        .expect(200);
+      const url = `${BASE_URL}/${created.body.data.id}`;
+
+      const updated = await authRequest('put', url)
+        .send({ ...dashboard, savedDateRange: historicalRange })
+        .expect(200);
+      expect(updated.body.data.savedDateRange).toEqual(historicalRange);
+
+      const omitted = await authRequest('put', url).send(dashboard).expect(200);
+      expect(omitted.body.data.savedDateRange).toEqual(historicalRange);
+
+      const cleared = await authRequest('put', url)
+        .send({ ...dashboard, savedDateRange: null })
+        .expect(200);
+      expect(cleared.body.data.savedDateRange).toBeNull();
+
+      const fetched = await authRequest('get', url).expect(200);
+      expect(fetched.body.data.savedDateRange).toBeNull();
+    });
+
+    it.each([
+      ['a string relative value', { type: 'relative', value: '1d' }],
+      ['a non-positive relative value', { type: 'relative', value: 0 }],
+      [
+        'a relative value past the Date range',
+        { type: 'relative', value: 1e13 },
+      ],
+      ['a historical end before start', { type: 'historical', value: [2, 1] }],
+      [
+        'a historical value past the Date range',
+        { type: 'historical', value: [0, 1e20] },
+      ],
+    ])('returns 400 for %s', async (_, savedDateRange) => {
+      await authRequest('post', BASE_URL)
+        .send({ ...dashboard, savedDateRange })
+        .expect(400);
+    });
+
+    it('includes the saved range in the normalized validation response', async () => {
+      const response = await authRequest('post', `${BASE_URL}/validate`)
+        .send({ ...dashboard, savedDateRange: historicalRange })
+        .expect(200);
+      expect(response.body.valid).toBe(true);
+      expect(response.body.normalized.savedDateRange).toEqual(historicalRange);
     });
   });
 
