@@ -8,6 +8,7 @@ import {
   filterReferencedVariables,
   formatVariableValues,
   getAlertVariableWarning,
+  getAllSelectionDependencies,
   getReferencedVariableNames,
   getVariableReferences,
   hasVariableMacro,
@@ -1420,6 +1421,89 @@ describe('hasVariableMacro', () => {
     expect(hasVariableMacro('WHERE $__filter(ServiceName, service')).toBe(
       false,
     );
+  });
+});
+
+describe('getAllSelectionDependencies', () => {
+  it('returns the candidates referenced bare, braced or through $__filter', () => {
+    expect(
+      getAllSelectionDependencies(
+        'region IN ($region) AND zone IN (${zone:csv}) AND $__filter(c, $cloud) AND $other',
+        ['region', 'zone', 'cloud'],
+      ),
+    ).toEqual(['region', 'zone', 'cloud']);
+  });
+
+  it('skips $__conditionalAll and the references it guards', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $region)',
+        ['region'],
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    '$__conditionalAll(cloud IN ($cloud), $region)',
+    '$__conditionalAll($__filter(cloud, $cloud), $region)',
+    '$__conditionalAll($__conditionalAll(cloud IN ($cloud), $env), $region)',
+  ])('skips every reference in a discarded condition: %s', input => {
+    expect(getAllSelectionDependencies(input, ['region', 'cloud'])).toEqual([]);
+  });
+
+  it('keeps the dependency when the conditionalAll guard is not on "All"', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region)',
+        ['cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('keeps references outside the discarded condition', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region) AND cloud IN ($cloud)',
+        ['region', 'cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('keeps dependencies in a filter macro expression', () => {
+    expect(
+      getAllSelectionDependencies('$__filter(cloud IN ($cloud), $region)', [
+        'region',
+        'cloud',
+      ]),
+    ).toEqual(['region', 'cloud']);
+  });
+
+  it('can skip a condition guarded by an "All" outside the candidates', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $env)',
+        ['region'],
+        'sql',
+        new Set(['region', 'env']),
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not discard a condition guarded by an unavailable explicit selection', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $env)',
+        ['region', 'env'],
+        'sql',
+        new Set(['region']),
+      ),
+    ).toEqual(['region']);
+  });
+
+  it('skips SQL comments', () => {
+    expect(
+      getAllSelectionDependencies('SELECT 1 -- $region', ['region']),
+    ).toEqual([]);
   });
 });
 

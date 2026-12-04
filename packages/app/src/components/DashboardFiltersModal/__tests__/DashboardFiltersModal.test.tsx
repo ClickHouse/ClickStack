@@ -1,5 +1,6 @@
 import {
   DashboardFilter,
+  SqlQueryDashboardFilter,
   StaticListDashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
 import { screen, waitFor } from '@testing-library/react';
@@ -39,6 +40,10 @@ jest.mock(
         <input
           data-testid="source-selector"
           {...control.register('source', { required: true })}
+        />
+        <textarea
+          data-testid="filter-where-input"
+          {...control.register('where')}
         />
       </div>
     ),
@@ -563,6 +568,96 @@ describe('DashboardFiltersModal', () => {
         `dashboard-filter-required-attr-${EXISTING_STATIC_FILTER.name}`,
       ),
     ).toBeNull();
+  });
+
+  describe('filter dependency loops', () => {
+    const cloud: SqlQueryDashboardFilter = {
+      id: 'cloud',
+      name: 'Cloud',
+      variableName: 'cloud',
+      type: 'SQL_QUERY',
+      connection: 'conn1',
+      sqlTemplate: 'SELECT cloud FROM clouds WHERE $__filter(tier, $tier)',
+      allowAll: true,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const tierFilters: DashboardFilter[] = [
+      {
+        id: 'tier',
+        name: 'Tier',
+        variableName: 'tier',
+        type: 'SQL_QUERY',
+        connection: 'conn1',
+        sqlTemplate: 'SELECT tier FROM tiers WHERE $__filter(cloud, $cloud)',
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      },
+      {
+        id: 'tier',
+        name: 'Tier',
+        variableName: 'tier',
+        type: 'QUERY_EXPRESSION',
+        source: 'logs',
+        expression: 'Tier',
+        where: '$__filter(Cloud, $cloud)',
+        whereLanguage: 'sql',
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      },
+    ];
+
+    it.each(tierFilters)(
+      'blocks a $type loop and saves after it is removed',
+      async tier => {
+        const { onSaveFilter, user } = renderModal({ filters: [cloud, tier] });
+        await user.click(screen.getByTestId('edit-filter-button-Tier'));
+        await user.click(screen.getByTestId('save-filter-button'));
+
+        expect(
+          await screen.findByTestId('filter-save-error'),
+        ).toHaveTextContent(
+          'Cloud and Tier reference each other in their options queries',
+        );
+        expect(onSaveFilter).not.toHaveBeenCalled();
+
+        const isSqlQuery = tier.type === 'SQL_QUERY';
+        const input = screen.getByTestId(
+          isSqlQuery ? 'sql-input' : 'filter-where-input',
+        );
+        await user.clear(input);
+        await user.type(input, isSqlQuery ? 'SELECT tier FROM tiers' : '1=1');
+        await user.click(screen.getByTestId('save-filter-button'));
+
+        await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+        expect(
+          screen.queryByTestId('filter-save-error'),
+        ).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(tierFilters)(
+      'allows a $type loop when neither filter offers "All"',
+      async tier => {
+        const { onSaveFilter, user } = renderModal({
+          filters: [{ ...cloud, allowAll: false }, tier],
+        });
+        await user.click(screen.getByTestId('edit-filter-button-Tier'));
+        await user.click(screen.getByTestId('save-filter-button'));
+
+        await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+      },
+    );
+
+    it('does not block saving an unrelated filter', async () => {
+      const { onSaveFilter, user } = renderModal({
+        filters: [cloud, tierFilters[0], EXISTING_STATIC_FILTER],
+      });
+      await user.click(screen.getByTestId('edit-filter-button-Environment'));
+      await user.click(screen.getByTestId('save-filter-button'));
+
+      await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+    });
   });
 
   describe('reordering', () => {
