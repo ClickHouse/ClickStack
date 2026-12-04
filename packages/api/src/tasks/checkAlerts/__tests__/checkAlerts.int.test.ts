@@ -11989,6 +11989,230 @@ describe('checkAlerts', () => {
         expect(serviceBHistories[0].fired).toBeFalsy();
       });
     });
+
+    describe('resolving after consecutive windows (numConsecutiveWindowsToResolve)', () => {
+      it('stays in ALERT without notifying until the condition passes in N windows', async () => {
+        const {
+          team,
+          webhook,
+          connection,
+          source,
+          savedSearch,
+          teamWebhooksById,
+          clickhouseClient,
+        } = await setupSavedSearchAlertTest();
+
+        jest
+          .spyOn(slack, 'postMessageToWebhook')
+          .mockResolvedValue(fromAny(null));
+
+        const details = await createAlertDetails(
+          team,
+          source,
+          {
+            source: AlertSource.SAVED_SEARCH,
+            channel: { type: 'webhook', webhookId: webhook._id.toString() },
+            interval: '5m',
+            thresholdType: AlertThresholdType.ABOVE,
+            threshold: 1, // ABOVE is >=, so 1 keeps empty windows passing
+            savedSearchId: savedSearch.id,
+            numConsecutiveWindowsToResolve: 3,
+          },
+          { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
+        );
+
+        await bulkInsertLogs([
+          {
+            ServiceName: 'api',
+            Timestamp: new Date('2024-01-01T00:05:00Z'),
+            SeverityText: 'error',
+            Body: 'err',
+          },
+        ]);
+
+        const run = (now: string) =>
+          processAlertAtTime(
+            new Date(now),
+            details,
+            clickhouseClient,
+            connection,
+            alertProvider,
+            teamWebhooksById,
+          );
+
+        await run('2024-01-01T00:12:00Z');
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(1);
+
+        // Two passing windows: held in ALERT, no resolve notification.
+        await run('2024-01-01T00:17:00Z');
+        await run('2024-01-01T00:22:00Z');
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(1);
+        expect((await Alert.findById(details.alert.id))!.state).toBe('ALERT');
+
+        // Third passing window resolves.
+        await run('2024-01-01T00:27:00Z');
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(2);
+        expect((await Alert.findById(details.alert.id))!.state).toBe('OK');
+      });
+
+      it('restarts the countdown when the condition comes back, within the re-notify interval', async () => {
+        const {
+          team,
+          webhook,
+          connection,
+          source,
+          savedSearch,
+          teamWebhooksById,
+          clickhouseClient,
+        } = await setupSavedSearchAlertTest();
+
+        jest
+          .spyOn(slack, 'postMessageToWebhook')
+          .mockResolvedValue(fromAny(null));
+
+        const details = await createAlertDetails(
+          team,
+          source,
+          {
+            source: AlertSource.SAVED_SEARCH,
+            channel: { type: 'webhook', webhookId: webhook._id.toString() },
+            interval: '5m',
+            thresholdType: AlertThresholdType.ABOVE,
+            threshold: 1,
+            savedSearchId: savedSearch.id,
+            numConsecutiveWindowsToResolve: 2,
+            renotifyIntervalMinutes: 60,
+          },
+          { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
+        );
+
+        // Breaches in the 00:05 and 00:15 windows; 00:10 passes in between.
+        await bulkInsertLogs([
+          {
+            ServiceName: 'api',
+            Timestamp: new Date('2024-01-01T00:05:00Z'),
+            SeverityText: 'error',
+            Body: 'err',
+          },
+          {
+            ServiceName: 'api',
+            Timestamp: new Date('2024-01-01T00:15:00Z'),
+            SeverityText: 'error',
+            Body: 'err',
+          },
+        ]);
+
+        const run = (now: string) =>
+          processAlertAtTime(
+            new Date(now),
+            details,
+            clickhouseClient,
+            connection,
+            alertProvider,
+            teamWebhooksById,
+          );
+
+        await run('2024-01-01T00:12:00Z'); // fires
+        await run('2024-01-01T00:17:00Z'); // passes: held
+        await run('2024-01-01T00:22:00Z'); // breaches again: no new notification
+        await run('2024-01-01T00:27:00Z'); // passes: held
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(1);
+
+        await run('2024-01-01T00:32:00Z'); // second passing window: resolves
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(2);
+      });
+
+      it('counts passing windows per group, including groups missing from the data', async () => {
+        const {
+          team,
+          webhook,
+          connection,
+          source,
+          savedSearch,
+          teamWebhooksById,
+          clickhouseClient,
+        } = await setupSavedSearchAlertTest();
+
+        jest
+          .spyOn(slack, 'postMessageToWebhook')
+          .mockResolvedValue(fromAny(null));
+
+        const details = await createAlertDetails(
+          team,
+          source,
+          {
+            source: AlertSource.SAVED_SEARCH,
+            channel: { type: 'webhook', webhookId: webhook._id.toString() },
+            interval: '5m',
+            thresholdType: AlertThresholdType.ABOVE,
+            threshold: 1,
+            savedSearchId: savedSearch.id,
+            groupBy: 'ServiceName',
+            numConsecutiveWindowsToResolve: 2,
+            renotifyIntervalMinutes: 60,
+          },
+          { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
+        );
+
+        // service-a breaches once; service-b breaches twice.
+        await bulkInsertLogs([
+          {
+            ServiceName: 'service-a',
+            Timestamp: new Date('2024-01-01T00:05:00Z'),
+            SeverityText: 'error',
+            Body: 'err',
+          },
+          {
+            ServiceName: 'service-b',
+            Timestamp: new Date('2024-01-01T00:05:00Z'),
+            SeverityText: 'error',
+            Body: 'err',
+          },
+          {
+            ServiceName: 'service-b',
+            Timestamp: new Date('2024-01-01T00:10:00Z'),
+            SeverityText: 'error',
+            Body: 'err',
+          },
+        ]);
+
+        const run = (now: string) =>
+          processAlertAtTime(
+            new Date(now),
+            details,
+            clickhouseClient,
+            connection,
+            alertProvider,
+            teamWebhooksById,
+          );
+
+        await run('2024-01-01T00:12:00Z'); // both fire
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(2);
+        await run('2024-01-01T00:17:00Z'); // a held, b still breaching
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(2);
+        await run('2024-01-01T00:22:00Z'); // a resolves, b held
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(3);
+        await run('2024-01-01T00:27:00Z'); // b resolves
+        expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(4);
+
+        const histories = await AlertHistory.find({
+          alert: details.alert.id,
+        }).sort({ createdAt: 1 });
+        const statesOf = (group: string) =>
+          histories.filter(h => h.group === group).map(h => h.state);
+        expect(statesOf('ServiceName:service-a')).toEqual([
+          'ALERT',
+          'ALERT',
+          'OK',
+        ]);
+        expect(statesOf('ServiceName:service-b')).toEqual([
+          'ALERT',
+          'ALERT',
+          'ALERT',
+          'OK',
+        ]);
+      });
+    });
   });
 
   describe('processAlert with materialized views', () => {

@@ -420,6 +420,13 @@
             "description": "Fire the alert only after its condition has been met for this many consecutive evaluation windows. While the condition is met but fewer than this many consecutive windows have violated, the alert is in the PENDING state.",
             "example": 3
           },
+          "numConsecutiveWindowsToResolve": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true,
+            "description": "Resolve a firing alert only after its condition has passed for this many consecutive evaluation windows. Until then the alert stays in the ALERT state and sends no resolve notification. Counted per group for grouped alerts. Omit or set to null to resolve on the first passing window.",
+            "example": 3
+          },
           "renotifyIntervalMinutes": {
             "type": "integer",
             "minimum": 1,

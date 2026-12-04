@@ -77,6 +77,7 @@ const EditAlertFormSchema = z
     displayName: alertDisplayNameSchema,
     tags: alertTagsSchema,
     numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+    numConsecutiveWindowsToResolve: alertNumConsecutiveWindowsSchema,
     renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
   })
   .passthrough()
@@ -116,6 +117,8 @@ function alertToFormValues(alert: AlertsPageItem): Alert {
     tags: alert.tags,
     // Persisted null -> undefined for the NumberInput.
     numConsecutiveWindows: alert.numConsecutiveWindows ?? undefined,
+    numConsecutiveWindowsToResolve:
+      alert.numConsecutiveWindowsToResolve ?? undefined,
     renotifyIntervalMinutes: alert.renotifyIntervalMinutes ?? undefined,
   };
 
@@ -217,6 +220,10 @@ export function EditAlertModal({
   const numConsecutiveWindows = useWatch({
     control,
     name: 'numConsecutiveWindows',
+  });
+  const numConsecutiveWindowsToResolve = useWatch({
+    control,
+    name: 'numConsecutiveWindowsToResolve',
   });
   const renotifyIntervalMinutes = useWatch({
     control,
@@ -425,6 +432,10 @@ export function EditAlertModal({
             offsetWindowLabel={`from each ${intervalLabel} window`}
             numConsecutiveWindowsName="numConsecutiveWindows"
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
+            numConsecutiveWindowsToResolveName="numConsecutiveWindowsToResolve"
+            numConsecutiveWindowsToResolve={
+              numConsecutiveWindowsToResolve ?? undefined
+            }
             renotifyIntervalName="renotifyIntervalMinutes"
             renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
             alertIntervalMinutes={intervalToMinutes(interval ?? '5m')}

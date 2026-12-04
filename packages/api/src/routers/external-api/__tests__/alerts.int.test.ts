@@ -512,6 +512,7 @@ describe('External API Alerts', () => {
           message: 'This is a test alert for format verification',
           note: null,
           numConsecutiveWindows: null,
+          numConsecutiveWindowsToResolve: null,
           renotifyIntervalMinutes: null,
           threshold: 123,
           interval: '15m',
@@ -3072,6 +3073,21 @@ describe('External API Alerts', () => {
       expect(match.executionErrors).toHaveLength(1);
       expect(match.executionErrors[0].type).toBe(AlertErrorType.WEBHOOK_ERROR);
       expect(match.executionErrors[0].message).toBe('webhook delivery failed');
+    });
+  });
+
+  describe('Resolving after consecutive windows (numConsecutiveWindowsToResolve)', () => {
+    it('should create an alert with numConsecutiveWindowsToResolve and return it on GET', async () => {
+      const { alert } = await createTestAlert({
+        numConsecutiveWindowsToResolve: 3,
+      });
+      expect(alert.numConsecutiveWindowsToResolve).toBe(3);
+
+      const getResponse = await authRequest(
+        'get',
+        `${ALERTS_BASE_URL}/${alert.id}`,
+      ).expect(200);
+      expect(getResponse.body.data.numConsecutiveWindowsToResolve).toBe(3);
     });
   });
 

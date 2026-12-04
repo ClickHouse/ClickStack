@@ -24,6 +24,7 @@ import {
   IconInfoCircle,
 } from '@tabler/icons-react';
 
+import { AlertWindowCountField } from '@/components/AlertWindowCountField';
 import { parseScheduleStartAtValue } from '@/utils/alerts';
 
 const DATE_TIME_INPUT_FORMAT = 'YYYY-MM-DD HH:mm:ss';
@@ -38,6 +39,8 @@ type AlertScheduleFieldsProps<T extends FieldValues> = {
   offsetWindowLabel: string;
   numConsecutiveWindowsName?: FieldPath<T>;
   numConsecutiveWindows?: number;
+  numConsecutiveWindowsToResolveName?: FieldPath<T>;
+  numConsecutiveWindowsToResolve?: number;
   renotifyIntervalName?: FieldPath<T>;
   renotifyIntervalMinutes?: number;
   alertIntervalMinutes?: number;
@@ -53,6 +56,8 @@ export function AlertScheduleFields<T extends FieldValues>({
   offsetWindowLabel,
   numConsecutiveWindowsName,
   numConsecutiveWindows,
+  numConsecutiveWindowsToResolveName,
+  numConsecutiveWindowsToResolve,
   renotifyIntervalName,
   renotifyIntervalMinutes,
   alertIntervalMinutes,
@@ -67,6 +72,7 @@ export function AlertScheduleFields<T extends FieldValues>({
     (scheduleOffsetMinutes ?? 0) > 0 ||
     hasScheduleStartAtAnchor ||
     (numConsecutiveWindows ?? 1) > 1 ||
+    (numConsecutiveWindowsToResolve ?? 1) > 1 ||
     renotifyIntervalMinutes != null;
   const [opened, setOpened] = useState(hasAdvancedScheduleValues);
 
@@ -115,46 +121,22 @@ export function AlertScheduleFields<T extends FieldValues>({
             Optional schedule controls for aligning alert windows.
           </Text>
           {numConsecutiveWindowsName && (
-            <Group gap="xs" mt="xs">
-              <Group gap={4}>
-                <Text size="sm" opacity={0.7}>
-                  Consecutive windows
-                </Text>
-                <Tooltip
-                  label="Number of consecutive evaluation windows that must breach the threshold before an alert fires. Useful for reducing noise from transient spikes."
-                  multiline
-                  w={260}
-                  withArrow
-                  zIndex={10050}
-                >
-                  <Box style={{ lineHeight: 1, cursor: 'help' }}>
-                    <IconInfoCircle size={14} opacity={0.4} />
-                  </Box>
-                </Tooltip>
-              </Group>
-              <Controller
-                control={control}
-                name={numConsecutiveWindowsName}
-                render={({ field }) => (
-                  <NumberInput
-                    {...field}
-                    value={field.value ?? 1}
-                    onChange={v => {
-                      const num = typeof v === 'number' ? v : 1;
-                      field.onChange(num > 1 ? num : undefined);
-                    }}
-                    min={1}
-                    size="xs"
-                    w={70}
-                  />
-                )}
-              />
-              <Text size="sm" opacity={0.7}>
-                {(numConsecutiveWindows ?? 1) === 1
-                  ? 'window'
-                  : 'consecutive windows'}
-              </Text>
-            </Group>
+            <AlertWindowCountField
+              control={control}
+              name={numConsecutiveWindowsName}
+              label="Consecutive windows"
+              tooltip="Number of consecutive evaluation windows that must breach the threshold before an alert fires. Useful for reducing noise from transient spikes."
+              unit={['window', 'consecutive windows']}
+            />
+          )}
+          {numConsecutiveWindowsToResolveName && (
+            <AlertWindowCountField
+              control={control}
+              name={numConsecutiveWindowsToResolveName}
+              label="Resolve after"
+              tooltip="Number of consecutive evaluation windows that must pass before a firing alert resolves. Until then the alert keeps firing and sends no resolved notification. Useful for a value that hovers around the threshold."
+              unit={['passing window', 'passing windows']}
+            />
           )}
           {renotifyIntervalName && (
             <Group gap="xs" mt="xs">

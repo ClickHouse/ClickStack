@@ -57,7 +57,8 @@ export function registerSaveAlert({
         'alert configuration rather than merging it: channels you do not resend are ' +
         'removed, omitted name and message are cleared, and omitted displayName ' +
         'and tags are re-derived from the source. Omitted note, ' +
-        'numConsecutiveWindows and renotifyIntervalMinutes keep their stored ' +
+        'numConsecutiveWindows, numConsecutiveWindowsToResolve and ' +
+        'renotifyIntervalMinutes keep their stored ' +
         'values. Omitting both ' +
         'scheduleStartAt and scheduleOffsetMinutes keeps the stored schedule; ' +
         'clearing scheduleStartAt without an offset resets the offset to 0. Read the alert with ' +
@@ -133,6 +134,10 @@ export function registerSaveAlert({
           input.numConsecutiveWindows === undefined
             ? existing?.numConsecutiveWindows
             : input.numConsecutiveWindows,
+        numConsecutiveWindowsToResolve:
+          input.numConsecutiveWindowsToResolve === undefined
+            ? existing?.numConsecutiveWindowsToResolve
+            : input.numConsecutiveWindowsToResolve,
         renotifyIntervalMinutes:
           input.renotifyIntervalMinutes === undefined
             ? existing?.renotifyIntervalMinutes
