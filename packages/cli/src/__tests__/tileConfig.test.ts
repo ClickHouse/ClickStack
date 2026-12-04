@@ -241,6 +241,17 @@ describe('convertToTimeChartConfig', () => {
     // 1 hour / 40 buckets → 2 min buckets round up to "5 minute"
     expect(converted.granularity).toBe('5 minute');
   });
+
+  it.each([
+    [5, 5],
+    [0, undefined],
+    [undefined, undefined],
+  ])('turns seriesLimit %p into %p (web parity)', (seriesLimit, expected) => {
+    const converted = convertToTimeChartConfig({ ...resolved, seriesLimit });
+    expect('seriesLimit' in converted ? converted.seriesLimit : undefined).toBe(
+      expected,
+    );
+  });
 });
 
 describe('convertToNumberChartConfig / convertToTableChartConfig', () => {
