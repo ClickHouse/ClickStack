@@ -177,6 +177,7 @@ function ServiceMapPresentation({
     // Skip the layout entirely for an oversized map; dagre on thousands of
     // nodes is what locks the tab, not the query.
     if (tooLarge) {
+      // oxlint-disable-next-line react/set-state-in-effect
       setNodes([]);
       setEdges([]);
       return;

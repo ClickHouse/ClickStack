@@ -1,6 +1,7 @@
 import { sanitizeUrl } from '@braintree/sanitize-url';
-import express, { RequestHandler, Response } from 'express';
+import express, { RequestHandler } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
+import { Socket } from 'net';
 import { performance } from 'perf_hooks';
 import { z } from 'zod/v3';
 import { validateRequest } from 'zod-express-middleware';
@@ -290,7 +291,12 @@ const proxyMiddleware: RequestHandler =
         }
       },
       error: (err, _req, _res) => {
-        const res = _res as Response;
+        // Errors on a websocket upgrade come with the raw socket, not a response.
+        if (_res instanceof Socket) {
+          _res.destroy();
+          return;
+        }
+        const res = _res;
         noteTransportError(res, err);
         console.error('Proxy error:', err);
         // The upstream broke off mid-stream: a second status would throw, and

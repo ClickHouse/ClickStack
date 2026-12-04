@@ -14,10 +14,8 @@ import { useSearchTotalCount } from '@/components/SearchTotalCountChart';
 import { Pattern, useGroupedPatterns } from '@/hooks/usePatterns';
 import { getLevelExpression } from '@/source';
 
-import {
-  buildPatternColumnExpression,
-  PatternColumnSelector,
-} from './Patterns/PatternColumnSelector';
+import { buildPatternColumnExpression } from './Patterns/patternColumn';
+import { PatternColumnSelector } from './Patterns/PatternColumnSelector';
 import type { PatternFilterAction } from './Patterns/patternFilter';
 import { PatternRowActions } from './Patterns/PatternRowActions';
 import PatternSidePanel from './PatternSidePanel';

@@ -61,7 +61,7 @@ export const HDXLineChartTooltip = withErrorBoundary(
     // there throws inside the render, which withErrorBoundary latches for the
     // rest of this instance's life — the chart never recovers. A shared constant
     // rather than `?? []` so the memo's dependency stays referentially stable.
-    const typedPayload = (payload ?? EMPTY_PAYLOAD) as TooltipPayload[];
+    const typedPayload: TooltipPayload[] = payload ?? EMPTY_PAYLOAD;
 
     const tooltipZIndex = useChartTooltipZIndex();
 

@@ -255,6 +255,8 @@ export default function SessionSubpanel({
 
   useEffect(() => {
     if (prevTsQuery == null && tsQuery != null) {
+      // The URL is the source of truth for a ts that appears after mount.
+      // oxlint-disable-next-line react/set-state-in-effect
       setFocus({ ts: tsQuery, setBy: 'url' });
     }
   }, [prevTsQuery, tsQuery]);

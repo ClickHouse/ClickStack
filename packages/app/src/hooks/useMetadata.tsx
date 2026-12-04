@@ -651,6 +651,7 @@ export function useMultipleGetKeyValues(
           );
           // Numeric values have always passed through unconverted here; `useQuery`
           // used to hide the mismatch with `Facet`. HDX-1548.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           return results.flat() as Facet[];
         };
         yield* inCompletionOrder(keyGroups.map(fetchGroup));

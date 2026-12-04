@@ -2,6 +2,7 @@ import React from 'react';
 import { Exemplar } from '@hyperdx/common-utils/dist/types';
 import { MantineProvider } from '@mantine/core';
 import { act, render } from '@testing-library/react';
+import { fromAny } from '@total-typescript/shoehorn';
 
 import { DBTimeChart } from '@/components/DBTimeChart';
 import type { ExemplarHoverCard } from '@/components/Exemplars';
@@ -377,9 +378,9 @@ describe('DBTimeChart exemplar pin lifecycle', () => {
           viewportX: 10,
           viewportY: 20,
           activeLabel: '1704067200',
-          activePayload: [
+          activePayload: fromAny([
             { dataKey: 'count', name: 'count', value: 1 },
-          ] as never,
+          ]),
         });
       });
 

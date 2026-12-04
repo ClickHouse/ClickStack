@@ -128,12 +128,12 @@ export const LegendRenderer = memo<{
 
   return (
     <div className={styles.legend}>
-      {shownItems.map((entry, index) => {
+      {shownItems.map(entry => {
         const isSelected = !!selectedSeries?.has(entry.value);
         const isDisabled = hasSelection && !isSelected;
         return (
           <ExpandableLegendItem
-            key={`item-${index}`}
+            key={entry.value}
             entry={entry}
             isSelected={isSelected}
             isDisabled={isDisabled}
@@ -150,12 +150,12 @@ export const LegendRenderer = memo<{
           </Popover.Target>
           <Popover.Dropdown p="xs">
             <div className={styles.legendTooltipContent}>
-              {restItems.map((entry, index) => {
+              {restItems.map(entry => {
                 const isSelected = !!selectedSeries?.has(entry.value);
                 const isDisabled = hasSelection && !isSelected;
                 return (
                   <ExpandableLegendItem
-                    key={`item-${index}`}
+                    key={entry.value}
                     entry={entry}
                     isSelected={isSelected}
                     isDisabled={isDisabled}

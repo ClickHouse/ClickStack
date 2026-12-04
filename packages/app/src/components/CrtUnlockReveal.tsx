@@ -50,6 +50,8 @@ export function CrtUnlockReveal({ children }: { children: React.ReactNode }) {
   );
 }
 
+type CssVars = React.CSSProperties & Record<`--${string}`, string | number>;
+
 function Line({
   text,
   delay,
@@ -59,17 +61,13 @@ function Line({
   delay: number;
   cursor?: boolean;
 }) {
+  const lineVars: CssVars = {
+    '--chars': text.length,
+    '--delay': `${delay}s`,
+  };
   return (
     <div className={cursor ? styles.cursor : undefined}>
-      <span
-        className={styles.line}
-        style={
-          {
-            '--chars': text.length,
-            '--delay': `${delay}s`,
-          } as React.CSSProperties
-        }
-      >
+      <span className={styles.line} style={lineVars}>
         {'> '}
         {text}
       </span>

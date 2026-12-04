@@ -1,0 +1,136 @@
+/* Flat container: the mode control, editor, and filters sit directly on the
+   page rather than inside a bordered card. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.row {
+  min-height: 34px;
+}
+
+.controls {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* The field keeps an input-style border so it still reads as editable once the
+   surrounding card is gone, and takes the row's slack so the time controls keep
+   their natural width. No `overflow: hidden` here, however tempting — it clips
+   CodeMirror's autocomplete popup; the addon rounds its own corners instead. */
+/* Fixed, not content-sized: the time and Run controls beside it are 30px, and
+   filter pills scroll inside the field rather than growing it. */
+.field {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  height: 30px;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--mantine-radius-default);
+  background-color: var(--color-bg-field);
+}
+
+/* Part of the field's frame, not a control sitting inside it — the addon fill
+   is what says so, the same way it does on the "As" picker. */
+.addon {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-inline: 8px;
+  border-right: 1px solid var(--color-border);
+  border-start-start-radius: var(--mantine-radius-default);
+  border-end-start-radius: var(--mantine-radius-default);
+  background: var(--color-bg-field-addon);
+  color: var(--color-text-secondary);
+
+  &:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text);
+  }
+}
+
+/* Filter pills and the CodeMirror region share one line; the pills scroll
+   sideways inside the fixed-height field. */
+.body {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  /* Sized so the field is 30px, the height of the xs date input and Run/Live
+     buttons beside it. CodeMirror's line box is ~24.2px, not the 24px minHeight,
+     so the vertical padding is trimmed by the 0.2px it adds. */
+  padding: 1.9px 8px;
+}
+
+.editor {
+  position: relative;
+  flex: 1 1 8rem;
+  min-width: 8rem;
+}
+
+/* Trailing action inside the field. Keeps its width so the editor, not the
+   button, absorbs the wrapping when filter pills fill the row. */
+.actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* Marks the SQL query as hand-edited: small enough to ignore while scanning
+   the row, present enough to explain why the search box stopped driving it. */
+.editedDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--color-bg-warning);
+}
+
+/* Raw-SQL body: full statement editor with a help/instructions row above it. */
+.sqlBody {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A code block rather than a text field. The query bar above is where you type
+   a fragment; this holds a whole statement you read, scroll, and get errors
+   about by line, so it takes the code surface the rest of the app uses for SQL.
+   !important because Paper sets its own background at equal specificity. */
+.sqlSurface {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--mantine-radius-default);
+  background-color: var(--color-bg-code) !important;
+}
+
+/* Collapse the chip cluster when FilterExpression / ActiveFilterPills
+   render nothing, so the editor still fills the input. */
+.filters {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  &:empty {
+    display: none;
+  }
+
+  /* The pill root caps itself at 88px and wraps; here it is one scrolling row. */
+  > div {
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow: visible;
+  }
+}

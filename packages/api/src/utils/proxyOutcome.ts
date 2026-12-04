@@ -193,7 +193,7 @@ export function observeUpstreamResponse(
   state.upstreamStatus = proxyRes.statusCode;
   const headerCode = Number(proxyRes.headers['x-clickhouse-exception-code']);
   state.headerErrorCode = Number.isFinite(headerCode) ? headerCode : undefined;
-  const tag = proxyRes.headers[EXCEPTION_TAG_HEADER_NAME];
+  const { [EXCEPTION_TAG_HEADER_NAME]: tag } = proxyRes.headers;
   state.exceptionTag = typeof tag === 'string' ? tag : undefined;
 
   // These run before the proxy's own listeners, which destroy the response.
