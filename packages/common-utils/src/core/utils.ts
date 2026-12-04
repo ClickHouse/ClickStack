@@ -31,9 +31,11 @@ import {
 } from '@/macros';
 import { QUERY_PARAMS, RawSqlQueryParam } from '@/rawSqlParams';
 import {
+  buildReferenceChartVariables,
   configUsesReferenceVariable,
   getObjectName,
   getReferenceVariableFilters,
+  ReferenceVariableFilter,
 } from '@/referenceVariables';
 import {
   BuilderChartConfig,
@@ -57,7 +59,10 @@ import {
   TileTemplateSchema,
   TSource,
 } from '@/types';
-import { validateVariableReferencesInTemplate } from '@/variables';
+import {
+  configReferencesReferenceVariable,
+  validateVariableReferencesInTemplate,
+} from '@/variables';
 
 import { SkipIndexMetadata, TableMetadata } from './metadata';
 
@@ -1824,14 +1829,35 @@ export function displayTypeSupportsPromQLAlerts(
 }
 
 /**
+ * Whether a config depends on a data source or connection variable: in its
+ * source or connection, or in text (SQL, expressions, markdown) referencing
+ * one that `filters` declare. Alerts run with every variable unselected, so
+ * such a config can't carry one.
+ */
+export function configDependsOnReferenceVariable(
+  config: SavedChartConfig,
+  filters: ReferenceVariableFilter[] | undefined,
+): boolean {
+  return (
+    configUsesReferenceVariable(config) ||
+    configReferencesReferenceVariable(
+      config,
+      buildReferenceChartVariables(filters),
+    )
+  );
+}
+
+/**
  * Whether the alert checker can evaluate an alert on a tile with this config.
  * Shared by every save path so alerts are never stored where they cannot run.
  */
 export function savedChartConfigSupportsAlerts(
   config: SavedChartConfig,
+  /** The dashboard's filters, so text references to its variables count. */
+  filters?: ReferenceVariableFilter[],
 ): boolean {
   // An alert must query one fixed source, not the viewer's current selection.
-  if (configUsesReferenceVariable(config)) return false;
+  if (configDependsOnReferenceVariable(config, filters)) return false;
   if (isPromqlSavedChartConfig(config)) {
     return displayTypeSupportsPromQLAlerts(config.displayType);
   }
