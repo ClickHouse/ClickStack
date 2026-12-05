@@ -94,6 +94,7 @@ const SavedSearchAlertFormSchema = z
     displayName: alertDisplayNameSchema,
     tags: alertTagsSchema,
     numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+    numConsecutiveWindowsToResolve: alertNumConsecutiveWindowsSchema,
     renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
   })
   .passthrough()
@@ -214,6 +215,8 @@ const AlertForm = ({
           // Persisted null -> undefined for the NumberInput.
           numConsecutiveWindows:
             defaultValues.numConsecutiveWindows ?? undefined,
+          numConsecutiveWindowsToResolve:
+            defaultValues.numConsecutiveWindowsToResolve ?? undefined,
           renotifyIntervalMinutes:
             defaultValues.renotifyIntervalMinutes ?? undefined,
         }
@@ -243,6 +246,10 @@ const AlertForm = ({
   const numConsecutiveWindows = useWatch({
     control,
     name: 'numConsecutiveWindows',
+  });
+  const numConsecutiveWindowsToResolve = useWatch({
+    control,
+    name: 'numConsecutiveWindowsToResolve',
   });
   const renotifyIntervalMinutes = useWatch({
     control,
@@ -391,6 +398,10 @@ const AlertForm = ({
             offsetWindowLabel={`from each ${intervalLabel} window`}
             numConsecutiveWindowsName="numConsecutiveWindows"
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
+            numConsecutiveWindowsToResolveName="numConsecutiveWindowsToResolve"
+            numConsecutiveWindowsToResolve={
+              numConsecutiveWindowsToResolve ?? undefined
+            }
             renotifyIntervalName="renotifyIntervalMinutes"
             renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
             alertIntervalMinutes={intervalToMinutes(interval ?? '5m')}

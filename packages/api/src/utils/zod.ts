@@ -1312,6 +1312,7 @@ const alertBaseSchema = z.object({
   displayName: alertDisplayNameSchema,
   tags: alertTagsSchema,
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  numConsecutiveWindowsToResolve: alertNumConsecutiveWindowsSchema,
   renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 

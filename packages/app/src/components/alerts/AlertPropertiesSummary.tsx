@@ -204,6 +204,16 @@ export function AlertPropertiesSummary({
                 </span>
               </>
             )}
+          {alert.numConsecutiveWindowsToResolve != null &&
+            alert.numConsecutiveWindowsToResolve > 1 && (
+              <>
+                <span>&middot;</span>
+                <span className={styles.propertySegment}>
+                  Resolves after {alert.numConsecutiveWindowsToResolve} passing
+                  windows
+                </span>
+              </>
+            )}
           {alert.renotifyIntervalMinutes != null && (
             <>
               <span>&middot;</span>

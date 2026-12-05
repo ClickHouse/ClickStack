@@ -97,6 +97,10 @@ export function TileAlertEditor({
     control,
     name: 'alert.numConsecutiveWindows',
   });
+  const alertNumConsecutiveWindowsToResolve = useWatch({
+    control,
+    name: 'alert.numConsecutiveWindowsToResolve',
+  });
   const alertRenotifyIntervalMinutes = useWatch({
     control,
     name: 'alert.renotifyIntervalMinutes',
@@ -296,6 +300,10 @@ export function TileAlertEditor({
             }
             numConsecutiveWindowsName="alert.numConsecutiveWindows"
             numConsecutiveWindows={alertnumConsecutiveWindows ?? undefined}
+            numConsecutiveWindowsToResolveName="alert.numConsecutiveWindowsToResolve"
+            numConsecutiveWindowsToResolve={
+              alertNumConsecutiveWindowsToResolve ?? undefined
+            }
             renotifyIntervalName="alert.renotifyIntervalMinutes"
             renotifyIntervalMinutes={alertRenotifyIntervalMinutes ?? undefined}
             alertIntervalMinutes={

@@ -1388,7 +1388,7 @@ describe('MCP Alert Tools', () => {
         expect(updatedAlert?.tileId).toBeNull();
       });
 
-      describe('note, numConsecutiveWindows and renotifyIntervalMinutes', () => {
+      describe('note, window counts and renotifyIntervalMinutes', () => {
         async function saveExisting(
           alertId: string,
           savedSearchId: string,
@@ -1412,6 +1412,7 @@ describe('MCP Alert Tools', () => {
           const alert = await createTestAlert({
             note: 'Set in the UI',
             numConsecutiveWindows: 4,
+            numConsecutiveWindowsToResolve: 3,
             renotifyIntervalMinutes: 30,
           });
 
@@ -1427,6 +1428,7 @@ describe('MCP Alert Tools', () => {
           expect(output.note).toBe('Set in the UI');
           expect(output.numConsecutiveWindows).toBe(4);
           const persisted = await Alert.findById(alert._id);
+          expect(persisted?.numConsecutiveWindowsToResolve).toBe(3);
           expect(persisted?.renotifyIntervalMinutes).toBe(30);
         });
 
@@ -1435,6 +1437,7 @@ describe('MCP Alert Tools', () => {
           const alert = await createTestAlert({
             note: 'Set in the UI',
             numConsecutiveWindows: 4,
+            numConsecutiveWindowsToResolve: 3,
             renotifyIntervalMinutes: 30,
           });
 
@@ -1445,6 +1448,7 @@ describe('MCP Alert Tools', () => {
             {
               note: 'Updated note',
               numConsecutiveWindows: 2,
+              numConsecutiveWindowsToResolve: 5,
               renotifyIntervalMinutes: 60,
             },
           );
@@ -1453,6 +1457,7 @@ describe('MCP Alert Tools', () => {
           const persisted = await Alert.findById(alert._id);
           expect(persisted?.note).toBe('Updated note');
           expect(persisted?.numConsecutiveWindows).toBe(2);
+          expect(persisted?.numConsecutiveWindowsToResolve).toBe(5);
           expect(persisted?.renotifyIntervalMinutes).toBe(60);
         });
 
@@ -1461,6 +1466,7 @@ describe('MCP Alert Tools', () => {
           const alert = await createTestAlert({
             note: 'Set in the UI',
             numConsecutiveWindows: 4,
+            numConsecutiveWindowsToResolve: 3,
             renotifyIntervalMinutes: 30,
           });
 
@@ -1471,6 +1477,7 @@ describe('MCP Alert Tools', () => {
             {
               note: null,
               numConsecutiveWindows: null,
+              numConsecutiveWindowsToResolve: null,
               renotifyIntervalMinutes: null,
             },
           );
@@ -1479,6 +1486,7 @@ describe('MCP Alert Tools', () => {
           const persisted = await Alert.findById(alert._id);
           expect(persisted?.note).toBeNull();
           expect(persisted?.numConsecutiveWindows).toBeNull();
+          expect(persisted?.numConsecutiveWindowsToResolve).toBeNull();
           expect(persisted?.renotifyIntervalMinutes).toBeNull();
         });
       });

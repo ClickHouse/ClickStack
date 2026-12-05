@@ -220,6 +220,24 @@ describe('EditAlertModal', () => {
     );
   });
 
+  it('shows and edits the windows to resolve under advanced settings', async () => {
+    renderModal({
+      ...savedSearchAlert,
+      numConsecutiveWindowsToResolve: 3,
+    } as AlertsPageItem);
+
+    // A stored value opens the advanced settings panel.
+    const input = screen.getByRole('textbox', { name: 'Resolve after' });
+    expect(input).toHaveValue('3');
+    fireEvent.change(input, { target: { value: '5' } });
+
+    await submitForm();
+
+    expect(updateAlertMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ numConsecutiveWindowsToResolve: 5 }),
+    );
+  });
+
   it('updates edited threshold values in the PUT payload', async () => {
     renderModal(savedSearchAlert);
 
