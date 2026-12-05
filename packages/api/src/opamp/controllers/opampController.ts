@@ -150,6 +150,7 @@ type CollectorConfig = {
     };
     prometheusremotewrite?: {
       endpoint: string;
+      headers: Record<string, string>;
       tls: {
         insecure: string;
       };
@@ -365,6 +366,10 @@ export const buildOtelCollectorConfig = (
       otelCollectorConfig.exporters.prometheusremotewrite = {
         endpoint:
           '${env:HYPERDX_PROMETHEUS_SCHEME:-http}://${env:CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT}/write',
+        headers: {
+          'X-ClickHouse-User': '${env:CLICKHOUSE_USER}',
+          'X-ClickHouse-Key': '${env:CLICKHOUSE_PASSWORD}',
+        },
         tls: {
           insecure: '${env:HYPERDX_PROMETHEUS_TLS_INSECURE:-true}',
         },
