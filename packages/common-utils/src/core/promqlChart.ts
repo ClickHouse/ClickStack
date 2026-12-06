@@ -333,9 +333,10 @@ export function toPromqlTableRows(
   };
 
   // Cap the rows here, before the caller holds every sample. The cap counts
-  // joined rows, so a series shared by several expressions counts once.
+  // joined rows, so a series shared by several expressions counts once. Once
+  // it is reached no new row is created, but samples for rows that already
+  // exist still fill their cells in later expressions.
   const rowsByKey = new Map<string, Record<string, string | number | null>>();
-  let capped = false;
   for (const { expression, column } of namedExpressions) {
     for (const { metric, values } of expression.result) {
       // A Map, not metric[label]: label keys like "__proto__" would otherwise
@@ -348,10 +349,7 @@ export function toPromqlTableRows(
         const key = isBucketed ? `${ts} ${labelKey}` : labelKey;
         let row = rowsByKey.get(key);
         if (row == null) {
-          if (rowsByKey.size >= maxRows) {
-            capped = true;
-            break;
-          }
+          if (rowsByKey.size >= maxRows) continue;
           row = {};
           if (timeColumn) {
             setCell(row, timeColumn, new Date(ts * 1000).toISOString());
@@ -365,9 +363,7 @@ export function toPromqlTableRows(
         }
         setCell(row, column, value);
       }
-      if (capped) break;
     }
-    if (capped) break;
   }
   const data = [...rowsByKey.values()];
 

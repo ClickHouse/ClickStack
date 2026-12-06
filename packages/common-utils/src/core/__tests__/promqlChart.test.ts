@@ -387,6 +387,50 @@ describe('toPromqlTableRows', () => {
     expect(result.rows).toBe(3);
   });
 
+  it('keeps filling existing rows after the row cap is reached', () => {
+    const result = toPromqlTableRows(
+      [
+        {
+          expression: 'first',
+          alias: 'first',
+          isBucketed: false,
+          result: [
+            { metric: { service: 'api' }, values: [[1, 10]] },
+            { metric: { service: 'web' }, values: [[1, 20]] },
+          ],
+        },
+        {
+          expression: 'second',
+          alias: 'second',
+          isBucketed: false,
+          result: [
+            { metric: { service: 'db' }, values: [[1, 99]] },
+            { metric: { service: 'api' }, values: [[1, 2]] },
+            { metric: { service: 'web' }, values: [[1, 3]] },
+            { metric: { service: 'cache' }, values: [[1, 88]] },
+          ],
+        },
+        {
+          expression: 'third',
+          alias: 'third',
+          isBucketed: false,
+          result: [
+            { metric: { service: 'db' }, values: [[1, 77]] },
+            { metric: { service: 'api' }, values: [[1, 100]] },
+            { metric: { service: 'web' }, values: [[1, 200]] },
+          ],
+        },
+      ],
+      2,
+    );
+
+    expect(result.data).toEqual([
+      { service: 'api', first: 10, second: 2, third: 100 },
+      { service: 'web', first: 20, second: 3, third: 200 },
+    ]);
+    expect(result.rows).toBe(2);
+  });
+
   it('unions the labels across expressions', () => {
     const result = toPromqlTableRows([
       instantResult({ service: 'accounting' }, 1, 1),
