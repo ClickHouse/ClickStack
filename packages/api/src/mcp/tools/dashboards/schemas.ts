@@ -1456,8 +1456,9 @@ const mcpPromqlTileSchema = mcpTileLayoutSchema.extend({
         .min(1)
         .max(MAX_PROMQL_EXPRESSIONS)
         .describe(
-          'PromQL queries. Line and stacked charts plot every expression; ' +
-            'other display types query only the first.',
+          'PromQL queries. Line, stacked and table charts plot every ' +
+            'expression (a table joins them into one value column per ' +
+            'expression); number, pie and bar query only the first.',
         ),
       granularity: mcpUnion([SQLIntervalSchema, z.literal('auto')])
         .optional()
