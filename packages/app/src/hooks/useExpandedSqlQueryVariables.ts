@@ -58,6 +58,9 @@ export function getVariableWarningsMessage(
  * macros treat as no constraint, so filters that reference each other don't
  * loop. Runs the same queries as the filter bar, so they share results, but
  * doesn't depend on it, since kiosk mode hides it.
+ *
+ * Every dashboard refresh moves the time range, and the options refetch then,
+ * even for a query that ignores the time range, so "All" picks up new values.
  */
 export function useExpandedSqlQueryVariables({
   filters,
@@ -106,6 +109,8 @@ export function useExpandedSqlQueryVariables({
       dateRange,
       variables,
       getDashboardFilters,
+      // By value, so a caller passing a new but equal range doesn't refetch
+      refreshKey: `${dateRange[0].getTime()}-${dateRange[1].getTime()}`,
     });
 
   return useMemo(() => {
