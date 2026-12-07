@@ -1873,6 +1873,12 @@ const mcpStaticListFilterSchema = z
     options: StaticListDashboardFilterSchema.shape.options.describe(
       'The values the dropdown offers, in display order, without duplicates.',
     ),
+    allowAll: StaticListDashboardFilterSchema.shape.allowAll.describe(
+      'Set true to add an "All" choice to the dropdown, which selects every ' +
+        'option. Multi-select filters only (rejected with maxSelections: 1). ' +
+        'With "All" selected, $variableName and $__filter use every option, ' +
+        'and $__conditionalAll expands to 1=1.',
+    ),
   })
   .describe(
     'A variable-only dashboard filter whose dropdown offers a hand-authored options ' +
@@ -1910,6 +1916,15 @@ const mcpSqlQueryFilterSchema = z
         '$__sourceTable and $__filters need a sourceId; $__filters expands to the ' +
         "dashboard's broadcast filter selections for that source. Without a sourceId, " +
         'name tables explicitly. Example: "SELECT DISTINCT env FROM default.envs ORDER BY env".',
+    ),
+    allowAll: SqlQueryDashboardFilterSchema.shape.allowAll.describe(
+      'Set true to add an "All" choice to the dropdown, which selects every ' +
+        'option the query returns, up to 1,000; tiles show an error above that, ' +
+        'so add a LIMIT if the query can return more. Multi-select filters only ' +
+        '(rejected with maxSelections: 1). With "All" selected, $variableName and ' +
+        "$__filter use every option, in tiles and in other filters' queries, " +
+        'and $__conditionalAll expands to 1=1. Filters whose queries reference ' +
+        'each other in a loop with an "All" filter are disabled.',
     ),
   })
   .describe(
@@ -2258,6 +2273,10 @@ const mcpVariableSavedFilterValueSchema =
     ),
     values: variableValueShape.values.describe(
       'Selected values for the variable, e.g. ["api", "web"].',
+    ),
+    all: variableValueShape.all.describe(
+      'Set true to save "All" as the selection; `values` is then ignored ' +
+        '(pass []). Only for filters that set allowAll.',
     ),
   });
 

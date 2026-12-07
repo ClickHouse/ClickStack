@@ -6,6 +6,8 @@ import {
   TSource,
 } from '@hyperdx/common-utils/dist/types';
 
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
+
 import { DashboardFilterEditForm } from './DashboardFilterEditForm';
 import { DashboardFiltersEmptyState } from './DashboardFiltersEmptyState';
 import { DashboardFiltersList } from './DashboardFiltersList';
@@ -21,6 +23,8 @@ interface DashboardFiltersEditModalProps {
   showRequiredFilterOptions: boolean;
   /** The dashboard's variables, if any */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable, which filter previews wait on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** The dashboard's date range, which filter previews run over */
   dateRange?: [Date, Date];
   /** The filter selections that broadcast to a source, for filter previews */
@@ -40,6 +44,7 @@ const DashboardFiltersModal = ({
   showVariableOptions,
   showRequiredFilterOptions,
   variables,
+  unavailableVariables,
   dateRange,
   getDashboardFilters,
   onClose,
@@ -84,6 +89,7 @@ const DashboardFiltersModal = ({
         showVariableOptions={showVariableOptions}
         showRequiredFilterOptions={showRequiredFilterOptions}
         variables={variables}
+        unavailableVariables={unavailableVariables}
         dateRange={dateRange}
         getDashboardFilters={getDashboardFilters}
         onSave={handleSaveFilter}

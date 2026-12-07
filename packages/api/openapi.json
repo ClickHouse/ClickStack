@@ -1036,6 +1036,14 @@
             "example": [
               "hdx-oss-dev-api"
             ]
+          },
+          "all": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Set to true to select \"All\"; `values` is then ignored, so send an empty array. Only allowed for filters that set allowAll.\n",
+            "example": true
           }
         }
       },
@@ -4455,6 +4463,11 @@
               "dev"
             ]
           },
+          "allowAll": {
+            "type": "boolean",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option.\nOnly allowed on multi-select filters (not with maxSelections 1).\nWith \"All\" selected, `$variableName` and `$__filter` use every\noption, and `$__conditionalAll` expands to 1=1.\n",
+            "example": true
+          },
           "isBroadcastEnabled": {
             "type": "boolean",
             "enum": [
@@ -4638,6 +4651,11 @@
             "minLength": 1,
             "description": "Query whose first column populates the dropdown. May use the time\nmacros and other filters' variables. `$__sourceTable` and\n`$__filters` need a `sourceId`; `$__filters` expands to the\ndashboard's broadcast filter selections for that source.\n",
             "example": "SELECT DISTINCT env FROM default.envs ORDER BY env"
+          },
+          "allowAll": {
+            "type": "boolean",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option\nthe query returns, up to 1,000; tiles show an error above that, so\nadd a LIMIT if the query can return more. Only allowed on\nmulti-select filters (not with maxSelections 1). With \"All\"\nselected, `$variableName` and `$__filter` use every option, and\n`$__conditionalAll` expands to 1=1.\n",
+            "example": true
           },
           "isBroadcastEnabled": {
             "type": "boolean",

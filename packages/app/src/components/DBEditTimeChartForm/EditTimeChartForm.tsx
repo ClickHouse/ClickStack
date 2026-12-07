@@ -43,6 +43,7 @@ import {
 import {
   configReferencesReferenceVariable,
   getAlertVariableWarning,
+  getReferencedVariableNames,
 } from '@hyperdx/common-utils/dist/variables';
 import {
   Alert,
@@ -97,6 +98,7 @@ import {
   HEATMAP_DURATION_NUMBER_FORMAT,
   PROMQL_DEFAULT_HEATMAP_SCALE_TYPE,
 } from '@/components/DBHeatmapChart';
+import EmptyState from '@/components/EmptyState';
 import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { getExemplarToggleState } from '@/components/Exemplars';
 import { InputControlled } from '@/components/InputControlled';
@@ -115,6 +117,10 @@ import {
   IS_PROMQL_ENABLED,
 } from '@/config';
 import HDXMarkdownChart from '@/HDXMarkdownChart';
+import {
+  getUnavailableVariablesMessage,
+  type UnavailableVariable,
+} from '@/hooks/allOptionsOutcomes';
 import {
   getDurationMsExpression,
   getFirstSeriesNumberFormat,
@@ -150,6 +156,8 @@ type EditTimeChartFormProps = {
   chartConfig: SavedChartConfig;
   /** Variables and their selected values, from the parent dashboard (if one exists). */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** Function returning the dashboard's broadcast filters for the given source, if any. */
   getDashboardFilters?: (sourceId: string | undefined) => BroadcastFilter[];
   /** The dashboard's required filters that have nothing selected, if any */
@@ -258,6 +266,7 @@ export default function EditTimeChartForm({
   dashboardId,
   chartConfig,
   variables,
+  unavailableVariables,
   getDashboardFilters,
   unsatisfiedRequiredFilters,
   displayedTimeInputValue,
@@ -743,6 +752,32 @@ export default function EditTimeChartForm({
       variables: previewDashboardFilters?.variables,
     };
   }, [queriedConfig, previewDashboardFilters]);
+
+  const previewUnavailableVariablesMessage = useMemo(() => {
+    let previewVariables = resolvedApplyFilters
+      ? previewDashboardFilters?.variables
+      : undefined;
+    // Markdown previews render the live text rather than a submitted query.
+    if (activeTab === 'markdown') {
+      const names = new Set(
+        getReferencedVariableNames(markdown ?? '', 'markdown'),
+      );
+      previewVariables = variables?.filter(variable =>
+        names.has(variable.name),
+      );
+    }
+    return getUnavailableVariablesMessage(
+      previewVariables,
+      unavailableVariables,
+    );
+  }, [
+    activeTab,
+    markdown,
+    variables,
+    previewDashboardFilters,
+    resolvedApplyFilters,
+    unavailableVariables,
+  ]);
 
   // With no selection for a variable it references the tile has nothing to
   // query, so there may be no queried config to compute the block from.
@@ -1552,13 +1587,22 @@ export default function EditTimeChartForm({
                 }}
               />
               <Box p="md" mb="md">
-                <HDXMarkdownChart
-                  config={{
-                    markdown: markdown || 'Preview',
-                  }}
-                  variables={variables}
-                  dateRange={dateRange}
-                />
+                {previewUnavailableVariablesMessage ? (
+                  <EmptyState
+                    description={previewUnavailableVariablesMessage}
+                    variant="card"
+                    fullWidth
+                    data-testid="preview-blocked"
+                  />
+                ) : (
+                  <HDXMarkdownChart
+                    config={{
+                      markdown: markdown || 'Preview',
+                    }}
+                    variables={variables}
+                    dateRange={dateRange}
+                  />
+                )}
               </Box>
             </div>
           ) : isPromqlInput ? (
@@ -1674,7 +1718,9 @@ export default function EditTimeChartForm({
           canPreviewWithoutFilters={
             previewBlockingFilters?.canPreviewWithoutFilters
           }
-          blockedReason={previewBlockedReason}
+          blockedReason={
+            previewBlockedReason ?? previewUnavailableVariablesMessage
+          }
           setValue={(name, value) => setValue(name, value)}
           setDisplayType={type =>
             setValue('displayType', type, { shouldDirty: true })

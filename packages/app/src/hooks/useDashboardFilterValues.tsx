@@ -19,7 +19,15 @@ import { useStaticDashboardFilterValues } from './useStaticDashboardFilterValues
 
 export type DashboardFilterValuesResult = {
   /** Dropdown values keyed by `filter.id` */
-  data: ReadonlyMap<string, { values: string[]; isLoading: boolean }>;
+  data: ReadonlyMap<
+    string,
+    {
+      values: string[];
+      isLoading: boolean;
+      /** Set when the values query was cut off at its time limit. */
+      isCutOff?: boolean;
+    }
+  >;
   /** Filter IDs whose values lookup failed, or never resolved. */
   erroredFilterIds: ReadonlySet<string>;
   /** Error messages, when known, for filters in `erroredFilterIds`. */
