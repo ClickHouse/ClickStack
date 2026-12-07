@@ -14,6 +14,7 @@ import {
   isReferenceVariableFilter,
   isSqlQueryFilter,
   isStaticListFilter,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
 } from '@hyperdx/common-utils/dist/filters';
 import { ReferenceVariableValues } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
@@ -34,6 +35,7 @@ import {
   FilterEffect,
   getIncompatibleVariablesTooltip,
   getPendingVariablesTooltip,
+  getValuesCutOffTooltip,
 } from './components/DashboardFilterLabel';
 import { FilterLinkToggle } from './components/FilterLinkToggle';
 import {
@@ -59,6 +61,8 @@ interface DashboardFilterSelectProps {
    * match any rows.
    */
   pendingVariables?: string[];
+  /** The values query was cut off at its time limit, so `values` may be incomplete. */
+  isValuesCutOff?: boolean;
 }
 
 /**
@@ -116,6 +120,7 @@ const DashboardFilterSelect = ({
   isError,
   errorMessage,
   pendingVariables,
+  isValuesCutOff,
 }: DashboardFilterSelectProps) => {
   const valuesOrEmptyMemo = useMemo(() => values ?? [], [values]);
   const effect = getFilterEffect(filter);
@@ -135,6 +140,14 @@ const DashboardFilterSelect = ({
           <FilterCaution
             label={getPendingVariablesTooltip(pendingVariables)}
             testId={`dashboard-filter-pending-variable-${filter.name}`}
+          />
+        )}
+        {isValuesCutOff && (
+          <FilterCaution
+            label={getValuesCutOffTooltip(
+              SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time,
+            )}
+            testId={`dashboard-filter-values-cut-off-${filter.name}`}
           />
         )}
         {isError && (
@@ -359,6 +372,7 @@ const DashboardFilters = ({
                 : filterErrorMessages?.get(filter.id)
             }
             pendingVariables={pendingVariables}
+            isValuesCutOff={queriedFilterValues?.isCutOff}
             onChange={selection => onSetFilterValue(filter.id, selection)}
             values={queriedFilterValues?.values}
             value={selectedValues}

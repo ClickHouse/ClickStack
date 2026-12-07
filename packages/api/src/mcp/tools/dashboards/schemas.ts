@@ -1917,6 +1917,13 @@ const mcpSqlQueryFilterSchema = z
         "dashboard's broadcast filter selections for that source. Without a sourceId, " +
         'name tables explicitly. Example: "SELECT DISTINCT env FROM default.envs ORDER BY env".',
     ),
+    allowAll: SqlQueryDashboardFilterSchema.shape.allowAll.describe(
+      'Set true to add an "All" choice to the dropdown, which selects every ' +
+        'option the query returns, up to 1,000; tiles show an error above that, ' +
+        'so add a LIMIT if the query can return more. Multi-select filters only ' +
+        '(rejected with maxSelections: 1). With "All" selected, $variableName and ' +
+        '$__filter use every option, and $__conditionalAll expands to 1=1.',
+    ),
   })
   .describe(
     'A variable-only filter whose dropdown lists the first column of a ClickHouse ' +

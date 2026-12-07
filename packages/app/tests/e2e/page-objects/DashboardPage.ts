@@ -1729,12 +1729,14 @@ export class DashboardPage {
     sourceName,
     sql,
     variableName,
+    allowAll,
   }: {
     name: string;
     connectionName: string;
     sourceName?: string;
     sql: string;
     variableName?: string;
+    allowAll?: boolean;
   }) {
     const form = this.getFilterForm();
     await this.selectFilterType('SQL query values');
@@ -1767,6 +1769,9 @@ export class DashboardPage {
     await dismissSqlAutocomplete(this.page);
     if (variableName !== undefined) {
       await this.variableNameInput.fill(variableName);
+    }
+    if (allowAll !== undefined) {
+      await this.allowAllCheckbox.setChecked(allowAll);
     }
   }
 

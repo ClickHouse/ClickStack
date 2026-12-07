@@ -3,6 +3,7 @@ import { UseFormSetValue, useFormState, useWatch } from 'react-hook-form';
 import {
   getSqlQueryFilterSourceTables,
   SQL_QUERY_FILTER_SOURCE_KINDS,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
   SqlQueryFilterSourceTables,
   validateSqlQueryFilterTemplate,
 } from '@hyperdx/common-utils/dist/filters';
@@ -16,11 +17,13 @@ import {
   BroadcastFilter,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import { Alert, Button, Group, Loader, Stack, Text } from '@mantine/core';
+import { ALL_SELECTION_MAX_OPTIONS } from '@hyperdx/common-utils/dist/variableSelection';
+import { Alert, Button, Code, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ConnectionSelectControlled } from '@/components/ConnectionSelect';
+import { getValuesCutOffTooltip } from '@/components/DashboardFilterLabel';
 import EmptyState from '@/components/EmptyState';
 import { SourceSelectControlled } from '@/components/SourceSelect';
 import { useResolvedReference } from '@/components/sourceSelectUtils';
@@ -44,6 +47,7 @@ import {
 } from '@/utils';
 import { resolveConnectionSourceSync } from '@/utils/connectionSourceSync';
 
+import { AllOptionCheckbox } from './AllOptionCheckbox';
 import { TOOLTIP_PORTAL_TARGET } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl, FilterFormValues } from './filterFormState';
@@ -307,6 +311,13 @@ export const SqlQueryFilterEditForm = ({
             onSubmit={runPreview}
             parentRef={TOOLTIP_PORTAL_TARGET}
           />
+          <Text size="xs" c="dimmed">
+            In this options query, "All" on another SQL query filter means no
+            constraint: <Code>$__filter</Code> and{' '}
+            <Code>$__conditionalAll</Code> become <Code>1=1</Code>, while a bare{' '}
+            <Code>$variable</Code> becomes <Code>NULL</Code>. Static-list "All"
+            still supplies its option values.
+          </Text>
           <Group justify="flex-end">
             {unresolvedVariables.length > 0 && (
               <Text size="xs" c="dimmed">
@@ -334,6 +345,11 @@ export const SqlQueryFilterEditForm = ({
         </Stack>
       </CustomInputWrapper>
 
+      <AllOptionCheckbox
+        control={control}
+        description={`Selects every option the query returns, up to ${ALL_SELECTION_MAX_OPTIONS.toLocaleString('en-US')}; add a LIMIT if it can return more. $variable and $__filter get every option, and $__conditionalAll expands to 1=1.`}
+      />
+
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>
   );
@@ -354,6 +370,7 @@ const SqlQueryFilterPreview = ({
       getDashboardFilters,
     });
   const values = data.get(filter.id)?.values ?? [];
+  const isCutOff = data.get(filter.id)?.isCutOff ?? false;
 
   // While a re-run loads, the previous query's values stand in as placeholder
   // data, so isLoading alone would show them as this query's results.
@@ -406,6 +423,13 @@ const SqlQueryFilterPreview = ({
         ))}
         {notShown > 0 && `, and ${notShown} more`}
       </Text>
+      {isCutOff && (
+        <Text size="xs" c="dimmed" data-testid="filter-sql-preview-cut-off">
+          {getValuesCutOffTooltip(
+            SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time,
+          )}
+        </Text>
+      )}
     </Stack>
   );
 };
