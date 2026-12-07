@@ -94,3 +94,30 @@ export async function withDeadline<T>(
   }
   return outcome.value;
 }
+
+export type QueryBudget = {
+  /** Aborts at the deadline plus grace, for a query stalled past its server-side cap. */
+  signal: AbortSignal;
+  /** max_execution_time for the next query: the whole seconds left. */
+  maxExecutionSec: () => number;
+};
+
+/**
+ * One budget for a tool that runs queries one after another, so the chain as
+ * a whole fits MCP_TOOL_TIMEOUT_MS instead of each query getting the full
+ * MCP_QUERY_MAX_EXECUTION_SEC and the call outliving the client's patience.
+ */
+export function createQueryBudget(
+  timeoutMs: number = MCP_TOOL_TIMEOUT_MS,
+): QueryBudget {
+  const deadlineAt = Date.now() + timeoutMs;
+  return {
+    signal: AbortSignal.timeout(timeoutMs + MCP_TIMEOUT_GRACE_MS),
+    maxExecutionSec: () =>
+      // ClickHouse reads 0 as "no limit", so never go below one second.
+      Math.min(
+        MCP_QUERY_MAX_EXECUTION_SEC,
+        Math.max(1, Math.floor((deadlineAt - Date.now()) / 1000)),
+      ),
+  };
+}

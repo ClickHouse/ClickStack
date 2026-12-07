@@ -31,6 +31,7 @@ import {
 } from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { getMcpSource } from '@/mcp/utils/sources';
+import { createQueryBudget, type QueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -249,6 +250,7 @@ async function probeTraceWindow(
     startDate: Date;
     endDate: Date;
     querySettings: QuerySettings | undefined;
+    budget: QueryBudget;
   },
 ): Promise<ProbedWindow | null> {
   const timeFilter = await params.ts.timeFilter(
@@ -275,7 +277,8 @@ async function probeTraceWindow(
     },
     format: 'JSONEachRow',
     connectionId: params.connectionId,
-    clickhouse_settings: mcpQuerySettings(params.querySettings),
+    clickhouse_settings: mcpQuerySettings(params.querySettings, params.budget),
+    abort_signal: params.budget.signal,
   });
   const rows =
     (await (
@@ -346,6 +349,8 @@ export function registerTraceWaterfall({
         return mcpUserError(timeRange.error);
       }
       const { startDate, endDate } = timeRange;
+      // The pick, probe, span, and log queries run one after another.
+      const budget = createQueryBudget();
 
       const source = await getMcpSource(context, input.sourceId);
       if (!source) {
@@ -454,7 +459,13 @@ export function registerTraceWaterfall({
             config: pickConfig as ChartConfigWithDateRange,
             metadata,
             querySettings: source.querySettings,
-            opts: { clickhouse_settings: MCP_CLICKHOUSE_SETTINGS },
+            opts: {
+              clickhouse_settings: {
+                ...MCP_CLICKHOUSE_SETTINGS,
+                max_execution_time: budget.maxExecutionSec(),
+              },
+              abort_signal: budget.signal,
+            },
           })) as { data?: Array<Record<string, unknown>> };
         } catch (e) {
           return clickHouseErrorResult(e, 'Failed to pick a trace');
@@ -533,6 +544,7 @@ export function registerTraceWaterfall({
             startDate: probeStart,
             endDate: probeEnd,
             querySettings: source.querySettings,
+            budget,
           });
           if (probed) {
             fetchStart = probed.start;
@@ -589,7 +601,8 @@ export function registerTraceWaterfall({
           },
           format: 'JSONEachRow',
           connectionId: source.connection.toString(),
-          clickhouse_settings: mcpQuerySettings(source.querySettings),
+          clickhouse_settings: mcpQuerySettings(source.querySettings, budget),
+          abort_signal: budget.signal,
         });
         rows =
           (await (result as { json: () => Promise<SpanRow[]> }).json()) ?? [];
@@ -746,7 +759,11 @@ export function registerTraceWaterfall({
                 },
                 format: 'JSONEachRow',
                 connectionId: logSource.connection.toString(),
-                clickhouse_settings: mcpQuerySettings(logSource.querySettings),
+                clickhouse_settings: mcpQuerySettings(
+                  logSource.querySettings,
+                  budget,
+                ),
+                abort_signal: budget.signal,
               });
               const allLogs =
                 (await (

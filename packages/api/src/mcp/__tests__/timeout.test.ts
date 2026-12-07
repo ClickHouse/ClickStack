@@ -1,5 +1,8 @@
 import {
+  createQueryBudget,
   DeadlineExceededError,
+  MCP_QUERY_MAX_EXECUTION_SEC,
+  MCP_TOOL_TIMEOUT_MS,
   runWithTimeout,
   withDeadline,
 } from '@/mcp/utils/timeout';
@@ -177,5 +180,24 @@ describe('withDeadline', () => {
     };
     await expect(withDeadline(work, Date.now() + 1000)).resolves.toBe('done');
     expect(captured?.aborted).toBe(true);
+  });
+});
+
+describe('createQueryBudget', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('gives each query only the time left, never below one second', () => {
+    const budget = createQueryBudget(10_000);
+    expect(budget.maxExecutionSec()).toBe(10);
+    jest.setSystemTime(Date.now() + 6_500);
+    expect(budget.maxExecutionSec()).toBe(3);
+    jest.setSystemTime(Date.now() + 10_000);
+    expect(budget.maxExecutionSec()).toBe(1);
+  });
+
+  it('caps a query at the builder max_execution_time', () => {
+    const budget = createQueryBudget(MCP_TOOL_TIMEOUT_MS * 2);
+    expect(budget.maxExecutionSec()).toBe(MCP_QUERY_MAX_EXECUTION_SEC);
   });
 });

@@ -16,6 +16,7 @@ import {
 
 import type { ClickhouseClient } from '@/clickhouse';
 import { durationDivisor, mcpQuerySettings } from '@/mcp/tools/trace/shared';
+import type { QueryBudget } from '@/mcp/utils/timeout';
 
 import type { WindowStats } from './rank';
 import type { ServiceHealthInput, Window } from './schema';
@@ -54,6 +55,8 @@ export type QueryContext = {
   source: HealthSource;
   input: ServiceHealthInput;
   signal: AbortSignal;
+  /** Shared by the call's query stages, which run one after another. */
+  budget?: QueryBudget;
 };
 
 /** A result row's columns by alias. Build once per row, then read with get. */
@@ -107,7 +110,7 @@ export async function run(
   ctx: QueryContext,
   config: BuilderChartConfigWithDateRange,
 ): Promise<{ rows: Record<string, string | number>[] }> {
-  const { client, metadata, source, signal } = ctx;
+  const { client, metadata, source, signal, budget } = ctx;
   // No materialized-view rewrite: it rounds the window to the view's
   // granularity, which would break the half-open windows the comparison
   // relies on, and the error-group queries can't use a view anyway.
@@ -116,7 +119,7 @@ export async function run(
     metadata,
     querySettings: source.querySettings,
     opts: {
-      clickhouse_settings: mcpQuerySettings(source.querySettings),
+      clickhouse_settings: mcpQuerySettings(source.querySettings, budget),
       abort_signal: signal,
     },
   });
