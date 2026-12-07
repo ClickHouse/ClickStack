@@ -2,6 +2,7 @@ import {
   createQueryBudget,
   DeadlineExceededError,
   MCP_QUERY_MAX_EXECUTION_SEC,
+  MCP_TIMEOUT_GRACE_MS,
   MCP_TOOL_TIMEOUT_MS,
   runWithTimeout,
   withDeadline,
@@ -202,6 +203,20 @@ describe('createQueryBudget', () => {
     jest.setSystemTime(Date.now() + 25_000);
     expect(budget.maxExecutionSec(10_000)).toBe(1);
     expect(budget.maxExecutionSec()).toBe(5);
+  });
+
+  it('aborts its signal at the deadline plus grace', async () => {
+    // Fake timers don't drive AbortSignal.timeout.
+    jest.useRealTimers();
+    const start = Date.now();
+    const budget = createQueryBudget(50);
+    expect(budget.signal.aborted).toBe(false);
+    await new Promise(resolve =>
+      budget.signal.addEventListener('abort', resolve),
+    );
+    expect(Date.now() - start).toBeGreaterThanOrEqual(
+      50 + MCP_TIMEOUT_GRACE_MS - 20,
+    );
   });
 
   it('caps a query at the builder max_execution_time', () => {

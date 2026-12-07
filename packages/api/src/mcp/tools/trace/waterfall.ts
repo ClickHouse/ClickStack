@@ -155,6 +155,22 @@ const TRACE_PROBE_AUTOPICK_MARGIN_MS = 6 * 60 * 60 * 1000;
 // window.
 const SPAN_FETCH_RESERVE_MS = 10_000;
 
+/**
+ * Limits for a query that runs before the span fetch. The client-side abort
+ * matches the server cap, so a query stalled on the network can't eat into
+ * the reserve either.
+ */
+function beforeSpanFetchLimits(budget: QueryBudget) {
+  const maxExecutionSec = budget.maxExecutionSec(SPAN_FETCH_RESERVE_MS);
+  return {
+    maxExecutionSec,
+    signal: AbortSignal.any([
+      budget.signal,
+      AbortSignal.timeout(maxExecutionSec * 1000 + MCP_TIMEOUT_GRACE_MS),
+    ]),
+  };
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 type SpanRow = {
@@ -276,9 +292,7 @@ async function probeTraceWindow(
     WHERE ${params.traceIdExpr} = {tid:String}
       AND ${timeFilter.sql}
   `;
-  const probeMaxExecutionSec = params.budget.maxExecutionSec(
-    SPAN_FETCH_RESERVE_MS,
-  );
+  const limits = beforeSpanFetchLimits(params.budget);
   const result = await clickhouseClient.query({
     query: probeQuery,
     query_params: {
@@ -291,12 +305,9 @@ async function probeTraceWindow(
     connectionId: params.connectionId,
     clickhouse_settings: {
       ...mcpQuerySettings(params.querySettings),
-      max_execution_time: probeMaxExecutionSec,
+      max_execution_time: limits.maxExecutionSec,
     },
-    abort_signal: AbortSignal.any([
-      params.budget.signal,
-      AbortSignal.timeout(probeMaxExecutionSec * 1000 + MCP_TIMEOUT_GRACE_MS),
-    ]),
+    abort_signal: limits.signal,
   });
   const rows =
     (await (
@@ -472,6 +483,7 @@ export function registerTraceWaterfall({
         };
 
         let pickResult: { data?: Array<Record<string, unknown>> } = {};
+        const pickLimits = beforeSpanFetchLimits(budget);
         try {
           pickResult = (await clickhouseClient.queryChartConfig({
             config: pickConfig as ChartConfigWithDateRange,
@@ -480,11 +492,9 @@ export function registerTraceWaterfall({
             opts: {
               clickhouse_settings: {
                 ...MCP_CLICKHOUSE_SETTINGS,
-                max_execution_time: budget.maxExecutionSec(
-                  SPAN_FETCH_RESERVE_MS,
-                ),
+                max_execution_time: pickLimits.maxExecutionSec,
               },
-              abort_signal: budget.signal,
+              abort_signal: pickLimits.signal,
             },
           })) as { data?: Array<Record<string, unknown>> };
         } catch (e) {
