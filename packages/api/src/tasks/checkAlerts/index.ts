@@ -1867,6 +1867,14 @@ export const processAlert = async (
       getOrCreateHistory('');
     }
 
+    // The loop above gave every group that was still firing a row in this
+    // evaluation, so the next one can read only this evaluation.
+    if (hasGroupBy && !doesExceedThreshold(alert, 0)) {
+      for (const history of histories.values()) {
+        history.includesFiringGroups = true;
+      }
+    }
+
     // A resolve reads values only from a previous ALERT or PENDING row.
     for (const [groupKey, history] of histories.entries()) {
       if (
@@ -2021,7 +2029,8 @@ export const getAlertHistoryLookbackMs = (interval: AlertInterval): number => {
 export type LatestAlertHistory = Pick<
   AggregatedAlertHistory,
   'createdAt' | 'state' | 'group' | 'fired' | 'lastNotifiedAt'
->;
+> &
+  Pick<IAlertHistory, 'includesFiringGroups'>;
 
 /**
  * Fetch the single most recent AlertHistory row for each of the given alert
@@ -2067,6 +2076,7 @@ export const getLatestAlertHistories = async (
             group: 1,
             fired: 1,
             lastNotifiedAt: 1,
+            includesFiringGroups: 1,
           },
         )
           .sort({ createdAt: -1 })
@@ -2088,6 +2098,7 @@ export const getLatestAlertHistories = async (
               group: latest.group,
               fired: latest.fired,
               lastNotifiedAt: latest.lastNotifiedAt,
+              includesFiringGroups: latest.includesFiringGroups,
             }
           : null,
       ]),
