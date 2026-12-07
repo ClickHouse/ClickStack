@@ -120,7 +120,7 @@ import HDXMarkdownChart from '@/HDXMarkdownChart';
 import {
   getUnavailableVariablesMessage,
   type UnavailableVariable,
-} from '@/hooks/useExpandedSqlQueryVariables';
+} from '@/hooks/allOptionsOutcomes';
 import {
   getDurationMsExpression,
   getFirstSeriesNumberFormat,

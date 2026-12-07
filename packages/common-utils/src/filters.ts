@@ -40,6 +40,7 @@ import {
   hasSelection,
   isFilterSingleSelect,
   substituteVariables,
+  type TemplateLanguage,
 } from '@/variables';
 
 export type FilterState = {
@@ -1672,6 +1673,41 @@ export function resolvePromqlLabelFilterMatch(
   }
 }
 
+/** The fields `getFilterValuesTemplate` reads, shared by stored and external filters. */
+export type FilterValuesTemplateSource = {
+  type?: DashboardFilterKind;
+  sqlTemplate?: string;
+  where?: string;
+  whereLanguage?: TemplateLanguage | null;
+  match?: string;
+  sourceType?: string;
+};
+
+/**
+ * The template a filter's dropdown values query reads dashboard variables from,
+ * and its language. Undefined for a filter without one.
+ */
+export function getFilterValuesTemplate(
+  filter: FilterValuesTemplateSource,
+): { template: string; language: TemplateLanguage } | undefined {
+  if (filter.type === 'SQL_QUERY') {
+    return filter.sqlTemplate
+      ? { template: filter.sqlTemplate, language: 'sql' }
+      : undefined;
+  }
+  if (filter.type === 'PROMETHEUS_LABEL') {
+    return filter.match
+      ? { template: filter.match, language: 'promql' }
+      : undefined;
+  }
+  const hasWhere =
+    filter.type === 'QUERY_EXPRESSION' ||
+    (filter.type === 'ADHOC' && filter.sourceType === 'sql');
+  return hasWhere && filter.where
+    ? { template: filter.where, language: filter.whereLanguage ?? 'sql' }
+    : undefined;
+}
+
 /**
  * Variables whose selection a filter's dropdown-values query needs before it can
  * match anything.
@@ -1681,6 +1717,9 @@ export function resolvePromqlLabelFilterMatch(
  * Lucene reference to `("")` (rendered as `(1=1)`), so all of those list every
  * value while their variable is empty. A `sqlstring` reference renders as
  * `NULL` and a `csv` one as nothing at all, which match no rows.
+ *
+ * "All" counts as a selection even before its options load: the dashboard
+ * holds the query back until they do, or warns when it can't.
  */
 export function getPendingFilterValuesVariables(
   filter: { where?: string; whereLanguage?: 'lucene' | 'sql' },
@@ -1691,7 +1730,7 @@ export function getPendingFilterValuesVariables(
   if (variables == null || !where.trim() || whereLanguage !== 'sql') return [];
 
   const emptyVariableNames = new Set(
-    variables.filter(v => !hasSelection(v)).map(v => v.name),
+    variables.filter(v => !v.all && !hasSelection(v)).map(v => v.name),
   );
   if (emptyVariableNames.size === 0) return [];
 

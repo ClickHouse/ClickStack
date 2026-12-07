@@ -17,6 +17,7 @@ import {
   BroadcastFilter,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
+import { getAllSelectionDependencies } from '@hyperdx/common-utils/dist/variables';
 import { ALL_SELECTION_MAX_OPTIONS } from '@hyperdx/common-utils/dist/variableSelection';
 import { Alert, Button, Code, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
@@ -34,6 +35,10 @@ import {
   useChartVariables,
 } from '@/components/SQLEditor/variableCompletions';
 import { NOW } from '@/config';
+import {
+  getUnavailableVariablesMessage,
+  UnavailableVariable,
+} from '@/hooks/allOptionsOutcomes';
 import { SqlQueryFilterPreviewOptions } from '@/hooks/useSqlQueryFilterGeneratedSql';
 import {
   SQL_QUERY_FILTER_VALUES_QUERY_KEY,
@@ -81,6 +86,8 @@ interface SqlQueryFilterEditFormProps {
   dateRange?: [Date, Date];
   /** The dashboard filter selections that broadcast to the given source */
   getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
+  /** Variables whose "All" options are loading or unavailable, which the preview waits on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
 }
 
 /** Form describing a dashboard filter whose values come from a SQL query */
@@ -90,6 +97,7 @@ export const SqlQueryFilterEditForm = ({
   otherFilters,
   dateRange,
   getDashboardFilters,
+  unavailableVariables,
 }: SqlQueryFilterEditFormProps) => {
   const { errors } = useFormState({ control });
   const variables = useChartVariables();
@@ -192,6 +200,26 @@ export const SqlQueryFilterEditForm = ({
       },
     [previewed, dateRange, lastHour, variables, getDashboardFilters],
   );
+  // The dashboard holds this query back until the "All" options it uses load
+  const previewUnavailableMessage = useMemo(() => {
+    if (!preview || !unavailableVariables) return undefined;
+    const dependencies = new Set(
+      getAllSelectionDependencies(
+        preview.filter.sqlTemplate,
+        unavailableVariables.keys(),
+        'sql',
+        new Set(
+          preview.variables
+            ?.filter(variable => variable.all)
+            .map(variable => variable.name),
+        ),
+      ),
+    );
+    return getUnavailableVariablesMessage(
+      preview.variables?.filter(variable => dependencies.has(variable.name)),
+      unavailableVariables,
+    );
+  }, [preview, unavailableVariables]);
   const unresolvedVariables = [
     !resolvedConnection && parseVariableReference(connection) != null
       ? connection
@@ -312,11 +340,10 @@ export const SqlQueryFilterEditForm = ({
             parentRef={TOOLTIP_PORTAL_TARGET}
           />
           <Text size="xs" c="dimmed">
-            In this options query, "All" on another SQL query filter means no
-            constraint: <Code>$__filter</Code> and{' '}
-            <Code>$__conditionalAll</Code> become <Code>1=1</Code>, while a bare{' '}
-            <Code>$variable</Code> becomes <Code>NULL</Code>. Static-list "All"
-            still supplies its option values.
+            In this options query, "All" on another filter gives every option
+            that filter offers, and the dropdown waits for them to load.{' '}
+            <Code>$__conditionalAll</Code> becomes <Code>1=1</Code> instead,
+            without waiting.
           </Text>
           <Group justify="flex-end">
             {unresolvedVariables.length > 0 && (
@@ -336,11 +363,21 @@ export const SqlQueryFilterEditForm = ({
               Preview values
             </Button>
           </Group>
-          {preview && (
-            <>
-              <SqlQueryFilterPreview {...preview} />
-              <SqlQueryFilterGeneratedSql {...preview} />
-            </>
+          {preview && previewUnavailableMessage ? (
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="filter-sql-preview-unavailable"
+            >
+              {previewUnavailableMessage}
+            </Text>
+          ) : (
+            preview && (
+              <>
+                <SqlQueryFilterPreview {...preview} />
+                <SqlQueryFilterGeneratedSql {...preview} />
+              </>
+            )
           )}
         </Stack>
       </CustomInputWrapper>

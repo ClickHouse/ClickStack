@@ -11,11 +11,15 @@ import {
   type ChartVariable,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { filterReferencedVariables } from '@hyperdx/common-utils/dist/variables';
+import {
+  filterReferencedVariables,
+  getAllSelectionDependencies,
+} from '@hyperdx/common-utils/dist/variables';
 import {
   ALL_SELECTION_MAX_OPTIONS,
   cutOffOptionsForAllMessage,
   expandAllSelections,
+  getAllOptionsLoopErrors,
   tooManyOptionsForAllMessage,
 } from '@hyperdx/common-utils/dist/variableSelection';
 
@@ -54,8 +58,9 @@ type DashboardState = {
 
 /**
  * Expand "All" on SQL query filter variables by running each filter's values
- * query, as the dashboard does. The queries see the variables with "All"
- * unexpanded, as the dashboard's dropdowns do.
+ * query, as the dashboard does. A query that references another "All" runs
+ * once that one's options load. "All" on a filter the dashboard disables, for
+ * being in or after a loop of filter queries with "All", fails.
  */
 export async function expandSqlQueryAllVariables(
   context: McpContext,
@@ -81,32 +86,71 @@ export async function expandSqlQueryAllVariables(
   const allNames = new Set(
     variables.filter(variable => variable.all).map(({ name }) => name),
   );
-  const state: DashboardState = {
-    variables,
-    selections: getVariableSelections(
-      variableValues,
-      dashboard.savedFilterValues,
-    ),
-    dateRange,
-  };
+  const allFilters = new Map(
+    (dashboard.filters ?? []).filter(isSqlQueryFilter).flatMap(filter => {
+      const name = getFilterVariableName(filter);
+      return name && allNames.has(name) ? [[name, filter] as const] : [];
+    }),
+  );
+  const loopErrors = getAllOptionsLoopErrors(dashboard.filters ?? []);
+  for (const filter of allFilters.values()) {
+    const loopError = loopErrors.get(filter);
+    if (loopError) return { error: loopError };
+  }
+  const dependencies = new Map(
+    [...allFilters].map(([name, filter]) => [
+      name,
+      getAllSelectionDependencies(
+        filter.sqlTemplate,
+        allFilters.keys(),
+        'sql',
+        allNames,
+      ).filter(dependency => dependency !== name),
+    ]),
+  );
+  const selections = getVariableSelections(
+    variableValues,
+    dashboard.savedFilterValues,
+  );
   const optionsByName = new Map<string, string[]>();
   const warnings = new Map<string, string>();
-  for (const filter of (dashboard.filters ?? []).filter(isSqlQueryFilter)) {
-    const name = getFilterVariableName(filter);
-    if (!name || !allNames.has(name)) continue;
-    const result = await loadOptions(context, filter, state);
-    if ('error' in result) {
-      return {
-        error: `Couldn't load the options for "All" on ${filter.name}: ${result.error}`,
-      };
+
+  // Each round runs the queries whose dependencies have loaded. Loops were
+  // rejected above, so every round runs at least one.
+  let pending = [...allFilters];
+  while (pending.length > 0) {
+    const ready = pending.filter(([name]) =>
+      (dependencies.get(name) ?? []).every(dependency =>
+        optionsByName.has(dependency),
+      ),
+    );
+    if (ready.length === 0) break;
+    const results = await Promise.all(
+      ready.map(async ([name, filter]) => ({
+        name,
+        filter,
+        result: await loadOptions(context, filter, {
+          variables: expandAllSelections(variables, optionsByName),
+          selections,
+          dateRange,
+        }),
+      })),
+    );
+    for (const { name, filter, result } of results) {
+      if ('error' in result) {
+        return {
+          error: `Couldn't load the options for "All" on ${filter.name}: ${result.error}`,
+        };
+      }
+      if (result.values.length > ALL_SELECTION_MAX_OPTIONS) {
+        return { error: tooManyOptionsForAllMessage(filter.name) };
+      }
+      optionsByName.set(name, result.values);
+      if (result.isCutOff) {
+        warnings.set(name, cutOffOptionsForAllMessage(filter.name));
+      }
     }
-    if (result.values.length > ALL_SELECTION_MAX_OPTIONS) {
-      return { error: tooManyOptionsForAllMessage(filter.name) };
-    }
-    optionsByName.set(name, result.values);
-    if (result.isCutOff) {
-      warnings.set(name, cutOffOptionsForAllMessage(filter.name));
-    }
+    pending = pending.filter(entry => !ready.includes(entry));
   }
   return {
     variables: expandAllSelections(variables, optionsByName),
