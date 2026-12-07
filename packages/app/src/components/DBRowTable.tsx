@@ -549,8 +549,13 @@ export const RawLogTable = memo(
         column: string | undefined,
         cellValue: unknown,
       ): { columnName?: string; filterValue?: string } => {
-        if (!isAdhocFilterTarget || column == null) {
-          return { columnName: column };
+        if (column == null) {
+          return {};
+        }
+        if (!isAdhocFilterTarget) {
+          // Filter on the expression behind a SELECT alias: a dotted alias
+          // would otherwise be rewritten as a Map access (`a.b` -> `a['b']`).
+          return { columnName: aliasMap?.[column] ?? column };
         }
         const condition = getAdhocCellCondition(
           column,
