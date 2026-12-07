@@ -113,6 +113,7 @@ export async function run(
   reserveMs = 0,
 ): Promise<{ rows: Record<string, string | number>[] }> {
   const { client, metadata, source, signal, budget } = ctx;
+  const limits = budget?.reserving(reserveMs);
   // No materialized-view rewrite: it rounds the window to the view's
   // granularity, which would break the half-open windows the comparison
   // relies on, and the error-group queries can't use a view anyway.
@@ -123,11 +124,9 @@ export async function run(
     opts: {
       clickhouse_settings: {
         ...mcpQuerySettings(source.querySettings),
-        ...(budget && {
-          max_execution_time: budget.maxExecutionSec(reserveMs),
-        }),
+        ...(limits && { max_execution_time: limits.maxExecutionSec }),
       },
-      abort_signal: signal,
+      abort_signal: limits ? AbortSignal.any([signal, limits.signal]) : signal,
     },
   });
   return { rows: result.data ?? [] };

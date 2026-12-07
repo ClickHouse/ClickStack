@@ -219,6 +219,17 @@ describe('createQueryBudget', () => {
     );
   });
 
+  it('aborts a reserving query at its own cap, before the budget', async () => {
+    jest.useRealTimers();
+    const budget = createQueryBudget(MCP_TOOL_TIMEOUT_MS);
+    const limits = budget.reserving(MCP_TOOL_TIMEOUT_MS - 1_000);
+    expect(limits.maxExecutionSec).toBe(1);
+    await new Promise(resolve =>
+      limits.signal.addEventListener('abort', resolve),
+    );
+    expect(budget.signal.aborted).toBe(false);
+  });
+
   it('caps a query at the builder max_execution_time', () => {
     const budget = createQueryBudget(MCP_TOOL_TIMEOUT_MS * 2);
     expect(budget.maxExecutionSec()).toBe(MCP_QUERY_MAX_EXECUTION_SEC);

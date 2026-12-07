@@ -31,11 +31,7 @@ import {
 } from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { getMcpSource } from '@/mcp/utils/sources';
-import {
-  createQueryBudget,
-  MCP_TIMEOUT_GRACE_MS,
-  type QueryBudget,
-} from '@/mcp/utils/timeout';
+import { createQueryBudget, type QueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -154,22 +150,6 @@ const TRACE_PROBE_AUTOPICK_MARGIN_MS = 6 * 60 * 60 * 1000;
 // still has time, including after a probe timeout falls back to the default
 // window.
 const SPAN_FETCH_RESERVE_MS = 10_000;
-
-/**
- * Limits for a query that runs before the span fetch. The client-side abort
- * matches the server cap, so a query stalled on the network can't eat into
- * the reserve either.
- */
-function beforeSpanFetchLimits(budget: QueryBudget) {
-  const maxExecutionSec = budget.maxExecutionSec(SPAN_FETCH_RESERVE_MS);
-  return {
-    maxExecutionSec,
-    signal: AbortSignal.any([
-      budget.signal,
-      AbortSignal.timeout(maxExecutionSec * 1000 + MCP_TIMEOUT_GRACE_MS),
-    ]),
-  };
-}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -292,7 +272,7 @@ async function probeTraceWindow(
     WHERE ${params.traceIdExpr} = {tid:String}
       AND ${timeFilter.sql}
   `;
-  const limits = beforeSpanFetchLimits(params.budget);
+  const limits = params.budget.reserving(SPAN_FETCH_RESERVE_MS);
   const result = await clickhouseClient.query({
     query: probeQuery,
     query_params: {
@@ -483,7 +463,7 @@ export function registerTraceWaterfall({
         };
 
         let pickResult: { data?: Array<Record<string, unknown>> } = {};
-        const pickLimits = beforeSpanFetchLimits(budget);
+        const pickLimits = budget.reserving(SPAN_FETCH_RESERVE_MS);
         try {
           pickResult = (await clickhouseClient.queryChartConfig({
             config: pickConfig as ChartConfigWithDateRange,
