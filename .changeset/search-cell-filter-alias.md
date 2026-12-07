@@ -2,4 +2,4 @@
 '@hyperdx/app': patch
 ---
 
-fix: filter on the expression behind an aliased search column when toggling a cell value filter
+fix: filter correctly on a search column with a dotted alias such as "user.id"
