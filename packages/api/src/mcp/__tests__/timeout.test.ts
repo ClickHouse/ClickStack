@@ -196,6 +196,14 @@ describe('createQueryBudget', () => {
     expect(budget.maxExecutionSec()).toBe(1);
   });
 
+  it('holds back reserved time for later queries', () => {
+    const budget = createQueryBudget(30_000);
+    expect(budget.maxExecutionSec(10_000)).toBe(20);
+    jest.setSystemTime(Date.now() + 25_000);
+    expect(budget.maxExecutionSec(10_000)).toBe(1);
+    expect(budget.maxExecutionSec()).toBe(5);
+  });
+
   it('caps a query at the builder max_execution_time', () => {
     const budget = createQueryBudget(MCP_TOOL_TIMEOUT_MS * 2);
     expect(budget.maxExecutionSec()).toBe(MCP_QUERY_MAX_EXECUTION_SEC);

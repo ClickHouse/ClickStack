@@ -31,7 +31,11 @@ import {
 } from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { getMcpSource } from '@/mcp/utils/sources';
-import { createQueryBudget, type QueryBudget } from '@/mcp/utils/timeout';
+import {
+  createQueryBudget,
+  MCP_TIMEOUT_GRACE_MS,
+  type QueryBudget,
+} from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -145,6 +149,10 @@ const TRACE_MAX_FETCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 // predate it and the tail can outlast it, so probe a bounded distance on both
 // sides to cover them.
 const TRACE_PROBE_AUTOPICK_MARGIN_MS = 6 * 60 * 60 * 1000;
+
+// The probe is optional and falls back to the default window on failure, so
+// a probe timeout must leave time for the span fetch that follows it.
+const TRACE_PROBE_RESERVE_MS = 10_000;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -267,6 +275,9 @@ async function probeTraceWindow(
     WHERE ${params.traceIdExpr} = {tid:String}
       AND ${timeFilter.sql}
   `;
+  const probeMaxExecutionSec = params.budget.maxExecutionSec(
+    TRACE_PROBE_RESERVE_MS,
+  );
   const result = await clickhouseClient.query({
     query: probeQuery,
     query_params: {
@@ -277,8 +288,14 @@ async function probeTraceWindow(
     },
     format: 'JSONEachRow',
     connectionId: params.connectionId,
-    clickhouse_settings: mcpQuerySettings(params.querySettings, params.budget),
-    abort_signal: params.budget.signal,
+    clickhouse_settings: {
+      ...mcpQuerySettings(params.querySettings),
+      max_execution_time: probeMaxExecutionSec,
+    },
+    abort_signal: AbortSignal.any([
+      params.budget.signal,
+      AbortSignal.timeout(probeMaxExecutionSec * 1000 + MCP_TIMEOUT_GRACE_MS),
+    ]),
   });
   const rows =
     (await (
