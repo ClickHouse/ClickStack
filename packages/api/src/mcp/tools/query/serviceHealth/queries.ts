@@ -142,10 +142,17 @@ export const toNumberOrNull = (v: unknown) => {
 // time, or a slow stats query leaves them a 1s cap and fails the report.
 const STATS_RESERVE_MS = 10_000;
 
+/**
+ * The fallback comparison runs after the first stats stage has spent its
+ * share, so it splits the reserve with the error-group stages.
+ */
+export const FALLBACK_STATS_RESERVE_MS = STATS_RESERVE_MS / 2;
+
 /** Requests, errors, and latency quantiles per service in one window. */
 export async function fetchServiceStats(
   ctx: QueryContext,
   window: Window,
+  reserveMs = STATS_RESERVE_MS,
 ): Promise<{ stats: Map<string, WindowStats> }> {
   const { source } = ctx;
   const quantile = (level: number, alias: string) => ({
@@ -177,7 +184,7 @@ export async function fetchServiceStats(
         { valueExpression: source.serviceNameExpression, alias: SERVICE_ALIAS },
       ],
     },
-    STATS_RESERVE_MS,
+    reserveMs,
   );
 
   const divisor = durationDivisor(source.durationPrecision);
