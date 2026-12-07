@@ -1520,4 +1520,84 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       ]);
     });
   });
+
+  describe('"All" on a SQL query filter', () => {
+    const saveDashboard = async (filterSql: string) => {
+      const connectionId = ctx.connection._id.toString();
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'SQL query "All"',
+        tiles: [
+          {
+            name: 'Regions',
+            config: {
+              configType: 'sql',
+              displayType: 'table',
+              connectionId,
+              sqlTemplate:
+                "SELECT region FROM (SELECT arrayJoin(['us-east-1', 'us-west-1', 'eu-west-1']) AS region) " +
+                'WHERE $__filter(region, $region) ORDER BY region',
+            },
+          },
+        ],
+        filters: [
+          {
+            type: 'SQL_QUERY',
+            name: 'Region',
+            connectionId,
+            sqlTemplate: filterSql,
+            allowAll: true,
+            variableName: 'region',
+          },
+        ],
+      });
+      expect(result.isError).toBeFalsy();
+      return JSON.parse(getFirstText(result));
+    };
+
+    const queryAll = (dashboard: { id: string; tiles: { id: string }[] }) =>
+      callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard.id,
+        tileId: dashboard.tiles[0].id,
+        variableValues: [{ name: 'region', values: [], all: true }],
+      });
+
+    it("expands to the options the filter's query returns", async () => {
+      const dashboard = await saveDashboard(
+        "SELECT arrayJoin(['us-west-1', 'us-east-1'])",
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBeFalsy();
+      const rows = JSON.parse(getFirstText(result)).result.data;
+      expect(rows.map((row: { region: string }) => row.region)).toEqual([
+        'us-east-1',
+        'us-west-1',
+      ]);
+    });
+
+    it('rejects more than 1,000 options', async () => {
+      const dashboard = await saveDashboard(
+        'SELECT toString(number) FROM numbers(1001)',
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('covers more than 1,000 options');
+    });
+
+    it('reports a failing options query', async () => {
+      const dashboard = await saveDashboard(
+        'SELECT region FROM default.no_such_table',
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(
+        `Couldn't load the options for "All" on Region`,
+      );
+    });
+  });
 });

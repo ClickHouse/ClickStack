@@ -33,13 +33,19 @@ jest.mock(
     }: {
       control: FilterFormControl;
     }) => (
-      <input
-        data-testid="promql-source-input"
-        {...control.register('source', {
-          required: 'Select a PromQL source',
-          validate: value => value !== 'logs' || 'Select a PromQL source',
-        })}
-      />
+      <>
+        <input
+          data-testid="promql-source-input"
+          {...control.register('source', {
+            required: 'Select a PromQL source',
+            validate: value => value !== 'logs' || 'Select a PromQL source',
+          })}
+        />
+        <input
+          data-testid="promql-match-input"
+          {...control.register('match')}
+        />
+      </>
     ),
   }),
 );
@@ -63,6 +69,57 @@ jest.mock('@/components/DashboardFiltersModal/SqlQueryFilterEditForm', () => ({
 window.HTMLElement.prototype.scrollIntoView = jest.fn();
 
 describe('DashboardFiltersModal with PromQL enabled', () => {
+  it('blocks a PromQL label filter that closes an "All" loop', async () => {
+    const onSaveFilter = jest.fn();
+    renderWithMantine(
+      <DashboardFiltersModal
+        opened
+        filters={[
+          {
+            id: 'cloud',
+            name: 'Cloud',
+            variableName: 'cloud',
+            type: 'SQL_QUERY',
+            connection: 'conn1',
+            allowAll: true,
+            sqlTemplate:
+              'SELECT cloud FROM clouds WHERE $__filter(tier, $tier)',
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+          {
+            id: 'tier',
+            name: 'Tier',
+            variableName: 'tier',
+            type: 'PROMETHEUS_LABEL',
+            source: 'promql',
+            label: 'tier',
+            match: '{cloud=~"$cloud"}',
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ]}
+        showVariableOptions
+        showRequiredFilterOptions
+        onClose={jest.fn()}
+        onSaveFilter={onSaveFilter}
+        onRemoveFilter={jest.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('edit-filter-button-Tier'));
+    await user.click(screen.getByTestId('save-filter-button'));
+
+    expect(await screen.findByTestId('filter-save-error')).toHaveTextContent(
+      'Cloud and Tier reference each other in their options queries',
+    );
+    expect(onSaveFilter).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByTestId('promql-match-input'));
+    await user.click(screen.getByTestId('save-filter-button'));
+    await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+  });
+
   it.each([
     ['without a source', ''],
     ['with a non-PromQL source', 'logs'],

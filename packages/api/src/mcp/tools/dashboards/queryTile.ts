@@ -10,6 +10,10 @@ import { convertToExternalDashboard } from '@/routers/external-api/v2/utils/dash
 import { objectIdSchema } from '@/utils/zod';
 
 import {
+  expandSqlQueryAllVariables,
+  getTileAllWarnings,
+} from './sqlQueryAllValues';
+import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
 } from './validation';
@@ -100,6 +104,18 @@ export function registerQueryTile({
       if ('error' in resolvedVariables) {
         return mcpUserError(resolvedVariables.error);
       }
+      const expandedVariables = await expandSqlQueryAllVariables(
+        context,
+        externalDashboard,
+        {
+          variables: resolvedVariables.variables,
+          variableValues,
+          dateRange: [startDate, endDate],
+        },
+      );
+      if ('error' in expandedVariables) {
+        return mcpUserError(expandedVariables.error);
+      }
 
       const resolvedTile = resolveTileVariableReferences(
         storedTile,
@@ -114,7 +130,7 @@ export function registerQueryTile({
       const { tile } = resolvedTile;
 
       const result = await runConfigTile(context, tile, startDate, endDate, {
-        variables: resolvedVariables.variables,
+        variables: expandedVariables.variables,
       });
 
       // Surface non-blocking missing macro and variable warnings alongside
@@ -123,6 +139,11 @@ export function registerQueryTile({
       const warnings = [
         ...getRawSqlTileMacroWarnings([tile]),
         ...getTileVariableWarnings([tile], externalDashboard.filters),
+        ...getTileAllWarnings(
+          tile,
+          expandedVariables.variables,
+          expandedVariables.warnings,
+        ),
       ];
       if (
         warnings.length > 0 &&

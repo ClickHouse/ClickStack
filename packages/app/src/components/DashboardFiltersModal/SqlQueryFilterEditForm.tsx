@@ -3,6 +3,7 @@ import { UseFormSetValue, useFormState, useWatch } from 'react-hook-form';
 import {
   getSqlQueryFilterSourceTables,
   SQL_QUERY_FILTER_SOURCE_KINDS,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
   SqlQueryFilterSourceTables,
   validateSqlQueryFilterTemplate,
 } from '@hyperdx/common-utils/dist/filters';
@@ -16,11 +17,14 @@ import {
   BroadcastFilter,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import { Alert, Button, Group, Loader, Stack, Text } from '@mantine/core';
+import { getAllSelectionDependencies } from '@hyperdx/common-utils/dist/variables';
+import { ALL_SELECTION_MAX_OPTIONS } from '@hyperdx/common-utils/dist/variableSelection';
+import { Alert, Button, Code, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ConnectionSelectControlled } from '@/components/ConnectionSelect';
+import { getValuesCutOffTooltip } from '@/components/DashboardFilterLabel';
 import EmptyState from '@/components/EmptyState';
 import { SourceSelectControlled } from '@/components/SourceSelect';
 import { useResolvedReference } from '@/components/sourceSelectUtils';
@@ -31,6 +35,10 @@ import {
   useChartVariables,
 } from '@/components/SQLEditor/variableCompletions';
 import { NOW } from '@/config';
+import {
+  getUnavailableVariablesMessage,
+  UnavailableVariable,
+} from '@/hooks/allOptionsOutcomes';
 import { SqlQueryFilterPreviewOptions } from '@/hooks/useSqlQueryFilterGeneratedSql';
 import {
   SQL_QUERY_FILTER_VALUES_QUERY_KEY,
@@ -44,6 +52,7 @@ import {
 } from '@/utils';
 import { resolveConnectionSourceSync } from '@/utils/connectionSourceSync';
 
+import { AllOptionCheckbox } from './AllOptionCheckbox';
 import { TOOLTIP_PORTAL_TARGET } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl, FilterFormValues } from './filterFormState';
@@ -77,6 +86,8 @@ interface SqlQueryFilterEditFormProps {
   dateRange?: [Date, Date];
   /** The dashboard filter selections that broadcast to the given source */
   getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
+  /** Variables whose "All" options are loading or unavailable, which the preview waits on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
 }
 
 /** Form describing a dashboard filter whose values come from a SQL query */
@@ -86,6 +97,7 @@ export const SqlQueryFilterEditForm = ({
   otherFilters,
   dateRange,
   getDashboardFilters,
+  unavailableVariables,
 }: SqlQueryFilterEditFormProps) => {
   const { errors } = useFormState({ control });
   const variables = useChartVariables();
@@ -188,6 +200,26 @@ export const SqlQueryFilterEditForm = ({
       },
     [previewed, dateRange, lastHour, variables, getDashboardFilters],
   );
+  // The dashboard holds this query back until the "All" options it uses load
+  const previewUnavailableMessage = useMemo(() => {
+    if (!preview || !unavailableVariables) return undefined;
+    const dependencies = new Set(
+      getAllSelectionDependencies(
+        preview.filter.sqlTemplate,
+        unavailableVariables.keys(),
+        'sql',
+        new Set(
+          preview.variables
+            ?.filter(variable => variable.all)
+            .map(variable => variable.name),
+        ),
+      ),
+    );
+    return getUnavailableVariablesMessage(
+      preview.variables?.filter(variable => dependencies.has(variable.name)),
+      unavailableVariables,
+    );
+  }, [preview, unavailableVariables]);
   const unresolvedVariables = [
     !resolvedConnection && parseVariableReference(connection) != null
       ? connection
@@ -307,6 +339,12 @@ export const SqlQueryFilterEditForm = ({
             onSubmit={runPreview}
             parentRef={TOOLTIP_PORTAL_TARGET}
           />
+          <Text size="xs" c="dimmed">
+            In this options query, "All" on another filter gives every option
+            that filter offers, and the dropdown waits for them to load.{' '}
+            <Code>$__conditionalAll</Code> becomes <Code>1=1</Code> instead,
+            without waiting.
+          </Text>
           <Group justify="flex-end">
             {unresolvedVariables.length > 0 && (
               <Text size="xs" c="dimmed">
@@ -325,14 +363,29 @@ export const SqlQueryFilterEditForm = ({
               Preview values
             </Button>
           </Group>
-          {preview && (
-            <>
-              <SqlQueryFilterPreview {...preview} />
-              <SqlQueryFilterGeneratedSql {...preview} />
-            </>
+          {preview && previewUnavailableMessage ? (
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="filter-sql-preview-unavailable"
+            >
+              {previewUnavailableMessage}
+            </Text>
+          ) : (
+            preview && (
+              <>
+                <SqlQueryFilterPreview {...preview} />
+                <SqlQueryFilterGeneratedSql {...preview} />
+              </>
+            )
           )}
         </Stack>
       </CustomInputWrapper>
+
+      <AllOptionCheckbox
+        control={control}
+        description={`Selects every option the query returns, up to ${ALL_SELECTION_MAX_OPTIONS.toLocaleString('en-US')}; add a LIMIT if it can return more. $variable and $__filter get every option, and $__conditionalAll expands to 1=1.`}
+      />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>
@@ -354,6 +407,7 @@ const SqlQueryFilterPreview = ({
       getDashboardFilters,
     });
   const values = data.get(filter.id)?.values ?? [];
+  const isCutOff = data.get(filter.id)?.isCutOff ?? false;
 
   // While a re-run loads, the previous query's values stand in as placeholder
   // data, so isLoading alone would show them as this query's results.
@@ -406,6 +460,13 @@ const SqlQueryFilterPreview = ({
         ))}
         {notShown > 0 && `, and ${notShown} more`}
       </Text>
+      {isCutOff && (
+        <Text size="xs" c="dimmed" data-testid="filter-sql-preview-cut-off">
+          {getValuesCutOffTooltip(
+            SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time,
+          )}
+        </Text>
+      )}
     </Stack>
   );
 };
