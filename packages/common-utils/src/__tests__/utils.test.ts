@@ -766,6 +766,83 @@ describe('utils', () => {
       expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
     });
 
+    it('should return false if a multi-key sort is collapsed into one valueExpression with a non-timestamp leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: 'Duration DESC, Timestamp', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false if only a later key in a tuple is the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Duration, Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a multi-key string whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Duration DESC, Timestamp DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a tuple valueExpression whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: '(Duration, Timestamp)', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true when the timestamp leads a multi-key sort', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Timestamp ASC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should not split on commas inside the leading key function', () => {
+      const config = {
+        timestampValueExpression:
+          'toStartOfInterval(Timestamp, INTERVAL 1 DAY)',
+        orderBy: 'toStartOfInterval(Timestamp, INTERVAL 1 DAY) DESC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should ignore parentheses inside quoted strings when unwrapping the leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: "(concat(')', Duration), Timestamp) DESC",
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true for a parenthesized single timestamp key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
     it('should return true if the first ordering column is the timestampValueExpression', () => {
       const config = {
         timestampValueExpression: 'Timestamp',

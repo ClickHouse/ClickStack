@@ -4,6 +4,7 @@ import { partition } from 'lodash';
 import { getPromqlSeries } from './core/promql';
 import {
   escapeSqlString,
+  findBalancedParens,
   isQuoteEscapedByBackslash,
   splitAndTrimWithBracket,
 } from './core/utils';
@@ -224,41 +225,6 @@ export function findCommentEnd(input: string, start: number): number {
 
 const isWordChar = (char: string | undefined) =>
   char !== undefined && /[A-Za-z0-9_]/.test(char);
-
-/**
- * Index of the `)` closing the `(` at `start`, or -1 when it is unclosed.
- *
- * Quote-aware: parens inside single- or double-quoted strings don't count, so
- * `$__conditionalAll(col = 'a)b', $name)` terminates where it should.
- */
-export function findBalancedParens(input: string, start: number): number {
-  let depth = 0;
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-
-  for (let i = start; i < input.length; i++) {
-    const c = input.charAt(i);
-
-    if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
-      inDoubleQuote = !inDoubleQuote;
-      continue;
-    }
-    if (c === "'" && !inDoubleQuote && !isQuoteEscapedByBackslash(input, i)) {
-      inSingleQuote = !inSingleQuote;
-      continue;
-    }
-    if (inSingleQuote || inDoubleQuote) continue;
-
-    if (c === '(') {
-      depth++;
-    } else if (c === ')') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-
-  return -1;
-}
 
 /**
  * Split a template into text and macro/variable token spans in a single left-to-right pass.
