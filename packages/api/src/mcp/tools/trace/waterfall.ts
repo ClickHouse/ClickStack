@@ -150,9 +150,10 @@ const TRACE_MAX_FETCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 // sides to cover them.
 const TRACE_PROBE_AUTOPICK_MARGIN_MS = 6 * 60 * 60 * 1000;
 
-// The probe is optional and falls back to the default window on failure, so
-// a probe timeout must leave time for the span fetch that follows it.
-const TRACE_PROBE_RESERVE_MS = 10_000;
+// The pick and probe queries hold this back so the span fetch after them
+// still has time, including after a probe timeout falls back to the default
+// window.
+const SPAN_FETCH_RESERVE_MS = 10_000;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -276,7 +277,7 @@ async function probeTraceWindow(
       AND ${timeFilter.sql}
   `;
   const probeMaxExecutionSec = params.budget.maxExecutionSec(
-    TRACE_PROBE_RESERVE_MS,
+    SPAN_FETCH_RESERVE_MS,
   );
   const result = await clickhouseClient.query({
     query: probeQuery,
@@ -479,7 +480,9 @@ export function registerTraceWaterfall({
             opts: {
               clickhouse_settings: {
                 ...MCP_CLICKHOUSE_SETTINGS,
-                max_execution_time: budget.maxExecutionSec(),
+                max_execution_time: budget.maxExecutionSec(
+                  SPAN_FETCH_RESERVE_MS,
+                ),
               },
               abort_signal: budget.signal,
             },

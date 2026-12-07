@@ -109,6 +109,8 @@ export function baseConfig(
 export async function run(
   ctx: QueryContext,
   config: BuilderChartConfigWithDateRange,
+  /** Budget time held back for the stages that must run after this one. */
+  reserveMs = 0,
 ): Promise<{ rows: Record<string, string | number>[] }> {
   const { client, metadata, source, signal, budget } = ctx;
   // No materialized-view rewrite: it rounds the window to the view's
@@ -119,7 +121,12 @@ export async function run(
     metadata,
     querySettings: source.querySettings,
     opts: {
-      clickhouse_settings: mcpQuerySettings(source.querySettings, budget),
+      clickhouse_settings: {
+        ...mcpQuerySettings(source.querySettings),
+        ...(budget && {
+          max_execution_time: budget.maxExecutionSec(reserveMs),
+        }),
+      },
       abort_signal: signal,
     },
   });
@@ -130,6 +137,10 @@ export const toNumberOrNull = (v: unknown) => {
   const n = Number(v);
   return v == null || !Number.isFinite(n) ? null : n;
 };
+
+// The stats stages run first; the error-group stages after them still need
+// time, or a slow stats query leaves them a 1s cap and fails the report.
+const STATS_RESERVE_MS = 10_000;
 
 /** Requests, errors, and latency quantiles per service in one window. */
 export async function fetchServiceStats(
@@ -145,25 +156,29 @@ export async function fetchServiceStats(
     aggConditionLanguage: 'sql' as const,
     alias,
   });
-  const { rows } = await run(ctx, {
-    ...baseConfig(ctx, window, []),
-    select: [
-      { aggFn: 'count', valueExpression: '', alias: 'requests' },
-      {
-        aggFn: 'count',
-        valueExpression: '',
-        aggCondition: errorStatusPredicateSql(source.statusCodeExpression),
-        aggConditionLanguage: 'sql',
-        alias: 'errors',
-      },
-      quantile(0.5, 'p50'),
-      quantile(0.95, 'p95'),
-      quantile(0.99, 'p99'),
-    ],
-    groupBy: [
-      { valueExpression: source.serviceNameExpression, alias: SERVICE_ALIAS },
-    ],
-  });
+  const { rows } = await run(
+    ctx,
+    {
+      ...baseConfig(ctx, window, []),
+      select: [
+        { aggFn: 'count', valueExpression: '', alias: 'requests' },
+        {
+          aggFn: 'count',
+          valueExpression: '',
+          aggCondition: errorStatusPredicateSql(source.statusCodeExpression),
+          aggConditionLanguage: 'sql',
+          alias: 'errors',
+        },
+        quantile(0.5, 'p50'),
+        quantile(0.95, 'p95'),
+        quantile(0.99, 'p99'),
+      ],
+      groupBy: [
+        { valueExpression: source.serviceNameExpression, alias: SERVICE_ALIAS },
+      ],
+    },
+    STATS_RESERVE_MS,
+  );
 
   const divisor = durationDivisor(source.durationPrecision);
   const toMs = (v: unknown) => {
