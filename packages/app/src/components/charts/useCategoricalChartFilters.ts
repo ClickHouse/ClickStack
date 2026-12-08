@@ -126,7 +126,7 @@ export function useCategoricalChartFilters({
   const dismissPinned = useCallback(() => setPinned(undefined), []);
 
   const onEntryClick = useCallback(
-    (index: number, event: React.MouseEvent) => {
+    (_entry: unknown, index: number, event: React.MouseEvent) => {
       const entry = chartData[index];
       if (!entry || !isEntryFilterable(index)) return;
       setPinned({

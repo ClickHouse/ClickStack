@@ -2,7 +2,6 @@ import { memo } from 'react';
 import {
   Bar,
   BarChart,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -73,7 +72,7 @@ export const DBBarChart = (props: CategoricalChartProps) => {
     error,
     chartData,
     responseFormatError,
-    isEntryFilterable,
+    entryCells,
     onEntryClick,
     isPinned,
     pinnedTooltipProps,
@@ -143,18 +142,8 @@ export const DBBarChart = (props: CategoricalChartProps) => {
                   fontFamily: 'IBM Plex Mono, monospace',
                 }}
               />
-              <Bar
-                dataKey="value"
-                onClick={(_, index, event) => onEntryClick(index, event)}
-              >
-                {chartData.map((entry, index) => (
-                  <Cell
-                    key={entry.label}
-                    fill={entry.color}
-                    stroke="none"
-                    cursor={isEntryFilterable(index) ? 'pointer' : undefined}
-                  />
-                ))}
+              <Bar dataKey="value" onClick={onEntryClick}>
+                {entryCells}
               </Bar>
               <Tooltip
                 active={isPinned ? false : undefined}

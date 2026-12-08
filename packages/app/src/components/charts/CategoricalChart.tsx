@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Cell } from 'recharts';
 import {
   hasNonEmptyOrderBy,
   hasPositiveSeriesLimit,
@@ -169,8 +170,25 @@ export function useCategoricalChart({
     onFilter,
   });
 
+  const { isEntryFilterable } = filters;
+  // recharts reads a Cell only as a direct child of Pie / Bar, so these are
+  // elements to place there rather than a component.
+  const entryCells = useMemo(
+    () =>
+      chartData.map((entry, index) => (
+        <Cell
+          key={entry.label}
+          fill={entry.color}
+          stroke="none"
+          cursor={isEntryFilterable(index) ? 'pointer' : undefined}
+        />
+      )),
+    [chartData, isEntryFilterable],
+  );
+
   return {
     ...filters,
+    entryCells,
     resolvedNumberFormat,
     toolbarItems,
     data,

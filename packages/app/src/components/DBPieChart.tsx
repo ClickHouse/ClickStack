@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { Box, Flex, ScrollArea, Text } from '@mantine/core';
 
 import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
@@ -101,7 +101,7 @@ export const DBPieChart = (props: CategoricalChartProps) => {
     error,
     chartData,
     responseFormatError,
-    isEntryFilterable,
+    entryCells,
     onEntryClick,
     isPinned,
     pinnedTooltipProps,
@@ -137,16 +137,9 @@ export const DBPieChart = (props: CategoricalChartProps) => {
                 dataKey="value"
                 fill="#8884d8"
                 nameKey="label"
-                onClick={(_, index, event) => onEntryClick(index, event)}
+                onClick={onEntryClick}
               >
-                {chartData.map((entry, index) => (
-                  <Cell
-                    key={entry.label}
-                    fill={entry.color}
-                    stroke="none"
-                    cursor={isEntryFilterable(index) ? 'pointer' : undefined}
-                  />
-                ))}
+                {entryCells}
               </Pie>
               <Tooltip
                 active={isPinned ? false : undefined}
