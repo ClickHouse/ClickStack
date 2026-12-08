@@ -1,5 +1,7 @@
-import { splitAndTrimWithBracket } from '@hyperdx/common-utils/dist/core/utils';
-import { findBalancedParens } from '@hyperdx/common-utils/dist/variables';
+import {
+  findBalancedParens,
+  splitAndTrimWithBracket,
+} from '@hyperdx/common-utils/dist/core/utils';
 
 import { parseAsSortingStateString } from '@/utils/queryParsers';
 

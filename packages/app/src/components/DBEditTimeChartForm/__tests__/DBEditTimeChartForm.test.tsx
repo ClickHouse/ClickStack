@@ -4,6 +4,7 @@ import { useController as mockUseController } from 'react-hook-form';
 import { buildReferenceChartVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AlertThresholdType,
+  ChartVariable,
   DashboardFilter,
   DataSourceDashboardFilter,
   DisplayType,
@@ -1502,6 +1503,171 @@ describe('DBEditTimeChartForm - dashboard filters', () => {
     await waitFor(() =>
       expect(getDashboardFilters).toHaveBeenCalledWith('other-source'),
     );
+  });
+
+  const sqlAllVariables: ChartVariable[] = [
+    { name: 'service', values: [], all: true },
+  ];
+  const sqlAllConfig: SavedChartConfig = {
+    configType: 'sql',
+    displayType: DisplayType.Table,
+    name: 'SQL All',
+    source: 'log-source',
+    connection: 'default',
+    sqlTemplate:
+      'SELECT count() FROM $__sourceTable WHERE $__filter(ServiceName, $service)',
+  };
+  const unavailableVariables = new Map([
+    [
+      'service',
+      { isLoading: true, message: 'Loading the options for Service…' },
+    ],
+  ]);
+
+  it.each([
+    { isLoading: true, message: 'Loading the options for Service…' },
+    { isLoading: false, message: "Couldn't load the options for Service." },
+    {
+      isLoading: false,
+      message: '"All" on Service covers more than 1,000 options.',
+    },
+  ])('blocks SQL All previews: $message', async unavailable => {
+    renderComponent({
+      chartConfig: sqlAllConfig,
+      variables: sqlAllVariables,
+      unavailableVariables: new Map([['service', unavailable]]),
+      getDashboardFilters,
+      autoRun: true,
+    });
+
+    expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(
+      unavailable.message,
+    );
+    expect(screen.queryByText('Table Chart')).not.toBeInTheDocument();
+  });
+
+  it('resumes SQL All previews when options become available', async () => {
+    const props = {
+      chartConfig: sqlAllConfig,
+      dateRange: [new Date('2024-01-01'), new Date('2024-01-02')],
+      variables: sqlAllVariables,
+      unavailableVariables,
+      getDashboardFilters,
+      autoRun: true,
+    } satisfies React.ComponentProps<typeof DBEditTimeChartForm>;
+    const { rerender } = renderComponent(props);
+
+    await screen.findByTestId('preview-blocked');
+    rerender(
+      <TestProviders>
+        <QueryClientProvider client={queryClient}>
+          <DBEditTimeChartForm
+            {...props}
+            variables={[{ name: 'service', all: true, values: ['api'] }]}
+            unavailableVariables={new Map()}
+          />
+        </QueryClientProvider>
+      </TestProviders>,
+    );
+
+    expect(await screen.findByText('Table Chart')).toBeVisible();
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument();
+  });
+
+  it('blocks builder previews that reference unavailable SQL All options', async () => {
+    renderComponent({
+      chartConfig: {
+        ...logTileConfig,
+        select: [
+          {
+            aggFn: 'count',
+            valueExpression: '',
+            aggCondition: '$__filter(ServiceName, $service)',
+            aggConditionLanguage: 'sql',
+          },
+        ],
+      },
+      variables: sqlAllVariables,
+      unavailableVariables,
+      getDashboardFilters,
+      autoRun: true,
+    });
+
+    expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(
+      'Loading the options for Service…',
+    );
+    expect(screen.queryByText('Time Chart')).not.toBeInTheDocument();
+  });
+
+  it('does not block a preview on an unrelated unavailable variable', async () => {
+    renderComponent({
+      chartConfig: {
+        ...sqlAllConfig,
+        sqlTemplate: 'SELECT count() FROM $__sourceTable',
+      },
+      variables: sqlAllVariables,
+      unavailableVariables,
+      getDashboardFilters,
+      autoRun: true,
+    });
+
+    expect(await screen.findByText('Table Chart')).toBeVisible();
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument();
+  });
+
+  it('unblocks SQL All previews when filters are disabled and blocks them again when enabled', async () => {
+    renderComponent({
+      chartConfig: sqlAllConfig,
+      variables: sqlAllVariables,
+      unavailableVariables,
+      getDashboardFilters,
+      autoRun: true,
+    });
+
+    await screen.findByTestId('preview-blocked');
+    await userEvent.click(filterSwitch());
+    expect(await screen.findByText('Table Chart')).toBeVisible();
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument();
+
+    await userEvent.click(filterSwitch());
+    expect(await screen.findByTestId('preview-blocked')).toBeVisible();
+    expect(screen.queryByText('Table Chart')).not.toBeInTheDocument();
+  });
+
+  it('does not block alert previews on unavailable SQL All options', async () => {
+    renderComponent({
+      chartConfig: {
+        ...sqlAllConfig,
+        displayType: DisplayType.Number,
+        alert: configWithAlert.alert,
+      },
+      variables: sqlAllVariables,
+      unavailableVariables,
+      getDashboardFilters,
+      autoRun: true,
+    });
+
+    expect(filterSwitch()).not.toBeChecked();
+    expect(await screen.findByText('Number Chart')).toBeVisible();
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument();
+  });
+
+  it('blocks markdown previews that reference unavailable SQL All options', async () => {
+    renderComponent({
+      chartConfig: {
+        ...logTileConfig,
+        displayType: DisplayType.Markdown,
+        markdown: 'Service: $service',
+      },
+      variables: sqlAllVariables,
+      unavailableVariables,
+      getDashboardFilters,
+    });
+
+    expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(
+      'Loading the options for Service…',
+    );
+    expect(screen.queryByText('Markdown Chart')).not.toBeInTheDocument();
   });
 
   it('cannot be turned on for a tile with an alert', () => {

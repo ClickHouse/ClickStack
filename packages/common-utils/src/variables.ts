@@ -4,6 +4,7 @@ import { partition } from 'lodash';
 import { getPromqlSeries } from './core/promql';
 import {
   escapeSqlString,
+  findBalancedParens,
   isQuoteEscapedByBackslash,
   splitAndTrimWithBracket,
 } from './core/utils';
@@ -224,41 +225,6 @@ export function findCommentEnd(input: string, start: number): number {
 
 const isWordChar = (char: string | undefined) =>
   char !== undefined && /[A-Za-z0-9_]/.test(char);
-
-/**
- * Index of the `)` closing the `(` at `start`, or -1 when it is unclosed.
- *
- * Quote-aware: parens inside single- or double-quoted strings don't count, so
- * `$__conditionalAll(col = 'a)b', $name)` terminates where it should.
- */
-export function findBalancedParens(input: string, start: number): number {
-  let depth = 0;
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-
-  for (let i = start; i < input.length; i++) {
-    const c = input.charAt(i);
-
-    if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
-      inDoubleQuote = !inDoubleQuote;
-      continue;
-    }
-    if (c === "'" && !inDoubleQuote && !isQuoteEscapedByBackslash(input, i)) {
-      inSingleQuote = !inSingleQuote;
-      continue;
-    }
-    if (inSingleQuote || inDoubleQuote) continue;
-
-    if (c === '(') {
-      depth++;
-    } else if (c === ')') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-
-  return -1;
-}
 
 /**
  * Split a template into text and macro/variable token spans in a single left-to-right pass.
@@ -559,6 +525,9 @@ function languageSettings(language: TemplateLanguage): LanguageSettings {
 const sqlNoOp = (name: string) =>
   `(1=1 /** no values selected for variable '${name}' */)`;
 
+const sqlAllNoOp = (name: string) =>
+  `(1=1 /** all values selected for variable '${name}' */)`;
+
 /**
  * The variable a macro's name argument refers to, or undefined when the argument
  * isn't a `$name` reference.
@@ -687,6 +656,9 @@ function expandConditionalAllMacro(
   const variableName = requireVariableNameArg('conditionalAll', args);
   const variable = requireVariable(ctx, 'conditionalAll', variableName);
 
+  // Matches Grafana's $__conditionalAll, which drops the condition for "All".
+  // $__filter keeps the expanded values instead, as `col IN ($var)` does there.
+  if (variable.all) return sqlAllNoOp(variableName);
   if (variable.values.length === 0) return sqlNoOp(variableName);
 
   // The condition is already expanded by `expandTemplate`.
@@ -1298,7 +1270,14 @@ export type VariableReference = {
  */
 export function getVariableReferences(
   input: string,
-  { skipSqlComments }: { skipSqlComments?: boolean } = {},
+  {
+    skipSqlComments,
+    skipConditionalAllFor,
+  }: {
+    skipSqlComments?: boolean;
+    /** Skip conditions discarded by these variables being on "All". */
+    skipConditionalAllFor?: ReadonlySet<string>;
+  } = {},
 ): VariableReference[] {
   const references: VariableReference[] = [];
 
@@ -1373,7 +1352,9 @@ export function getVariableReferences(
                   guardedBy,
                 )
               : undefined;
-          if (expression != null) visit(expression, guard ?? guardedBy);
+          if (expression != null && !skipConditionalAllFor?.has(guard ?? '')) {
+            visit(expression, guard ?? guardedBy);
+          }
           break;
         }
         default:
@@ -1623,6 +1604,33 @@ export function getReferencedVariableNames(
     getVariableReferences(input, { skipSqlComments }).map(ref => ref.name),
   );
   return Array.from(names);
+}
+
+/**
+ * The variables among `names` whose options a template needs when "All" is
+ * selected on them: every reference except `$__conditionalAll` and the
+ * references it guards, which "All" turns into 1=1 whatever the options.
+ * `allSelectedNames` can include guards outside `names`, such as static lists.
+ * Never throws.
+ */
+export function getAllSelectionDependencies(
+  input: string,
+  names: Iterable<string>,
+  language: TemplateLanguage = 'sql',
+  allSelectedNames?: ReadonlySet<string>,
+): string[] {
+  const candidates = new Set(names);
+  const { skipSqlComments } = languageSettings(language);
+  const dependencies = getVariableReferences(input, {
+    skipSqlComments,
+    skipConditionalAllFor: allSelectedNames ?? candidates,
+  })
+    .filter(
+      reference =>
+        candidates.has(reference.name) && reference.raw !== '$__conditionalAll',
+    )
+    .map(reference => reference.name);
+  return Array.from(new Set(dependencies));
 }
 
 /** Whether the template uses `$__filter` or `$__conditionalAll` at all. */

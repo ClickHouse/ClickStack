@@ -994,6 +994,26 @@ describe('getFilterVariableWarnings', () => {
         'Filter "Environment": Failed to parse macro arguments',
       ]);
     });
+
+    it('warns when queries reference each other in a loop with "All"', () => {
+      const loopFilter = (name: string, other: string) => ({
+        type: 'SQL_QUERY' as const,
+        name,
+        sqlTemplate: `SELECT x FROM t WHERE $__filter(x, $${other.toLowerCase()})`,
+        allowAll: true,
+        isVariableEnabled: true,
+        variableName: name.toLowerCase(),
+      });
+
+      expect(
+        getFilterVariableWarnings([
+          loopFilter('Cloud', 'Tier'),
+          loopFilter('Tier', 'Cloud'),
+        ]),
+      ).toEqual([
+        'Cloud and Tier reference each other in their options queries, which "All" doesn\'t support. Remove one of the references.',
+      ]);
+    });
   });
 });
 

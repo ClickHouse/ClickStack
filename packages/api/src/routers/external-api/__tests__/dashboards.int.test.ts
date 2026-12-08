@@ -6146,11 +6146,14 @@ describe('External API v2 Dashboards - new format', () => {
       ...overrides,
     });
 
-    const sendFilters = async (filters: Record<string, unknown>[]) => {
-      const payload = createMockDashboardWithIds(
-        traceSource._id.toString(),
-        {},
-      );
+    const sendFilters = async (
+      filters: Record<string, unknown>[],
+      savedFilterValues: Record<string, unknown>[] = [],
+    ) => {
+      const payload = {
+        ...createMockDashboardWithIds(traceSource._id.toString(), {}),
+        savedFilterValues,
+      };
       if (method === 'post') {
         // A create body may not choose filter ids, so the shared fixtures shed
         // theirs on this path.
@@ -6380,6 +6383,57 @@ describe('External API v2 Dashboards - new format', () => {
         ]);
 
         expect(response.status).toBe(200);
+      });
+    });
+
+    describe('"All" option', () => {
+      const allValue = { type: 'variable', name: 'env', values: [], all: true };
+
+      it('accepts allowAll and a saved "all" value on a static list filter', async () => {
+        const response = await sendFilters(
+          [staticFilterInput({ allowAll: true })],
+          [allValue],
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.body.data.filters[0].allowAll).toBe(true);
+        expect(response.body.data.savedFilterValues).toEqual([allValue]);
+      });
+
+      it('rejects allowAll on a single-select filter', async () => {
+        const response = await sendFilters([
+          staticFilterInput({ allowAll: true, maxSelections: 1 }),
+        ]);
+
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(response.body)).toContain(
+          'sets allowAll but is single-select',
+        );
+      });
+
+      it('rejects a saved "all" value for a filter without allowAll', async () => {
+        const response = await sendFilters([staticFilterInput()], [allValue]);
+
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(response.body)).toContain(
+          'sets all: true, but its filter does not offer',
+        );
+      });
+
+      it('accepts allowAll on a SQL query filter', async () => {
+        const response = await sendFilters([
+          {
+            id: new ObjectId().toString(),
+            type: 'SQL_QUERY' as const,
+            name: 'Environment',
+            connectionId: connection._id.toString(),
+            sqlTemplate: 'SELECT DISTINCT env FROM envs',
+            allowAll: true,
+          },
+        ]);
+
+        expect(response.status).toBe(200);
+        expect(response.body.data.filters[0].allowAll).toBe(true);
       });
     });
 
