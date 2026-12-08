@@ -21,6 +21,10 @@ jest.mock('@/hooks/useMVOptimizationExplanation', () => ({
   }),
 }));
 
+jest.mock('@/hooks/useResultColumnFilterKeys', () => ({
+  useResultColumnFilterKeys: jest.fn(() => new Map()),
+}));
+
 jest.mock('@/source', () => ({
   useSource: jest.fn().mockReturnValue({ data: null }),
   useSingleSeriesNumberFormat: jest.fn().mockReturnValue(undefined),
