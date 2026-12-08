@@ -172,6 +172,30 @@ with:
 > `packages/api/src/mcp/tools/query/builderCatalog.ts`. It isn't auto-derived,
 > so it drifts silently.
 
+### Query cost metadata
+
+`clickstack_query_tiles` reports the cost of each tile, and `clickstack_promql`
+and PromQL tiles report the cost of the call:
+
+- `elapsedMs` is wall time, including the source lookup and network overhead. In
+  `clickstack_query_tiles` it starts when the tile's query starts, so time
+  waiting in the batch queue is not counted. A tile whose query started reports
+  it even when the query fails; a tile that never started has none.
+- `rowsRead` and `bytesRead` are the rows and bytes ClickHouse scanned, not the
+  rows returned or the size of the response. Builder and SQL tiles report them
+  when available. PromQL and event-pattern tiles report only `elapsedMs`.
+- A successful PromQL response carries its time at `result.elapsedMs`.
+- `clickstack_event_patterns`, `clickstack_emerging_signals` and
+  `clickstack_describe_source` return `statistics` in the shape
+  `clickstack_table` uses (`elapsed` in seconds, `rows_read`, `bytes_read`),
+  summed over the ClickHouse queries of the call, and `queries`, how many
+  queries reported them. Only JSON results carry statistics: a result read as a
+  stream, like the primary key values `clickstack_describe_source` reads from
+  the index, is not counted. `elapsed` is ClickHouse time, so queries that run
+  at the same time add up to more than the wall time. A cached schema lookup
+  runs no query and adds nothing. An event-pattern tile in
+  `clickstack_query_tile` reports only its own queries.
+
 ### Metric Sources
 
 `clickstack_timeseries`, `clickstack_table`, and the dashboard builder tile
@@ -229,7 +253,8 @@ builder tools do not read it; use PromQL:
 
 1. `clickstack_list_sources` shows each PromQL source with its `backend`
    (`prometheus` or `clickhouse`).
-2. `clickstack_describe_source` lists its metric names and label names.
+2. `clickstack_describe_source` lists its metric names, and with `metricName`
+   that metric's label names.
 3. `clickstack_promql` runs an expression. A `range` query (default) returns
    `{ __hdx_time_bucket, series_name, value }` rows plus `seriesLabels`; an
    `instant` query evaluates at `endTime` and returns one row per series with a

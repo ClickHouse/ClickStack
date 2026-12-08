@@ -419,6 +419,13 @@
             "nullable": true,
             "description": "Fire the alert only after its condition has been met for this many consecutive evaluation windows. While the condition is met but fewer than this many consecutive windows have violated, the alert is in the PENDING state.",
             "example": 3
+          },
+          "renotifyIntervalMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true,
+            "description": "While the alert keeps firing, repeat its notification at most once every this many minutes. Omit or set to null to notify on every evaluation. The alert only notifies when it is evaluated, so a value below its interval has no effect. A resolve notification is always sent when the alert returns to OK.",
+            "example": 60
           }
         }
       },
@@ -1029,6 +1036,14 @@
             "example": [
               "hdx-oss-dev-api"
             ]
+          },
+          "all": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Set to true to select \"All\"; `values` is then ignored, so send an empty array. Only allowed for filters that set allowAll.\n",
+            "example": true
           }
         }
       },
@@ -1958,6 +1973,16 @@
             "type": "boolean",
             "description": "Only meaningful with formulas. When false, only the formula series are returned; the raw operand series are hidden.\n",
             "default": true
+          },
+          "enableExemplars": {
+            "type": "boolean",
+            "description": "Overlay exemplars: markers for individual trace-linked data points. Only renders when the tile is exemplar-eligible — a single non-ratio histogram metric series with no groupBy, aggregated with avg, min, max, quantile or last_value. Not count or sum: a counted point is not attributable to any one trace, so the overlay is accepted but stays inert.\n",
+            "default": false
+          },
+          "exemplarTraceSourceId": {
+            "type": "string",
+            "description": "ID of the Trace source an exemplar marker links to. Must exist and be a Trace source; a request naming anything else is rejected. Defaults to the chart source's linked trace source when omitted.\n",
+            "example": "65f5e4a3b9e77c001a222222"
           }
         }
       },
@@ -2035,6 +2060,16 @@
             "type": "boolean",
             "description": "Only meaningful with formulas. When false, only the formula series are returned; the raw operand series are hidden.\n",
             "default": true
+          },
+          "enableExemplars": {
+            "type": "boolean",
+            "description": "Overlay exemplars: markers for individual trace-linked data points. Only renders when the tile is exemplar-eligible — a single non-ratio histogram metric series with no groupBy, aggregated with avg, min, max, quantile or last_value. Not count or sum: a counted point is not attributable to any one trace, so the overlay is accepted but stays inert.\n",
+            "default": false
+          },
+          "exemplarTraceSourceId": {
+            "type": "string",
+            "description": "ID of the Trace source an exemplar marker links to. Must exist and be a Trace source; a request naming anything else is rejected. Defaults to the chart source's linked trace source when omitted.\n",
+            "example": "65f5e4a3b9e77c001a222222"
           }
         }
       },
@@ -3503,6 +3538,37 @@
           }
         }
       },
+      "OnClickVariableTemplate": {
+        "type": "object",
+        "description": "A templated filter applied to a link-out destination dashboard, matched by the destination filter's variable name rather than its expression. Required for static list filters, which have no expression.\n",
+        "required": [
+          "kind",
+          "variableName",
+          "template"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "variableTemplate"
+            ],
+            "description": "Filter template kind.",
+            "example": "variableTemplate"
+          },
+          "variableName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination dashboard filter's variable name, without the `$`.",
+            "example": "tier"
+          },
+          "template": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Value template rendered against the clicked row; supports row column variables in `{{column}}` form.\n",
+            "example": "{{Tier}}"
+          }
+        }
+      },
       "OnClickTarget": {
         "description": "Identifies the source (for type=search) or dashboard (for type=dashboard) to link out to. Set mode to \"id\" to resolve a concrete ID, or \"template\" to resolve by rendered name at click time.\n",
         "oneOf": [
@@ -3627,8 +3693,27 @@
             "type": "array",
             "description": "Optional dashboard filter templates rendered against the clicked row.",
             "items": {
-              "$ref": "#/components/schemas/OnClickFilterTemplate"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/OnClickFilterTemplate"
+                },
+                {
+                  "$ref": "#/components/schemas/OnClickVariableTemplate"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "expressionTemplate": "#/components/schemas/OnClickFilterTemplate",
+                  "variableTemplate": "#/components/schemas/OnClickVariableTemplate"
+                }
+              }
             }
+          },
+          "includeCurrentFilters": {
+            "type": "boolean",
+            "description": "Carry the current dashboard's filter selections over to the destination. A filter set by `filters` replaces the carried-over selection for the same expression or variable.\n",
+            "example": true
           }
         }
       },
@@ -3651,7 +3736,7 @@
           "urlTemplate": {
             "type": "string",
             "minLength": 1,
-            "description": "Handlebars template rendered against the clicked row; supports `{{column}}` variables. The rendered value must be an absolute http(s) URL.\n",
+            "description": "Handlebars template rendered against the clicked row; supports `{{column}}` variables, plus the globals `{{__from}}` and `{{__to}}` (epoch ms), `{{__timezone}}`, `{{__url_time_range}}`, `{{__all_variables}}`, and the `{{formatDate <value> \"iso\"}}` helper. The rendered value must be an absolute http(s) URL.\n",
             "example": "https://example.com/d/abc?var-service={{ServiceName}}"
           }
         }
@@ -4378,6 +4463,11 @@
               "dev"
             ]
           },
+          "allowAll": {
+            "type": "boolean",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option.\nOnly allowed on multi-select filters (not with maxSelections 1).\nWith \"All\" selected, `$variableName` and `$__filter` use every\noption, and `$__conditionalAll` expands to 1=1.\n",
+            "example": true
+          },
           "isBroadcastEnabled": {
             "type": "boolean",
             "enum": [
@@ -4561,6 +4651,11 @@
             "minLength": 1,
             "description": "Query whose first column populates the dropdown. May use the time\nmacros and other filters' variables. `$__sourceTable` and\n`$__filters` need a `sourceId`; `$__filters` expands to the\ndashboard's broadcast filter selections for that source.\n",
             "example": "SELECT DISTINCT env FROM default.envs ORDER BY env"
+          },
+          "allowAll": {
+            "type": "boolean",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option\nthe query returns, up to 1,000; tiles show an error above that, so\nadd a LIMIT if the query can return more. Only allowed on\nmulti-select filters (not with maxSelections 1). With \"All\"\nselected, `$variableName` and `$__filter` use every option, and\n`$__conditionalAll` expands to 1=1.\n",
+            "example": true
           },
           "isBroadcastEnabled": {
             "type": "boolean",

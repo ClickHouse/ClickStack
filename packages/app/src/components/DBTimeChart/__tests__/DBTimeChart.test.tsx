@@ -14,6 +14,7 @@ import {
 } from '@/components/DBTimeChart';
 import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
 import { MAX_LOADABLE_TIME_CHART_SERIES } from '@/defaults';
+import { HARD_LINES_LIMIT } from '@/HDXMultiSeriesTimeChart';
 import {
   getMinGranularitySeconds,
   useQueriedChartConfig,
@@ -54,11 +55,20 @@ jest.mock('@/source', () => ({
     .mockReturnValue({ formatByColumn: new Map(), chartFormat: undefined }),
 }));
 
-jest.mock('../MaterializedViews/MVOptimizationIndicator', () =>
+jest.mock('@/hooks/useExemplars', () => ({
+  useExemplars: jest
+    .fn()
+    .mockReturnValue({ exemplars: [], isLoading: false, isError: false }),
+  useExemplarTraceMeta: jest
+    .fn()
+    .mockReturnValue({ data: null, isLoading: false }),
+}));
+
+jest.mock('@/components/MaterializedViews/MVOptimizationIndicator', () =>
   jest.fn(() => null),
 );
 
-jest.mock('../charts/DateRangeIndicator', () => jest.fn(() => null));
+jest.mock('@/components/charts/DateRangeIndicator', () => jest.fn(() => null));
 
 describe('DBTimeChart', () => {
   const mockUseQueriedChartConfig = jest.mocked(useQueriedChartConfig);
@@ -325,6 +335,133 @@ describe('DBTimeChart', () => {
     },
   );
 
+  describe('stacked bar draw limit', () => {
+    // Over the 100-series draw limit but under the 250-series load limit, so
+    // nothing is dropped and every warning comes from the draw limit.
+    const GROUP_COUNT = 120;
+    const groupByConfig = { ...baseTestConfig, groupBy: 'group' };
+    const hoverWarning = async () => {
+      const icon = document.querySelector('.tabler-icon-alert-triangle');
+      expect(icon).not.toBeNull();
+      await userEvent.hover(icon!);
+    };
+
+    beforeEach(() => {
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: {
+            data: Array.from({ length: GROUP_COUNT }, (_, i) => ({
+              timestamp: 1704067200,
+              value: i + 1,
+              group: `g${i}`,
+            })),
+            meta: [
+              { name: 'timestamp', type: 'DateTime' },
+              { name: 'value', type: 'UInt64' },
+              { name: 'group', type: 'String' },
+            ],
+            rows: GROUP_COUNT,
+            isComplete: true,
+          },
+          isLoading: false,
+          isError: false,
+          isSuccess: true,
+          isPlaceholderData: false,
+        }),
+      );
+    });
+
+    it('draws fewer series on a stacked bar chart and offers to draw more', () => {
+      renderWithMantine(
+        <DBTimeChart
+          config={{ ...groupByConfig, displayType: DisplayType.StackedBar }}
+        />,
+      );
+
+      // Every series is already loaded, so the action draws more, not loads.
+      expect(
+        screen.getByRole('button', { name: 'Draw the top 100 series' }),
+      ).toBeInTheDocument();
+    });
+
+    it('draws the regular limit on a line chart, without load all', async () => {
+      renderWithMantine(
+        <DBTimeChart
+          config={{ ...groupByConfig, displayType: DisplayType.Line }}
+        />,
+      );
+
+      // Every series is already loaded, so loading all would change nothing.
+      expect(
+        screen.queryByRole('button', { name: /load all .* series/i }),
+      ).not.toBeInTheDocument();
+      await hoverWarning();
+      expect(
+        await screen.findByText(/top 100 by peak value/),
+      ).toBeInTheDocument();
+    });
+
+    it('counts series, not lines, when a chart has several value columns', async () => {
+      const SERIES = 60;
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: {
+            data: Array.from({ length: SERIES }, (_, i) => ({
+              timestamp: 1704067200,
+              count: i + 1,
+              avg: i + 1,
+              group: `g${i}`,
+            })),
+            meta: [
+              { name: 'timestamp', type: 'DateTime' },
+              { name: 'count', type: 'UInt64' },
+              { name: 'avg', type: 'Float64' },
+              { name: 'group', type: 'String' },
+            ],
+            rows: SERIES,
+            isComplete: true,
+          },
+          isLoading: false,
+          isError: false,
+          isSuccess: true,
+          isPlaceholderData: false,
+        }),
+      );
+      renderWithMantine(
+        <DBTimeChart
+          config={{ ...groupByConfig, displayType: DisplayType.StackedBar }}
+        />,
+      );
+
+      // Two lines per series, so the 100-line cap fits 50 of the 60 series.
+      const button = screen.getByRole('button', {
+        name: 'Draw the top 50 series',
+      });
+      await userEvent.hover(button);
+      // 48 half-hour buckets fit 31 lines, so 15 whole series.
+      expect(
+        await screen.findByText(/showing the top 15 by peak value/),
+      ).toBeInTheDocument();
+    });
+
+    it('lets an explicit seriesLimit lift the stacked bar draw limit', async () => {
+      renderWithMantine(
+        <DBTimeChart
+          config={{
+            ...groupByConfig,
+            displayType: DisplayType.StackedBar,
+            seriesLimit: GROUP_COUNT,
+          }}
+        />,
+      );
+
+      await hoverWarning();
+      expect(
+        await screen.findByText(/top 100 by peak value/),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('load-all series escape hatch', () => {
     // A high-cardinality group-by response: MAX_RENDERED_TIME_CHART_SERIES (250)
     // default cap + 50 extra groups, so 50 series are hidden and the
@@ -474,6 +611,23 @@ describe('DBTimeChart', () => {
       expect(
         screen.queryByRole('button', { name: /load all .* series/i }),
       ).not.toBeInTheDocument();
+    });
+
+    it('warns about series past the draw cap when none are dropped', async () => {
+      renderWithMantine(
+        <DBTimeChart config={{ ...groupByConfig, seriesLimit: 0 }} />,
+      );
+
+      const warningIcon = document.querySelector('.tabler-icon-alert-triangle');
+      expect(warningIcon).not.toBeNull();
+      await userEvent.hover(warningIcon!);
+      expect(
+        await screen.findByText(
+          new RegExp(
+            `returned ${GROUP_COUNT} series\\. ${GROUP_COUNT - HARD_LINES_LIMIT} low-value .* top ${HARD_LINES_LIMIT} by peak`,
+          ),
+        ),
+      ).toBeInTheDocument();
     });
 
     it('goes passive (non-clickable) after load-all when the result still exceeds the load-all bound', async () => {

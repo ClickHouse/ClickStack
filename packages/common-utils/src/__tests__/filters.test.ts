@@ -6,11 +6,14 @@ import {
   FilterState,
   filterStateToPredicate,
   filtersToQuery,
+  filterSupportsAllValue,
+  type FilterValuesTemplateSource,
   getAdhocFilterAppliesToSourceIds,
   getDashboardVariableDeclarations,
   getDashboardVariableFilters,
   getFilterBroadcastTarget,
   getFilterExpression,
+  getFilterValuesTemplate,
   getFilterVariableName,
   getPendingFilterValuesVariables,
   getPromqlFilters,
@@ -25,6 +28,7 @@ import {
   isFilterVariableEnabled,
   isQueryExpressionFilter,
   isRenderablePinnedFilter,
+  isSqlQueryFilterValuesCutOff,
   mergeAdhocConditions,
   parseQuery,
   renderSqlQueryFilterValuesQuery,
@@ -32,11 +36,13 @@ import {
   resolvePromqlLabelFilterMatch,
   serializeFilterState,
   SQL_QUERY_FILTER_VALUES_LIMIT,
+  toSqlQueryFilterValues,
   validateDashboardFilterQueries,
   validateSavedFilterValues,
   validateSavedQuery,
   validateVariableName,
 } from '@/filters';
+import { buildReferenceChartVariables } from '@/referenceVariables';
 import type {
   AdhocDashboardFilter,
   AdhocFilterCondition,
@@ -53,6 +59,7 @@ import type {
 import {
   DASHBOARD_VARIABLE_NAME_MAX_LENGTH,
   DASHBOARD_VARIABLE_NAME_PATTERN_ANCHORED,
+  SourceKind,
 } from '@/types';
 import { isFilterSingleSelect } from '@/variables';
 
@@ -1269,7 +1276,22 @@ describe('filters', () => {
       ).toEqual({
         sql: `SELECT DISTINCT toString(tupleElement(tuple(*), 1)) AS value FROM (\nSELECT env, count() FROM envs GROUP BY env\n) LIMIT ${SQL_QUERY_FILTER_VALUES_LIMIT}`,
         params: {},
+        expandedSql: 'SELECT env, count() FROM envs GROUP BY env',
       });
+    });
+
+    it('returns the expanded SQL without the values wrapper', () => {
+      const { expandedSql } = renderSqlQueryFilterValuesQuery({
+        sqlTemplate:
+          ' SELECT env FROM $__sourceTable WHERE $__timeFilter(ts) AND $__filter(svc, $svc) AND $__filters; ',
+        variables: [svc(['api'])],
+        sourceTables: { from: { databaseName: 'db', tableName: 'logs' } },
+        filtersSQL: "(cloud = 'aws')",
+        dateRange,
+      });
+      expect(expandedSql).toBe(
+        "SELECT env FROM `db`.`logs` WHERE ts >= toDateTime(fromUnixTimestamp64Milli({startDateMilliseconds:Int64})) AND ts <= toDateTime(fromUnixTimestamp64Milli({endDateMilliseconds:Int64})) AND (svc IN ('api')) AND (cloud = 'aws')",
+      );
     });
 
     it('sends the time range when a time macro reads it', () => {
@@ -1406,6 +1428,27 @@ describe('filters', () => {
     });
   });
 
+  describe('isSqlQueryFilterValuesCutOff', () => {
+    it('is true once the request took the whole time limit', () => {
+      expect(isSqlQueryFilterValuesCutOff(30_020)).toBe(true);
+      expect(isSqlQueryFilterValuesCutOff(29_900)).toBe(false);
+    });
+  });
+
+  describe('toSqlQueryFilterValues', () => {
+    it('drops nulls, empty strings, and repeats, keeping query order', () => {
+      expect(
+        toSqlQueryFilterValues([
+          { value: 'b' },
+          { value: null },
+          { value: 'a' },
+          { value: '' },
+          { value: 'b' },
+        ]),
+      ).toEqual(['b', 'a']);
+    });
+  });
+
   describe('getPendingFilterValuesVariables', () => {
     const svc = (values: string[]): ChartVariable => ({
       name: 'svc',
@@ -1419,6 +1462,39 @@ describe('filters', () => {
           svc([]),
         ]),
       ).toEqual(['svc']);
+    });
+
+    it('reports a data source variable only until it selects a source', () => {
+      const where = 'ServiceName IN (SELECT s FROM $src)';
+      const src = (selected: boolean) =>
+        buildReferenceChartVariables(
+          [
+            {
+              type: 'DATA_SOURCE',
+              name: 'Source',
+              variableName: 'src',
+              allowedSourceKinds: [SourceKind.Log],
+            },
+          ],
+          {
+            values: new Map([['src', selected ? 'logs' : undefined]]),
+            sources: [
+              {
+                id: 'logs',
+                name: 'Logs',
+                kind: SourceKind.Log,
+                from: { databaseName: 'default', tableName: 'logs' },
+              },
+            ],
+          },
+        )[0];
+
+      expect(getPendingFilterValuesVariables({ where }, [src(false)])).toEqual([
+        'src',
+      ]);
+      expect(getPendingFilterValuesVariables({ where }, [src(true)])).toEqual(
+        [],
+      );
     });
 
     it('reports a braced reference once, however often it appears', () => {
@@ -1502,6 +1578,82 @@ describe('filters', () => {
       expect(
         getPendingFilterValuesVariables({ where: '  ' }, [svc([])]),
       ).toEqual([]);
+    });
+
+    it('reports nothing for "All" whose options have not loaded', () => {
+      expect(
+        getPendingFilterValuesVariables({ where: 'ServiceName IN ($svc)' }, [
+          { ...svc([]), all: true },
+        ]),
+      ).toEqual([]);
+    });
+  });
+
+  describe('getFilterValuesTemplate', () => {
+    const base = {
+      id: 'f1',
+      name: 'Filter',
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    // Accepts the extra fields of a whole filter
+    const valuesTemplate = (
+      filter: FilterValuesTemplateSource & Record<string, unknown>,
+    ) => getFilterValuesTemplate(filter);
+
+    it("returns a SQL query filter's query", () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'SQL_QUERY',
+          connection: 'conn-1',
+          sqlTemplate: 'SELECT 1',
+        }),
+      ).toEqual({ template: 'SELECT 1', language: 'sql' });
+    });
+
+    it("returns a queried filter's where, in its language", () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'QUERY_EXPRESSION',
+          expression: 'ServiceName',
+          source: 'logs',
+          where: 'env:$env',
+          whereLanguage: 'lucene',
+        }),
+      ).toEqual({ template: 'env:$env', language: 'lucene' });
+    });
+
+    it("returns a PromQL label filter's selector", () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'PROMETHEUS_LABEL',
+          source: 'promql',
+          label: 'pod',
+          match: '{ns="$ns"}',
+        }),
+      ).toEqual({ template: '{ns="$ns"}', language: 'promql' });
+    });
+
+    it('returns nothing for a PromQL ad hoc filter or a static list', () => {
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'ADHOC',
+          sourceType: 'promql',
+          sources: ['metrics'],
+          where: 'x = $x',
+        }),
+      ).toBeUndefined();
+      expect(
+        valuesTemplate({
+          ...base,
+          type: 'STATIC_LIST',
+          options: ['a'],
+        }),
+      ).toBeUndefined();
     });
   });
 
@@ -2032,6 +2184,40 @@ describe('filters', () => {
 
     it('holds for a cap of one', () => {
       expect(isFilterSingleSelect({ maxSelections: 1 })).toBe(true);
+    });
+  });
+
+  describe('filterSupportsAllValue', () => {
+    it('holds for multi-select static list and SQL query filters that opt in', () => {
+      expect(
+        filterSupportsAllValue({ type: 'STATIC_LIST', allowAll: true }),
+      ).toBe(true);
+      expect(
+        filterSupportsAllValue({ type: 'SQL_QUERY', allowAll: true }),
+      ).toBe(true);
+    });
+
+    it('does not hold without the opt-in', () => {
+      expect(filterSupportsAllValue({ type: 'STATIC_LIST' })).toBe(false);
+      expect(
+        filterSupportsAllValue({ type: 'SQL_QUERY', allowAll: false }),
+      ).toBe(false);
+    });
+
+    it('does not hold for a single-select filter', () => {
+      expect(
+        filterSupportsAllValue({
+          type: 'STATIC_LIST',
+          allowAll: true,
+          maxSelections: 1,
+        }),
+      ).toBe(false);
+    });
+
+    it('does not hold for other filter types', () => {
+      expect(
+        filterSupportsAllValue({ type: 'QUERY_EXPRESSION', allowAll: true }),
+      ).toBe(false);
     });
   });
 

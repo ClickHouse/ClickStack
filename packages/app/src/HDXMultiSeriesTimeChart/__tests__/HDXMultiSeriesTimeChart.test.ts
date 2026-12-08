@@ -23,6 +23,7 @@ import {
   getSelectedLineData,
   getVisibleLineData,
   getVisibleTooltipRows,
+  getXAxisTickDateFormat,
   getYAxisTicks,
   HARD_LINES_LIMIT,
   sameActiveClickSeries,
@@ -1035,12 +1036,12 @@ describe('getVisibleLineData', () => {
 
   it('returns all series (up to the limit) when there is no selection', () => {
     const lineData = [makeLine('a'), makeLine('b'), makeLine('c')];
-    expect(getVisibleLineData(lineData, undefined).map(l => l.dataKey)).toEqual(
-      ['a', 'b', 'c'],
-    );
-    expect(getVisibleLineData(lineData, new Set()).map(l => l.dataKey)).toEqual(
-      ['a', 'b', 'c'],
-    );
+    expect(
+      getVisibleLineData(lineData, undefined, []).map(l => l.dataKey),
+    ).toEqual(['a', 'b', 'c']);
+    expect(
+      getVisibleLineData(lineData, new Set(), []).map(l => l.dataKey),
+    ).toEqual(['a', 'b', 'c']);
   });
 
   it('keeps only the selected series (matched by display name)', () => {
@@ -1049,7 +1050,11 @@ describe('getVisibleLineData', () => {
       makeLine('b', 'Beta'),
       makeLine('c', 'Gamma'),
     ];
-    const visible = getVisibleLineData(lineData, new Set(['Alpha', 'Gamma']));
+    const visible = getVisibleLineData(
+      lineData,
+      new Set(['Alpha', 'Gamma']),
+      [],
+    );
     expect(visible.map(l => l.dataKey)).toEqual(['a', 'c']);
   });
 
@@ -1057,7 +1062,7 @@ describe('getVisibleLineData', () => {
     const lineData = Array.from({ length: HARD_LINES_LIMIT + 5 }, (_, i) =>
       makeLine(`series-${i}`),
     );
-    const visible = getVisibleLineData(lineData, undefined);
+    const visible = getVisibleLineData(lineData, undefined, []);
     expect(visible).toHaveLength(HARD_LINES_LIMIT);
     expect(visible.map(l => l.dataKey)).not.toContain(
       `series-${HARD_LINES_LIMIT + 2}`,
@@ -1073,10 +1078,114 @@ describe('getVisibleLineData', () => {
     // in the legend table).
     const overLimitName = `series-${HARD_LINES_LIMIT + 2}`;
     expect(
-      getVisibleLineData(lineData, new Set([overLimitName])).map(
+      getVisibleLineData(lineData, new Set([overLimitName]), []).map(
         l => l.dataKey,
       ),
     ).toEqual([overLimitName]);
+  });
+
+  it('keeps the series with the largest peaks over the cap, in lineData order', () => {
+    const lineData = Array.from({ length: HARD_LINES_LIMIT + 2 }, (_, i) =>
+      makeLine(`series-${i}`),
+    );
+    // The last two series hold the largest values; the first two the smallest.
+    const row = Object.fromEntries(
+      lineData.map((l, i) => [l.dataKey, i < 2 ? 1 : i + 10]),
+    );
+    const visible = getVisibleLineData(lineData, undefined, [row]);
+
+    expect(visible).toHaveLength(HARD_LINES_LIMIT);
+    expect(visible.map(l => l.dataKey)).not.toContain('series-0');
+    expect(visible.map(l => l.dataKey)).not.toContain('series-1');
+    expect(visible.map(l => l.dataKey)).toEqual(
+      lineData.slice(2).map(l => l.dataKey),
+    );
+  });
+
+  it('caps to a lower limit when given one', () => {
+    const lineData = [makeLine('a'), makeLine('b'), makeLine('c')];
+    const visible = getVisibleLineData(
+      lineData,
+      undefined,
+      [{ a: 1, b: 3, c: 2 }],
+      2,
+    );
+    expect(visible.map(l => l.dataKey)).toEqual(['b', 'c']);
+  });
+
+  it("keeps or drops a group's lines together", () => {
+    // Two value columns per group: avg and max lines share a group key.
+    const lineData = ['a', 'b', 'c'].flatMap(g => [
+      makeLine(`avg · ${g}`),
+      makeLine(`max · ${g}`),
+    ]);
+    const groupKeyByDataKey = new Map(
+      lineData.map(l => [l.dataKey, l.dataKey.slice(-1)]),
+    );
+    const visible = getVisibleLineData(
+      lineData,
+      undefined,
+      [
+        {
+          'avg · a': 50,
+          'max · a': 50,
+          'avg · b': 1,
+          'max · b': 1,
+          'avg · c': 1,
+          'max · c': 100,
+        },
+      ],
+      4,
+      groupKeyByDataKey,
+    );
+    // c ranks first on its max line alone, and its small avg line comes along.
+    expect(visible.map(l => l.dataKey)).toEqual([
+      'avg · a',
+      'max · a',
+      'avg · c',
+      'max · c',
+    ]);
+  });
+
+  it('keeps the top group even when it alone exceeds the cap', () => {
+    const lineData = [makeLine('avg · a'), makeLine('max · a'), makeLine('b')];
+    const groupKeyByDataKey = new Map([
+      ['avg · a', 'a'],
+      ['max · a', 'a'],
+      ['b', 'b'],
+    ]);
+    const visible = getVisibleLineData(
+      lineData,
+      undefined,
+      [{ 'avg · a': 5, 'max · a': 5, b: 1 }],
+      1,
+      groupKeyByDataKey,
+    );
+    expect(visible.map(l => l.dataKey)).toEqual(['avg · a', 'max · a']);
+  });
+
+  it('ranks a current/previous-period pair by their shared peak', () => {
+    const current = Array.from({ length: HARD_LINES_LIMIT }, (_, i) =>
+      makeLine(`series-${i}`),
+    );
+    const previous = current.map(l => ({
+      ...l,
+      dataKey: l.previousPeriodKey,
+      isDashed: true,
+    }));
+    const lineData = current.flatMap((l, i) => [l, previous[i]]);
+    // Only the previous-period line of series-99 has data; it must pull its
+    // current-period line in with it.
+    const visible = getVisibleLineData(lineData, undefined, [
+      { [previous[HARD_LINES_LIMIT - 1].dataKey]: 5 },
+    ]);
+
+    expect(visible.map(l => l.dataKey)).toEqual(
+      expect.arrayContaining([
+        `series-${HARD_LINES_LIMIT - 1}`,
+        previous[HARD_LINES_LIMIT - 1].dataKey,
+      ]),
+    );
   });
 
   it('still caps an oversized manual selection to HARD_LINES_LIMIT', () => {
@@ -1084,7 +1193,7 @@ describe('getVisibleLineData', () => {
       makeLine(`series-${i}`),
     );
     const everySeries = new Set(lineData.map(l => l.dataKey));
-    expect(getVisibleLineData(lineData, everySeries)).toHaveLength(
+    expect(getVisibleLineData(lineData, everySeries, [])).toHaveLength(
       HARD_LINES_LIMIT,
     );
   });
@@ -1365,5 +1474,104 @@ describe('compactTickAnchor', () => {
 
   it('resolves the single-tick case to start (the first-edge check wins)', () => {
     expect(compactTickAnchor(0, 1)).toBe('start');
+  });
+});
+
+describe('getXAxisTickDateFormat', () => {
+  const seconds = (iso: string) => new Date(iso).getTime() / 1000;
+  const utcMidnight = seconds('2026-10-27T00:00:00Z');
+
+  it('keeps the date on the first tick only below daily granularity', () => {
+    const format = (index: number) =>
+      getXAxisTickDateFormat({
+        tickSeconds: utcMidnight,
+        index,
+        granularity: '12 hour',
+        timeZone: 'Etc/UTC',
+      });
+    expect(format(0)).toBe('normal');
+    expect(format(1)).toBe('time');
+  });
+
+  it('adds the date to every tick below daily granularity over a multi-day range', () => {
+    const format = (index: number, rangeSeconds: number) =>
+      getXAxisTickDateFormat({
+        tickSeconds: utcMidnight,
+        index,
+        granularity: '12 hour',
+        timeZone: 'Etc/UTC',
+        rangeSeconds,
+      });
+    const sevenDays = 7 * 24 * 60 * 60;
+    expect(format(0, sevenDays)).toBe('normal');
+    expect(format(1, sevenDays)).toBe('short');
+    expect(format(5, sevenDays)).toBe('short');
+  });
+
+  it('keeps time-only ticks below daily granularity when the range fits in a day', () => {
+    for (const rangeSeconds of [60 * 60, 24 * 60 * 60]) {
+      expect(
+        getXAxisTickDateFormat({
+          tickSeconds: utcMidnight,
+          index: 1,
+          granularity: '1 hour',
+          timeZone: 'Etc/UTC',
+          rangeSeconds,
+        }),
+      ).toBe('time');
+    }
+  });
+
+  it.each(['1 day', '7 day', '30 day'])(
+    'shows only the date on every midnight tick at %s granularity',
+    granularity => {
+      for (const index of [0, 1, 5]) {
+        expect(
+          getXAxisTickDateFormat({
+            tickSeconds: utcMidnight,
+            index,
+            granularity,
+            timeZone: 'Etc/UTC',
+          }),
+        ).toBe('date');
+      }
+    },
+  );
+
+  it('uses midnight in the display time zone, not UTC', () => {
+    expect(
+      getXAxisTickDateFormat({
+        tickSeconds: seconds('2026-10-27T04:00:00Z'),
+        index: 1,
+        granularity: '1 day',
+        timeZone: 'America/New_York',
+      }),
+    ).toBe('date');
+  });
+
+  it('adds the time when a daily bucket does not start at midnight', () => {
+    // UTC-aligned buckets start at 8 PM in New York before the Nov 1 DST
+    // change and 7 PM after it.
+    for (const iso of ['2026-10-27T00:00:00Z', '2026-11-05T00:00:00Z']) {
+      expect(
+        getXAxisTickDateFormat({
+          tickSeconds: seconds(iso),
+          index: 1,
+          granularity: '1 day',
+          timeZone: 'America/New_York',
+        }),
+      ).toBe('short');
+    }
+  });
+
+  it('falls back to the sub-day formats for an unrecognized granularity', () => {
+    expect(
+      getXAxisTickDateFormat({
+        tickSeconds: utcMidnight,
+        index: 1,
+        granularity: 'auto',
+        timeZone: 'Etc/UTC',
+      }),
+    ).toBe('time');
   });
 });

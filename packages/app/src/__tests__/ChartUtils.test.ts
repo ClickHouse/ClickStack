@@ -26,7 +26,11 @@ import {
   type LineData,
 } from '@/ChartUtils';
 import {
+  DEFAULT_SERIES_LIMIT,
+  getStackedBarSeriesCap,
+  MAX_DEFAULT_STACKED_BARS,
   MAX_RENDERED_TIME_CHART_SERIES,
+  MIN_DEFAULT_STACKED_BAR_SERIES,
   resolveRenderedSeriesCap,
 } from '@/defaults';
 import { COLORS, getColorFromCSSToken } from '@/utils';
@@ -1339,6 +1343,33 @@ describe('ChartUtils', () => {
     });
   });
 
+  describe('getStackedBarSeriesCap', () => {
+    it('fits the series into the bar budget for the bucket count', () => {
+      expect(getStackedBarSeriesCap(60)).toBe(
+        Math.floor(MAX_DEFAULT_STACKED_BARS / 60),
+      );
+    });
+
+    it('never exceeds the draw cap with few buckets', () => {
+      expect(getStackedBarSeriesCap(1)).toBe(DEFAULT_SERIES_LIMIT);
+    });
+
+    it('keeps a minimum number of series with many buckets', () => {
+      expect(getStackedBarSeriesCap(100_000)).toBe(
+        MIN_DEFAULT_STACKED_BAR_SERIES,
+      );
+    });
+
+    it('falls back to the draw cap for an invalid bucket count', () => {
+      expect(getStackedBarSeriesCap(NaN)).toBe(DEFAULT_SERIES_LIMIT);
+      expect(getStackedBarSeriesCap(0)).toBe(DEFAULT_SERIES_LIMIT);
+      // A zero-second granularity divides to Infinity.
+      expect(getStackedBarSeriesCap(Number.POSITIVE_INFINITY)).toBe(
+        DEFAULT_SERIES_LIMIT,
+      );
+    });
+  });
+
   describe('convertToTimeChartConfig', () => {
     it('should set granularity when granularity is auto', () => {
       const config = fromPartial<BuilderChartConfigWithDateRange>({
@@ -1382,6 +1413,26 @@ describe('ChartUtils', () => {
         convertToTimeChartConfig(config).granularity;
 
       expect(granularityFromFunction).toBe('5 minute');
+    });
+
+    it('drops eventTableSelect so table column changes do not change the query key', () => {
+      const config: BuilderChartConfigWithDateRange = {
+        select: 'count()',
+        from: { databaseName: 'test', tableName: 'logs' },
+        where: '',
+        timestampValueExpression: 'timestamp',
+        connection: 'test-connection',
+        granularity: '5 minute',
+        dateRange: [
+          new Date('2025-11-26T00:00:00Z'),
+          new Date('2025-11-27T00:00:00Z'),
+        ],
+        eventTableSelect: 'Timestamp, Body',
+      };
+
+      expect(convertToTimeChartConfig(config)).toMatchObject({
+        eventTableSelect: undefined,
+      });
     });
 
     // seriesLimit lives on the builder member of the ChartConfigWithDateRange

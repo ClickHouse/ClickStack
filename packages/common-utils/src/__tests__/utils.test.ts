@@ -15,6 +15,7 @@ import {
   getDistributedTableArgs,
   getFirstOrderingItem,
   getPercentileAggFnLevel,
+  getReferencedWithClauses,
   getTextIndexDictionaryBlockSize,
   hasNonEmptyOrderBy,
   hasPositiveSeriesLimit,
@@ -102,6 +103,17 @@ describe('utils', () => {
       expect(
         formatDate(date, { clock: '24h', timeZone: 'Asia/Tokyo' }),
       ).toEqual('Jan 1 21:00:00');
+    });
+
+    it('formats only the date, in the given time zone', () => {
+      const date = new Date('2021-01-01T20:00:00Z');
+      expect(
+        formatDate(date, {
+          clock: '12h',
+          timeZone: 'Asia/Tokyo',
+          format: 'date',
+        }),
+      ).toEqual('Jan 2');
     });
   });
 
@@ -752,6 +764,83 @@ describe('utils', () => {
       } as BuilderChartConfigWithDateRange;
 
       expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false if a multi-key sort is collapsed into one valueExpression with a non-timestamp leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: 'Duration DESC, Timestamp', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false if only a later key in a tuple is the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Duration, Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a multi-key string whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Duration DESC, Timestamp DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a tuple valueExpression whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: '(Duration, Timestamp)', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true when the timestamp leads a multi-key sort', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Timestamp ASC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should not split on commas inside the leading key function', () => {
+      const config = {
+        timestampValueExpression:
+          'toStartOfInterval(Timestamp, INTERVAL 1 DAY)',
+        orderBy: 'toStartOfInterval(Timestamp, INTERVAL 1 DAY) DESC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should ignore parentheses inside quoted strings when unwrapping the leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: "(concat(')', Duration), Timestamp) DESC",
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true for a parenthesized single timestamp key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
     });
 
     it('should return true if the first ordering column is the timestampValueExpression', () => {
@@ -3382,6 +3471,45 @@ describe('utils', () => {
       expect(result).toHaveLength(2);
       expect(result![0].name).toBe('body');
       expect(result![1].name).toBe('service');
+    });
+  });
+
+  describe('getReferencedWithClauses', () => {
+    const clause = (name: string, sql: string) => ({
+      name,
+      sql: { sql, params: {} },
+      isSubquery: false,
+    });
+    const withClauses = [
+      clause('service', 'ServiceName'),
+      clause('body', 'toString(Body)'),
+      clause('shout', 'upper(body)'),
+    ];
+
+    it('returns undefined when nothing is referenced', () => {
+      expect(
+        getReferencedWithClauses(withClauses, ['level:error', '[]']),
+      ).toBeUndefined();
+    });
+
+    it('keeps clauses the texts reference', () => {
+      expect(
+        getReferencedWithClauses(withClauses, ["service = 'api'", '[]'])?.map(
+          c => c.name,
+        ),
+      ).toEqual(['service']);
+    });
+
+    it('keeps clauses that a referenced clause depends on', () => {
+      expect(
+        getReferencedWithClauses(withClauses, ['shout:ERROR'])?.map(
+          c => c.name,
+        ),
+      ).toEqual(['body', 'shout']);
+    });
+
+    it('handles missing clauses', () => {
+      expect(getReferencedWithClauses(undefined, ['service'])).toBeUndefined();
     });
   });
 
