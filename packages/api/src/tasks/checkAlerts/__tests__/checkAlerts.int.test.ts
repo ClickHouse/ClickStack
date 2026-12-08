@@ -11663,59 +11663,144 @@ describe('checkAlerts', () => {
         },
       );
 
-      it('does not carry the interval of a resolved incident into a new PENDING one', async () => {
-        // Threshold 2 and 2 consecutive windows; one row is below it. The
-        // 00:27 run catches up 00:15 (ALERT, inside the interval) and 00:20
-        // (OK, resolve), which leaves an OK row with fired set. The next
-        // breach is a new incident and must notify when it is ALERT.
-        const { notificationCounts, histories } = await runBreaches(
-          [
-            ...['00:05:00', '00:10:00', '00:15:00', '00:25:00', '00:30:00'],
-            ...['00:05:30', '00:10:30', '00:15:30', '00:25:30', '00:30:30'],
-            '00:20:00',
-          ],
-          ['00:12:00', '00:17:00', '00:27:00', '00:32:00', '00:37:00'],
-          60,
-          undefined,
-          [],
-          2,
-          2,
-        );
-        expect(histories.map(h => h.state)).toEqual([
-          'PENDING',
-          'ALERT',
-          'OK',
-          'PENDING',
-          'ALERT',
-        ]);
-        expect(notificationCounts).toEqual([0, 1, 2, 2, 3]);
-      });
+      it.each([
+        [60, [0, 0, 1, 1, 1, 1], '2024-01-01T00:20:00.000Z'],
+        [15, [0, 0, 1, 1, 1, 2], '2024-01-01T00:40:00.000Z'],
+      ])(
+        'holds a %i minute interval across two PENDING evaluations',
+        async (interval, counts, lastNotifiedAt) => {
+          // 3 consecutive windows; the 00:27 evaluation is missed, so 00:32
+          // and 00:37 are PENDING. 60 minutes have not passed at 00:42, so it
+          // stays quiet; 15 minutes have, so it notifies.
+          const { notificationCounts, histories } = await runBreaches(
+            [...SUSTAINED, '00:25:00', '00:30:00', '00:35:00'],
+            [
+              ...['00:12:00', '00:17:00', '00:22:00'],
+              ...['00:32:00', '00:37:00', '00:42:00'],
+            ],
+            interval,
+            undefined,
+            [],
+            3,
+          );
+          expect(histories.map(h => h.state)).toEqual([
+            'PENDING',
+            'PENDING',
+            'ALERT',
+            'PENDING',
+            'PENDING',
+            'ALERT',
+          ]);
+          expect(notificationCounts).toEqual(counts);
+          expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual([
+            undefined,
+            undefined,
+            ...Array(3).fill('2024-01-01T00:20:00.000Z'),
+            lastNotifiedAt,
+          ]);
+        },
+      );
 
-      it('does not send a resolve for a new incident that never fired', async () => {
-        // As above, but 00:30 is below the threshold: the new incident is
-        // PENDING at 00:32 and OK at 00:37 without ever being ALERT.
-        const { notificationCounts, histories } = await runBreaches(
-          [
-            ...['00:05:00', '00:10:00', '00:15:00', '00:25:00'],
-            ...['00:05:30', '00:10:30', '00:15:30', '00:25:30'],
-            ...['00:20:00', '00:30:00'],
-          ],
-          ['00:12:00', '00:17:00', '00:27:00', '00:32:00', '00:37:00'],
-          60,
-          undefined,
-          [],
-          2,
-          2,
-        );
-        expect(histories.map(h => h.state)).toEqual([
-          'PENDING',
-          'ALERT',
-          'OK',
-          'PENDING',
-          'OK',
-        ]);
-        expect(notificationCounts).toEqual([0, 1, 2, 2, 2]);
-      });
+      it.each([
+        ['ungrouped', undefined],
+        ['grouped', 'ServiceName'],
+      ])(
+        'does not carry the interval of a resolved incident into a new PENDING one (%s)',
+        async (_, groupBy) => {
+          // Threshold 2 and 2 consecutive windows; one row is below it. The
+          // 00:27 run catches up 00:15 (PENDING, still fired) and 00:20 (OK,
+          // resolve), which leaves an OK row with fired set. The next breach
+          // is a new incident and must notify when it is ALERT.
+          const { notificationCounts, histories } = await runBreaches(
+            [
+              ...['00:05:00', '00:10:00', '00:15:00', '00:25:00', '00:30:00'],
+              ...['00:05:30', '00:10:30', '00:15:30', '00:25:30', '00:30:30'],
+              '00:20:00',
+            ],
+            ['00:12:00', '00:17:00', '00:27:00', '00:32:00', '00:37:00'],
+            60,
+            groupBy,
+            [],
+            2,
+            2,
+          );
+          expect(histories.map(h => h.state)).toEqual([
+            'PENDING',
+            'ALERT',
+            'OK',
+            'PENDING',
+            'ALERT',
+          ]);
+          expect(notificationCounts).toEqual([0, 1, 2, 2, 3]);
+        },
+      );
+
+      it.each([
+        ['ungrouped', undefined],
+        ['grouped', 'ServiceName'],
+      ])(
+        'does not send a resolve for a new incident that never fired (%s)',
+        async (_, groupBy) => {
+          // As above, but 00:30 is below the threshold: the new incident is
+          // PENDING at 00:32 and OK at 00:37 without ever being ALERT.
+          const { notificationCounts, histories } = await runBreaches(
+            [
+              ...['00:05:00', '00:10:00', '00:15:00', '00:25:00'],
+              ...['00:05:30', '00:10:30', '00:15:30', '00:25:30'],
+              ...['00:20:00', '00:30:00'],
+            ],
+            ['00:12:00', '00:17:00', '00:27:00', '00:32:00', '00:37:00'],
+            60,
+            groupBy,
+            [],
+            2,
+            2,
+          );
+          expect(histories.map(h => h.state)).toEqual([
+            'PENDING',
+            'ALERT',
+            'OK',
+            'PENDING',
+            'OK',
+          ]);
+          expect(notificationCounts).toEqual([0, 1, 2, 2, 2]);
+        },
+      );
+
+      it.each([
+        ['breaches again', ['00:30:00', '00:30:30'], 'ALERT', [0, 1, 1, 1]],
+        ['recovers', ['00:30:00'], 'OK', [0, 1, 1, 2]],
+      ])(
+        'keeps a catch-up run with an OK window and a new breach as one incident, which then %s',
+        async (_, last, lastState, counts) => {
+          // Threshold 2 and 2 consecutive windows. The 00:32 run catches up
+          // 00:15 and 00:20 (below the threshold, OK) and 00:25 (breach,
+          // PENDING). It sends no resolve, so the 00:15 incident is still
+          // open: a repeat stays inside its interval, and recovering sends
+          // its resolve.
+          const { notificationCounts, histories } = await runBreaches(
+            [
+              ...['00:05:00', '00:10:00', '00:25:00'],
+              ...['00:05:30', '00:10:30', '00:25:30'],
+              ...['00:15:00', '00:20:00'],
+              ...last,
+            ],
+            ['00:12:00', '00:17:00', '00:32:00', '00:37:00'],
+            60,
+            undefined,
+            [],
+            2,
+            2,
+          );
+          expect(histories.map(h => h.state)).toEqual([
+            'PENDING',
+            'ALERT',
+            'PENDING',
+            lastState,
+          ]);
+          expect(notificationCounts).toEqual(counts);
+        },
+      );
 
       it('keeps a separate interval for each group', async () => {
         // a breaches from 00:05, b from 00:10; both every window after that.

@@ -1309,8 +1309,9 @@ export const processAlert = async (
     // fired and hasn't resolved keeps fired and its last notification time: a
     // missed evaluation (a failed query, a skipped tick) can drop it back to
     // PENDING for a few windows, and that must not restart the re-notify
-    // interval. An OK row can still have fired set (a catch-up run that fired
-    // and then recovered); that incident is over, so neither carries over.
+    // interval. An OK row can still have fired set (a catch-up run that went
+    // OK while the group was still firing); that incident is over, so neither
+    // carries over.
     const markPending = (history: IAlertHistory, groupKey: string) => {
       const previous = previousMap.get(
         computeHistoryMapKey(alert.id, groupKey),
