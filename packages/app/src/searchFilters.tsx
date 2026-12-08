@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import produce from 'immer';
+import SqlString from 'sqlstring';
 import {
   type FilterState,
   filtersToQuery,
@@ -32,6 +33,27 @@ export const escapeFilterStateKeys = (
   for (const [key, value] of Object.entries(filters)) {
     escaped[toQuotedClickHouseKeyExpression(key, knownColumns, jsonColumns)] =
       value;
+  }
+  return escaped;
+};
+
+// filtersToQuery finds date columns by escaped key, so add the escaped form of
+// each name quoted whole, e.g. the alias `ts.hour`. Other escaped forms are
+// expressions over the name, such as a JSON path's toString(...), which
+// compares as a string.
+export const escapeDateTimeColumns = (
+  dateTimeColumns: ReadonlyMap<string, string> | undefined,
+  knownColumns: Set<string>,
+  jsonColumns: Set<string>,
+): ReadonlyMap<string, string> => {
+  const escaped = new Map(dateTimeColumns);
+  for (const [name, type] of dateTimeColumns ?? []) {
+    const key = toQuotedClickHouseKeyExpression(
+      name,
+      knownColumns,
+      jsonColumns,
+    );
+    if (key === SqlString.escapeId(name, true)) escaped.set(key, type);
   }
   return escaped;
 };
@@ -176,7 +198,13 @@ export const useSearchPageFilterState = ({
         jsonColumnsRef.current,
       );
       onFilterChange([
-        ...filtersToQuery(escapedFilters, { dateTimeColumns }),
+        ...filtersToQuery(escapedFilters, {
+          dateTimeColumns: escapeDateTimeColumns(
+            dateTimeColumns,
+            knownColumnsRef.current,
+            jsonColumnsRef.current,
+          ),
+        }),
         ...(keepPreserved ? preservedFiltersRef.current : []),
       ]);
     },
