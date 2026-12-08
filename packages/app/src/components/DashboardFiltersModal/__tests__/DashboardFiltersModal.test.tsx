@@ -490,15 +490,37 @@ describe('DashboardFiltersModal', () => {
     expect(screen.getByTestId('filter-allow-all-checkbox')).toBeChecked();
   });
 
-  it('hides the "All" option for a single-select filter', async () => {
+  it.each(['Static values', 'SQL query values'] as const)(
+    'disables and clears "All" on a single-select %s filter',
+    async type => {
+      const { user } = renderModal();
+
+      await user.click(screen.getByTestId('add-filter-button'));
+      await selectFilterType(user, type);
+      const allOption = screen.getByTestId('filter-allow-all-checkbox');
+      await user.click(allOption);
+      expect(allOption).toBeChecked();
+
+      await user.click(screen.getByTestId('filter-single-select-checkbox'));
+      expect(allOption).toBeDisabled();
+      expect(allOption).not.toBeChecked();
+      expect(
+        screen.getByText('Not available with single select.'),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByTestId('filter-single-select-checkbox'));
+      expect(allOption).toBeEnabled();
+      expect(allOption).not.toBeChecked();
+    },
+  );
+
+  it('does not offer "All" on a SQL expression filter', async () => {
     const { user } = renderModal();
 
     await user.click(screen.getByTestId('add-filter-button'));
-    await selectFilterType(user, 'Static values');
-    expect(screen.getByTestId('filter-allow-all-checkbox')).toBeInTheDocument();
+    await selectFilterType(user, 'SQL expression values');
 
-    await user.click(screen.getByTestId('filter-single-select-checkbox'));
-
+    expect(screen.getByTestId('filter-single-select-checkbox')).toBeVisible();
     expect(screen.queryByTestId('filter-allow-all-checkbox')).toBeNull();
   });
 
