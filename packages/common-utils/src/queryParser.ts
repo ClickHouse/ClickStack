@@ -103,7 +103,7 @@ export function decodeSpecialTokensToSource(query: string): string {
 }
 
 export function parse(query: string): lucene.AST {
-  return lucene.parse(encodeSpecialTokens(query));
+  return joinQuotedComparisons(lucene.parse(encodeSpecialTokens(query)));
 }
 
 /** Escape the LIKE/ILIKE metacharacters `\`, `%` and `_` so a term matches literally */
@@ -199,6 +199,53 @@ function isLeftOnlyAST(
   return (
     'left' in ast && ast.left != null && !('right' in ast && ast.right != null)
   );
+}
+
+const COMPARISON_OPERATORS = new Set(['>', '>=', '<', '<=']);
+
+// Lucene parses `field:>"a b"` as the term `>` plus a separate implicit-field
+// phrase, so join them to build the same SQL as `field:>a`.
+function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
+  const visit = (node: lucene.AST | lucene.Node) =>
+    isNodeTerm(node) || isNodeRangedTerm(node)
+      ? node
+      : joinQuotedComparisons(node);
+  const left = visit(ast.left);
+  if (!isBinaryAST(ast)) {
+    return { ...ast, left };
+  }
+  const right = visit(ast.right);
+
+  // With more terms after it (`field:>"a" b`), the phrase is the right side's left.
+  const next =
+    isNodeTerm(right) ||
+    isNodeRangedTerm(right) ||
+    right.parenthesized ||
+    ('start' in right && right.start)
+      ? undefined
+      : right;
+  const bound = next ? next.left : right;
+  if (
+    ast.operator !== '<implicit>' ||
+    !isNodeTerm(left) ||
+    left.quoted ||
+    !COMPARISON_OPERATORS.has(left.term) ||
+    !isNodeTerm(bound) ||
+    !bound.quoted ||
+    bound.field !== IMPLICIT_FIELD ||
+    // Term locations include trailing whitespace, so compare start offsets.
+    left.termLocation.start.offset + left.term.length !==
+      bound.termLocation.start.offset
+  ) {
+    return { ...ast, left, right };
+  }
+
+  const joined = { ...left, term: left.term + bound.term };
+  if (next && isBinaryAST(next)) {
+    return { ...ast, left: joined, operator: next.operator, right: next.right };
+  }
+  const { operator: _operator, right: _right, ...leftOnly } = ast;
+  return { ...leftOnly, left: joined };
 }
 
 const CLICK_HOUSE_JSON_NUMBER_TYPES = [
