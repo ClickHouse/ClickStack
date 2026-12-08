@@ -1026,8 +1026,13 @@ describe('CustomSchemaSQLSerializerV2 - quoted comparison bounds', () => {
     expect(await build(' ')).toBe('');
   });
 
-  it('keeps a phrase written after a space as a separate search', async () => {
-    expect(await build('Duration:> "100"')).toBe(await build('Duration:> 100'));
+  it.each([
+    { query: 'Duration:> "100"', same: 'Duration:> 100' },
+    // Joined, `>` and `"=5"` would read back as `>=`.
+    { query: 'Duration:>"=5"', same: 'Duration:> "=5"' },
+    { query: 'Duration:<"=5"', same: 'Duration:< "=5"' },
+  ])('keeps "$query" as a separate phrase', async ({ query, same }) => {
+    expect(await build(query)).toBe(await build(same));
   });
 });
 

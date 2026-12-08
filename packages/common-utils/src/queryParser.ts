@@ -229,7 +229,10 @@ function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
     !COMPARISON_OPERATORS.has(left.term) ||
     !isNodeTerm(bound) ||
     !bound.quoted ||
-    // Only a phrase right after the operator; term ends include trailing whitespace.
+    // `>` + `"=5"` would read back as `>=`.
+    (left.term.length === 1 && bound.term.startsWith('=')) ||
+    // A quoted term starts at its quote, and term ends include trailing
+    // whitespace, so check that the quote starts where the operator ends.
     left.termLocation.start.offset + left.term.length !==
       bound.termLocation.start.offset
   ) {
