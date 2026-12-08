@@ -60,6 +60,11 @@ export interface IAlertHistory {
   group?: string; // For group-by alerts, stores the group identifier
   fired?: boolean;
   /**
+   * Set when this evaluation wrote a row for every group still firing, so the
+   * next evaluation can read only this one instead of scanning the lookback.
+   */
+  includesFiringGroups?: boolean;
+  /**
    * Group-by values of a group-by alert's group. Kept so a group that later
    * vanishes from the data still resolves with its values, which the joined
    * `group` string cannot be parsed back into. Stored as pairs because column
@@ -74,6 +79,7 @@ export interface IAlertHistory {
   errors?: IAlertError[];
   /** Diagnostics for the evaluation that wrote this record. */
   analytics?: IAlertHistoryAnalytics;
+  lastNotifiedAt?: Date;
 }
 
 const AlertHistorySchema = new Schema<IAlertHistory>({
@@ -108,6 +114,10 @@ const AlertHistorySchema = new Schema<IAlertHistory>({
     required: false,
   },
   fired: {
+    type: Boolean,
+    required: false,
+  },
+  includesFiringGroups: {
     type: Boolean,
     required: false,
   },
@@ -161,6 +171,10 @@ const AlertHistorySchema = new Schema<IAlertHistory>({
     },
     required: false,
     default: undefined,
+  },
+  lastNotifiedAt: {
+    type: Date,
+    required: false,
   },
 });
 

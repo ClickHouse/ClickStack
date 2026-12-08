@@ -6,6 +6,8 @@ import {
   TSource,
 } from '@hyperdx/common-utils/dist/types';
 
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
+
 import { DashboardFilterEditForm } from './DashboardFilterEditForm';
 import { DashboardFiltersEmptyState } from './DashboardFiltersEmptyState';
 import { DashboardFiltersList } from './DashboardFiltersList';
@@ -21,6 +23,8 @@ interface DashboardFiltersEditModalProps {
   showRequiredFilterOptions: boolean;
   /** The dashboard's variables, if any */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable, which filter previews wait on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** The dashboard's date range, which filter previews run over */
   dateRange?: [Date, Date];
   /** The filter selections that broadcast to a source, for filter previews */
@@ -28,6 +32,8 @@ interface DashboardFiltersEditModalProps {
   onClose: () => void;
   onSaveFilter: (filter: DashboardFilter) => void;
   onRemoveFilter: (id: string) => void;
+  /** Moves the filter at `fromIndex` to `toIndex`. Omit to hide reorder controls. */
+  onReorderFilter?: (fromIndex: number, toIndex: number) => void;
 }
 
 const DashboardFiltersModal = ({
@@ -38,11 +44,13 @@ const DashboardFiltersModal = ({
   showVariableOptions,
   showRequiredFilterOptions,
   variables,
+  unavailableVariables,
   dateRange,
   getDashboardFilters,
   onClose,
   onSaveFilter,
   onRemoveFilter,
+  onReorderFilter,
 }: DashboardFiltersEditModalProps) => {
   // Undefined when not editing, set to the filter being edited when editing.
   // The filter is undefined when creating a new one.
@@ -81,6 +89,7 @@ const DashboardFiltersModal = ({
         showVariableOptions={showVariableOptions}
         showRequiredFilterOptions={showRequiredFilterOptions}
         variables={variables}
+        unavailableVariables={unavailableVariables}
         dateRange={dateRange}
         getDashboardFilters={getDashboardFilters}
         onSave={handleSaveFilter}
@@ -101,6 +110,7 @@ const DashboardFiltersModal = ({
         filters={filters}
         onEdit={startEditing}
         onRemove={onRemoveFilter}
+        onReorder={onReorderFilter}
         onClose={onClose}
         onAddNew={handleAddNewFilter}
         isLoading={isLoading}

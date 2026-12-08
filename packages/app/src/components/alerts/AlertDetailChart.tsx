@@ -5,11 +5,11 @@ import {
   Granularity,
   isTimeSeriesDisplayType,
 } from '@hyperdx/common-utils/dist/core/utils';
-import { getDashboardVariableDeclarations } from '@hyperdx/common-utils/dist/filters';
 import {
   isPromqlSavedChartConfig,
   isRawSqlSavedChartConfig,
 } from '@hyperdx/common-utils/dist/guards';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AlertSource,
   ChartConfigWithDateRange,
@@ -298,9 +298,7 @@ function TileAlertChart({
         source,
         // The alert (and its preview) runs with every dashboard variable in
         // its empty state.
-        variables: getDashboardVariableDeclarations(dashboard?.filters).map(
-          declaration => ({ ...declaration, values: [] }),
-        ),
+        variables: getEmptyDashboardVariables(dashboard?.filters),
         dateRange,
         granularity,
       }),

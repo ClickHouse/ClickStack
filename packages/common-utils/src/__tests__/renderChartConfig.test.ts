@@ -5,13 +5,16 @@ import {
   EXEMPLAR_QUERY_LIMIT,
   exemplarScanBucketing,
   isExemplarEligible,
+  isKvItemsScopeError,
   isPromqlExemplarEligible,
   renderChartConfig,
+  renderKvItemsFallback,
   renderMetricExemplarsChartConfig,
   timeFilterExpr,
 } from '@/core/renderChartConfig';
 import { convertToCategoricalChartConfig } from '@/core/utils';
 import { adhocConditionsToFilters, filtersToQuery } from '@/filters';
+import { buildTextIndexInfoLookup } from '@/queryParser';
 import {
   BuilderChartConfig,
   ChartConfigWithOptDateRange,
@@ -57,6 +60,12 @@ describe('renderChartConfig', () => {
       getSkipIndices: jest.fn().mockResolvedValue([]),
       getSetting: jest.fn().mockResolvedValue(undefined),
       isClickHouseCloud: jest.fn().mockResolvedValue(false),
+      // Uncached, so a test's per-case column and index stubs take effect.
+      getMapColumnTextIndexes: jest
+        .fn()
+        .mockImplementation(args =>
+          buildTextIndexInfoLookup({ metadata: mockMetadata, ...args }),
+        ),
     } as unknown as jest.Mocked<Metadata>;
   });
 
@@ -2151,6 +2160,212 @@ describe('renderChartConfig', () => {
         "hasAny(`LogAttributeItems`, array(concat('env', '=', 'prod'), concat('env', '=', 'dev')))",
       );
       expect(sql).not.toContain("toString(LogAttributes['env'])");
+    });
+
+    const rawSqlConfig = (
+      filters: Filter[],
+      tableName = 'otel_logs',
+    ): ChartConfigWithOptDateRangeEx => ({
+      configType: 'sql',
+      sqlTemplate: 'SELECT count() FROM otel_logs WHERE $__filters',
+      connection: 'test-connection',
+      dateRange: [new Date('2025-01-01'), new Date('2025-01-02')],
+      source: 'source-1',
+      from: { databaseName: 'default', tableName },
+      filters,
+    });
+
+    const renderRawSqlFilters = async (
+      filters: Filter[],
+      tableName = 'otel_logs',
+    ) =>
+      (
+        await renderChartConfig(
+          rawSqlConfig(filters, tableName),
+          mockMetadata,
+          querySettings,
+        )
+      ).sql;
+
+    it('renders raw SQL $__filters without the rewrite when the option is off', async () => {
+      stubKvItemsMetadata();
+      const rendered = await renderChartConfig(
+        rawSqlConfig([{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }]),
+        mockMetadata,
+        querySettings,
+        { filtersKvItemsRewrite: false },
+      );
+      expect(rendered.sql).toBe(
+        "SELECT count() FROM otel_logs WHERE ((LogAttributes['k'] = 'v'))",
+      );
+    });
+
+    describe('KV items scope fallback', () => {
+      const scopeError = new Error(
+        'Unknown expression or function identifier `LogAttributeItems` in scope SELECT count() FROM (SELECT * FROM otel_logs)',
+      );
+      const from = { databaseName: 'default', tableName: 'otel_logs' };
+
+      it.each([
+        ['analyzer wording', scopeError],
+        [
+          'legacy wording',
+          new Error(
+            "Missing columns: 'LogAttributeItems' while processing query: 'SELECT count() FROM (SELECT * FROM otel_logs) WHERE has(LogAttributeItems, ...)'",
+          ),
+        ],
+      ])(
+        'recognizes an out-of-scope KV items column (%s)',
+        async (_, error) => {
+          stubKvItemsMetadata();
+          await expect(
+            isKvItemsScopeError({
+              error,
+              metadata: mockMetadata,
+              from,
+              connectionId: 'test-connection',
+            }),
+          ).resolves.toBe(true);
+        },
+      );
+
+      it.each([
+        ['another missing column', new Error("Missing columns: 'Foo'")],
+        [
+          // ClickHouse echoes the query, which names the items column.
+          'a typo in a query whose filters were rewritten',
+          new Error(
+            "Unknown expression or function identifier `Nope` in scope SELECT count() FROM otel_logs WHERE Nope = 1 AND has(LogAttributeItems, concat('k', '=', 'v'))",
+          ),
+        ],
+        ['a different error', new Error('Memory limit exceeded')],
+      ])('ignores %s', async (_, error) => {
+        stubKvItemsMetadata();
+        await expect(
+          isKvItemsScopeError({
+            error,
+            metadata: mockMetadata,
+            from,
+            connectionId: 'test-connection',
+          }),
+        ).resolves.toBe(false);
+      });
+
+      it('ignores the error when the table has no KV items column', async () => {
+        await expect(
+          isKvItemsScopeError({
+            error: scopeError,
+            metadata: mockMetadata,
+            from,
+            connectionId: 'test-connection',
+          }),
+        ).resolves.toBe(false);
+      });
+
+      it('re-renders a raw SQL config without the rewrite', async () => {
+        stubKvItemsMetadata();
+        const config = rawSqlConfig(
+          adhocConditionsToFilters([
+            { key: "LogAttributes['k']", operator: '=', value: 'v' },
+          ]),
+        );
+        const rendered = await renderChartConfig(
+          config,
+          mockMetadata,
+          querySettings,
+        );
+        expect(rendered.sql).toContain('has(`LogAttributeItems`');
+
+        const fallback = await renderKvItemsFallback({
+          config,
+          metadata: mockMetadata,
+          querySettings,
+          error: scopeError,
+          rendered,
+        });
+        expect(fallback?.sql).toBe(
+          "SELECT count() FROM otel_logs WHERE ((toString(LogAttributes['k']) = 'v'))",
+        );
+      });
+
+      it('returns nothing when the rewrite changed nothing', async () => {
+        stubKvItemsMetadata();
+        const config = rawSqlConfig([
+          { type: 'sql', condition: "ServiceName = 'api'" },
+        ]);
+        const rendered = await renderChartConfig(
+          config,
+          mockMetadata,
+          querySettings,
+        );
+        await expect(
+          renderKvItemsFallback({
+            config,
+            metadata: mockMetadata,
+            querySettings,
+            error: scopeError,
+            rendered,
+          }),
+        ).resolves.toBeUndefined();
+      });
+
+      it('returns nothing for a builder config', async () => {
+        stubKvItemsMetadata();
+        const config = buildConfig("LogAttributes['k'] = 'v'");
+        const rendered = await renderChartConfig(
+          config,
+          mockMetadata,
+          querySettings,
+        );
+        await expect(
+          renderKvItemsFallback({
+            config,
+            metadata: mockMetadata,
+            querySettings,
+            error: scopeError,
+            rendered,
+          }),
+        ).resolves.toBeUndefined();
+      });
+    });
+
+    it('rewrites ad hoc filter conditions in raw SQL $__filters', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters(
+          adhocConditionsToFilters([
+            { key: "LogAttributes['country']", operator: '=', value: 'US' },
+            { key: "LogAttributes['env']", operator: 'IN', value: 'prod' },
+            { key: "LogAttributes['env']", operator: 'IN', value: 'dev' },
+            { key: "LogAttributes['path']", operator: '!=', value: '/' },
+          ]),
+        ),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((has(`LogAttributeItems`, concat('country', '=', 'US'))) AND (hasAny(`LogAttributeItems`, array(concat('env', '=', 'prod'), concat('env', '=', 'dev')))) AND (toString(LogAttributes['path']) != '/'))",
+      );
+    });
+
+    it('rewrites a SQL filter in raw SQL $__filters', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters([
+          { type: 'sql', condition: "LogAttributes['k'] = 'v'" },
+        ]),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((has(`LogAttributeItems`, concat('k', '=', 'v'))))",
+      );
+    });
+
+    it('leaves raw SQL $__filters unchanged for a source without a table', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters(
+          [{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }],
+          '',
+        ),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((LogAttributes['k'] = 'v'))",
+      );
     });
 
     const buildWhereConfig = (where: string): ChartConfigWithOptDateRange => ({

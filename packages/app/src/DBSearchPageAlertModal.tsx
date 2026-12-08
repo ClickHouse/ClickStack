@@ -15,6 +15,7 @@ import {
   alertDisplayNameSchema,
   AlertIntervalSchema,
   alertNumConsecutiveWindowsSchema,
+  alertRenotifyIntervalMinutesSchema,
   AlertSource,
   alertTagsSchema,
   AlertThresholdType,
@@ -93,6 +94,7 @@ const SavedSearchAlertFormSchema = z
     displayName: alertDisplayNameSchema,
     tags: alertTagsSchema,
     numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+    renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
   })
   .passthrough()
   .superRefine(validateAlertScheduleOffsetMinutes)
@@ -212,6 +214,8 @@ const AlertForm = ({
           // Persisted null -> undefined for the NumberInput.
           numConsecutiveWindows:
             defaultValues.numConsecutiveWindows ?? undefined,
+          renotifyIntervalMinutes:
+            defaultValues.renotifyIntervalMinutes ?? undefined,
         }
       : {
           interval: '5m',
@@ -239,6 +243,10 @@ const AlertForm = ({
   const numConsecutiveWindows = useWatch({
     control,
     name: 'numConsecutiveWindows',
+  });
+  const renotifyIntervalMinutes = useWatch({
+    control,
+    name: 'renotifyIntervalMinutes',
   });
   const maxScheduleOffsetMinutes = Math.max(
     intervalToMinutes(interval ?? '5m') - 1,
@@ -383,6 +391,9 @@ const AlertForm = ({
             offsetWindowLabel={`from each ${intervalLabel} window`}
             numConsecutiveWindowsName="numConsecutiveWindows"
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
+            renotifyIntervalName="renotifyIntervalMinutes"
+            renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
+            alertIntervalMinutes={intervalToMinutes(interval ?? '5m')}
           />
           <Text size="xxs" opacity={0.5} mb={4} mt="xs">
             grouped by

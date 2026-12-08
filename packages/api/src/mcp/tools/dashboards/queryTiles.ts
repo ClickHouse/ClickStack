@@ -16,6 +16,10 @@ import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { objectIdSchema } from '@/utils/zod';
 
 import {
+  expandSqlQueryAllVariables,
+  getTileAllWarnings,
+} from './sqlQueryAllValues';
+import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
 } from './validation';
@@ -215,14 +219,28 @@ export function registerQueryTiles({
       });
       const allTiles = externalDashboard.tiles;
 
+      const referenceTargets = await getReferenceTargets(context);
       const resolved = resolveDashboardVariables(
-        externalDashboard.filters,
+        externalDashboard,
         variableValues,
+        referenceTargets,
       );
       if ('error' in resolved) {
         return mcpUserError(resolved.error);
       }
-      const { variables } = resolved;
+      const expanded = await expandSqlQueryAllVariables(
+        context,
+        externalDashboard,
+        {
+          variables: resolved.variables,
+          variableValues,
+          dateRange: [startDate, endDate],
+        },
+      );
+      if ('error' in expanded) {
+        return mcpUserError(expanded.error);
+      }
+      const { variables } = expanded;
 
       // Resolve the target tiles. An explicit `tileIds` array is honored
       // whenever the field is present — including an empty array, which
@@ -257,8 +275,6 @@ export function registerQueryTiles({
       const unrunTileIds = selectedTiles
         .slice(MAX_TILES_PER_CALL)
         .map(t => t.id);
-
-      const referenceTargets = await getReferenceTargets(context);
 
       // Fix one shared deadline for the whole batch that every tile races.
       const deadlineAt = Date.now() + BATCH_DEADLINE_MS;
@@ -336,6 +352,7 @@ export function registerQueryTiles({
               const warnings = [
                 ...getRawSqlTileMacroWarnings([tile]),
                 ...getTileVariableWarnings([tile], externalDashboard.filters),
+                ...getTileAllWarnings(tile, variables, expanded.warnings),
               ];
               return {
                 ...base,

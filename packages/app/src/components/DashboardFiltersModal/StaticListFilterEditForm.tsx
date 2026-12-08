@@ -2,6 +2,7 @@ import { Controller, useFormState } from 'react-hook-form';
 import { DashboardFilter } from '@hyperdx/common-utils/dist/types';
 import { TagsInput } from '@mantine/core';
 
+import { AllOptionCheckbox } from './AllOptionCheckbox';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
 import { VariableNameInput } from './VariableNameInput';
@@ -46,6 +47,11 @@ export const StaticListFilterEditForm = ({
           )}
         />
       </CustomInputWrapper>
+
+      <AllOptionCheckbox
+        control={control}
+        description="Selects every option at once. $variable and $__filter get every option, and $__conditionalAll expands to 1=1."
+      />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>

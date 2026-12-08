@@ -1,5 +1,6 @@
 import {
   DashboardFilter,
+  SqlQueryDashboardFilter,
   StaticListDashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
 import { screen, waitFor } from '@testing-library/react';
@@ -40,6 +41,10 @@ jest.mock(
           data-testid="source-selector"
           {...control.register('source', { required: true })}
         />
+        <textarea
+          data-testid="filter-where-input"
+          {...control.register('where')}
+        />
       </div>
     ),
   }),
@@ -61,6 +66,10 @@ jest.mock('@/components/DashboardFiltersModal/SqlQueryFilterEditForm', () => ({
     </div>
   ),
 }));
+
+// The first test pays for the initial Mantine modal and Combobox render and
+// types character by character, which can exceed Jest's 5s default on a busy CI runner.
+jest.setTimeout(15_000);
 
 const EXISTING_FILTER: DashboardFilter = {
   id: 'other',
@@ -459,6 +468,40 @@ describe('DashboardFiltersModal', () => {
     expect(screen.getByTestId('filter-single-select-checkbox')).toBeChecked();
   });
 
+  it('saves a static filter offering "All" and reopens it checked', async () => {
+    const { onSaveFilter, user } = renderModal();
+
+    await user.click(screen.getByTestId('add-filter-button'));
+    await selectFilterType(user, 'Static values');
+    await user.type(screen.getByTestId('filter-name-input'), 'Environment');
+    await user.type(screen.getByTestId('filter-options-input'), 'prod{Enter}');
+    await user.click(screen.getByTestId('filter-allow-all-checkbox'));
+    await user.click(screen.getByTestId('save-filter-button'));
+
+    await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+    const saved: StaticListDashboardFilter = onSaveFilter.mock.calls[0][0];
+    expect(saved.allowAll).toBe(true);
+
+    renderModal({ filters: [saved] });
+    await user.click(
+      screen.getAllByTestId(`edit-filter-button-${saved.name}`)[0],
+    );
+
+    expect(screen.getByTestId('filter-allow-all-checkbox')).toBeChecked();
+  });
+
+  it('hides the "All" option for a single-select filter', async () => {
+    const { user } = renderModal();
+
+    await user.click(screen.getByTestId('add-filter-button'));
+    await selectFilterType(user, 'Static values');
+    expect(screen.getByTestId('filter-allow-all-checkbox')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('filter-single-select-checkbox'));
+
+    expect(screen.queryByTestId('filter-allow-all-checkbox')).toBeNull();
+  });
+
   it('offers the requirement scope, unchecked, once the filter is required', async () => {
     const { user } = renderModal();
 
@@ -525,5 +568,191 @@ describe('DashboardFiltersModal', () => {
         `dashboard-filter-required-attr-${EXISTING_STATIC_FILTER.name}`,
       ),
     ).toBeNull();
+  });
+
+  describe('filter dependency loops', () => {
+    const cloud: SqlQueryDashboardFilter = {
+      id: 'cloud',
+      name: 'Cloud',
+      variableName: 'cloud',
+      type: 'SQL_QUERY',
+      connection: 'conn1',
+      sqlTemplate: 'SELECT cloud FROM clouds WHERE $__filter(tier, $tier)',
+      allowAll: true,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const tierFilters: DashboardFilter[] = [
+      {
+        id: 'tier',
+        name: 'Tier',
+        variableName: 'tier',
+        type: 'SQL_QUERY',
+        connection: 'conn1',
+        sqlTemplate: 'SELECT tier FROM tiers WHERE $__filter(cloud, $cloud)',
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      },
+      {
+        id: 'tier',
+        name: 'Tier',
+        variableName: 'tier',
+        type: 'QUERY_EXPRESSION',
+        source: 'logs',
+        expression: 'Tier',
+        where: '$__filter(Cloud, $cloud)',
+        whereLanguage: 'sql',
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      },
+    ];
+
+    it.each(tierFilters)(
+      'blocks a $type loop and saves after it is removed',
+      async tier => {
+        const { onSaveFilter, user } = renderModal({ filters: [cloud, tier] });
+        await user.click(screen.getByTestId('edit-filter-button-Tier'));
+        await user.click(screen.getByTestId('save-filter-button'));
+
+        expect(
+          await screen.findByTestId('filter-save-error'),
+        ).toHaveTextContent(
+          'Cloud and Tier reference each other in their options queries',
+        );
+        expect(onSaveFilter).not.toHaveBeenCalled();
+
+        const isSqlQuery = tier.type === 'SQL_QUERY';
+        const input = screen.getByTestId(
+          isSqlQuery ? 'sql-input' : 'filter-where-input',
+        );
+        await user.clear(input);
+        await user.type(input, isSqlQuery ? 'SELECT tier FROM tiers' : '1=1');
+        await user.click(screen.getByTestId('save-filter-button'));
+
+        await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+        expect(
+          screen.queryByTestId('filter-save-error'),
+        ).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(tierFilters)(
+      'allows a $type loop when neither filter offers "All"',
+      async tier => {
+        const { onSaveFilter, user } = renderModal({
+          filters: [{ ...cloud, allowAll: false }, tier],
+        });
+        await user.click(screen.getByTestId('edit-filter-button-Tier'));
+        await user.click(screen.getByTestId('save-filter-button'));
+
+        await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+      },
+    );
+
+    it('does not block saving an unrelated filter', async () => {
+      const { onSaveFilter, user } = renderModal({
+        filters: [cloud, tierFilters[0], EXISTING_STATIC_FILTER],
+      });
+      await user.click(screen.getByTestId('edit-filter-button-Environment'));
+      await user.click(screen.getByTestId('save-filter-button'));
+
+      await waitFor(() => expect(onSaveFilter).toHaveBeenCalledTimes(1));
+    });
+  });
+
+  describe('reordering', () => {
+    const renderWithReorder = (
+      filters: DashboardFilter[],
+      props: Partial<React.ComponentProps<typeof DashboardFiltersModal>> = {},
+    ) => {
+      const onReorderFilter = jest.fn();
+      renderWithMantine(
+        <DashboardFiltersModal
+          opened
+          filters={filters}
+          showVariableOptions
+          showRequiredFilterOptions
+          onClose={jest.fn()}
+          onSaveFilter={jest.fn()}
+          onRemoveFilter={jest.fn()}
+          onReorderFilter={onReorderFilter}
+          {...props}
+        />,
+      );
+      return { onReorderFilter, user: userEvent.setup() };
+    };
+
+    it('moves a filter down by its index', async () => {
+      const { onReorderFilter, user } = renderWithReorder([
+        EXISTING_FILTER,
+        EXISTING_STATIC_FILTER,
+      ]);
+
+      await user.click(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      );
+
+      expect(onReorderFilter).toHaveBeenCalledWith(0, 1);
+    });
+
+    it('moves a filter up by its index', async () => {
+      const { onReorderFilter, user } = renderWithReorder([
+        EXISTING_FILTER,
+        EXISTING_STATIC_FILTER,
+      ]);
+
+      await user.click(
+        screen.getByTestId(
+          `move-filter-up-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      );
+
+      expect(onReorderFilter).toHaveBeenCalledWith(1, 0);
+    });
+
+    it('disables up on the first filter and down on the last', () => {
+      renderWithReorder([EXISTING_FILTER, EXISTING_STATIC_FILTER]);
+
+      expect(
+        screen.getByTestId(`move-filter-up-button-${EXISTING_FILTER.name}`),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(
+          `move-filter-down-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeEnabled();
+    });
+
+    // A reorder saves and the list only reflects it once the save round-trips,
+    // so the controls lock while a save is in flight to stop a second click
+    // reordering against the stale order.
+    it('disables every reorder control while a save is in flight', () => {
+      renderWithReorder([EXISTING_FILTER, EXISTING_STATIC_FILTER], {
+        isLoading: true,
+      });
+
+      expect(
+        screen.getByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId(
+          `move-filter-up-button-${EXISTING_STATIC_FILTER.name}`,
+        ),
+      ).toBeDisabled();
+    });
+
+    it('hides reorder controls without an onReorderFilter handler', () => {
+      renderModal({ filters: [EXISTING_FILTER] });
+
+      expect(
+        screen.queryByTestId(`move-filter-up-button-${EXISTING_FILTER.name}`),
+      ).toBeNull();
+      expect(
+        screen.queryByTestId(`move-filter-down-button-${EXISTING_FILTER.name}`),
+      ).toBeNull();
+    });
   });
 });

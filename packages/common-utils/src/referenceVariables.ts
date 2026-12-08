@@ -1,7 +1,9 @@
 import { castArray, isString, uniq } from 'lodash';
 
 import {
+  FilterForVariableDeclaration,
   getAdhocFilterSourceKinds,
+  getDashboardVariableDeclarations,
   isConnectionFilter,
   isDataSourceFilter,
   isReferenceVariableFilter,
@@ -10,12 +12,17 @@ import {
   SQL_QUERY_FILTER_SOURCE_KINDS,
 } from '@/filters';
 import {
+  ChartReferenceField,
+  ChartVariable,
   ConnectionDashboardFilter,
   DASHBOARD_VARIABLE_NAME_PATTERN_ANCHORED,
   DashboardFilter,
   DataSourceDashboardFilter,
+  MetricsDataType,
   NON_PROMQL_SOURCE_KINDS,
   SourceKind,
+  TMetricSource,
+  TSource,
 } from '@/types';
 
 /**
@@ -57,6 +64,152 @@ export function getObjectName(
 
 /** Selected ID per reference variable name; undefined when unselected. */
 export type ReferenceVariableValues = ReadonlyMap<string, string | undefined>;
+
+/** The parts of a source that text references to a data source variable read. */
+export type ReferenceVariableSource = Pick<
+  TSource,
+  'id' | 'name' | 'from' | 'kind'
+> &
+  Partial<Pick<TMetricSource, 'metricTables'>>;
+
+/** What text references to a connection variable read from its selected connection. */
+export type ReferenceVariableConnection = { id: string; name: string };
+
+/** A filter that may declare a reference variable, and the source kinds it allows. */
+export type ReferenceVariableFilter = FilterForVariableDeclaration & {
+  allowedSourceKinds?: SourceKind[];
+};
+
+/** The `${src.table.<field>}` field naming each metric table. */
+const METRIC_TABLE_FIELDS = Object.values(MetricsDataType).map(
+  type => [type.replace(/ /g, '_'), type] as const,
+);
+
+const identifierField = (parts: string[] | undefined): ChartReferenceField => ({
+  type: 'identifier',
+  parts,
+});
+
+/**
+ * The fields of a data source variable. Metric table fields are declared when
+ * the variable can select a metric source. A metric source never renders
+ * `$src` or `${src.table}`: picking its only table would silently change what
+ * a tile queries once the source gains another, so the table must be named.
+ * A variable that can only select metric sources doesn't declare them at all.
+ */
+function getSourceFields(
+  source: ReferenceVariableSource | undefined,
+  allowedSourceKinds: readonly SourceKind[],
+): Record<string, ChartReferenceField> {
+  const allowsMetricSources = allowedSourceKinds.includes(SourceKind.Metric);
+  const allowsOnlyMetricSources =
+    allowsMetricSources &&
+    allowedSourceKinds.every(kind => kind === SourceKind.Metric);
+  const metricTables = new Map(Object.entries(source?.metricTables ?? {}));
+  const table =
+    source?.kind === SourceKind.Metric ? undefined : source?.from.tableName;
+  const database = source?.from.databaseName;
+
+  return Object.fromEntries([
+    ...(allowsOnlyMetricSources
+      ? []
+      : [
+          [
+            '',
+            identifierField(
+              database != null && table != null ? [database, table] : undefined,
+            ),
+          ],
+          ['table', identifierField(table != null ? [table] : undefined)],
+        ]),
+    ...(allowsMetricSources
+      ? METRIC_TABLE_FIELDS.map(([field, type]) => {
+          const metricTable = metricTables.get(type);
+          return [
+            `table.${field}`,
+            identifierField(metricTable ? [metricTable] : undefined),
+          ];
+        })
+      : []),
+    ['database', identifierField(database != null ? [database] : undefined)],
+    ['name', { type: 'text', text: source?.name }],
+    ['id', { type: 'text', text: source?.id }],
+  ]);
+}
+
+function getConnectionFields(
+  connection: ReferenceVariableConnection | undefined,
+): Record<string, ChartReferenceField> {
+  const name: ChartReferenceField = { type: 'text', text: connection?.name };
+  return {
+    '': name,
+    name,
+    id: { type: 'text', text: connection?.id },
+  };
+}
+
+/**
+ * The data source and connection variables a dashboard declares, as the
+ * variables text references (`$src`, `${src.table}`) expand against. A
+ * variable with no selection, or one selecting an ID not in `sources` /
+ * `connections`, is unselected and expands to nothing.
+ */
+export function buildReferenceChartVariables(
+  filters: ReferenceVariableFilter[] | undefined,
+  {
+    values,
+    sources,
+    connections,
+  }: {
+    values?: ReferenceVariableValues;
+    sources?: readonly ReferenceVariableSource[];
+    connections?: readonly ReferenceVariableConnection[];
+  } = {},
+): ChartVariable[] {
+  return getReferenceVariableFilters(filters).map(
+    ({ filter, name }): ChartVariable => {
+      const id = values?.get(name);
+      if (filter.type === 'CONNECTION') {
+        const connection = id ? connections?.find(c => c.id === id) : undefined;
+        return {
+          name,
+          values: [],
+          reference: {
+            noun: 'connection',
+            hasSelection: connection != null,
+            fields: getConnectionFields(connection),
+          },
+        };
+      }
+      const source = id ? sources?.find(s => s.id === id) : undefined;
+      return {
+        name,
+        values: [],
+        reference: {
+          noun: 'data source',
+          hasSelection: source != null,
+          fields: getSourceFields(source, filter.allowedSourceKinds ?? []),
+        },
+      };
+    },
+  );
+}
+
+/**
+ * Every variable a dashboard declares, with nothing selected: how templates
+ * expand where no selection applies, such as alerts and saved-template checks.
+ */
+export function getEmptyDashboardVariables(
+  filters: ReferenceVariableFilter[] | undefined,
+): ChartVariable[] {
+  return [
+    ...getDashboardVariableDeclarations(filters).map(declaration => ({
+      ...declaration,
+      values: [],
+    })),
+    ...buildReferenceChartVariables(filters),
+  ];
+}
 
 /** A data source variable's identity, as offered by source pickers. */
 export type SourceVariableDeclaration = {
@@ -128,14 +281,14 @@ export function getConnectionVariableFilters(
  */
 export function getReferenceVariableFilters<
   T extends {
-    type: DashboardFilter['type'];
+    type?: DashboardFilter['type'];
     name: string;
     variableName?: string;
   },
 >(
   filters: T[] | undefined,
 ): {
-  filter: Extract<T, { type: 'DATA_SOURCE' | 'CONNECTION' }>;
+  filter: T & { type: 'DATA_SOURCE' | 'CONNECTION' };
   name: string;
 }[] {
   return pairWithVariableNames(

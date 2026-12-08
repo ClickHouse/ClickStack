@@ -1,12 +1,15 @@
 import {
   configConsumesBroadcastFilters,
+  dropUnsupportedAllValues,
   filterSelectionKey,
   getAdhocFilterTargetsForTile,
   getBlockingRequiredFilterNames,
   getBlockingRequiredFilters,
+  getFiltersDeclaringVariables,
   getUnsatisfiedRequiredFilters,
   parseDashboardFilterValues,
   resolveFilterSelection,
+  resolveVariableSelection,
   serializeDashboardFilterValues,
   VariableEntryValue,
 } from '@/dashboardFilterValues';
@@ -22,6 +25,7 @@ import type {
   SavedChartConfig,
   StaticListDashboardFilter,
 } from '@/types';
+import { SourceKind } from '@/types';
 
 const filter = (
   overrides: Partial<QueryExpressionDashboardFilter> = {},
@@ -247,6 +251,16 @@ describe('dashboardFilterValues', () => {
       ]);
     });
 
+    it('keeps an "all" selection even though it carries no values', () => {
+      expect(
+        serializeDashboardFilterValues({
+          byVariable: new Map<string, VariableEntryValue>([
+            ['env', { type: 'variable', values: ['ignored'], all: true }],
+          ]),
+        }),
+      ).toEqual([{ type: 'variable', name: 'env', values: [], all: true }]);
+    });
+
     it('emits legacy entries byte-identically to filtersToQuery', () => {
       const byExpression: FilterState = {
         ServiceName: {
@@ -442,6 +456,18 @@ describe('dashboardFilterValues', () => {
 
       expect(resolveFilterSelection(variableFilter, parsed)).toEqual(
         included('new'),
+      );
+    });
+
+    it('resolves an "all" entry to an empty selection', () => {
+      // The included/excluded shape can't hold "all", and the entry's values
+      // are ignored, so neither may leak into it.
+      const parsed = parseDashboardFilterValues([
+        { type: 'variable', name: 'env', values: ['prod'], all: true },
+      ]);
+
+      expect(resolveFilterSelection(staticFilter(), parsed)).toEqual(
+        included(),
       );
     });
 
@@ -653,6 +679,115 @@ describe('dashboardFilterValues', () => {
         getUnsatisfiedRequiredFilters(filters, new Map()).map(f => f.name),
       ).toEqual(['A', 'C']);
     });
+
+    it('omits a required filter with "All" selected', () => {
+      expect(
+        getUnsatisfiedRequiredFilters(
+          [required()],
+          new Map([['f1', included()]]),
+          new Map([['f1', { all: true }]]),
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  describe('resolveVariableSelection', () => {
+    const allCapable = staticFilter({ allowAll: true });
+    const parse = (...entries: DashboardFilterValue[]) =>
+      parseDashboardFilterValues(entries);
+
+    it('reads "All" and explicit values for a filter that offers "All"', () => {
+      expect(
+        resolveVariableSelection(
+          allCapable,
+          parse({ type: 'variable', name: 'env', values: [], all: true }),
+        ),
+      ).toEqual({ all: true });
+      expect(
+        resolveVariableSelection(
+          allCapable,
+          parse({ type: 'variable', name: 'env', values: ['prod'] }),
+        ),
+      ).toEqual(['prod']);
+    });
+
+    it('is undefined for a filter that does not offer "All"', () => {
+      expect(
+        resolveVariableSelection(
+          staticFilter(),
+          parse({ type: 'variable', name: 'env', values: [], all: true }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it('is undefined when nothing is stored for the filter', () => {
+      expect(resolveVariableSelection(allCapable, parse())).toBeUndefined();
+    });
+  });
+
+  describe('getFiltersDeclaringVariables', () => {
+    const dataSource: DashboardFilter = {
+      id: 'ds',
+      type: 'DATA_SOURCE',
+      name: 'Logs source',
+      variableName: 'logs',
+      allowedSourceKinds: [SourceKind.Log],
+      minSelections: 1,
+      maxSelections: 1,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const env = staticFilter();
+
+    it('matches value and data source variables by name', () => {
+      expect(
+        getFiltersDeclaringVariables([env, dataSource], ['logs', 'env']),
+      ).toEqual([env, dataSource]);
+      expect(getFiltersDeclaringVariables([env, dataSource], ['logs'])).toEqual(
+        [dataSource],
+      );
+    });
+  });
+
+  describe('dropUnsupportedAllValues', () => {
+    const all = (name: string): DashboardFilterValue => ({
+      type: 'variable',
+      name,
+      values: [],
+      all: true,
+    });
+
+    it('drops "all" for a filter without allowAll or made single-select', () => {
+      const filters = [
+        staticFilter({ id: 'a', variableName: 'a' }),
+        staticFilter({
+          id: 'b',
+          variableName: 'b',
+          allowAll: true,
+          maxSelections: 1,
+        }),
+      ];
+      expect(dropUnsupportedAllValues(filters, [all('a'), all('b')])).toEqual(
+        [],
+      );
+    });
+
+    it('keeps "all" on a filter that offers it, explicit values, and undeclared names', () => {
+      const prod: DashboardFilterValue = {
+        type: 'variable',
+        name: 'tier',
+        values: ['prod'],
+      };
+      expect(
+        dropUnsupportedAllValues(
+          [
+            staticFilter({ allowAll: true }),
+            staticFilter({ id: 'f2', variableName: 'tier' }),
+          ],
+          [all('env'), prod, all('removed')],
+        ),
+      ).toEqual([all('env'), prod, all('removed')]);
+    });
   });
 
   describe('getBlockingRequiredFilters', () => {
@@ -702,6 +837,33 @@ describe('dashboardFilterValues', () => {
         'Environment',
       ]);
       expect(names(filters, { referencedVariableNames: [] })).toEqual([]);
+    });
+
+    it('blocks a tile whose text references a data source variable', () => {
+      const dataSource: DashboardFilter = {
+        id: 'ds',
+        type: 'DATA_SOURCE',
+        name: 'Logs source',
+        variableName: 'logs',
+        allowedSourceKinds: [SourceKind.Log],
+        minSelections: 1,
+        maxSelections: 1,
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+
+      expect(
+        names([dataSource], {
+          referencedVariableNames: ['logs'],
+          consumesBroadcastFilters: false,
+        }),
+      ).toEqual(['Logs source']);
+      expect(
+        names([dataSource], {
+          referencedVariableNames: [],
+          consumesBroadcastFilters: false,
+        }),
+      ).toEqual([]);
     });
 
     // A filter with no explicit variableName is still referenced by the token
