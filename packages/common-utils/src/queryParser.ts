@@ -217,23 +217,15 @@ function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
   const right = visit(ast.right);
 
   // With more terms after it (`field:>"a" b`), the phrase is the right side's left.
-  const next =
-    isNodeTerm(right) ||
-    isNodeRangedTerm(right) ||
-    right.parenthesized ||
-    ('start' in right && right.start)
-      ? undefined
-      : right;
+  const next = isNodeTerm(right) || isNodeRangedTerm(right) ? undefined : right;
   const bound = next ? next.left : right;
   if (
-    ast.operator !== '<implicit>' ||
     !isNodeTerm(left) ||
     left.quoted ||
     !COMPARISON_OPERATORS.has(left.term) ||
     !isNodeTerm(bound) ||
     !bound.quoted ||
-    bound.field !== IMPLICIT_FIELD ||
-    // Term locations include trailing whitespace, so compare start offsets.
+    // Only a phrase right after the operator; term ends include trailing whitespace.
     left.termLocation.start.offset + left.term.length !==
       bound.termLocation.start.offset
   ) {

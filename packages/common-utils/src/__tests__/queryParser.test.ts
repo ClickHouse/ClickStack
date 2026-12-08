@@ -977,6 +977,7 @@ describe('CustomSchemaSQLSerializerV2 - quoted comparison bounds', () => {
   metadata.getMaterializedColumnsLookupTable = jest
     .fn()
     .mockImplementation(async () => new Map());
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
 
   const serializer = new CustomSchemaSQLSerializerV2({
     metadata,
