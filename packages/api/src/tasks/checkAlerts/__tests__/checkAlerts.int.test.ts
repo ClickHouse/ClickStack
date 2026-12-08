@@ -11510,6 +11510,7 @@ describe('checkAlerts', () => {
         renotifyIntervalMinutes?: number,
         groupBy?: string,
         silencedEvaluations: number[] = [],
+        numConsecutiveWindows?: number,
       ) => {
         const {
           team,
@@ -11537,6 +11538,7 @@ describe('checkAlerts', () => {
             savedSearchId: savedSearch.id,
             renotifyIntervalMinutes,
             groupBy,
+            numConsecutiveWindows,
           },
           { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
         );
@@ -11626,6 +11628,32 @@ describe('checkAlerts', () => {
         expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual(
           Array(4).fill('2024-01-01T00:10:00.000Z'),
         );
+      });
+
+      it('keeps the interval when a missed evaluation drops a firing alert to PENDING', async () => {
+        // 2 consecutive windows; the 00:27 evaluation is missed (a failed
+        // query, a skipped tick), so 00:32 sees one breaching row in the
+        // lookback, not two, and the alert is PENDING until 00:37.
+        const { notificationCounts, histories } = await runBreaches(
+          [...SUSTAINED, '00:25:00', '00:30:00'],
+          ['00:12:00', '00:17:00', '00:22:00', '00:32:00', '00:37:00'],
+          60,
+          undefined,
+          [],
+          2,
+        );
+        expect(histories.map(h => h.state)).toEqual([
+          'PENDING',
+          'ALERT',
+          'ALERT',
+          'PENDING',
+          'ALERT',
+        ]);
+        expect(notificationCounts).toEqual([0, 1, 1, 1, 1]);
+        expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual([
+          undefined,
+          ...Array(4).fill('2024-01-01T00:15:00.000Z'),
+        ]);
       });
 
       it('keeps a separate interval for each group', async () => {

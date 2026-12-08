@@ -1305,6 +1305,22 @@ export const processAlert = async (
       return histories.get(groupKey)!;
     };
 
+    // A breach that hasn't met numConsecutiveWindows yet. A group that already
+    // fired and hasn't resolved keeps fired and its last notification time: a
+    // missed evaluation (a failed query, a skipped tick) can drop it back to
+    // PENDING for a few windows, and that must not restart the re-notify
+    // interval.
+    const markPending = (history: IAlertHistory, groupKey: string) => {
+      const previous = previousMap.get(
+        computeHistoryMapKey(alert.id, groupKey),
+      );
+      history.state = AlertState.PENDING;
+      history.fired = previous?.fired === true;
+      if (history.fired) {
+        history.lastNotifiedAt = previous?.lastNotifiedAt;
+      }
+    };
+
     // The sample rows a saved-search body quotes depend on the window, not on
     // the group or the state, so every group notifying for one window shares a
     // fetch instead of repeating it. Backfilled buckets each notify for their
@@ -1355,15 +1371,16 @@ export const processAlert = async (
       // execution may still send a notification. Subsequent alert checks will
       // respect the silenced state. This trade-off maintains architectural
       // separation from direct database access.
-      // Opt-in re-notify interval: a group that was already firing carries its
-      // last notification time forward, silenced or not, so the previous
-      // evaluation is all this needs to read.
+      // Opt-in re-notify interval: a group that was already firing (ALERT, or
+      // PENDING after it fired) carries its last notification time forward,
+      // silenced or not, so the previous evaluation is all this needs to read.
       const renotifyMinutes =
         state === AlertState.ALERT ? alert.renotifyIntervalMinutes : undefined;
       if (renotifyMinutes) {
         const previous = previousMap.get(computeHistoryMapKey(alert.id, group));
         getOrCreateHistory(group).lastNotifiedAt =
-          previous?.state === AlertState.ALERT
+          previous?.state === AlertState.ALERT ||
+          (previous?.state === AlertState.PENDING && previous.fired === true)
             ? previous.lastNotifiedAt
             : undefined;
       }
@@ -1677,9 +1694,7 @@ export const processAlert = async (
             startTime: alertTimestamp,
           });
         } else {
-          history.state = AlertState.PENDING;
-          // Carry forward fired=true if a notification was previously sent and not yet resolved.
-          history.fired = previous?.fired === true;
+          markPending(history, '');
         }
       }
 
@@ -1755,11 +1770,7 @@ export const processAlert = async (
               startTime: bucketStart,
             });
           } else {
-            history.state = AlertState.PENDING;
-            // Carry forward fired=true if a notification was previously sent and not yet resolved.
-            history.fired =
-              previousMap.get(computeHistoryMapKey(alert.id, ''))?.fired ===
-              true;
+            markPending(history, '');
           }
         } else if (!hasGroupBy || !hasAlertsInPreviousMap) {
           // For grouped alerts, if there are alerts in the previous map,
@@ -1815,11 +1826,7 @@ export const processAlert = async (
               startTime: bucketStart,
             });
           } else {
-            history.state = AlertState.PENDING;
-            // Carry forward fired=true if a notification was previously sent and not yet resolved.
-            history.fired =
-              previousMap.get(computeHistoryMapKey(alert.id, groupKey))
-                ?.fired === true;
+            markPending(history, groupKey);
           }
         } else {
           // If the threshold is not met, reset the state to OK.
