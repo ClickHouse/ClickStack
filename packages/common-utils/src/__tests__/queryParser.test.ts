@@ -1022,6 +1022,10 @@ describe('CustomSchemaSQLSerializerV2 - quoted comparison bounds', () => {
     );
   });
 
+  it('builds nothing for a blank query', async () => {
+    expect(await build(' ')).toBe('');
+  });
+
   it('keeps a phrase written after a space as a separate search', async () => {
     expect(await build('Duration:> "100"')).toBe(await build('Duration:> 100'));
   });

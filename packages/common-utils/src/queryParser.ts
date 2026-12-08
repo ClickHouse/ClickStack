@@ -206,6 +206,10 @@ const COMPARISON_OPERATORS = new Set(['>', '>=', '<', '<=']);
 // Lucene parses `field:>"a b"` as the term `>` plus a separate implicit-field
 // phrase, so join them to build the same SQL as `field:>a`.
 function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
+  // Lucene returns `{}` for a blank query.
+  if (ast.left == null) {
+    return ast;
+  }
   const visit = (node: lucene.AST | lucene.Node) =>
     isNodeTerm(node) || isNodeRangedTerm(node)
       ? node
