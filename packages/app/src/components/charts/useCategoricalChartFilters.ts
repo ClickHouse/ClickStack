@@ -11,9 +11,11 @@ import {
   inferGroupColumns,
   inferValueColumns,
 } from '@/ChartUtils';
+import { useCrossChartPinDismiss } from '@/components/DBTimeChart/crossChartPin';
 import { getSeriesFilterEntries } from '@/components/DBTimeChart/searchUrl';
 import { useResultColumnFilterKeys } from '@/hooks/useResultColumnFilterKeys';
 import type { TileFilterHandler } from '@/types';
+import { getQueryShape } from '@/utils/chartConfig';
 
 /**
  * The ad hoc filter entries that select one pie slice or bar, or undefined
@@ -89,16 +91,24 @@ export function useCategoricalChartFilters({
     [getSeriesFilters],
   );
 
+  const queryShape = useMemo(
+    () => JSON.stringify(getQueryShape(config)),
+    [config],
+  );
   const [pinned, setPinned] = useState<{
     index: number;
     label: string;
+    queryShape: string;
     viewportX: number;
     viewportY: number;
   }>();
-  // A refetch can reorder or drop entries, so the pin holds only while its
-  // index still has its label.
+  // Like the time chart's, a pin belongs to the query it was opened on. Within
+  // it, a refetch can reorder or drop entries, so the pin also needs its index
+  // to still have its label.
   const pinnedEntry =
-    pinned && chartData[pinned.index]?.label === pinned.label
+    pinned &&
+    pinned.queryShape === queryShape &&
+    chartData[pinned.index]?.label === pinned.label
       ? chartData[pinned.index]
       : undefined;
   // Cleared rather than hidden, so it can't reopen at stale coordinates when
@@ -124,19 +134,22 @@ export function useCategoricalChartFilters({
     [pinned, pinnedEntry],
   );
   const dismissPinned = useCallback(() => setPinned(undefined), []);
+  const notifyTooltipPinned = useCrossChartPinDismiss(dismissPinned);
 
   const onEntryClick = useCallback(
     (_entry: unknown, index: number, event: React.MouseEvent) => {
       const entry = chartData[index];
       if (!entry || !isEntryFilterable(index)) return;
+      notifyTooltipPinned();
       setPinned({
         index,
         label: entry.label,
+        queryShape,
         viewportX: event.clientX,
         viewportY: event.clientY,
       });
     },
-    [chartData, isEntryFilterable],
+    [chartData, isEntryFilterable, notifyTooltipPinned, queryShape],
   );
 
   return {
