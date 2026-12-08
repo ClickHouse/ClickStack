@@ -49,10 +49,10 @@ test.describe(
         'user-2',
       );
 
-      await test.step('Include filters on the alias', async () => {
+      await test.step('Include filters on the column path behind the alias', async () => {
         await clickValue('user-1', 'Toggle filter for this value');
         await expectFiltersParam(page, [
-          { type: 'sql', condition: "`user.id` IN ('user-1')" },
+          { type: 'sql', condition: "LogAttributes['user.id'] IN ('user-1')" },
         ]);
         await expect(searchPage.getTableError()).toHaveCount(0);
         await expect(table.getByText('user-2', { exact: true })).toHaveCount(
@@ -62,6 +62,24 @@ test.describe(
         await expect(
           table.getByText('user-1', { exact: true }).first(),
         ).toBeVisible();
+      });
+
+      // HDX-6294: the alias filter was shown as a group "user" > "id".
+      await test.step('The sidebar shows the filter under its Map column', async () => {
+        await searchPage.filters.revealColumnValues(
+          [
+            'nested-filter-group-LogAttributes',
+            "nested-filter-group-LogAttributes['user.id']",
+          ],
+          'user.id',
+          'user-1',
+        );
+        await expect(
+          searchPage.filters.getFilterCheckboxInput('user.id', 'user-1'),
+        ).toBeChecked();
+        await expect(page.getByTestId('nested-filter-group-user')).toHaveCount(
+          0,
+        );
       });
 
       await test.step('Toggling the same value again removes the filter', async () => {
@@ -141,6 +159,11 @@ test.describe(
       await expect(searchPage.table.getRows().first()).toBeVisible({
         timeout: QUERY_TIMEOUT,
       });
+
+      // No column is behind the alias, so the sidebar lists it as one field.
+      await searchPage.filters.showMoreFilters();
+      await expect(page.getByTestId('filter-group-ts.hour')).toBeVisible();
+      await expect(page.getByTestId('nested-filter-group-ts')).toHaveCount(0);
     });
   },
 );

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import produce from 'immer';
 import SqlString from 'sqlstring';
+import { parseKeyPath } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   type FilterState,
   filtersToQuery,
@@ -78,6 +79,40 @@ export const isKeyCompatibleWithColumns = (
   const dotIdx = key.indexOf('.');
   const rootColumn = dotIdx > 0 ? key.slice(0, dotIdx) : key;
   return allowedColumnNames.has(key) || allowedColumnNames.has(rootColumn);
+};
+
+/**
+ * The clean FilterState key for an expression that is a column path: a column
+ * of the table, a value of a Map column, or a JSON path. Undefined for any
+ * other expression, such as a function call or an array element.
+ */
+export const getColumnPathFilterKey = (
+  expression: string,
+  tableColumnTypes: Map<string, string>,
+): string | undefined => {
+  if (expression.includes('(')) return undefined;
+  const key = cleanClickHouseExpression(expression.trim());
+  if (tableColumnTypes.has(key)) return key;
+  const [root, mapKey] = parseKeyPath(key);
+  if (mapKey != null) {
+    const type = tableColumnTypes.get(root) ?? '';
+    // The alias map keeps only the first subscript of a nested Map access, so
+    // a Map of Maps can't be resolved.
+    return type.startsWith('Map(') &&
+      !/^Map\(.*,\s*Map\(/.test(type) &&
+      !/['"\]]/.test(mapKey)
+      ? key
+      : undefined;
+  }
+  // Checked before cleaning, which strips the backticks that make `a-b` a
+  // path segment rather than a subtraction.
+  const isDotPath = /^(?:`[^`]+`|\w+)(?:\.(?:`[^`]+`|\w+))+$/.test(
+    expression.trim(),
+  );
+  return isDotPath &&
+    tableColumnTypes.get(key.slice(0, key.indexOf('.')))?.startsWith('JSON')
+    ? key
+    : undefined;
 };
 
 export const areFiltersEqual = (a: FilterState, b: FilterState) => {

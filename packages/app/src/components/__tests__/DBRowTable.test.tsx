@@ -60,6 +60,7 @@ const mockRowWhereResult: RowWhereResult = { where: '', aliasWith: [] };
 describe('RawLogTable', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseColumns.mockReturnValue({ data: undefined });
     jest
       .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
       .mockReturnValue(

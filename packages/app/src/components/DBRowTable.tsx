@@ -97,6 +97,7 @@ import useRowWhere, {
   WithClause,
 } from '@/hooks/useRowWhere';
 import { useTableSearch } from '@/hooks/useTableSearch';
+import { getColumnPathFilterKey } from '@/searchFilters';
 import { useSource } from '@/source';
 import {
   MIN_COLUMN_WIDTH,
@@ -544,13 +545,43 @@ export const RawLogTable = memo(
 
     const { isAdhocFilterTarget } = use(RowSidePanelContext);
 
+    const { data: tableColumns } = useColumns(
+      {
+        databaseName: config?.from.databaseName ?? '',
+        tableName: config?.from.tableName ?? '',
+        connectionId: config?.connection ?? '',
+      },
+      {
+        enabled:
+          !!config?.from.databaseName &&
+          !!config?.from.tableName &&
+          !!config?.connection &&
+          !isAdhocFilterTarget,
+      },
+    );
+    const tableColumnTypes = useMemo(
+      () => new Map(tableColumns?.map(c => [c.name, c.type])),
+      [tableColumns],
+    );
+
     const getCellFilter = useCallback(
       (
         column: string | undefined,
         cellValue: unknown,
       ): { columnName?: string; filterValue?: string } => {
-        if (!isAdhocFilterTarget || column == null) {
-          return { columnName: column };
+        if (column == null) {
+          return {};
+        }
+        if (!isAdhocFilterTarget) {
+          // An alias of a column path filters on the path, so the filter
+          // shares the sidebar's entry for that field.
+          const expression = aliasMap?.[column];
+          return {
+            columnName:
+              (expression &&
+                getColumnPathFilterKey(expression, tableColumnTypes)) ||
+              column,
+          };
         }
         const condition = getAdhocCellCondition(
           column,
@@ -560,7 +591,7 @@ export const RawLogTable = memo(
         );
         return { columnName: condition?.key, filterValue: condition?.value };
       },
-      [isAdhocFilterTarget, aliasMap, columnTypeMap],
+      [isAdhocFilterTarget, aliasMap, columnTypeMap, tableColumnTypes],
     );
 
     // Reset scroll when live tail is enabled for the first time

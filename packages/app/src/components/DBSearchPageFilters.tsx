@@ -1410,7 +1410,7 @@ const DBSearchPageFiltersComponent = ({
       });
     }
 
-    sortNestedFacetKeys(_facets);
+    sortNestedFacetKeys(_facets, knownColumns);
 
     // prioritize facets that are primary keys
     _facets.sort((a, b) => {
@@ -1458,6 +1458,7 @@ const DBSearchPageFiltersComponent = ({
     isSharedFieldPinned,
     jsonColumns,
     sharedFilterKeys,
+    knownColumns,
   ]);
 
   // Check if shared facets have active selections
@@ -1543,7 +1544,10 @@ const DBSearchPageFiltersComponent = ({
     ) => {
       const { keyPrefix = '', isDefaultExpanded: forceExpanded } =
         options ?? {};
-      const { grouped, nonGrouped } = groupFacetsByBaseName(facets);
+      const { grouped, nonGrouped } = groupFacetsByBaseName(
+        facets,
+        knownColumns,
+      );
       const isFieldPinnedAny = (key: string) =>
         isFieldPinned(key) || isSharedFieldPinned(key);
 

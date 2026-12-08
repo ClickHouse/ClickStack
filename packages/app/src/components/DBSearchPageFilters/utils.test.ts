@@ -163,6 +163,43 @@ describe('listRequestedFacets', () => {
   });
 });
 
+describe('groupFacetsByBaseName with known columns', () => {
+  const knownColumns = new Set([
+    'SpanAttributes',
+    '__hdx_materialized_k8s.cluster.name',
+  ]);
+
+  it('does not nest a dotted key that is neither a column nor under one', () => {
+    const result = groupFacetsByBaseName(
+      [
+        { key: "SpanAttributes['http.method']", value: ['GET'] },
+        { key: 'ts.hour', value: ['2026-01-01T00:00:00Z'] },
+      ],
+      knownColumns,
+    );
+
+    expect(result.grouped.map(g => g.key)).toEqual(['SpanAttributes']);
+    expect(result.nonGrouped.map(f => f.key)).toEqual(['ts.hour']);
+  });
+
+  it('still nests a dotted column name under its prefix', () => {
+    const result = groupFacetsByBaseName(
+      [{ key: '__hdx_materialized_k8s.cluster.name', value: ['prod'] }],
+      knownColumns,
+    );
+
+    expect(result.grouped.map(g => g.key)).toEqual(['__hdx_materialized_k8s']);
+  });
+
+  it('nests every dotted key while the columns are unknown', () => {
+    const result = groupFacetsByBaseName([
+      { key: 'ts.hour', value: ['2026-01-01T00:00:00Z'] },
+    ]);
+
+    expect(result.grouped.map(g => g.key)).toEqual(['ts']);
+  });
+});
+
 describe('sortNestedFacetKeys', () => {
   it('sorts keys A–Z within each nested group without reordering groups or other facets', () => {
     const facets = [

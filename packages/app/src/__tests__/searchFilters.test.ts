@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 
 import {
   areFiltersEqual,
+  getColumnPathFilterKey,
   parseQuery,
   useSearchPageFilterState,
 } from '@/searchFilters';
@@ -613,6 +614,52 @@ describe('searchFilters', () => {
         const query = filtersToQuery(originalFilters);
         expect(parseQuery(query).filters).toEqual(originalFilters);
       });
+    });
+  });
+
+  describe('getColumnPathFilterKey', () => {
+    const tableColumnTypes = new Map([
+      ['Timestamp', "DateTime64(9, 'UTC')"],
+      ['SpanAttributes', 'Map(LowCardinality(String), String)'],
+      ['Nested', 'Map(String, Map(String, String))'],
+      ['Events', 'Array(String)'],
+      ['attrs', 'JSON'],
+      ['service-name', 'String'],
+      ['k8s.cluster', 'String'],
+    ]);
+
+    it.each([
+      ["SpanAttributes['http.method']", "SpanAttributes['http.method']"],
+      ["`SpanAttributes`['http.method']", "SpanAttributes['http.method']"],
+      ['`service-name`', 'service-name'],
+      ['`k8s.cluster`', 'k8s.cluster'],
+      ['Timestamp', 'Timestamp'],
+      ['attrs.k8s.pod', 'attrs.k8s.pod'],
+      ['attrs.`k8s`.`pod`', 'attrs.k8s.pod'],
+      ['attrs.`a-b`', 'attrs.a-b'],
+    ])('returns the clean key for the column path %s', (expression, key) => {
+      expect(getColumnPathFilterKey(expression, tableColumnTypes)).toBe(key);
+    });
+
+    it.each([
+      'toStartOfHour(Timestamp)',
+      'toString(`service-name`)',
+      "SpanAttributes['a'] || 'b'",
+      "SpanAttributes['a'] = SpanAttributes['b']",
+      "Nested['a']",
+      "Events['1']",
+      "other['http.method']",
+      'other.http.method',
+      'Timestamp.x',
+      'attrs.:Int64',
+      'attrs.^k8s',
+      'attrs.a-1',
+      'attrs.a%2',
+      'Timestamp + 1',
+    ])('returns undefined for %s', expression => {
+      expect(
+        getColumnPathFilterKey(expression, tableColumnTypes),
+      ).toBeUndefined();
     });
   });
 

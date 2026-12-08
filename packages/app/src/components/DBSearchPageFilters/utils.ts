@@ -132,7 +132,18 @@ function isBracketFormMapKey(key: string): boolean {
 // `LogAttributes['time']` refer to the same logical field and must collapse
 // into a single child. When merging, we keep the bracket-form key so
 // `child.key` remains a valid ClickHouse expression for "Load more" SQL.
-export function groupFacetsByBaseName(facets: FacetEntry[]) {
+// A facet key's column and the path below it, for nesting in the sidebar. A
+// dotted key that is neither a column nor under one, such as the alias
+// `ts.hour`, isn't nested.
+const parseNestedFacetKey = (key: string, knownColumns: Set<string>) =>
+  !knownColumns.has(key) && isUnknownRootDotKey(key, knownColumns)
+    ? null
+    : parseMapFieldName(key);
+
+export function groupFacetsByBaseName(
+  facets: FacetEntry[],
+  knownColumns: Set<string> = new Set(),
+) {
   const grouped: Map<
     string,
     {
@@ -144,7 +155,7 @@ export function groupFacetsByBaseName(facets: FacetEntry[]) {
   const nonGrouped: FacetEntry[] = [];
 
   for (const facet of facets) {
-    const parsed = parseMapFieldName(facet.key);
+    const parsed = parseNestedFacetKey(facet.key, knownColumns);
     if (parsed) {
       const { baseName, propertyPath } = parsed;
       if (!grouped.has(baseName)) {
@@ -195,17 +206,20 @@ const naturalCompare = new Intl.Collator(undefined, { numeric: true }).compare;
 // first appear. Other facets keep their order and move ahead of the nested
 // ones, which is harmless because grouped and non-grouped facets render
 // separately.
-export function sortNestedFacetKeys(facets: { key: string }[]) {
+export function sortNestedFacetKeys(
+  facets: { key: string }[],
+  knownColumns: Set<string> = new Set(),
+) {
   const groupOrder = new Map<string, number>();
   for (const { key } of facets) {
-    const baseName = parseMapFieldName(key)?.baseName;
+    const baseName = parseNestedFacetKey(key, knownColumns)?.baseName;
     if (baseName != null && !groupOrder.has(baseName)) {
       groupOrder.set(baseName, groupOrder.size);
     }
   }
   facets.sort((a, b) => {
-    const nestedA = parseMapFieldName(a.key);
-    const nestedB = parseMapFieldName(b.key);
+    const nestedA = parseNestedFacetKey(a.key, knownColumns);
+    const nestedB = parseNestedFacetKey(b.key, knownColumns);
     if (!nestedA || !nestedB) return Number(!!nestedA) - Number(!!nestedB);
     return (
       groupOrder.get(nestedA.baseName)! - groupOrder.get(nestedB.baseName)! ||
