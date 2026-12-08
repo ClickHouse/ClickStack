@@ -1309,14 +1309,19 @@ export const processAlert = async (
     // fired and hasn't resolved keeps fired and its last notification time: a
     // missed evaluation (a failed query, a skipped tick) can drop it back to
     // PENDING for a few windows, and that must not restart the re-notify
-    // interval.
+    // interval. An OK row can still have fired set (a catch-up run that fired
+    // and then recovered); that incident is over, so its time stays behind.
     const markPending = (history: IAlertHistory, groupKey: string) => {
       const previous = previousMap.get(
         computeHistoryMapKey(alert.id, groupKey),
       );
       history.state = AlertState.PENDING;
       history.fired = previous?.fired === true;
-      if (history.fired) {
+      if (
+        history.fired &&
+        (previous?.state === AlertState.ALERT ||
+          previous?.state === AlertState.PENDING)
+      ) {
         history.lastNotifiedAt = previous?.lastNotifiedAt;
       }
     };
