@@ -6912,6 +6912,9 @@ describe('checkAlerts', () => {
       expect(serviceBHistories.length).toBe(2);
       expect(serviceBHistories[0].state).toBe('ALERT'); // First run
       expect(serviceBHistories[1].state).toBe('OK'); // Second run - auto-resolved due to missing data
+      // A value of 0 does not breach, so each evaluation covers every firing
+      // group and the next one can read only it.
+      expect(alertHistories.every(h => h.includesFiringGroups)).toBe(true);
       expect(serviceBHistories[1].createdAt).toEqual(
         new Date('2023-11-16T22:15:00.000Z'),
       );

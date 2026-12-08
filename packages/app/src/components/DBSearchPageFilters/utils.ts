@@ -279,6 +279,24 @@ export function toClickHouseKeyExpression(key: string): string {
   );
 }
 
+// Without known columns (still loading) the root can't be checked, so a dotted
+// key keeps its Map reading.
+const isUnknownRootDotKey = (
+  key: string,
+  knownColumns: Set<string>,
+): boolean => {
+  const dotIdx = key.indexOf('.');
+  return (
+    knownColumns.size > 0 &&
+    dotIdx > 0 &&
+    !key.includes('[') &&
+    !key.includes('`') &&
+    !key.includes('"') &&
+    !isSqlFunctionCallExpression(key) &&
+    !knownColumns.has(key.slice(0, dotIdx))
+  );
+};
+
 /**
  * Quote a single identifier if it isn't already a valid bare ClickHouse identifier.
  * @param id - The identifier to quote
@@ -336,6 +354,13 @@ export function toQuotedClickHouseKeyExpression(
         });
       return `toString(${SqlString.escapeId(root, true)}.${path.join('.')})`;
     }
+  }
+
+  // A dot-form key is a Map sub-key only under a column of the table. Any other
+  // dotted key is a name, such as the SELECT alias "a.b", which the query
+  // defines in a WITH clause; as `a['b']` it would reference a missing column.
+  if (isUnknownRootDotKey(key, knownColumns)) {
+    return quoteIdentifierIfNeeded(key);
   }
 
   // Normalize dot-form (ResourceAttributes.host.name) to map access form (ResourceAttributes['host.name'])
