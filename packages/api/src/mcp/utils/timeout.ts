@@ -94,3 +94,54 @@ export async function withDeadline<T>(
   }
   return outcome.value;
 }
+
+export type QueryBudget = {
+  /** Aborts at the deadline plus grace, for a query stalled past its server-side cap. */
+  signal: AbortSignal;
+  /**
+   * max_execution_time for the next query: the whole seconds left, minus
+   * `reserveMs` held back for queries that must still run after it.
+   */
+  maxExecutionSec: (reserveMs?: number) => number;
+  /**
+   * Limits for a query that must leave `reserveMs` for later ones. The signal
+   * also aborts at the server cap, so a query stalled on the network can't
+   * eat into the reserve either.
+   */
+  reserving: (reserveMs: number) => {
+    maxExecutionSec: number;
+    signal: AbortSignal;
+  };
+};
+
+/**
+ * One budget for a tool that runs queries one after another, so the chain as
+ * a whole fits MCP_TOOL_TIMEOUT_MS instead of each query getting the full
+ * MCP_QUERY_MAX_EXECUTION_SEC and the call outliving the client's patience.
+ */
+export function createQueryBudget(
+  timeoutMs: number = MCP_TOOL_TIMEOUT_MS,
+): QueryBudget {
+  const deadlineAt = Date.now() + timeoutMs;
+  const signal = AbortSignal.timeout(timeoutMs + MCP_TIMEOUT_GRACE_MS);
+  const maxExecutionSec = (reserveMs = 0) =>
+    // ClickHouse reads 0 as "no limit", so never go below one second.
+    Math.min(
+      MCP_QUERY_MAX_EXECUTION_SEC,
+      Math.max(1, Math.floor((deadlineAt - Date.now() - reserveMs) / 1000)),
+    );
+  return {
+    signal,
+    maxExecutionSec,
+    reserving: reserveMs => {
+      const sec = maxExecutionSec(reserveMs);
+      return {
+        maxExecutionSec: sec,
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(sec * 1000 + MCP_TIMEOUT_GRACE_MS),
+        ]),
+      };
+    },
+  };
+}

@@ -1048,6 +1048,127 @@ describe('searchFilters', () => {
       expect(conditions).toContain(arrayPathCondition);
     });
 
+    describe('dotted keys outside the table columns', () => {
+      const knownColumns = new Set([
+        'Timestamp',
+        'ServiceName',
+        'LogAttributes',
+      ]);
+      const conditionsOf = (filters: Filter[]) =>
+        filters.flatMap(f => (f.type === 'sql_ast' ? [] : [f.condition]));
+
+      it('quotes a dotted alias whole instead of as a Map access', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            onFilterChange,
+            knownColumns,
+            jsonColumns: new Set(),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('user.id', 'user-1');
+          result.current.setFilterValue('LogAttributes.user.id', 'user-2');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "`user.id` IN ('user-1')",
+          "LogAttributes['user.id'] IN ('user-2')",
+        ]);
+      });
+
+      it('keeps an alias filter from the URL quoted when another filter is added', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            searchQuery: [
+              { type: 'sql', condition: "`user.id` IN ('user-1')" },
+            ],
+            onFilterChange,
+            knownColumns,
+            jsonColumns: new Set(),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('ServiceName', 'api');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "`user.id` IN ('user-1')",
+          "ServiceName IN ('api')",
+        ]);
+      });
+
+      it('toggles an alias filter off after it round-trips through the query', () => {
+        onFilterChange.mockClear();
+        const { result, rerender } = renderHook(
+          ({ searchQuery }: { searchQuery: Filter[] }) =>
+            useSearchPageFilterState({
+              searchQuery,
+              onFilterChange,
+              knownColumns,
+              jsonColumns: new Set(),
+            }),
+          { initialProps: { searchQuery: [] as Filter[] } },
+        );
+
+        act(() => {
+          result.current.setFilterValue('svc.name', 'api');
+        });
+        const persisted = onFilterChange.mock.lastCall![0];
+        expect(conditionsOf(persisted)).toEqual(["`svc.name` IN ('api')"]);
+
+        rerender({ searchQuery: persisted });
+        act(() => {
+          result.current.setFilterValue('svc.name', 'api');
+        });
+
+        expect(onFilterChange).toHaveBeenLastCalledWith([]);
+      });
+
+      it('wraps the values of a dotted date alias', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            onFilterChange,
+            dateTimeColumns: new Map([['ts.hour', 'DateTime']]),
+            knownColumns,
+            jsonColumns: new Set(),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('ts.hour', '2026-06-18T10:00:00Z');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "`ts.hour` IN (parseDateTimeBestEffort('2026-06-18T10:00:00Z'))",
+        ]);
+      });
+
+      it('does not date-wrap a JSON path compared as a string', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            onFilterChange,
+            dateTimeColumns: new Map([['attrs.ts', 'DateTime64(3)']]),
+            knownColumns: new Set(['attrs']),
+            jsonColumns: new Set(['attrs']),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('attrs.ts', '2026-06-18T10:00:00Z');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "toString(`attrs`.`ts`) IN ('2026-06-18T10:00:00Z')",
+        ]);
+      });
+    });
+
     it('keeps preserved filters through updates until clear all', () => {
       onFilterChange.mockClear();
       const pattern = { type: 'sql' as const, condition: "match(Body, '^a$')" };
