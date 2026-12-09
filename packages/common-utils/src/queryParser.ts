@@ -203,6 +203,27 @@ function isLeftOnlyAST(
 
 const COMPARISON_OPERATORS = new Set(['>', '>=', '<', '<=']);
 
+function isQuotedComparisonBound(
+  operator: lucene.NodeTerm,
+  bound: lucene.Node | lucene.AST,
+): bound is lucene.NodeTerm {
+  return (
+    !operator.quoted &&
+    COMPARISON_OPERATORS.has(operator.term) &&
+    isNodeTerm(bound) &&
+    bound.quoted &&
+    // `>` + `"=5"` would read back as `>=`.
+    !(operator.term.length === 1 && bound.term.startsWith('=')) &&
+    // A quoted term starts at its quote, and term ends include trailing
+    // whitespace, so check that the quote starts where the operator ends.
+    // termLocation includes a prefix (`-` in `->"5"`); term does not.
+    operator.termLocation.start.offset +
+      (operator.prefix?.length ?? 0) +
+      operator.term.length ===
+      bound.termLocation.start.offset
+  );
+}
+
 // Lucene parses `field:>"a b"` as the term `>` plus a separate implicit-field
 // phrase, so join them to build the same SQL as `field:>a`.
 function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
@@ -223,19 +244,7 @@ function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
   // With more terms after it (`field:>"a" b`), the phrase is the right side's left.
   const next = isNodeTerm(right) || isNodeRangedTerm(right) ? undefined : right;
   const bound = next ? next.left : right;
-  if (
-    !isNodeTerm(left) ||
-    left.quoted ||
-    !COMPARISON_OPERATORS.has(left.term) ||
-    !isNodeTerm(bound) ||
-    !bound.quoted ||
-    // `>` + `"=5"` would read back as `>=`.
-    (left.term.length === 1 && bound.term.startsWith('=')) ||
-    // A quoted term starts at its quote, and term ends include trailing
-    // whitespace, so check that the quote starts where the operator ends.
-    left.termLocation.start.offset + left.term.length !==
-      bound.termLocation.start.offset
-  ) {
+  if (!isNodeTerm(left) || !isQuotedComparisonBound(left, bound)) {
     return { ...ast, left, right };
   }
 

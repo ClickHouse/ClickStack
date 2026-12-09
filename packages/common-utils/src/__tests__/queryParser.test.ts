@@ -1011,6 +1011,8 @@ describe('CustomSchemaSQLSerializerV2 - quoted comparison bounds', () => {
     },
     { quoted: 'Duration:(>"100")', sql: "(((Duration > '100')))" },
     { quoted: '>"100"', sql: "((Body > '100'))" },
+    { quoted: '->"100"', sql: "((Body <= '100'))" },
+    { quoted: '+>"100"', sql: "((Body > '100'))" },
   ])('builds "$quoted" like its unquoted form', async ({ quoted, sql }) => {
     expect(await build(quoted)).toBe(sql);
     expect(await build(quoted.replace(/"/g, ''))).toBe(sql);
