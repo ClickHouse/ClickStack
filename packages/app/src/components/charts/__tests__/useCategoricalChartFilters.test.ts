@@ -1,4 +1,4 @@
-import { getCategoricalSeriesFilters } from '../useCategoricalChartFilters';
+import { getCategoricalSeriesFilters } from '@/components/charts/useCategoricalChartFilters';
 
 const countColumn = { name: 'count()', type: 'UInt64' };
 const stringColumn = (name: string) => ({ name, type: 'String' });
