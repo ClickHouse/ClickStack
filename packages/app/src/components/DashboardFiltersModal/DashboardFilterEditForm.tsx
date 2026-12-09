@@ -35,6 +35,7 @@ import { useConfirm } from '@/useConfirm';
 import { useZIndex } from '@/zIndex';
 
 import { AdhocFilterEditForm } from './AdhocFilterEditForm';
+import { AllOptionCheckbox, isAllOptionFilterType } from './AllOptionCheckbox';
 import { MODAL_SIZE } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { DataSourceFilterEditForm } from './DataSourceFilterEditForm';
@@ -362,6 +363,12 @@ export const DashboardFilterEditForm = ({
                 description="Only one value can be selected at a time."
                 data-testid="filter-single-select-checkbox"
               />
+              {isAllOptionFilterType(formFilterType) && (
+                <AllOptionCheckbox
+                  control={control}
+                  filterType={formFilterType}
+                />
+              )}
               <CheckBoxControlled
                 control={control}
                 name="isRequired"
