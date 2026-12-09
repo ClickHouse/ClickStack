@@ -8,6 +8,7 @@ import {
   filterReferencedVariables,
   formatVariableValues,
   getAlertVariableWarning,
+  getAllSelectionDependencies,
   getReferencedVariableNames,
   getVariableReferences,
   hasVariableMacro,
@@ -40,6 +41,8 @@ const substituteVariablesSql = (
 
 const SERVICE = variable('service', ['api', 'web'], 'ServiceName');
 const EMPTY_SERVICE = variable('service', [], 'ServiceName');
+/** "All" selected, with the filter's options already expanded into `values`. */
+const ALL_SERVICE: ChartVariable = { ...SERVICE, all: true };
 
 const builderConfig = (
   overrides: Partial<BuilderChartConfig> = {},
@@ -239,6 +242,14 @@ describe('substituteVariables', () => {
       ).toBe("'checkout'");
     });
 
+    it('renders every option when "All" is selected', () => {
+      expect(
+        substituteVariablesSql('WHERE ServiceName IN ($service)', [
+          ALL_SERVICE,
+        ]),
+      ).toBe("WHERE ServiceName IN ('api', 'web')");
+    });
+
     it('leaves a lone $ and $-digit sequences alone', () => {
       expect(substituteVariablesSql('SELECT $, $1, x$', [SERVICE])).toBe(
         'SELECT $, $1, x$',
@@ -369,6 +380,14 @@ describe('substituteVariables', () => {
       ).toBe("WHERE (1=1 /** no values selected for variable 'service' */)");
     });
 
+    it('matches every option when "All" is selected', () => {
+      expect(
+        substituteVariablesSql('WHERE $__filter(ServiceName, $service)', [
+          ALL_SERVICE,
+        ]),
+      ).toBe("WHERE (ServiceName IN ('api', 'web'))");
+    });
+
     it('substitutes references nested in the expression argument', () => {
       expect(
         substituteVariablesSql(
@@ -460,6 +479,15 @@ describe('substituteVariables', () => {
           [SERVICE],
         ),
       ).toBe("WHERE (ServiceName IN ('api', 'web'))");
+    });
+
+    it('emits a no-op predicate when "All" is selected', () => {
+      expect(
+        substituteVariablesSql(
+          'WHERE $__conditionalAll(ServiceName IN ($service), $service)',
+          [ALL_SERVICE],
+        ),
+      ).toBe("WHERE (1=1 /** all values selected for variable 'service' */)");
     });
 
     it('rejects a name argument written without its $', () => {
@@ -932,6 +960,31 @@ describe('substituteVariables for markdown', () => {
       '$nope $__filter(ServiceName, $service)',
     );
   });
+
+  it('URL-encodes values with the url format', () => {
+    expect(
+      markdown('[x](/d?s=${service:url})', [
+        variable('service', ['a b', "(c)'"]),
+      ]),
+    ).toBe('[x](/d?s=a%20b,%28c%29%27)');
+  });
+
+  it('expands text macros, leaving unknown and argument-carrying ones as written', () => {
+    const textMacros = new Map([
+      ['url_time_range', 'from=1&to=2'],
+      ['to', '2'],
+    ]);
+    expect(
+      substituteVariables(
+        '[x](/d?$__url_time_range) $__to $__toTime $__to(1)',
+        {
+          variables: [],
+          inputLanguage: 'markdown',
+          textMacros,
+        },
+      ),
+    ).toBe('[x](/d?from=1&to=2) 2 $__toTime $__to(1)');
+  });
 });
 
 describe('substituteVariables for promql', () => {
@@ -1368,6 +1421,89 @@ describe('hasVariableMacro', () => {
     expect(hasVariableMacro('WHERE $__filter(ServiceName, service')).toBe(
       false,
     );
+  });
+});
+
+describe('getAllSelectionDependencies', () => {
+  it('returns the candidates referenced bare, braced or through $__filter', () => {
+    expect(
+      getAllSelectionDependencies(
+        'region IN ($region) AND zone IN (${zone:csv}) AND $__filter(c, $cloud) AND $other',
+        ['region', 'zone', 'cloud'],
+      ),
+    ).toEqual(['region', 'zone', 'cloud']);
+  });
+
+  it('skips $__conditionalAll and the references it guards', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $region)',
+        ['region'],
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    '$__conditionalAll(cloud IN ($cloud), $region)',
+    '$__conditionalAll($__filter(cloud, $cloud), $region)',
+    '$__conditionalAll($__conditionalAll(cloud IN ($cloud), $env), $region)',
+  ])('skips every reference in a discarded condition: %s', input => {
+    expect(getAllSelectionDependencies(input, ['region', 'cloud'])).toEqual([]);
+  });
+
+  it('keeps the dependency when the conditionalAll guard is not on "All"', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region)',
+        ['cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('keeps references outside the discarded condition', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region) AND cloud IN ($cloud)',
+        ['region', 'cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('keeps dependencies in a filter macro expression', () => {
+    expect(
+      getAllSelectionDependencies('$__filter(cloud IN ($cloud), $region)', [
+        'region',
+        'cloud',
+      ]),
+    ).toEqual(['region', 'cloud']);
+  });
+
+  it('can skip a condition guarded by an "All" outside the candidates', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $env)',
+        ['region'],
+        'sql',
+        new Set(['region', 'env']),
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not discard a condition guarded by an unavailable explicit selection', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $env)',
+        ['region', 'env'],
+        'sql',
+        new Set(['region']),
+      ),
+    ).toEqual(['region']);
+  });
+
+  it('skips SQL comments', () => {
+    expect(
+      getAllSelectionDependencies('SELECT 1 -- $region', ['region']),
+    ).toEqual([]);
   });
 });
 
@@ -2150,7 +2286,7 @@ describe('validateVariableReferencesInTemplate', () => {
     it('warns about an unknown format', () => {
       expect(markdown('${service:nope}', [SERVICE]).warnings).toEqual([
         '${service:nope} uses an unknown format, so no variables are substituted. ' +
-          'Expected one of: sqlstring, regex, csv, lucene, markdown, promql.',
+          'Expected one of: sqlstring, sqlidentifier, regex, csv, lucene, markdown, promql, url.',
       ]);
     });
 

@@ -482,7 +482,7 @@ export function assertSourceKindMatchesSelect(
  * subdocument and throws `DataCloneError: [object Array] could not be cloned`.
  * Materialize a plain object so the chart config is always structured-cloneable.
  */
-function toPlainMetricTables(
+export function toPlainMetricTables(
   metricTables: MetricTable | undefined,
 ): MetricTable | undefined {
   if (metricTables == null) return undefined;

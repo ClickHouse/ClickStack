@@ -21,6 +21,7 @@ import {
   INTERVAL_MACROS,
   TIME_RANGE_MACROS,
 } from '@hyperdx/common-utils/dist/macros';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AdhocFilterSourceType,
   AdhocFilterValue,
@@ -36,6 +37,7 @@ import {
   TemplateLanguage,
   validateVariableReferencesInTemplate,
 } from '@hyperdx/common-utils/dist/variables';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 
 import {
   convertToInternalTileConfig,
@@ -166,8 +168,10 @@ export function getRawSqlTileMacroWarnings(
  */
 export type FilterForVariableValidation = FilterForVariableDeclaration &
   Partial<Pick<QueryExpressionDashboardFilter, 'where' | 'whereLanguage'>> &
-  Partial<Pick<SqlQueryDashboardFilter, 'sqlTemplate'>> & {
+  Partial<Pick<SqlQueryDashboardFilter, 'sqlTemplate' | 'allowAll'>> & {
     sourceId?: string;
+    match?: string;
+    sourceType?: AdhocFilterSourceType;
   };
 
 /**
@@ -190,9 +194,7 @@ export function getFilterVariableWarnings(
 ): string[] {
   if (!filters?.length) return [];
 
-  const variables = getDashboardVariableDeclarations(filters).map(
-    declaration => ({ ...declaration, values: [] }),
-  );
+  const variables = getEmptyDashboardVariables(filters);
   const declaredNames = new Set(variables.map(variable => variable.name));
 
   // A map from variable name to to the name of the filter that collects it but is not variable-enabled.
@@ -263,6 +265,12 @@ export function getFilterVariableWarnings(
 
     warnings.push(...issues.map(issue => `Filter "${label}": ${issue}`));
   });
+
+  // The dashboard disables filters whose queries loop through "All"
+  const typedFilters = filters.flatMap(filter =>
+    filter.type ? [{ ...filter, type: filter.type }] : [],
+  );
+  warnings.push(...new Set(getAllOptionsLoopErrors(typedFilters).values()));
 
   return warnings;
 }
@@ -363,9 +371,7 @@ export function getTileVariableWarnings(
   tiles: ExternalDashboardTileWithId[],
   filters: FilterForVariableDeclaration[] | undefined,
 ): string[] {
-  const variables = getDashboardVariableDeclarations(filters).map(
-    declaration => ({ ...declaration, values: [] }),
-  );
+  const variables = getEmptyDashboardVariables(filters);
 
   const warnings: string[] = [];
   tiles.forEach((tile, index) => {

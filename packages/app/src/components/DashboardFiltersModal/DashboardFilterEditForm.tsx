@@ -12,6 +12,7 @@ import {
   DashboardFilterType,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 import {
   Alert,
   Box,
@@ -29,10 +30,12 @@ import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { CheckBoxControlled } from '@/components/InputControlled';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { IS_PROMQL_ENABLED } from '@/config';
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
 import { useConfirm } from '@/useConfirm';
 import { useZIndex } from '@/zIndex';
 
 import { AdhocFilterEditForm } from './AdhocFilterEditForm';
+import { AllOptionCheckbox, isAllOptionFilterType } from './AllOptionCheckbox';
 import { MODAL_SIZE } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { DataSourceFilterEditForm } from './DataSourceFilterEditForm';
@@ -80,6 +83,8 @@ interface DashboardFilterEditFormProps {
   showRequiredFilterOptions: boolean;
   /** The dashboard's current variable state, if any */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable, which filter previews wait on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** The dashboard's date range, which filter previews run over */
   dateRange?: [Date, Date];
   /** The dashboard filter selections that broadcast to the given source */
@@ -102,6 +107,7 @@ export const DashboardFilterEditForm = ({
   showVariableOptions,
   showRequiredFilterOptions,
   variables,
+  unavailableVariables,
   dateRange,
   getDashboardFilters,
   onSave,
@@ -245,6 +251,14 @@ export const DashboardFilterEditForm = ({
         onSubmit={handleSubmit(values => {
           try {
             const validated = toSavedFilter(values);
+            const loopError = getAllOptionsLoopErrors([
+              ...otherFilters,
+              validated,
+            ]).get(validated);
+            if (loopError) {
+              setError('root', { message: loopError });
+              return;
+            }
             onSave(validated);
           } catch {
             // The field rules should make this unreachable
@@ -315,6 +329,7 @@ export const DashboardFilterEditForm = ({
                   otherFilters={otherFilters}
                   dateRange={dateRange}
                   getDashboardFilters={getDashboardFilters}
+                  unavailableVariables={unavailableVariables}
                 />
               </SqlVariablesProvider>
             ) : formFilterType === 'PROMETHEUS_LABEL' ? (
@@ -348,6 +363,12 @@ export const DashboardFilterEditForm = ({
                 description="Only one value can be selected at a time."
                 data-testid="filter-single-select-checkbox"
               />
+              {isAllOptionFilterType(formFilterType) && (
+                <AllOptionCheckbox
+                  control={control}
+                  filterType={formFilterType}
+                />
+              )}
               <CheckBoxControlled
                 control={control}
                 name="isRequired"

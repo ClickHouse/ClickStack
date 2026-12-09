@@ -955,6 +955,89 @@ describe('CustomSchemaSQLSerializerV2 - numeric range bounds on String values', 
   });
 });
 
+describe('CustomSchemaSQLSerializerV2 - quoted comparison bounds', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    if (column === 'LogAttributes') {
+      return {
+        name: 'LogAttributes',
+        type: 'Map(LowCardinality(String), String)',
+      };
+    } else if (column === 'Duration') {
+      return { name: 'Duration', type: 'UInt64' };
+    } else if (column === 'ServiceName') {
+      return { name: 'ServiceName', type: 'LowCardinality(String)' };
+    } else if (column === 'Timestamp') {
+      return { name: 'Timestamp', type: 'DateTime64(9)' };
+    }
+    return undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockImplementation(async () => new Map());
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
+
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'testName',
+    tableName: 'testTable',
+    connectionId: 'testId',
+    implicitColumnExpression: 'Body',
+  });
+
+  const build = (lucene: string) =>
+    new SearchQueryBuilder(lucene, serializer).build();
+
+  it.each([
+    { quoted: 'Duration:>"100"', sql: "((Duration > '100'))" },
+    { quoted: 'Duration:>="100"', sql: "((Duration >= '100'))" },
+    { quoted: 'Duration:<"100"', sql: "((Duration < '100'))" },
+    { quoted: 'Duration:<="100"', sql: "((Duration <= '100'))" },
+    { quoted: '-Duration:>"100"', sql: "((Duration <= '100'))" },
+    {
+      // Still lexical on a String value, as without quotes.
+      quoted: 'LogAttributes.version:>"2.0"',
+      sql: "((`LogAttributes`['version'] > '2.0' AND indexHint(mapContains(`LogAttributes`, 'version'))))",
+    },
+    {
+      quoted: 'Duration:>"100" AND ServiceName:api',
+      sql: "((Duration > '100') AND (ServiceName ILIKE '%api%'))",
+    },
+    {
+      quoted: 'Duration:>"100" Duration:<"200"',
+      sql: "((Duration > '100') AND (Duration < '200'))",
+    },
+    { quoted: 'Duration:(>"100")', sql: "(((Duration > '100')))" },
+    { quoted: '>"100"', sql: "((Body > '100'))" },
+    { quoted: '->"100"', sql: "((Body <= '100'))" },
+    { quoted: '+>"100"', sql: "((Body > '100'))" },
+  ])('builds "$quoted" like its unquoted form', async ({ quoted, sql }) => {
+    expect(await build(quoted)).toBe(sql);
+    expect(await build(quoted.replace(/"/g, ''))).toBe(sql);
+  });
+
+  it('compares against a quoted value that has a space', async () => {
+    expect(await build('Timestamp:>"2024-01-01 10:00:00"')).toBe(
+      "((Timestamp > '2024-01-01 10:00:00'))",
+    );
+  });
+
+  it('builds nothing for a blank query', async () => {
+    expect(await build(' ')).toBe('');
+  });
+
+  it.each([
+    { query: 'Duration:> "100"', same: 'Duration:> 100' },
+    // Joined, `>` and `"=5"` would read back as `>=`.
+    { query: 'Duration:>"=5"', same: 'Duration:> "=5"' },
+    { query: 'Duration:<"=5"', same: 'Duration:< "=5"' },
+  ])('keeps "$query" as a separate phrase', async ({ query, same }) => {
+    expect(await build(query)).toBe(await build(same));
+  });
+});
+
 describe('CustomSchemaSQLSerializerV2 - range bounds', () => {
   const metadata = getMetadata(
     new ClickhouseClient({ host: 'http://localhost:8123' }),

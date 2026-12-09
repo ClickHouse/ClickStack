@@ -1,14 +1,21 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   ClickHouseQueryError,
   ResponseJSON,
 } from '@hyperdx/common-utils/dist/clickhouse';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
-import { renderSourceFiltersToSql } from '@hyperdx/common-utils/dist/core/renderChartConfig';
+import {
+  isKvItemsScopeError,
+  RenderChartConfigOptions,
+  renderSourceFiltersToSql,
+} from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import {
   getSqlFilters,
   getSqlQueryFilterSourceTables,
+  isSqlQueryFilterValuesCutOff,
   renderSqlQueryFilterValuesQuery,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
+  toSqlQueryFilterValues,
 } from '@hyperdx/common-utils/dist/filters';
 import { hasMacro } from '@hyperdx/common-utils/dist/macros';
 import {
@@ -35,9 +42,6 @@ import { useMetadataWithSettings } from './useMetadata';
 export const SQL_QUERY_FILTER_VALUES_QUERY_KEY =
   'dashboard-filter-sql-query-values';
 
-/** Seconds a filter's values query may run before ClickHouse stops it. */
-const MAX_EXECUTION_SECONDS = 30;
-
 type RenderedValuesQuery = ReturnType<typeof renderSqlQueryFilterValuesQuery>;
 
 type ValuesCall = RenderedValuesQuery & {
@@ -49,6 +53,13 @@ type ValuesCall = RenderedValuesQuery & {
   broadcastFilters: Filter[];
 };
 
+/** A values query's result. */
+type QueriedValues = {
+  values: string[];
+  /** The query was cut off at its time limit, so `values` may be incomplete. */
+  isCutOff: boolean;
+};
+
 export type DashboardState = {
   dateRange: [Date, Date];
   /** The dashboard's variables and their current selections, if any */
@@ -56,14 +67,6 @@ export type DashboardState = {
   /** The dashboard filter selections that broadcast to the given source */
   getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
 };
-
-/** Rows from the values query, without nulls or repeats, in query order. */
-export const toFilterValues = (rows: { value: string | null }[]): string[] =>
-  Array.from(
-    new Set(
-      rows.map(row => row.value).filter((value): value is string => !!value),
-    ),
-  );
 
 /**
  * A filter's values query with every macro but `$__filters` expanded, since
@@ -128,7 +131,11 @@ export async function renderValuesCall(
     metadata,
     variables,
     dateRange,
-  }: Pick<DashboardState, 'variables' | 'dateRange'> & { metadata: Metadata },
+    options,
+  }: Pick<DashboardState, 'variables' | 'dateRange'> & {
+    metadata: Metadata;
+    options?: RenderChartConfigOptions;
+  },
 ): Promise<RenderedValuesQuery> {
   if (!call.source || call.broadcastFilters.length === 0) {
     return call;
@@ -137,6 +144,7 @@ export async function renderValuesCall(
     source: call.source,
     filters: call.broadcastFilters,
     metadata,
+    options,
   });
   return renderSqlQueryFilterValuesQuery({
     sqlTemplate: call.sqlTemplate,
@@ -167,7 +175,16 @@ export function useSqlQueryFilterValues({
   dateRange,
   variables,
   getDashboardFilters,
-}: DashboardState & { filters: SqlQueryDashboardFilter[] }) {
+  refreshKey,
+}: DashboardState & {
+  filters: SqlQueryDashboardFilter[];
+  /**
+   * When this changes, every query refetches, including one whose key didn't
+   * change because its SQL ignores the time range. A request already in
+   * flight is reused rather than repeated.
+   */
+  refreshKey?: string;
+}) {
   const { sourcesById, isLoadingSources } = useSourcesById();
   const metadata = useMetadataWithSettings();
 
@@ -203,7 +220,7 @@ export function useSqlQueryFilterValues({
 
   const attribution = useMetadataQueryAttribution();
 
-  const results: UseQueryResult<string[]>[] = useQueries({
+  const results: UseQueryResult<QueriedValues>[] = useQueries({
     queries: calls.map(call => ({
       queryKey: [SQL_QUERY_FILTER_VALUES_QUERY_KEY, ...valuesCallKey(call)],
       // Keep the last values while a new range or selection loads, rather than
@@ -214,32 +231,73 @@ export function useSqlQueryFilterValues({
         !(error instanceof ClickHouseQueryError) && failureCount < 1,
       refetchOnWindowFocus: false,
       queryFn: async ({ signal }) => {
-        const { sql, params } = await renderValuesCall(call, {
-          metadata,
-          variables,
-          dateRange,
-        });
-        const result = (await getClickhouseClient({ attribution })
-          .query<'JSON'>({
+        // Reset by each attempt, so a cut-off reflects the query that answered.
+        let startedAt = Date.now();
+        const run = async (options?: RenderChartConfigOptions) => {
+          const { sql, params } = await renderValuesCall(call, {
+            metadata,
+            variables,
+            dateRange,
+            options,
+          });
+          startedAt = Date.now();
+          return getClickhouseClient({ attribution }).query<'JSON'>({
             query: sql,
             query_params: params,
             format: 'JSON',
             abort_signal: signal,
             connectionId: call.connection,
-            clickhouse_settings: {
-              max_execution_time: MAX_EXECUTION_SECONDS,
-              // On timeout, list the values read so far instead of failing.
-              timeout_overflow_mode: 'break',
-            },
-          })
-          .then(res => res.json())) as ResponseJSON<{ value: string | null }>;
-        return toFilterValues(result.data ?? []);
+            clickhouse_settings: SQL_QUERY_FILTER_VALUES_SETTINGS,
+          });
+        };
+        let response;
+        try {
+          response = await run();
+        } catch (error) {
+          // Same fallback as queryChartConfig: the filter's SQL may place
+          // $__filters where the KV items column is out of scope.
+          const isScopeError =
+            call.source != null &&
+            call.broadcastFilters.some(f => f.type === 'sql') &&
+            (await isKvItemsScopeError({
+              error,
+              metadata,
+              from: call.source.from,
+              connectionId: call.connection,
+            }));
+          if (!isScopeError) throw error;
+          response = await run({ filtersKvItemsRewrite: false });
+        }
+        const result = (await response.json()) as ResponseJSON<{
+          value: string | null;
+        }>;
+        return {
+          values: toSqlQueryFilterValues(result.data ?? []),
+          isCutOff: isSqlQueryFilterValuesCutOff(Date.now() - startedAt),
+        };
       },
     })),
   });
 
+  // Keep each filter's last refresh while it waits on another filter's options.
+  const lastRefreshByFilterRef = useRef(new Map<string, string | undefined>());
+  useEffect(() => {
+    results.forEach((result, index) => {
+      const filterId = calls[index].filterId;
+      const seen = lastRefreshByFilterRef.current.has(filterId);
+      const previous = lastRefreshByFilterRef.current.get(filterId);
+      lastRefreshByFilterRef.current.set(filterId, refreshKey);
+      if (seen && previous !== refreshKey) {
+        void result.refetch({ cancelRefetch: false });
+      }
+    });
+  }, [refreshKey, results, calls]);
+
   return useMemo(() => {
-    const data = new Map<string, { values: string[]; isLoading: boolean }>();
+    const data = new Map<
+      string,
+      { values: string[]; isLoading: boolean; isCutOff?: boolean }
+    >();
     const erroredFilterIds = new Set<string>();
     const filterErrorMessages = new Map<string, string>();
 
@@ -247,8 +305,9 @@ export function useSqlQueryFilterValues({
       const call = calls[index];
       if (!call) return;
       data.set(call.filterId, {
-        values: result.data ?? [],
+        values: result.data?.values ?? [],
         isLoading: result.isLoading,
+        ...(result.data?.isCutOff ? { isCutOff: true } : {}),
       });
       if (result.isError) {
         erroredFilterIds.add(call.filterId);
