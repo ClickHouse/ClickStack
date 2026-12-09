@@ -2657,24 +2657,24 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@clickhouse/client-common@npm:1.23.0-head.fae5998.1":
-  version: 1.23.0-head.fae5998.1
-  resolution: "@clickhouse/client-common@npm:1.23.0-head.fae5998.1"
-  checksum: 10c0/8fa132376daa46cb046e7a50c2ef53c61456034aecd36363e2d60bc948265f08e1a521f7835935fb067a0673c70081eed64462709f64c5a10e1249155bc189c9
+"@clickhouse/client-common@npm:head":
+  version: 1.23.0-head.dbc2960.1
+  resolution: "@clickhouse/client-common@npm:1.23.0-head.dbc2960.1"
+  checksum: 10c0/38e2c600e8a05cc9c6fc9c7040067b70eb942402e1ae5f54718dab2b428372d3795f8b02a8daddab73d4acf391f6091d3345b7c3a92d85a8a072a87a3c8b4e58
   languageName: node
   linkType: hard
 
-"@clickhouse/client-web@npm:1.23.0-head.fae5998.1":
-  version: 1.23.0-head.fae5998.1
-  resolution: "@clickhouse/client-web@npm:1.23.0-head.fae5998.1"
-  checksum: 10c0/15ca088a6ea2d6e568bda7f68dc74a0216520127859e2dc46c8868135712efdbae409ccf8bc201d730da62d2e9831b124e0310fae8f7e7ea8cb19ca73224b256
+"@clickhouse/client-web@npm:head":
+  version: 1.26.0-head.27ed965.1
+  resolution: "@clickhouse/client-web@npm:1.26.0-head.27ed965.1"
+  checksum: 10c0/3fb54b9f5db151bb09f23af4dfc5c24d65bd1cc7b74115b87045bada006ae25c40b136fc8066c1880237b7cd284078d6da447870e6d584fcffe2764e296369fe
   languageName: node
   linkType: hard
 
-"@clickhouse/client@npm:1.23.0-head.fae5998.1":
-  version: 1.23.0-head.fae5998.1
-  resolution: "@clickhouse/client@npm:1.23.0-head.fae5998.1"
-  checksum: 10c0/a13e1c8d350b59bb42882b7b83a1299675e3fa5bcc2b9786b12506e920f9a592edb74ad5de62cceddab95ed12d21e5e4276bc1e0030e6bc2e0d7fd42d65b7c59
+"@clickhouse/client@npm:head":
+  version: 1.26.0-head.27ed965.1
+  resolution: "@clickhouse/client@npm:1.26.0-head.27ed965.1"
+  checksum: 10c0/0309f62a301d9387d8cb56353ced08f38f8d1b4f28aa21781023100f7d63cc3d123c667d1902b699a61117828ecfb978e36789fddaa5065c1d433a09739e653a
   languageName: node
   linkType: hard
 
@@ -4101,7 +4101,7 @@ __metadata:
     "@ai-sdk/otel": "npm:^1.0.116"
     "@braintree/sanitize-url": "npm:^7.1.1"
     "@clickhouse/clickstack-node": "npm:^1.0.2"
-    "@clickhouse/client-common": "npm:1.23.0-head.fae5998.1"
+    "@clickhouse/client-common": "npm:head"
     "@esm2cjs/p-queue": "npm:^7.3.0"
     "@hyperdx/common-utils": "npm:^0.36.1"
     "@hyperdx/passport-local-mongoose": "npm:^9.0.1"
@@ -4318,7 +4318,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@hyperdx/cli@workspace:packages/cli"
   dependencies:
-    "@clickhouse/client": "npm:1.23.0-head.fae5998.1"
+    "@clickhouse/client": "npm:head"
     "@hyperdx/common-utils": "npm:^0.36.1"
     "@jest/globals": "npm:^30.2.0"
     "@types/crypto-js": "npm:^4.2.2"
@@ -4350,9 +4350,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@hyperdx/common-utils@workspace:packages/common-utils"
   dependencies:
-    "@clickhouse/client": "npm:1.23.0-head.fae5998.1"
-    "@clickhouse/client-common": "npm:1.23.0-head.fae5998.1"
-    "@clickhouse/client-web": "npm:1.23.0-head.fae5998.1"
+    "@clickhouse/client": "npm:head"
+    "@clickhouse/client-common": "npm:head"
+    "@clickhouse/client-web": "npm:head"
     "@hyperdx/lucene": "npm:^3.1.1"
     "@lezer/highlight": "npm:^1.1.2"
     "@lezer/lr": "npm:^1.2.3"
@@ -4390,7 +4390,7 @@ __metadata:
   dependencies:
     "@ai-sdk/anthropic": "npm:^4.0.65"
     "@ai-sdk/openai": "npm:^4.0.78"
-    "@clickhouse/client": "npm:1.23.0-head.fae5998.1"
+    "@clickhouse/client": "npm:head"
     "@dotenvx/dotenvx": "npm:^1.51.1"
     "@types/jest": "npm:^29.5.14"
     "@types/ms": "npm:^0.7.31"
