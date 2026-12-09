@@ -18,7 +18,6 @@ import {
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
 import { getAllSelectionDependencies } from '@hyperdx/common-utils/dist/variables';
-import { ALL_SELECTION_MAX_OPTIONS } from '@hyperdx/common-utils/dist/variableSelection';
 import { Alert, Button, Code, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconPlayerPlay } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -52,7 +51,6 @@ import {
 } from '@/utils';
 import { resolveConnectionSourceSync } from '@/utils/connectionSourceSync';
 
-import { AllOptionCheckbox } from './AllOptionCheckbox';
 import { TOOLTIP_PORTAL_TARGET } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl, FilterFormValues } from './filterFormState';
@@ -381,11 +379,6 @@ export const SqlQueryFilterEditForm = ({
           )}
         </Stack>
       </CustomInputWrapper>
-
-      <AllOptionCheckbox
-        control={control}
-        description={`Selects every option the query returns, up to ${ALL_SELECTION_MAX_OPTIONS.toLocaleString('en-US')}; add a LIMIT if it can return more. $variable and $__filter get every option, and $__conditionalAll expands to 1=1.`}
-      />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>
