@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Cell } from 'recharts';
 import {
   hasNonEmptyOrderBy,
   hasPositiveSeriesLimit,
@@ -22,10 +23,12 @@ import {
 } from '@/hooks/useChartConfig';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useSingleSeriesNumberFormat, useSource } from '@/source';
+import type { TileFilterHandler } from '@/types';
 import { getColorProps } from '@/utils';
 import { stripClientSideConfigFields } from '@/utils/chartConfig';
 
 import { ChartErrorStateVariant } from './ChartErrorState';
+import { useCategoricalChartFilters } from './useCategoricalChartFilters';
 
 /** Props shared by every categorical (pie/bar) chart */
 export interface CategoricalChartProps {
@@ -37,6 +40,8 @@ export interface CategoricalChartProps {
   toolbarPrefix?: React.ReactNode[];
   toolbarSuffix?: React.ReactNode[];
   errorVariant?: ChartErrorStateVariant;
+  /** When set, clicking a slice or bar offers filter / exclude actions. */
+  onFilter?: TileFilterHandler;
 }
 
 /**
@@ -50,6 +55,7 @@ export function useCategoricalChart({
   showMVOptimizationIndicator = true,
   toolbarPrefix,
   toolbarSuffix,
+  onFilter,
 }: CategoricalChartProps) {
   const { data: source } = useSource({ id: config.source });
   const minGranularitySeconds = getMinGranularitySeconds(source);
@@ -155,7 +161,34 @@ export function useCategoricalChart({
     }
   }, [data, queriedConfig]);
 
+  const filters = useCategoricalChartFilters({
+    config: queriedConfig,
+    meta: data?.meta,
+    promqlSeriesLabels: data?.promqlSeriesLabels,
+    chartData,
+    numberFormat: resolvedNumberFormat,
+    onFilter,
+  });
+
+  const { isEntryFilterable } = filters;
+  // recharts reads a Cell only as a direct child of Pie / Bar, so these are
+  // elements to place there rather than a component.
+  const entryCells = useMemo(
+    () =>
+      chartData.map((entry, index) => (
+        <Cell
+          key={entry.label}
+          fill={entry.color}
+          stroke="none"
+          cursor={isEntryFilterable(index) ? 'pointer' : undefined}
+        />
+      )),
+    [chartData, isEntryFilterable],
+  );
+
   return {
+    ...filters,
+    entryCells,
     resolvedNumberFormat,
     toolbarItems,
     data,

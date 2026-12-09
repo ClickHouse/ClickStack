@@ -80,5 +80,6 @@ export function reduceBucketRows(
   return {
     ...reducePromqlChartRows(result, reducer),
     isComplete: result.isComplete,
+    promqlSeriesLabels: result.promqlSeriesLabels,
   };
 }

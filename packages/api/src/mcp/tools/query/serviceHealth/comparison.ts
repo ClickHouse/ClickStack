@@ -1,4 +1,8 @@
-import { fetchServiceStats, type QueryContext } from './queries';
+import {
+  FALLBACK_STATS_RESERVE_MS,
+  fetchServiceStats,
+  type QueryContext,
+} from './queries';
 import { type ComparisonMode, comparisonWindow, type Window } from './schema';
 
 type Stats = Awaited<ReturnType<typeof fetchServiceStats>>;
@@ -41,7 +45,9 @@ export async function resolveComparison(
     requestedMode === 'previous_period'
       ? null
       : comparisonWindow(current, 'previous_period');
-  const fallbackCmp = fallback ? await fetchServiceStats(ctx, fallback) : null;
+  const fallbackCmp = fallback
+    ? await fetchServiceStats(ctx, fallback, FALLBACK_STATS_RESERVE_MS)
+    : null;
   if (fallback && fallbackCmp?.stats.size) {
     return {
       comparison: fallback,

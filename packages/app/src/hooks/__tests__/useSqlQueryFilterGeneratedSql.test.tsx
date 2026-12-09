@@ -1,4 +1,5 @@
 import React from 'react';
+import { SQL_QUERY_FILTER_VALUES_LIMIT } from '@hyperdx/common-utils/dist/filters';
 import {
   BroadcastFilter,
   SourceKind,
@@ -52,6 +53,9 @@ const filter = (
 
 const DATE_RANGE: [Date, Date] = [new Date(1000), new Date(2000)];
 
+const wrapped = (sql: string) =>
+  `SELECT DISTINCT toString(tupleElement(tuple(*), 1)) AS value FROM (\n${sql}\n) LIMIT ${SQL_QUERY_FILTER_VALUES_LIMIT}`;
+
 describe('useSqlQueryFilterGeneratedSql', () => {
   let wrapper: React.ComponentType<{ children: React.ReactNode }>;
 
@@ -81,7 +85,7 @@ describe('useSqlQueryFilterGeneratedSql', () => {
     );
   });
 
-  it('fills in variables and the time range, without the values wrapper or a ClickHouse call', async () => {
+  it('fills in variables and the time range inside the values wrapper, without a ClickHouse call', async () => {
     const { result } = renderGeneratedSql(
       filter({
         sqlTemplate:
@@ -92,7 +96,9 @@ describe('useSqlQueryFilterGeneratedSql', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toBe(
-      "SELECT env FROM envs WHERE ts >= toDateTime(fromUnixTimestamp64Milli(1000)) AND ts <= toDateTime(fromUnixTimestamp64Milli(2000)) AND (c IN ('aws'))",
+      wrapped(
+        "SELECT env FROM envs WHERE ts >= toDateTime(fromUnixTimestamp64Milli(1000)) AND ts <= toDateTime(fromUnixTimestamp64Milli(2000)) AND (c IN ('aws'))",
+      ),
     );
     expect(mockQuery).not.toHaveBeenCalled();
   });
@@ -114,7 +120,9 @@ describe('useSqlQueryFilterGeneratedSql', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toBe(
-      "SELECT 1 FROM `default`.`otel_logs` WHERE (ServiceName = 'api')",
+      wrapped(
+        "SELECT 1 FROM `default`.`otel_logs` WHERE (ServiceName = 'api')",
+      ),
     );
   });
 

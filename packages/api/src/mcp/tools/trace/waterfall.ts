@@ -31,6 +31,7 @@ import {
 } from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { getMcpSource } from '@/mcp/utils/sources';
+import { createQueryBudget, type QueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -145,6 +146,11 @@ const TRACE_MAX_FETCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 // sides to cover them.
 const TRACE_PROBE_AUTOPICK_MARGIN_MS = 6 * 60 * 60 * 1000;
 
+// The pick and probe queries hold this back so the span fetch after them
+// still has time, including after a probe timeout falls back to the default
+// window.
+const SPAN_FETCH_RESERVE_MS = 10_000;
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 type SpanRow = {
@@ -249,6 +255,7 @@ async function probeTraceWindow(
     startDate: Date;
     endDate: Date;
     querySettings: QuerySettings | undefined;
+    budget: QueryBudget;
   },
 ): Promise<ProbedWindow | null> {
   const timeFilter = await params.ts.timeFilter(
@@ -265,6 +272,7 @@ async function probeTraceWindow(
     WHERE ${params.traceIdExpr} = {tid:String}
       AND ${timeFilter.sql}
   `;
+  const limits = params.budget.reserving(SPAN_FETCH_RESERVE_MS);
   const result = await clickhouseClient.query({
     query: probeQuery,
     query_params: {
@@ -275,7 +283,11 @@ async function probeTraceWindow(
     },
     format: 'JSONEachRow',
     connectionId: params.connectionId,
-    clickhouse_settings: mcpQuerySettings(params.querySettings),
+    clickhouse_settings: {
+      ...mcpQuerySettings(params.querySettings),
+      max_execution_time: limits.maxExecutionSec,
+    },
+    abort_signal: limits.signal,
   });
   const rows =
     (await (
@@ -346,6 +358,8 @@ export function registerTraceWaterfall({
         return mcpUserError(timeRange.error);
       }
       const { startDate, endDate } = timeRange;
+      // The pick, probe, span, and log queries run one after another.
+      const budget = createQueryBudget();
 
       const source = await getMcpSource(context, input.sourceId);
       if (!source) {
@@ -449,12 +463,19 @@ export function registerTraceWaterfall({
         };
 
         let pickResult: { data?: Array<Record<string, unknown>> } = {};
+        const pickLimits = budget.reserving(SPAN_FETCH_RESERVE_MS);
         try {
           pickResult = (await clickhouseClient.queryChartConfig({
             config: pickConfig as ChartConfigWithDateRange,
             metadata,
             querySettings: source.querySettings,
-            opts: { clickhouse_settings: MCP_CLICKHOUSE_SETTINGS },
+            opts: {
+              clickhouse_settings: {
+                ...MCP_CLICKHOUSE_SETTINGS,
+                max_execution_time: pickLimits.maxExecutionSec,
+              },
+              abort_signal: pickLimits.signal,
+            },
           })) as { data?: Array<Record<string, unknown>> };
         } catch (e) {
           return clickHouseErrorResult(e, 'Failed to pick a trace');
@@ -533,6 +554,7 @@ export function registerTraceWaterfall({
             startDate: probeStart,
             endDate: probeEnd,
             querySettings: source.querySettings,
+            budget,
           });
           if (probed) {
             fetchStart = probed.start;
@@ -589,7 +611,8 @@ export function registerTraceWaterfall({
           },
           format: 'JSONEachRow',
           connectionId: source.connection.toString(),
-          clickhouse_settings: mcpQuerySettings(source.querySettings),
+          clickhouse_settings: mcpQuerySettings(source.querySettings, budget),
+          abort_signal: budget.signal,
         });
         rows =
           (await (result as { json: () => Promise<SpanRow[]> }).json()) ?? [];
@@ -746,7 +769,11 @@ export function registerTraceWaterfall({
                 },
                 format: 'JSONEachRow',
                 connectionId: logSource.connection.toString(),
-                clickhouse_settings: mcpQuerySettings(logSource.querySettings),
+                clickhouse_settings: mcpQuerySettings(
+                  logSource.querySettings,
+                  budget,
+                ),
+                abort_signal: budget.signal,
               });
               const allLogs =
                 (await (

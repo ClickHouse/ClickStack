@@ -989,8 +989,6 @@ export function renderSqlQueryFilterValuesQuery({
 }): {
   sql: string;
   params: Record<string, number>;
-  /** The filter's own SQL after expansion, without the values wrapper. */
-  expandedSql: string;
 } {
   const expandedSql = expandSqlQueryFilterTemplate(sqlTemplate, context)
     .trim()
@@ -1012,7 +1010,6 @@ export function renderSqlQueryFilterValuesQuery({
         expandedSql.includes(`{${name}:`),
       ),
     ),
-    expandedSql,
   };
 }
 
