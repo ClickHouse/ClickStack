@@ -26,7 +26,11 @@ import {
   useMapColumns,
   useMetadataWithSettings,
 } from '@/hooks/useMetadata';
-import { escapeFilterStateKeys, usePinnedFilters } from '@/searchFilters';
+import {
+  escapeDateTimeColumns,
+  escapeFilterStateKeys,
+  usePinnedFilters,
+} from '@/searchFilters';
 import { useSource } from '@/source';
 import { mergePath } from '@/utils';
 
@@ -243,7 +247,13 @@ function useFacets({
                   knownColumns,
                   jsonColumnSet,
                 ),
-                { dateTimeColumns },
+                {
+                  dateTimeColumns: escapeDateTimeColumns(
+                    dateTimeColumns,
+                    knownColumns,
+                    jsonColumnSet,
+                  ),
+                },
               ),
             },
             keys: [sqlKey],
