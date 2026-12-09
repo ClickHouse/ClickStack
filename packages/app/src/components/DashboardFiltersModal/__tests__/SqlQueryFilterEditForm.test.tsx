@@ -645,8 +645,10 @@ describe('SqlQueryFilterEditForm', () => {
       ).not.toBeInTheDocument();
       await user.click(screen.getByTestId('filter-sql-preview-button'));
 
-      expect(screen.getByTestId('filter-sql-generated-sql')).toHaveTextContent(
-        generated,
+      const section = screen.getByTestId('filter-sql-generated-sql');
+      expect(section).toHaveTextContent(generated);
+      expect(section).toHaveTextContent(
+        'The dropdown wraps your query to list the distinct values of its first column, as text, up to 10,000.',
       );
       expect(mockUseSqlQueryFilterGeneratedSql).toHaveBeenLastCalledWith(
         expect.objectContaining({

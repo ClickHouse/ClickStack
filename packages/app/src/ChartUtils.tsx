@@ -508,7 +508,7 @@ export const GPU_UTILIZATION_NUMBER_FORMAT: NumberFormat = {
   mantissa: 1,
 };
 
-function inferValueColumns(
+export function inferValueColumns(
   meta: Array<{ name: string; type: string }>,
   excluded: Set<string>,
 ) {
@@ -527,12 +527,20 @@ export function inferGroupColumns(meta: Array<{ name: string; type: string }>) {
 
 const DEFAULT_MAX_CATEGORICAL_GROUPS = 500;
 
+export type CategoricalChartEntry = {
+  label: string;
+  value: number;
+  color: string;
+  /** The entry's raw group-by values, in group column order. */
+  groupValues: unknown[];
+};
+
 export function formatResponseForCategoricalChart(
   data: ResponseJSON<Record<string, unknown>>,
   getColor: (index: number, label: string) => string,
   applyDefaultOrder: boolean = true,
   maxGroups: number = DEFAULT_MAX_CATEGORICAL_GROUPS,
-): Array<{ label: string; value: number; color: string }> {
+): CategoricalChartEntry[] {
   if (data.meta == null) {
     throw new Error('No meta data found in response');
   }
@@ -559,7 +567,8 @@ export function formatResponseForCategoricalChart(
         typeof rawValue === 'number'
           ? rawValue
           : Number.parseFloat(`${rawValue}`);
-      return { label, value };
+      const groupValues = groupByColumns?.map(({ name }) => row[name]) ?? [];
+      return { label, value, groupValues };
     })
     .filter(entry => !isNaN(entry.value) && isFinite(entry.value));
 

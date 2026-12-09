@@ -343,12 +343,16 @@ test.describe(
     // One `<g class="recharts-area">` per returned series.
     const seriesAreasOf = (tile: Locator) => tile.locator('.recharts-area');
 
-    const addLineTile = async (chartName: string, groupBy: string) => {
+    const addGroupedTile = async (
+      displayType: DisplayType,
+      chartName: string,
+      groupBy: string,
+    ) => {
       const tileCount = await dashboardPage.getTiles().count();
       await dashboardPage.addTile();
       await expect(dashboardPage.chartEditor.nameInput).toBeVisible();
       await dashboardPage.chartEditor.waitForDataToLoad();
-      await dashboardPage.chartEditor.setChartType(DisplayType.Line);
+      await dashboardPage.chartEditor.setChartType(displayType);
       await dashboardPage.chartEditor.setChartName(chartName);
       await dashboardPage.chartEditor.selectSource(DEFAULT_LOGS_SOURCE_NAME);
       await dashboardPage.chartEditor.setGroupBy(groupBy);
@@ -369,8 +373,12 @@ test.describe(
         await dashboardPage.createNewDashboard();
         // Auto granularity leaves most one-minute buckets without every series
         await dashboardPage.changeGranularity('30 Minutes Granularity');
-        await addLineTile('Two keys', 'ServiceName, SeverityText');
-        await addLineTile('One key', 'ServiceName');
+        await addGroupedTile(
+          DisplayType.Line,
+          'Two keys',
+          'ServiceName, SeverityText',
+        );
+        await addGroupedTile(DisplayType.Line, 'One key', 'ServiceName');
       });
 
       await test.step('Without an ad hoc filter, series offer no filter action', async () => {
@@ -500,6 +508,130 @@ test.describe(
           ]);
         await expect(seriesAreas).toHaveCount(1);
       });
+    });
+
+    test('pie chart slices update the ad hoc filter', async ({ page }) => {
+      const tile = dashboardPage.getTile(0);
+      const sectors = tile.locator('.recharts-pie-sector');
+
+      await dashboardPage.createNewDashboard();
+      await addGroupedTile(
+        DisplayType.Pie,
+        'Two keys',
+        'ServiceName, SeverityText',
+      );
+      await addAdhocFilters([
+        { name: 'Conditions', sources: [DEFAULT_LOGS_SOURCE_NAME] },
+      ]);
+      await expect(sectors.nth(1)).toBeAttached({ timeout: 20000 });
+
+      await dashboardPage.pinCategoricalChart(tile);
+      await expect(
+        dashboardPage.getPinnedSeriesFilterActions('exclude'),
+      ).toHaveCount(0);
+      await dashboardPage
+        .getPinnedSeriesFilterActions('include')
+        .first()
+        .click();
+      await expect
+        .poll(() => adhocConditionsParam(page, 'Conditions'))
+        .toEqual([
+          { key: 'ServiceName', operator: '=', value: expect.any(String) },
+          { key: 'SeverityText', operator: '=', value: expect.any(String) },
+        ]);
+      await expect(sectors).toHaveCount(1);
+    });
+
+    test('bar chart bars update the ad hoc filter', async ({ page }) => {
+      const tile = dashboardPage.getTile(0);
+      const bars = tile.locator('.recharts-bar-rectangle');
+
+      await test.step('Without an ad hoc filter, clicking a bar pins nothing', async () => {
+        await dashboardPage.createNewDashboard();
+        await addGroupedTile(DisplayType.Bar, 'One key', 'ServiceName');
+        await expect(bars.nth(1)).toBeAttached({ timeout: 20000 });
+        await bars.first().click();
+        await expect(dashboardPage.getPinnedSeriesRows()).toHaveCount(0);
+        await addAdhocFilters([
+          { name: 'Conditions', sources: [DEFAULT_LOGS_SOURCE_NAME] },
+        ]);
+      });
+
+      await test.step('Excluding a bar adds key != value', async () => {
+        const barCount = await bars.count();
+        await dashboardPage.pinCategoricalChart(tile);
+        await dashboardPage
+          .getPinnedSeriesFilterActions('exclude')
+          .first()
+          .click();
+        await expect
+          .poll(() => adhocConditionsParam(page, 'Conditions'))
+          .toEqual([
+            { key: 'ServiceName', operator: '!=', value: expect.any(String) },
+          ]);
+        await expect(bars).toHaveCount(barCount - 1);
+      });
+
+      await test.step('Including a bar adds key = value', async () => {
+        await page.getByTestId('adhoc-filter-clear-Conditions').click();
+        await expect.poll(() => filtersParam(page) ?? []).toEqual([]);
+        await dashboardPage.pinCategoricalChart(tile);
+        await dashboardPage
+          .getPinnedSeriesFilterActions('include')
+          .first()
+          .click();
+        await expect
+          .poll(() => adhocConditionsParam(page, 'Conditions'))
+          .toEqual([
+            { key: 'ServiceName', operator: '=', value: expect.any(String) },
+          ]);
+        await expect(bars).toHaveCount(1);
+      });
+    });
+
+    test('PromQL pie chart slices filter on their labels', async ({ page }) => {
+      const tile = dashboardPage.getTile(0);
+      const sectors = tile.locator('.recharts-pie-sector');
+
+      await dashboardPage.createNewDashboard();
+      await dashboardPage.addTile();
+      await expect(dashboardPage.chartEditor.nameInput).toBeVisible();
+      await dashboardPage.chartEditor.waitForDataToLoad();
+      await dashboardPage.chartEditor.switchToPromqlMode();
+      await dashboardPage.chartEditor.selectSource(PROMQL_SOURCE_NAME);
+      await dashboardPage.chartEditor.setChartName('PromQL pie');
+      await dashboardPage.chartEditor.setChartType(DisplayType.Pie);
+      await dashboardPage.chartEditor.replacePromqlExpression(
+        E2E_PROMQL_METRIC_NAME,
+      );
+      await dashboardPage.chartEditor.save();
+      await expect(dashboardPage.getTiles()).toHaveCount(1);
+      await dashboardPage.openEditFiltersModal();
+      await dashboardPage.addAdhocFilterToDashboard(
+        'Labels',
+        [PROMQL_SOURCE_NAME],
+        { sourceType: 'Prometheus' },
+      );
+      await dashboardPage.closeFiltersModal();
+      await expect(sectors.nth(1)).toBeAttached({ timeout: 20000 });
+
+      await dashboardPage.pinCategoricalChart(tile);
+      await dashboardPage
+        .getPinnedSeriesFilterActions('include')
+        .first()
+        .click();
+      await expect
+        .poll(() => filtersParam(page))
+        .toEqual([
+          {
+            type: 'adhoc',
+            name: 'Labels',
+            conditions: [
+              { key: 'service', operator: '=', value: expect.any(String) },
+            ],
+          },
+        ]);
+      await expect(sectors).toHaveCount(1);
     });
 
     test('search tile cells filter on the expressions behind complex columns', async ({

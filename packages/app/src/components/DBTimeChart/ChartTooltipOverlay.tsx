@@ -30,16 +30,19 @@ export function ChartTooltipOverlay({
   onLoadAllSeries,
   expanded,
 }: Pick<ChartSeriesTooltipProps, 'getSeriesFilters' | 'onFilterSeries'> & {
-  payload: ActiveClickPayload | undefined;
-  buildSearchUrl: (key?: string, value?: number) => string | null;
+  /** Charts without a time axis (pie, bar) leave out `activeLabel`. */
+  payload:
+    | (Omit<ActiveClickPayload, 'activeLabel'> & { activeLabel?: string })
+    | undefined;
+  buildSearchUrl?: (key?: string, value?: number) => string | null;
   onDismiss: () => void;
   /** Focus a series by its raw series key (dataKey) and display name. */
-  onFocusSeries: (payload: { dataKey?: string; name: string }) => void;
+  onFocusSeries?: (payload: { dataKey?: string; name: string }) => void;
   /** Clear an active series focus; undefined when nothing is focused. */
   onShowAllSeries?: () => void;
   fallbackNumberFormat?: NumberFormat;
   /** Per-value-column formats, keyed by result column name. */
-  numberFormatByKey: Map<string, NumberFormat>;
+  numberFormatByKey?: Map<string, NumberFormat>;
   previousPeriodOffsetSeconds?: number;
   /** Series dropped by the chart's render cap (see ChartSeriesTooltip). */
   hiddenSeriesCount?: number;
