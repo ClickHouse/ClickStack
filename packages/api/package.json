@@ -52,7 +52,7 @@
     "ip-address": "^10.7.4",
     "lodash": "^4.18.1",
     "minimist": "^1.2.7",
-    "mongodb": "^6.15.0",
+    "mongodb": "^7.8.0",
     "mongoose": "^6.13.13",
     "ms": "^2.1.3",
     "on-headers": "^1.1.0",
