@@ -64,6 +64,14 @@ interface DashboardFilterSelectProps {
   pendingVariables?: string[];
   /** The values query was cut off at its time limit, so `values` may be incomplete. */
   isValuesCutOff?: boolean;
+  /** Replaces `getFilterEffect` in the label's help tooltip. */
+  effect?: FilterEffect;
+  /** Locks the dropdown and explains why in a caution icon. */
+  disabledReason?: string;
+  /** Set false to withhold "All" from a filter that would otherwise offer it. */
+  canSelectAll?: boolean;
+  /** Extra caution icons for the label row. */
+  cautions?: React.ReactNode;
 }
 
 /**
@@ -111,7 +119,7 @@ export const getFilterEffect = (filter: DashboardFilter): FilterEffect => {
   return { hasEffect: true, tooltip: parts.join(', ') };
 };
 
-const DashboardFilterSelect = ({
+export const DashboardFilterSelect = ({
   filter,
   onChange,
   value,
@@ -122,15 +130,25 @@ const DashboardFilterSelect = ({
   errorMessage,
   pendingVariables,
   isValuesCutOff,
+  effect: effectOverride,
+  disabledReason,
+  canSelectAll = true,
+  cautions,
 }: DashboardFilterSelectProps) => {
   const valuesOrEmptyMemo = useMemo(() => values ?? [], [values]);
-  const effect = getFilterEffect(filter);
+  const effect = effectOverride ?? getFilterEffect(filter);
   const hasSelection = isAllSelected || value.length > 0;
   const isMissingRequiredValue = isFilterRequired(filter) && !hasSelection;
 
   return (
     <Stack gap={2}>
       <DashboardFilterLabel name={filter.name} effect={effect}>
+        {disabledReason && (
+          <FilterCaution
+            label={disabledReason}
+            testId={`dashboard-filter-blocked-${filter.name}`}
+          />
+        )}
         {isMissingRequiredValue && (
           <FilterCaution
             label={getRequiredFilterTooltip(filter)}
@@ -143,6 +161,7 @@ const DashboardFilterSelect = ({
             testId={`dashboard-filter-pending-variable-${filter.name}`}
           />
         )}
+        {cautions}
         {isValuesCutOff && (
           <FilterCaution
             label={getValuesCutOffTooltip(
@@ -166,13 +185,14 @@ const DashboardFilterSelect = ({
         <VirtualMultiSelect
           placeholder={hasSelection ? undefined : filter.name}
           values={value}
-          enableAllOption={filterSupportsAllValue(filter)}
+          enableAllOption={canSelectAll && filterSupportsAllValue(filter)}
           isAllOptionSelected={isAllSelected}
           data={valuesOrEmptyMemo}
           // Surface loading as a dropdown hint rather than disabling the control,
           // so a completed/empty/failed query stays interactive and the user can
-          // still clear or adjust the selection.
+          // still clear or adjust the selection. Only a `disabledReason` locks it.
           loading={isLoading}
+          disabled={!!disabledReason}
           // A static list renders in the order its author wrote it, and a SQL
           // query filter in the order its query returns.
           sort={!isStaticListFilter(filter) && !isSqlQueryFilter(filter)}
