@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useRouter } from 'next/router';
-import { Button, getDefaultZIndex, Group, Modal, Text } from '@mantine/core';
+import { Button, Group, Modal, Text } from '@mantine/core';
 
 type ConfirmOptions = {
   variant?: 'primary' | 'danger';
@@ -71,9 +71,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         onClose={state?.onClose ?? (() => {})}
         centered
         withCloseButton={false}
-        // Popovers render above the default modal layer, so a confirm opened
-        // from one would sit behind the dropdown.
-        zIndex={getDefaultZIndex('overlay')}
+        // Above every app modal (some go to 9999) and popover so it never opens
+        // behind the one that asked; below notifications and spotlight.
+        zIndex={100_000}
       >
         <Text size="sm" opacity={0.7}>
           {state?.message}

@@ -1,10 +1,9 @@
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { trace } from '@opentelemetry/api';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { ClickhouseClient } from '@/clickhouse';
-import { getSource } from '@/controllers/sources';
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import { parseTimeRange } from '@/mcp/tools/query/helpers';
 import type { McpContext, ToolRegistrar } from '@/mcp/tools/types';
@@ -13,6 +12,7 @@ import {
   McpConnectionNotFoundError,
 } from '@/mcp/utils/clickhouse';
 import { mcpServerError, mcpUserError } from '@/mcp/utils/errors';
+import { getMcpSource } from '@/mcp/utils/sources';
 import { MCP_TOOL_TIMEOUT_MS, runWithTimeout } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
@@ -42,7 +42,7 @@ const ENRICH_RESERVE_MS = 4_000;
 // (LIST_TIMEOUT_MS - ENRICH_RESERVE_MS) so a slow kind is aborted and
 // reported as timed out, not cut short by ClickHouse. A partial name set
 // would look complete and the cursor would skip the names never read.
-const NAMES_MAX_EXEC_SECONDS = 28;
+const NAMES_MAX_EXEC_SECONDS = (LIST_TIMEOUT_MS - ENRICH_RESERVE_MS) / 1000 + 2;
 const ENRICH_MAX_EXEC_SECONDS = 3;
 
 export function registerListMetrics({
@@ -104,8 +104,7 @@ async function listMetricsImpl(
   deadlineAt: number,
   signal: AbortSignal,
 ) {
-  const { teamId } = context;
-  const source = await getSource(teamId, input.sourceId);
+  const source = await getMcpSource(context, input.sourceId);
   if (!source) {
     return mcpUserError(
       `Source "${input.sourceId}" not found. Call clickstack_list_sources to see available source IDs.`,

@@ -1,5 +1,10 @@
 import { RegisterOptions, useForm } from 'react-hook-form';
-import { SourceKind, TSource } from '@hyperdx/common-utils/dist/types';
+import {
+  ChartVariable,
+  DashboardFilter,
+  SourceKind,
+  TSource,
+} from '@hyperdx/common-utils/dist/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,8 +17,10 @@ import {
 import { SqlQueryFilterEditForm } from '@/components/DashboardFiltersModal/SqlQueryFilterEditForm';
 import { ReferenceVariablesProvider } from '@/components/sourceSelectUtils';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
 
 const mockUseSqlQueryFilterValues = jest.fn();
+const mockUseSqlQueryFilterGeneratedSql = jest.fn();
 const mockCompletionLabels: string[] = [];
 const mockTables: string[] = [];
 let mockSources: TSource[] = [];
@@ -54,6 +61,14 @@ jest.mock('@/hooks/useSqlQueryFilterValues', () => ({
   SQL_QUERY_FILTER_VALUES_QUERY_KEY: 'sql-values',
   useSqlQueryFilterValues: (...args: unknown[]) =>
     mockUseSqlQueryFilterValues(...args),
+}));
+jest.mock('@/hooks/useSqlQueryFilterGeneratedSql', () => ({
+  useSqlQueryFilterGeneratedSql: (...args: unknown[]) =>
+    mockUseSqlQueryFilterGeneratedSql(...args),
+}));
+// CodeMirror doesn't render meaningfully in jsdom.
+jest.mock('@/components/ChartSQLPreview', () => ({
+  SQLPreview: ({ data }: { data?: string }) => <pre>{data}</pre>,
 }));
 // The real selector fetches connections, and the real editor is CodeMirror;
 // plain inputs bound to the same fields are enough to drive the preview.
@@ -121,26 +136,37 @@ const valuesResult = ({
 const cloudVariable = { name: 'cloud', expression: 'cloud', values: [] };
 
 const NO_REFERENCE_VALUES = new Map<string, string>();
+const NO_FILTERS: DashboardFilter[] = [];
+const DEFAULT_VARIABLES = [cloudVariable];
 let queryClient: QueryClient;
+
+type HarnessProps = {
+  defaultValues?: Partial<FilterFormValues>;
+  referenceValues?: Map<string, string>;
+  otherFilters?: DashboardFilter[];
+  variables?: ChartVariable[];
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
+};
 
 function Harness({
   defaultValues,
   referenceValues = NO_REFERENCE_VALUES,
-}: {
-  defaultValues?: Partial<FilterFormValues>;
-  referenceValues?: Map<string, string>;
-}) {
+  otherFilters = NO_FILTERS,
+  variables = DEFAULT_VARIABLES,
+  unavailableVariables,
+}: HarnessProps) {
   const { control, handleSubmit, setValue } = useForm<FilterFormValues>({
     defaultValues: { ...toFormValues(), type: 'SQL_QUERY', ...defaultValues },
   });
   return (
     <QueryClientProvider client={queryClient}>
       <ReferenceVariablesProvider filters={[]} values={referenceValues}>
-        <SqlVariablesProvider variables={[cloudVariable]}>
+        <SqlVariablesProvider variables={variables}>
           <SqlQueryFilterEditForm
             control={control}
             setValue={setValue}
-            otherFilters={[]}
+            otherFilters={otherFilters}
+            unavailableVariables={unavailableVariables}
           />
           <button type="button" onClick={handleSubmit(() => {})}>
             Save
@@ -155,10 +181,10 @@ const renderForm = async (
   sql = 'SELECT env FROM envs',
   {
     connection = 'conn1',
-    referenceValues,
-  }: { connection?: string; referenceValues?: Map<string, string> } = {},
+    ...props
+  }: HarnessProps & { connection?: string } = {},
 ) => {
-  renderWithMantine(<Harness referenceValues={referenceValues} />);
+  renderWithMantine(<Harness {...props} />);
   const user = userEvent.setup();
   await user.type(screen.getByTestId('connection-input'), connection);
   // `{` starts a user-event key descriptor, so it must be doubled.
@@ -174,6 +200,71 @@ describe('SqlQueryFilterEditForm', () => {
     mockUseSqlQueryFilterValues.mockReturnValue(
       valuesResult({ values: ['prod', 'dev'] }),
     );
+    mockUseSqlQueryFilterGeneratedSql.mockReset();
+    mockUseSqlQueryFilterGeneratedSql.mockReturnValue({ data: undefined });
+  });
+
+  it.each([false, true])(
+    'explains SQL All dependencies with single-select=%s',
+    isSingleSelect => {
+      renderWithMantine(
+        <Harness defaultValues={{ allowAll: false, isSingleSelect }} />,
+      );
+
+      const help = screen.getByText(/In this options query,/);
+      expect(help).toBeVisible();
+      expect(help).toHaveTextContent(
+        '"All" on another filter gives every option that filter offers, and the dropdown waits for them to load. $__conditionalAll becomes 1=1 instead, without waiting.',
+      );
+    },
+  );
+
+  describe('with another filter offering "All"', () => {
+    const sql = 'SELECT env FROM envs WHERE $__filter(cloud, $cloud)';
+    it('previews a discarded condition without waiting on its variables', async () => {
+      const user = await renderForm(
+        'SELECT env FROM envs WHERE $__conditionalAll(cloud IN ($cloud), $env)',
+        {
+          variables: [
+            { ...cloudVariable, values: [], all: true },
+            { name: 'env', values: ['prod'], all: true },
+          ],
+          unavailableVariables: new Map([
+            ['cloud', { isLoading: false, message: 'Cloud query failed.' }],
+          ]),
+        },
+      );
+
+      await user.click(screen.getByTestId('filter-sql-preview-button'));
+
+      expect(
+        screen.queryByTestId('filter-sql-preview-unavailable'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('filter-sql-preview')).toHaveTextContent(
+        '2 values',
+      );
+    });
+
+    it('waits for the dashboard to load the options it uses', async () => {
+      const user = await renderForm(sql, {
+        variables: [{ ...cloudVariable, values: [], all: true }],
+        unavailableVariables: new Map([
+          [
+            'cloud',
+            { isLoading: true, message: 'Loading the options for Cloud…' },
+          ],
+        ]),
+      });
+
+      await user.click(screen.getByTestId('filter-sql-preview-button'));
+
+      expect(
+        screen.getByTestId('filter-sql-preview-unavailable'),
+      ).toHaveTextContent('Loading the options for Cloud…');
+      expect(
+        screen.queryByTestId('filter-sql-preview'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('suggests time macros but not source or interval macros', () => {
@@ -539,5 +630,49 @@ describe('SqlQueryFilterEditForm', () => {
     expect(screen.getByTestId('filter-sql-preview')).toHaveTextContent(
       'Unknown table default.envs',
     );
+  });
+
+  describe('generated SQL', () => {
+    const sql = 'SELECT env FROM envs WHERE $__filter(cloud, $cloud)';
+    const generated = 'SELECT env FROM envs WHERE (1=1)';
+
+    it('shows the previewed SQL with its variables filled in', async () => {
+      mockUseSqlQueryFilterGeneratedSql.mockReturnValue({ data: generated });
+      const user = await renderForm(sql);
+
+      expect(
+        screen.queryByTestId('filter-sql-generated-sql'),
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('filter-sql-preview-button'));
+
+      const section = screen.getByTestId('filter-sql-generated-sql');
+      expect(section).toHaveTextContent(generated);
+      expect(section).toHaveTextContent(
+        'The dropdown wraps your query to list the distinct values of its first column, as text, up to 10,000.',
+      );
+      expect(mockUseSqlQueryFilterGeneratedSql).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          filter: expect.objectContaining({
+            connection: 'conn1',
+            sqlTemplate: sql,
+          }),
+          variables: [cloudVariable],
+        }),
+      );
+    });
+
+    it('shows it when the values query fails', async () => {
+      mockUseSqlQueryFilterValues.mockReturnValue(
+        valuesResult({ error: 'Unknown table default.envs' }),
+      );
+      mockUseSqlQueryFilterGeneratedSql.mockReturnValue({ data: generated });
+      const user = await renderForm(sql);
+
+      await user.click(screen.getByTestId('filter-sql-preview-button'));
+
+      expect(screen.getByTestId('filter-sql-generated-sql')).toHaveTextContent(
+        generated,
+      );
+    });
   });
 });

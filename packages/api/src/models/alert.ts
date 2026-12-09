@@ -127,6 +127,9 @@ export interface IAlert {
   // Multi-window alerting: fire only after N violations in M consecutive windows
   numConsecutiveWindows?: number | null;
 
+  // While firing, notify at most every N minutes; unset notifies on every evaluation.
+  renotifyIntervalMinutes?: number | null;
+
   // Errors recorded during the most recent execution
   executionErrors?: IAlertError[];
   createdAt: Date;
@@ -252,6 +255,11 @@ const AlertSchema = new Schema<IAlert>(
       required: false,
     },
     numConsecutiveWindows: {
+      type: Number,
+      required: false,
+      min: 1,
+    },
+    renotifyIntervalMinutes: {
       type: Number,
       required: false,
       min: 1,

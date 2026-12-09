@@ -1,13 +1,21 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   ClickHouseQueryError,
   ResponseJSON,
 } from '@hyperdx/common-utils/dist/clickhouse';
-import { renderSourceFiltersToSql } from '@hyperdx/common-utils/dist/core/renderChartConfig';
+import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  isKvItemsScopeError,
+  RenderChartConfigOptions,
+  renderSourceFiltersToSql,
+} from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import {
   getSqlFilters,
   getSqlQueryFilterSourceTables,
+  isSqlQueryFilterValuesCutOff,
   renderSqlQueryFilterValuesQuery,
+  SQL_QUERY_FILTER_VALUES_SETTINGS,
+  toSqlQueryFilterValues,
 } from '@hyperdx/common-utils/dist/filters';
 import { hasMacro } from '@hyperdx/common-utils/dist/macros';
 import {
@@ -34,43 +42,150 @@ import { useMetadataWithSettings } from './useMetadata';
 export const SQL_QUERY_FILTER_VALUES_QUERY_KEY =
   'dashboard-filter-sql-query-values';
 
-/** Seconds a filter's values query may run before ClickHouse stops it. */
-const MAX_EXECUTION_SECONDS = 30;
+type RenderedValuesQuery = ReturnType<typeof renderSqlQueryFilterValuesQuery>;
 
-type ValuesCall = {
+type ValuesCall = RenderedValuesQuery & {
   filterId: string;
   connection: string;
   sqlTemplate: string;
-  sql: string;
-  params: Record<string, number>;
   source?: TSource;
   /** The broadcast conditions `$__filters` expands to, when the SQL uses it. */
   broadcastFilters: Filter[];
 };
 
-/** Rows from the values query, without nulls or repeats, in query order. */
-export const toFilterValues = (rows: { value: string | null }[]): string[] =>
-  Array.from(
-    new Set(
-      rows.map(row => row.value).filter((value): value is string => !!value),
-    ),
-  );
+/** A values query's result. */
+type QueriedValues = {
+  values: string[];
+  /** The query was cut off at its time limit, so `values` may be incomplete. */
+  isCutOff: boolean;
+};
+
+export type DashboardState = {
+  dateRange: [Date, Date];
+  /** The dashboard's variables and their current selections, if any */
+  variables?: ChartVariable[];
+  /** The dashboard filter selections that broadcast to the given source */
+  getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
+};
+
+/**
+ * A filter's values query with every macro but `$__filters` expanded, since
+ * that one needs the source's metadata. `{ error }` when the filter can't
+ * run, and undefined while its source loads.
+ */
+export function resolveValuesCall(
+  filter: SqlQueryDashboardFilter,
+  {
+    sourcesById,
+    isLoadingSources,
+    dateRange,
+    variables,
+    getDashboardFilters,
+  }: DashboardState & {
+    sourcesById: ReturnType<typeof mapKeyBy<TSource>>;
+    isLoadingSources: boolean;
+  },
+): { call: ValuesCall } | { error: string } | undefined {
+  const source = filter.source ? sourcesById.get(filter.source) : undefined;
+  if (filter.source && !source) {
+    // Every source looks missing until the list arrives.
+    return isLoadingSources
+      ? undefined
+      : { error: `Source ${filter.source} not found` };
+  }
+  // Variables can pair a source with a connection it isn't on.
+  if (source && source.connection !== filter.connection) {
+    return {
+      error: `Source ${source.name} is not on the filter's connection`,
+    };
+  }
+  try {
+    const rendered = renderSqlQueryFilterValuesQuery({
+      sqlTemplate: filter.sqlTemplate,
+      variables,
+      dateRange,
+      sourceTables: source ? getSqlQueryFilterSourceTables(source) : undefined,
+    });
+    return {
+      call: {
+        filterId: filter.id,
+        connection: filter.connection,
+        sqlTemplate: filter.sqlTemplate,
+        ...rendered,
+        source,
+        broadcastFilters:
+          source && hasMacro(filter.sqlTemplate, 'filters')
+            ? getSqlFilters(getDashboardFilters?.(source.id) ?? [])
+            : [],
+      },
+    };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** The values query as it runs, with `$__filters` expanded too. */
+export async function renderValuesCall(
+  call: ValuesCall,
+  {
+    metadata,
+    variables,
+    dateRange,
+    options,
+  }: Pick<DashboardState, 'variables' | 'dateRange'> & {
+    metadata: Metadata;
+    options?: RenderChartConfigOptions;
+  },
+): Promise<RenderedValuesQuery> {
+  if (!call.source || call.broadcastFilters.length === 0) {
+    return call;
+  }
+  const filtersSQL = await renderSourceFiltersToSql({
+    source: call.source,
+    filters: call.broadcastFilters,
+    metadata,
+    options,
+  });
+  return renderSqlQueryFilterValuesQuery({
+    sqlTemplate: call.sqlTemplate,
+    variables,
+    dateRange,
+    sourceTables: getSqlQueryFilterSourceTables(call.source),
+    filtersSQL,
+  });
+}
+
+/** The values query key, without the leading key name. */
+export const valuesCallKey = (call: ValuesCall) => [
+  call.connection,
+  call.sql,
+  call.params,
+  call.source?.id,
+  call.broadcastFilters,
+];
+
+export function useSourcesById() {
+  const { data: sources, isLoading: isLoadingSources } = useSources();
+  const sourcesById = useMemo(() => mapKeyBy(sources ?? [], 'id'), [sources]);
+  return { sourcesById, isLoadingSources };
+}
 
 export function useSqlQueryFilterValues({
   filters,
   dateRange,
   variables,
   getDashboardFilters,
-}: {
+  refreshKey,
+}: DashboardState & {
   filters: SqlQueryDashboardFilter[];
-  dateRange: [Date, Date];
-  /** The dashboard's variables and their current selections, if any */
-  variables?: ChartVariable[];
-  /** The dashboard filter selections that broadcast to the given source */
-  getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
+  /**
+   * When this changes, every query refetches, including one whose key didn't
+   * change because its SQL ignores the time range. A request already in
+   * flight is reused rather than repeated.
+   */
+  refreshKey?: string;
 }) {
-  const { data: sources, isLoading: isLoadingSources } = useSources();
-  const sourcesById = useMemo(() => mapKeyBy(sources ?? [], 'id'), [sources]);
+  const { sourcesById, isLoadingSources } = useSourcesById();
   const metadata = useMetadataWithSettings();
 
   // Expanded here so react-query keys on the SQL that actually runs, which
@@ -80,44 +195,17 @@ export function useSqlQueryFilterValues({
     const resolved: ValuesCall[] = [];
     const errors = new Map<string, string>();
     for (const filter of filters) {
-      const source = filter.source ? sourcesById.get(filter.source) : undefined;
-      if (filter.source && !source) {
-        // Every source looks missing until the list arrives.
-        if (!isLoadingSources) {
-          errors.set(filter.id, `Source ${filter.source} not found`);
-        }
-        continue;
-      }
-      // Variables can pair a source with a connection it isn't on.
-      if (source && source.connection !== filter.connection) {
-        errors.set(
-          filter.id,
-          `Source ${source.name} is not on the filter's connection`,
-        );
-        continue;
-      }
-      try {
-        const rendered = renderSqlQueryFilterValuesQuery({
-          sqlTemplate: filter.sqlTemplate,
-          variables,
-          dateRange,
-          sourceTables: source
-            ? getSqlQueryFilterSourceTables(source)
-            : undefined,
-        });
-        resolved.push({
-          filterId: filter.id,
-          connection: filter.connection,
-          sqlTemplate: filter.sqlTemplate,
-          ...rendered,
-          source,
-          broadcastFilters:
-            source && hasMacro(filter.sqlTemplate, 'filters')
-              ? getSqlFilters(getDashboardFilters?.(source.id) ?? [])
-              : [],
-        });
-      } catch (e) {
-        errors.set(filter.id, e instanceof Error ? e.message : String(e));
+      const result = resolveValuesCall(filter, {
+        sourcesById,
+        isLoadingSources,
+        dateRange,
+        variables,
+        getDashboardFilters,
+      });
+      if (result && 'error' in result) {
+        errors.set(filter.id, result.error);
+      } else if (result) {
+        resolved.push(result.call);
       }
     }
     return { calls: resolved, templateErrors: errors };
@@ -132,16 +220,9 @@ export function useSqlQueryFilterValues({
 
   const attribution = useMetadataQueryAttribution();
 
-  const results: UseQueryResult<string[]>[] = useQueries({
+  const results: UseQueryResult<QueriedValues>[] = useQueries({
     queries: calls.map(call => ({
-      queryKey: [
-        SQL_QUERY_FILTER_VALUES_QUERY_KEY,
-        call.connection,
-        call.sql,
-        call.params,
-        call.source?.id,
-        call.broadcastFilters,
-      ],
+      queryKey: [SQL_QUERY_FILTER_VALUES_QUERY_KEY, ...valuesCallKey(call)],
       // Keep the last values while a new range or selection loads, rather than
       // blanking the dropdown.
       placeholderData: keepPreviousData,
@@ -150,42 +231,73 @@ export function useSqlQueryFilterValues({
         !(error instanceof ClickHouseQueryError) && failureCount < 1,
       refetchOnWindowFocus: false,
       queryFn: async ({ signal }) => {
-        let { sql } = call;
-        if (call.source && call.broadcastFilters.length > 0) {
-          const filtersSQL = await renderSourceFiltersToSql({
-            source: call.source,
-            filters: call.broadcastFilters,
+        // Reset by each attempt, so a cut-off reflects the query that answered.
+        let startedAt = Date.now();
+        const run = async (options?: RenderChartConfigOptions) => {
+          const { sql, params } = await renderValuesCall(call, {
             metadata,
-          });
-          sql = renderSqlQueryFilterValuesQuery({
-            sqlTemplate: call.sqlTemplate,
             variables,
             dateRange,
-            sourceTables: getSqlQueryFilterSourceTables(call.source),
-            filtersSQL,
-          }).sql;
-        }
-        const result = (await getClickhouseClient({ attribution })
-          .query<'JSON'>({
+            options,
+          });
+          startedAt = Date.now();
+          return getClickhouseClient({ attribution }).query<'JSON'>({
             query: sql,
-            query_params: call.params,
+            query_params: params,
             format: 'JSON',
             abort_signal: signal,
             connectionId: call.connection,
-            clickhouse_settings: {
-              max_execution_time: MAX_EXECUTION_SECONDS,
-              // On timeout, list the values read so far instead of failing.
-              timeout_overflow_mode: 'break',
-            },
-          })
-          .then(res => res.json())) as ResponseJSON<{ value: string | null }>;
-        return toFilterValues(result.data ?? []);
+            clickhouse_settings: SQL_QUERY_FILTER_VALUES_SETTINGS,
+          });
+        };
+        let response;
+        try {
+          response = await run();
+        } catch (error) {
+          // Same fallback as queryChartConfig: the filter's SQL may place
+          // $__filters where the KV items column is out of scope.
+          const isScopeError =
+            call.source != null &&
+            call.broadcastFilters.some(f => f.type === 'sql') &&
+            (await isKvItemsScopeError({
+              error,
+              metadata,
+              from: call.source.from,
+              connectionId: call.connection,
+            }));
+          if (!isScopeError) throw error;
+          response = await run({ filtersKvItemsRewrite: false });
+        }
+        const result = (await response.json()) as ResponseJSON<{
+          value: string | null;
+        }>;
+        return {
+          values: toSqlQueryFilterValues(result.data ?? []),
+          isCutOff: isSqlQueryFilterValuesCutOff(Date.now() - startedAt),
+        };
       },
     })),
   });
 
+  // Keep each filter's last refresh while it waits on another filter's options.
+  const lastRefreshByFilterRef = useRef(new Map<string, string | undefined>());
+  useEffect(() => {
+    results.forEach((result, index) => {
+      const filterId = calls[index].filterId;
+      const seen = lastRefreshByFilterRef.current.has(filterId);
+      const previous = lastRefreshByFilterRef.current.get(filterId);
+      lastRefreshByFilterRef.current.set(filterId, refreshKey);
+      if (seen && previous !== refreshKey) {
+        void result.refetch({ cancelRefetch: false });
+      }
+    });
+  }, [refreshKey, results, calls]);
+
   return useMemo(() => {
-    const data = new Map<string, { values: string[]; isLoading: boolean }>();
+    const data = new Map<
+      string,
+      { values: string[]; isLoading: boolean; isCutOff?: boolean }
+    >();
     const erroredFilterIds = new Set<string>();
     const filterErrorMessages = new Map<string, string>();
 
@@ -193,8 +305,9 @@ export function useSqlQueryFilterValues({
       const call = calls[index];
       if (!call) return;
       data.set(call.filterId, {
-        values: result.data ?? [],
+        values: result.data?.values ?? [],
         isLoading: result.isLoading,
+        ...(result.data?.isCutOff ? { isCutOff: true } : {}),
       });
       if (result.isError) {
         erroredFilterIds.add(call.filterId);

@@ -982,9 +982,10 @@ For configType: "sql" tiles, write ClickHouse SQL with template macros:
     $__filter(<expression>, $<var>)    Matches the expression against the variable's selected
                                        values (e.g \`<expression> IN ('a', 'b')\`). Expands to
                                        1=1 when nothing is selected.
-    $__conditionalAll(<cond>, $<var>)  Applies the condition only while the variable has a
-                                       selection, and expands to 1=1 otherwise. Use it for
-                                       operators IN cannot express, such as NOT IN or LIKE.
+    $__conditionalAll(<cond>, $<var>)  Applies the condition only while specific values are
+                                       selected, and expands to 1=1 when nothing or "All" is
+                                       selected. Use it for operators IN cannot express, such
+                                       as NOT IN or LIKE.
     The variable argument carries the leading $, exactly as a bare reference would.
 
   QUERY PARAMETERS (ClickHouse parameterized syntax):
@@ -1201,9 +1202,10 @@ Query-expression filter shape:
   variableName         The token tiles reference. Must match [a-zA-Z][a-zA-Z0-9_]* and be at most 64 characters, and must be unique across the dashboard's variable-enabled filters. Defaults to the display name with whitespace turned into underscores and remaining illegal characters dropped, so "Service Name" becomes $Service_Name and a label with nothing token-safe in it (a non-ASCII name, for instance) must set this field explicitly. Rejected when isVariableEnabled is not true.
 
 Static filter shape:
-  { type: "STATIC_LIST", name, options, variableName? }
+  { type: "STATIC_LIST", name, options, allowAll?, variableName? }
 
   options              1-1000 unique, non-empty strings the dropdown offers, in display order.
+  allowAll             Set true to add an "All" choice to the dropdown, which selects every option. Multi-select filters only (rejected with maxSelections: 1). With "All" selected, $variableName and $__filter use every option, and $__conditionalAll expands to 1=1.
 
   No expression, sourceId, where, or appliesToSourceIds: the list is hand-authored, nothing is queried. It has no mode flags either. A static filter is always variable-only, so tiles must reference $variableName for the selection to have any effect. Pass the column explicitly in macros ($__filter(<expression>, $<variableName>)); the one-argument $__filter($var) form fails because the filter has no expression of its own.
 
@@ -1213,11 +1215,12 @@ Example (static list):
   ]
 
 SQL query filter shape:
-  { type: "SQL_QUERY", name, connectionId, sourceId?, sqlTemplate, variableName? }
+  { type: "SQL_QUERY", name, connectionId, sourceId?, sqlTemplate, allowAll?, variableName? }
 
   connectionId         ClickHouse connection the query runs on (from clickstack_list_sources), or a CONNECTION filter's "$variableName".
   sourceId             Optional log, trace, session, or metric source on that connection, or a DATA_SOURCE filter's "$variableName". Needed for $__sourceTable and $__filters; $__filters expands to the dashboard's broadcast filter selections for that source.
   sqlTemplate          SELECT whose FIRST column becomes the dropdown values, cast to string with nulls and duplicates dropped, in row order (add ORDER BY). May use the time macros and other filters' variables, plus $__sourceTable and $__filters when sourceId is set.
+  allowAll             Set true to add an "All" choice that selects every option the query returns, up to 1,000; tiles show an error above that, so add a LIMIT if the query can return more. Multi-select filters only. If the query hits its 30 s time limit, "All" covers the values read so far and clickstack_query_tile reports a warning. Other filters' queries get every option too, and wait for them; reference it with $__conditionalAll to skip that, which expands to 1=1. Filters whose queries reference each other in a loop that includes an "All" filter are disabled: clickstack_save_dashboard warns, and clickstack_query_tile fails when one of them is passed "All".
 
   Use it when the values live in a lookup table, dictionary, or join that no single source column covers; otherwise prefer QUERY_EXPRESSION. Like a static filter it is variable-only, so tiles pass the column explicitly: $__filter(<expression>, $<variableName>).
 
@@ -1280,7 +1283,7 @@ THREE WAYS TO REFERENCE A VARIABLE
     The one-argument form $__filter($service) reuses the filter's own expression, but it fails when the filter does not carry one, so pass the expression explicitly whenever the tile's column differs from the filter's.
 
   $__conditionalAll(<condition>, $<variableName>)
-    Applies the condition verbatim while something is selected, and 1=1 otherwise. Use it for anything IN cannot express. The condition itself should reference the variable.
+    Applies the condition verbatim while specific values are selected, and 1=1 when nothing or "All" (allowAll filters) is selected. Use it for anything IN cannot express. The condition itself should reference the variable.
       where: "$__conditionalAll(ServiceName NOT IN ($service), $service)"
 
   $variableName / \${variableName} / \${variableName:format}
@@ -1297,6 +1300,20 @@ Only add one when the default is wrong. \${service:sqlstring} is redundant in a 
   promql     a  or  (a|b)         ""  or  .*  the default in PromQL; a single-select variable (maxSelections: 1) renders its raw value for {label="$var"}, a multi-select one an escaped regex for {label=~"$var"}
   csv        a,b                  <empty>     use INSIDE a string literal
   markdown   a, b                 <empty>     the default in markdown tiles; markdown syntax in values is escaped
+  sqlidentifier \`a\`, \`b c\`      <empty>     backtick-quotes each value, for a table, database, or column name
+
+DATA_SOURCE AND CONNECTION VARIABLES IN TEXT
+
+Besides sourceId / connectionId, a DATA_SOURCE or CONNECTION variable can be referenced in any text input. Use the braced form to read a field.
+  $src / \${src}                 the source's database.table (a connection's name)
+  \${src.table}                  the table name
+  \${src.database}               the database name
+  \${src.name}                   the source's (or connection's) display name
+  \${src.id}                     the source's (or connection's) ID
+  \${src.table.<type>}           a metric source's gauge, sum, histogram, summary, or exponential_histogram table. Always required for a metric source.
+In SQL, table and database references default to the sqlidentifier format (FROM $src renders FROM \`default\`.\`otel_logs\`) and names to sqlstring. In markdown, every field defaults to markdown. Formats combine with fields, as in \${src.name:csv}. On the dashboard, a tile that references an unselected variable waits for a selection, like one with sourceId: "$src"; a markdown tile renders the reference as nothing. $__filter and $__conditionalAll do not accept these variables.
+  sqlTemplate: "SELECT count() FROM $src WHERE $__timeFilter(Timestamp)"
+  markdown: "Showing \${src.name}"
 
 BUILDER TILES
 
@@ -1350,6 +1367,7 @@ VALIDATING
 clickstack_query_tile and clickstack_query_tiles expand variables with an EMPTY selection by default, which is what a freshly-opened dashboard looks like. Optionally, pass variableValues to check that a tile narrows correctly once something is picked:
   variableValues: [{ name: "service", values: ["checkout"] }]
 For a STATIC_LIST filter's variable, every supplied value must be one of the filter's declared options; the dashboard UI can never select anything else, so other values are rejected.
+For a filter with allowAll, simulate "All" with { name, values: [], all: true }. For a SQL_QUERY filter, the tools run the filter's query to fill in its options, as the dashboard does.
 Both tools report variable problems under "warnings". Alerts on a tile always evaluate with every variable empty, so a tile carrying an alert must stay correct with nothing selected.
 
 == TABLE TILE LINKING (config.onClick) ==
@@ -1359,8 +1377,8 @@ Table tiles can wire up row-click navigation via config.onClick. Builder table t
 Destination types:
   { type: "search",    target, whereLanguage, whereTemplate?, filters? }
     Opens the /search page for a log or trace source. Metric and session sources are rejected by the server (the /search page does not render those kinds).
-  { type: "dashboard", target, whereLanguage, whereTemplate?, filters? }
-    Opens another ClickStack dashboard owned by the same team.
+  { type: "dashboard", target, whereLanguage, whereTemplate?, filters?, includeCurrentFilters? }
+    Opens another ClickStack dashboard owned by the same team. includeCurrentFilters: true carries the current dashboard's filter selections over; a filter set by \`filters\` replaces the carried-over selection for the same expression or variable.
   { type: "external",  urlTemplate }
     Opens an arbitrary external URL in a new tab (e.g. a Grafana or Langfuse dashboard, a runbook). The urlTemplate is rendered against the clicked row and the rendered value must be an absolute http(s) URL. It takes no target, whereLanguage, whereTemplate, or filters, and references no ClickStack source or dashboard.
 
@@ -1372,9 +1390,18 @@ Target shape, how the destination is identified:
 
 Templating values come from the clicked row's columns. The column name in {{...}} must match a column produced by the table query (group-by columns and aliases both work).
 
+Every template can also read these globals:
+  {{__from}} / {{__to}}   the selected time range, as epoch milliseconds
+  {{__timezone}}          the IANA time zone times are shown in
+  {{__url_time_range}}    "from=<ms>&to=<ms>", ready to drop into a ClickStack URL
+  {{__all_variables}}     "filters=<…>" carrying the current dashboard's filter selections, or empty
+  {{formatDate <value> "iso"}}  formats a timestamp as ISO 8601; "seconds" and "ms" also work
+Search and dashboard links already carry the time range, so the globals matter most in external urlTemplates. Markdown tiles accept the same globals as $__from, $__to, $__timezone, $__url_time_range, and $__all_variables, and \${var:url} URL-encodes a variable's values, e.g. [Service detail](/dashboards/<id>?$__url_time_range&$__all_variables).
+
   whereTemplate    Handlebars-style template. The rendered string is placed in the destination's \`where\` query param. Uses Lucene or SQL syntax matching \`whereLanguage\`. Example: "ServiceName = '{{service.name}}'".
 
   filters          Array of { kind: "expressionTemplate", expression, template }. Each filter renders to an IN clause on the destination (\`expression IN ('rendered-value')\`). When multiple filters share an expression they are merged into one IN clause. The destination dashboard auto-populates its filter list (matched by expression), so prefer this shape over whereTemplate when the target dashboard already declares the same filter expressions. If the destination dashboard does not declare a top-level filter whose \`expression\` matches, that value is dropped at click time and the destination opens unfiltered for that expression.
+                   Dashboard links also accept { kind: "variableTemplate", variableName, template }, which sets the destination filter whose variableName matches. Use it for STATIC_LIST filters, which have no expression.
 
 whereLanguage is optional, but set it to "sql" or "lucene" so the destination knows how to parse whereTemplate / filter values when a template is rendered.
 

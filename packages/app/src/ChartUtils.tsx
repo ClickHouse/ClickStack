@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { add, differenceInSeconds } from 'date-fns';
 import SqlString from 'sqlstring';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   ColumnMetaType,
   filterColumnMetaByType,
@@ -214,6 +214,9 @@ export function convertToTimeChartConfig(
         // Overwrite (not conditionally spread) so a cleared `null` from the
         // source config is normalized to undefined rather than carried over.
         seriesLimit,
+        // Only feeds "View events" links (read from the unconverted config);
+        // leaving it in would refetch the chart whenever a table column changes.
+        eventTableSelect: undefined,
       }
     : {
         ...config,
@@ -505,7 +508,7 @@ export const GPU_UTILIZATION_NUMBER_FORMAT: NumberFormat = {
   mantissa: 1,
 };
 
-function inferValueColumns(
+export function inferValueColumns(
   meta: Array<{ name: string; type: string }>,
   excluded: Set<string>,
 ) {
@@ -524,12 +527,20 @@ export function inferGroupColumns(meta: Array<{ name: string; type: string }>) {
 
 const DEFAULT_MAX_CATEGORICAL_GROUPS = 500;
 
+export type CategoricalChartEntry = {
+  label: string;
+  value: number;
+  color: string;
+  /** The entry's raw group-by values, in group column order. */
+  groupValues: unknown[];
+};
+
 export function formatResponseForCategoricalChart(
   data: ResponseJSON<Record<string, unknown>>,
   getColor: (index: number, label: string) => string,
   applyDefaultOrder: boolean = true,
   maxGroups: number = DEFAULT_MAX_CATEGORICAL_GROUPS,
-): Array<{ label: string; value: number; color: string }> {
+): CategoricalChartEntry[] {
   if (data.meta == null) {
     throw new Error('No meta data found in response');
   }
@@ -556,7 +567,8 @@ export function formatResponseForCategoricalChart(
         typeof rawValue === 'number'
           ? rawValue
           : Number.parseFloat(`${rawValue}`);
-      return { label, value };
+      const groupValues = groupByColumns?.map(({ name }) => row[name]) ?? [];
+      return { label, value, groupValues };
     })
     .filter(entry => !isNaN(entry.value) && isFinite(entry.value));
 
@@ -1123,6 +1135,9 @@ export function formatResponseForTimeChart({
     isSingleValueColumn,
     hiddenSeriesCount,
     renderedSeriesCount,
+    // Logical group of each series, for counting other subsets (e.g. the drawn
+    // ones) in the same unit as renderedSeriesCount.
+    groupKeyByDataKey,
   };
 }
 

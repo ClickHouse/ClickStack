@@ -28,7 +28,6 @@ import ms from 'ms';
 
 import type { ClickhouseClient } from '@/clickhouse';
 import { PromQLQueryError } from '@/controllers/promql';
-import { getSource } from '@/controllers/sources';
 import type { McpContext } from '@/mcp/tools/types';
 import {
   getMcpClickhouseClient,
@@ -36,6 +35,7 @@ import {
 } from '@/mcp/utils/clickhouse';
 import type { McpErrorResult } from '@/mcp/utils/errors';
 import { mcpServerError, mcpUserError } from '@/mcp/utils/errors';
+import { getMcpSource } from '@/mcp/utils/sources';
 import {
   MCP_QUERY_MAX_EXECUTION_SEC,
   MCP_TIMEOUT_GRACE_MS,
@@ -475,14 +475,14 @@ export function assertSourceKindMatchesSelect(
 // ─── Tile execution ──────────────────────────────────────────────────────────
 
 /**
- * `getSource` returns a hydrated Mongoose document, so `source.metricTables`
+ * `getMcpSource` returns a hydrated Mongoose document, so `source.metricTables`
  * is a live subdocument rather than a plain object. Downstream render paths
  * may clone the chart config — notably `convertToCategoricalChartConfig`
  * (pie/bar) runs it through `structuredClone`, which cannot clone a Mongoose
  * subdocument and throws `DataCloneError: [object Array] could not be cloned`.
  * Materialize a plain object so the chart config is always structured-cloneable.
  */
-function toPlainMetricTables(
+export function toPlainMetricTables(
   metricTables: MetricTable | undefined,
 ): MetricTable | undefined {
   if (metricTables == null) return undefined;
@@ -510,7 +510,7 @@ export async function runConfigTile(
     /** SQL LIMIT for builder tiles that aren't searches (MCP table tool). */
     limit?: number;
     /** Source lookup for raw SQL tiles, so a batch can share one per-call cache. */
-    lookupSource?: (sourceId: string) => ReturnType<typeof getSource>;
+    lookupSource?: (sourceId: string) => ReturnType<typeof getMcpSource>;
     /**
      * Search tiles only: scan newest-first under a time budget and return
      * partial rows instead of a timeout (MCP search tool).
@@ -518,7 +518,6 @@ export async function runConfigTile(
     partialSearchResults?: boolean;
   },
 ) {
-  const { teamId } = context;
   if (!isConfigTile(tile)) {
     return mcpUserError('Invalid tile: config field missing');
   }
@@ -569,7 +568,7 @@ export async function runConfigTile(
       );
     }
 
-    const source = await getSource(teamId, builderConfig.source);
+    const source = await getMcpSource(context, builderConfig.source);
     if (!source) {
       return mcpUserError(
         `Source not found: ${builderConfig.source}. Call clickstack_list_sources to discover available source IDs.`,
@@ -747,15 +746,21 @@ export async function runConfigTile(
   // PromQL is evaluated by the Prometheus API, not the SQL renderer.
   if (isPromqlSavedChartConfig(savedConfig)) {
     try {
-      return formatQueryResult(
-        await runPromqlTile({
-          teamId,
-          config: savedConfig,
-          dateRange: [startDate, endDate],
-          variables: options?.variables,
-          signal: options?.abortSignal,
-        }),
-      );
+      const started = performance.now();
+      const result = await runPromqlTile({
+        context,
+        config: savedConfig,
+        dateRange: [startDate, endDate],
+        variables: options?.variables,
+        signal: options?.abortSignal,
+      });
+      // The Prometheus API returns no read counts (unlike the JSON statistics
+      // of a SQL query), so wall time is the cost signal. It covers the whole
+      // tile: the source lookup and backend probe as well as the queries.
+      return formatQueryResult({
+        ...result,
+        elapsedMs: Math.round(performance.now() - started),
+      });
     } catch (e) {
       if (e instanceof PromQLQueryError) {
         return e.category === 'user'
@@ -781,7 +786,7 @@ export async function runConfigTile(
   if (savedConfig.source) {
     const source = await (options?.lookupSource
       ? options.lookupSource(savedConfig.source)
-      : getSource(teamId, savedConfig.source));
+      : getMcpSource(context, savedConfig.source));
     if (source) {
       sourceFields = {
         from: source.from,

@@ -1,8 +1,9 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
+import { createQueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 import { SIZE_NOTE_PREFIX, trimToolResponse } from '@/utils/trimToolResponse';
 
@@ -87,6 +88,8 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         return mcpUserError(timeRange.error);
       }
       const { startDate, endDate } = timeRange;
+      // Denoise sampling runs after the search, in whatever time it left.
+      const budget = createQueryBudget();
 
       const tile = buildTile('MCP Search', 24, 6, {
         displayType: 'search' as const,
@@ -159,6 +162,7 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
           {
             where: input.where,
             whereLanguage: input.whereLanguage,
+            budget,
           },
         );
       } catch (err) {

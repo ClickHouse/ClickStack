@@ -1,4 +1,68 @@
-import { consoleLogger } from '@/clickhouse/browser';
+import { createClient } from '@clickhouse/client-web';
+
+import { consoleLogger, localModeFetch } from '@/clickhouse/browser';
+
+describe('localModeFetch', () => {
+  const PAGE_ORIGIN = 'http://clickhouse.example:8123';
+  const AUTH = `Basic ${Buffer.from('default:s3cret').toString('base64')}`;
+  const realFetch = global.fetch;
+  let fetchMock: jest.Mock;
+
+  beforeEach(() => {
+    fetchMock = jest.fn().mockResolvedValue(new Response('ok'));
+    global.fetch = fetchMock;
+    // @ts-expect-error -- the node test environment has no window
+    global.window = { location: { origin: PAGE_ORIGIN }, atob };
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    // @ts-expect-error -- remove the stub window again
+    delete global.window;
+  });
+
+  it('gets credentials from the ClickHouse web client as a header it keeps', async () => {
+    const client = createClient({
+      url: PAGE_ORIGIN,
+      username: 'default',
+      password: 's3cret',
+      fetch: localModeFetch,
+    });
+
+    await client.command({ query: 'SELECT 1' });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).not.toContain('s3cret');
+    expect(init.headers.Authorization).toBe(AUTH);
+    expect(init.credentials).toBe('omit');
+    await client.close();
+  });
+
+  it('keeps credentials in the header for a same-origin ClickHouse', async () => {
+    await localModeFetch(`${PAGE_ORIGIN}/?query_id=1`, {
+      headers: { Authorization: AUTH },
+    });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${PAGE_ORIGIN}/?query_id=1`);
+    expect(url).not.toContain('s3cret');
+    expect(init.headers).toEqual({ Authorization: AUTH });
+    expect(init.credentials).toBe('omit');
+  });
+
+  it('moves credentials to query params for a cross-origin ClickHouse', async () => {
+    await localModeFetch('http://other-host:8123/?query_id=1', {
+      headers: { Authorization: AUTH },
+    });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    const params = new URL(url).searchParams;
+    expect(params.get('user')).toBe('default');
+    expect(params.get('password')).toBe('s3cret');
+    expect(init.headers).toEqual({});
+    expect(init.credentials).toBe('omit');
+  });
+});
 
 describe('consoleLogger', () => {
   afterEach(() => {

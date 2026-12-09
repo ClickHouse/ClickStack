@@ -15,6 +15,7 @@ import {
   MAX_LEGEND_TEMPLATE_LENGTH,
   NumberFormat,
   PromqlHeatmapMode,
+  SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import {
   Alert,
@@ -33,7 +34,10 @@ import {
 import { IconHelpCircle } from '@tabler/icons-react';
 
 import { shouldFillNullsWithZero } from '@/ChartUtils';
-import { MAX_RENDERED_TIME_CHART_SERIES } from '@/defaults';
+import {
+  MAX_DEFAULT_STACKED_BARS,
+  MAX_RENDERED_TIME_CHART_SERIES,
+} from '@/defaults';
 import { FormatTime } from '@/useFormatTime';
 
 import { HeatmapScaleControl } from './DBHeatmapChart/HeatmapScaleControl';
@@ -48,6 +52,7 @@ import { ColorSwatchInput } from './ColorSwatchInput';
 import type { HeatmapScaleType } from './DBHeatmapChart';
 import { CheckBoxControlled, TextInputControlled } from './InputControlled';
 import { DEFAULT_NUMBER_FORMAT, NumberFormatForm } from './NumberFormat';
+import { SourceSelectControlled } from './SourceSelect';
 
 export type ChartConfigDisplaySettings = Pick<
   ChartConfigWithDateRange,
@@ -60,6 +65,8 @@ export type ChartConfigDisplaySettings = Pick<
   | 'color'
   | 'colorRules'
   | 'backgroundChart'
+  | 'enableExemplars'
+  | 'exemplarTraceSourceId'
 > & {
   groupByColumnsOnLeft?: boolean;
   alternateRowBackground?: boolean;
@@ -105,6 +112,17 @@ interface ChartDisplaySettingsDrawerProps {
   onChange: (settings: ChartConfigDisplaySettings, isDirty: boolean) => void;
   onClose: () => void;
   isPerSeriesNumberFormatAllowed?: boolean;
+  /**
+   * Whether the exemplar overlay applies to this chart at all: the deployment
+   * flag is on and the source can carry exemplars (metric or PromQL).
+   */
+  showExemplars?: boolean;
+  /**
+   * Why the overlay can't be switched on for the chart as currently configured
+   * (e.g. more than one series). Set means the toggle renders disabled with this
+   * as its description, so the option stays discoverable.
+   */
+  exemplarIneligibleReason?: string;
 }
 
 const LINE_INTERPOLATION_OPTIONS: {
@@ -140,6 +158,10 @@ function applyDefaultSettings(
     // previously registered field value in place.
     seriesLimit: settings.seriesLimit ?? null,
     legendTemplate: settings.legendTemplate ?? '',
+    enableExemplars: settings.enableExemplars ?? false,
+    // '' rather than undefined so `reset` clears the picker; normalized back to
+    // undefined on apply, since the config schema only accepts a string.
+    exemplarTraceSourceId: settings.exemplarTraceSourceId ?? '',
     color: settings.color,
     colorRules: settings.colorRules
       ? attachLocalIds(settings.colorRules)
@@ -162,6 +184,8 @@ export default function ChartDisplaySettingsDrawer({
   onClose,
   previousDateRange,
   isPerSeriesNumberFormatAllowed = false,
+  showExemplars = false,
+  exemplarIneligibleReason,
 }: ChartDisplaySettingsDrawerProps) {
   const appliedDefaults = useMemo(
     () =>
@@ -189,6 +213,7 @@ export default function ChartDisplaySettingsDrawer({
 
   const fillNulls = useWatch({ control, name: 'fillNulls' });
   const isFillNullsEnabled = shouldFillNullsWithZero(fillNulls);
+  const enableExemplars = useWatch({ control, name: 'enableExemplars' });
 
   const handleClose = useCallback(() => {
     reset(appliedDefaults);
@@ -213,6 +238,9 @@ export default function ChartDisplaySettingsDrawer({
           numberFormat: numberFormatExplicit
             ? formValues.numberFormat
             : undefined,
+          // Empty picker means "fall back to the chart source's linked trace
+          // source"; the config schema takes a string or nothing, not ''.
+          exemplarTraceSourceId: rest.exemplarTraceSourceId || undefined,
           colorRules: colorRules ? stripLocalIds(colorRules) : undefined,
         },
         hasDirtyFields,
@@ -246,6 +274,12 @@ export default function ChartDisplaySettingsDrawer({
   const showSeriesLimit = isTimeChart;
   const isClientSideSeriesLimit =
     showSeriesLimit && (configType === 'sql' || configType === 'promql');
+  // Stacked bars default to a bar budget rather than a fixed series count (see
+  // getStackedBarSeriesCap).
+  const isStackedBar = displayType === DisplayType.StackedBar;
+  const seriesLimitDefault = isStackedBar
+    ? `as many as fit in ${MAX_DEFAULT_STACKED_BARS.toLocaleString()} bars`
+    : `${MAX_RENDERED_TIME_CHART_SERIES}`;
 
   const isDistributionHeatmap =
     displayType === DisplayType.Heatmap && heatmapMode === 'distribution';
@@ -346,6 +380,39 @@ export default function ChartDisplaySettingsDrawer({
               label="Fit Y-Axis to Data"
               description="Start the y-axis at the minimum of the displayed data instead of zero. Only applicable to line charts."
             />
+            {showExemplars && (
+              <>
+                <CheckBoxControlled
+                  control={control}
+                  name="enableExemplars"
+                  size="xs"
+                  label="Show exemplars"
+                  // Still switchable off once a chart has become ineligible;
+                  // otherwise the setting is one-way and the chart keeps
+                  // reporting a suppressed overlay the user can't withdraw.
+                  disabled={
+                    exemplarIneligibleReason != null && !enableExemplars
+                  }
+                  description={
+                    exemplarIneligibleReason ??
+                    'Overlay markers for individual traces at their own measured value, with a link to the trace.'
+                  }
+                />
+                {enableExemplars && !exemplarIneligibleReason && (
+                  <Box>
+                    <SourceSelectControlled
+                      size="xs"
+                      control={control}
+                      name="exemplarTraceSourceId"
+                      allowedSourceKinds={[SourceKind.Trace]}
+                      label="Exemplar trace source"
+                      description="Where a marker's trace id is looked up. Leave empty to use the chart source's linked trace source."
+                      clearable
+                    />
+                  </Box>
+                )}
+              </>
+            )}
             {showLineInterpolation && (
               <Input.Wrapper
                 size="xs"
@@ -388,10 +455,14 @@ export default function ChartDisplaySettingsDrawer({
                       label="Series Limit"
                       description={
                         isClientSideSeriesLimit
-                          ? `Maximum number of series rendered, keeping those with the largest values. Leave empty for the default (${MAX_RENDERED_TIME_CHART_SERIES}); set 0 for unlimited.`
-                          : `Maximum number of series fetched for a group-by chart, keeping those with the largest values. Leave empty for the default (${MAX_RENDERED_TIME_CHART_SERIES}); set 0 for unlimited.`
+                          ? `Maximum number of series rendered, keeping those with the largest values. Leave empty for the default (${seriesLimitDefault}); set 0 for unlimited.`
+                          : `Maximum number of series fetched for a group-by chart, keeping those with the largest values. Leave empty for the default (${seriesLimitDefault}); set 0 for unlimited.`
                       }
-                      placeholder={`Default (${MAX_RENDERED_TIME_CHART_SERIES})`}
+                      placeholder={
+                        isStackedBar
+                          ? 'Default (auto)'
+                          : `Default (${MAX_RENDERED_TIME_CHART_SERIES})`
+                      }
                       min={0}
                       allowDecimal={false}
                       value={value ?? ''}

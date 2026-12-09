@@ -1860,6 +1860,94 @@ describe('Metadata', () => {
       expect(sql).toMatch(/\)\) AND Timestamp >= /);
     });
 
+    it('runs at most four text index values reads at once per connection', async () => {
+      setupDefaultLogsSchema();
+      let inFlight = 0;
+      let maxInFlight = 0;
+      let textIndexReads = 0;
+      const releases: Array<() => void> = [];
+      (mockClickhouseClient.query as jest.Mock).mockImplementation(
+        ({ query }: { query: string }) => {
+          if (!query.includes('mergeTreeTextIndex')) {
+            return Promise.resolve({
+              json: () => Promise.resolve({ data: [] }),
+            });
+          }
+          textIndexReads++;
+          maxInFlight = Math.max(maxInFlight, ++inFlight);
+          return new Promise(resolve =>
+            releases.push(() => {
+              inFlight--;
+              resolve({ json: () => Promise.resolve({ data: [] }) });
+            }),
+          );
+        },
+      );
+
+      let settled = false;
+      const done = metadata
+        .getAllKeyValues({
+          ...baseArgs,
+          // Own connection, so no other test's reads share the limit.
+          connectionId: 'limit_test_connection',
+          keyExpressions: Array.from(
+            { length: 60 },
+            (_, i) => `LogAttributes['key${i}']`,
+          ),
+        })
+        .finally(() => {
+          settled = true;
+        });
+      while (!settled) {
+        await new Promise(resolve => setImmediate(resolve));
+        releases.splice(0).forEach(release => release());
+      }
+      await done;
+
+      expect(textIndexReads).toBe(6);
+      expect(maxInFlight).toBe(4);
+    });
+
+    it('does not send a queued text index read once its signal has aborted', async () => {
+      setupDefaultLogsSchema();
+      let textIndexReads = 0;
+      const releases: Array<() => void> = [];
+      (mockClickhouseClient.query as jest.Mock).mockImplementation(
+        ({ query }: { query: string }) => {
+          if (!query.includes('mergeTreeTextIndex')) {
+            return Promise.resolve({
+              json: () => Promise.resolve({ data: [] }),
+            });
+          }
+          textIndexReads++;
+          return new Promise(resolve =>
+            releases.push(() =>
+              resolve({ json: () => Promise.resolve({ data: [] }) }),
+            ),
+          );
+        },
+      );
+
+      const controller = new AbortController();
+      const done = metadata.getAllKeyValues({
+        ...baseArgs,
+        connectionId: 'abort_queue_test_connection',
+        keyExpressions: Array.from(
+          { length: 60 },
+          (_, i) => `LogAttributes['key${i}']`,
+        ),
+        signal: controller.signal,
+      });
+      while (textIndexReads < 4) {
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      controller.abort();
+      releases.splice(0).forEach(release => release());
+      await done;
+
+      expect(textIndexReads).toBe(4);
+    });
+
     it('inlines map text index key prefixes as escaped literals, not params', async () => {
       setupDefaultLogsSchema();
 

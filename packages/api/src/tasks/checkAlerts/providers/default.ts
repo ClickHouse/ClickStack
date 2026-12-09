@@ -1,11 +1,7 @@
 import PQueue from '@esm2cjs/p-queue';
 import { displayTypeSupportsRawSqlAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import { isRawSqlSavedChartConfig } from '@hyperdx/common-utils/dist/guards';
-import {
-  AlertChartConfig,
-  RawSqlSavedChartConfig,
-  Tile,
-} from '@hyperdx/common-utils/dist/types';
+import { RawSqlSavedChartConfig, Tile } from '@hyperdx/common-utils/dist/types';
 import mongoose from 'mongoose';
 import ms from 'ms';
 import { serializeError } from 'serialize-error';
@@ -34,12 +30,14 @@ import Webhook, { IWebhook } from '@/models/webhook';
 import {
   alertHasGroupBy,
   computeHistoryMapKey,
+  doesExceedThreshold,
   getAlertWindowStart,
   getConsecutiveWindowHistories,
   getLatestAlertHistories,
   getPreviousAlertHistories,
   type LatestAlertHistory,
 } from '@/tasks/checkAlerts';
+import { findAlertEvaluator } from '@/tasks/checkAlerts/evaluators';
 import {
   type AlertDetails,
   type AlertProvider,
@@ -477,8 +475,37 @@ async function loadAlerts(): Promise<AlertTask[]> {
     }
   }
 
+  // When a value of 0 does not breach the threshold, every group whose last
+  // row is ALERT or PENDING has a row in the alert's last evaluation: the
+  // threshold path of processAlert writes an OK row for each such group
+  // missing from the data. A previous OK row only matters for its createdAt,
+  // which the last evaluation also has. So these alerts read only that
+  // evaluation (below), one row per group, instead of scanning every row in
+  // the lookback. A registered evaluator does not run that loop, and an
+  // evaluator lookup or threshold check that throws is left for processAlert
+  // to report, so these keep the scan. So does an alert whose last evaluation
+  // did not run that loop (its threshold or evaluator changed since, or it
+  // predates the flag): the scan finds the groups that evaluation left out.
+  const needsLookbackScan = (alert: IAlert) => {
+    if (!latestHistories.get(alert.id)?.includesFiringGroups) {
+      return true;
+    }
+    try {
+      return findAlertEvaluator(alert) != null || doesExceedThreshold(alert, 0);
+    } catch (e) {
+      logger.error(
+        { alertId: alert.id, error: serializeError(e) },
+        'Failed to check whether a grouped alert needs the history scan',
+      );
+      return true;
+    }
+  };
   const [previousAlerts, recentHistoryMap] = await Promise.all([
-    getPreviousAlertHistories(dueGroupedAlerts, now, historyQueryQueue),
+    getPreviousAlertHistories(
+      dueGroupedAlerts.filter(needsLookbackScan),
+      now,
+      historyQueryQueue,
+    ),
     getConsecutiveWindowHistories(dueAlertsWithHistory, now, historyQueryQueue),
   ]);
 
@@ -491,13 +518,14 @@ async function loadAlerts(): Promise<AlertTask[]> {
       state: latest.state,
       group: latest.group,
       fired: latest.fired,
+      lastNotifiedAt: latest.lastNotifiedAt,
     });
   }
 
-  // A grouped alert whose latest row is older than its scan window gets no
-  // rows back. Read the rows of that last evaluation instead (one per group,
-  // all sharing its createdAt), so the evaluation still starts from it and
-  // every group keeps its previous state.
+  // Read the rows of the last evaluation (one per group, all sharing its
+  // createdAt) for the grouped alerts not scanned above, and for those whose
+  // latest row is older than their scan window, which get no rows back. The
+  // evaluation then starts from it and every group keeps its previous state.
   await Promise.all(
     dueGroupedAlerts.map(alert => {
       const latest = latestHistories.get(alert.id);
@@ -515,7 +543,14 @@ async function loadAlerts(): Promise<AlertTask[]> {
             createdAt: latest.createdAt,
             state: { $ne: AlertState.ERROR },
           },
-          { group: 1, state: 1, createdAt: 1, fired: 1, groupValues: 1 },
+          {
+            group: 1,
+            state: 1,
+            createdAt: 1,
+            fired: 1,
+            lastNotifiedAt: 1,
+            groupValues: 1,
+          },
         ).lean();
         for (const row of rows) {
           previousAlerts.set(computeHistoryMapKey(alert.id, row.group || ''), {
@@ -524,6 +559,7 @@ async function loadAlerts(): Promise<AlertTask[]> {
             state: row.state,
             group: row.group,
             fired: row.fired,
+            lastNotifiedAt: row.lastNotifiedAt,
             groupValues: row.groupValues,
           });
         }
@@ -634,29 +670,23 @@ export default class DefaultAlertProvider implements AlertProvider {
     return url.toString();
   }
 
-  buildChartExplorerLink({
-    chartConfig,
+  buildAlertDetailsLink({
+    alertId,
     endTime,
     granularity,
     startTime,
   }: {
-    chartConfig: AlertChartConfig;
+    alertId: string;
     endTime: Date;
     granularity: string;
     startTime: Date;
   }): string {
-    const url = new URL(`${config.FRONTEND_URL}/chart`);
+    const url = new URL(`${config.FRONTEND_URL}/alerts/${alertId}`);
     // Extend both start and end time by 7x granularity, matching the
-    // dashboard link so the alerting window has surrounding context. The
-    // chart explorer reads `config` (JSON) and `from`/`to` (epoch ms).
+    // dashboard link so the alerting window has surrounding context.
     const from = (startTime.getTime() - ms(granularity) * 7).toString();
     const to = (endTime.getTime() + ms(granularity) * 7).toString();
-    const queryParams = new URLSearchParams({
-      config: JSON.stringify(chartConfig),
-      from,
-      to,
-    });
-    url.search = queryParams.toString();
+    url.search = new URLSearchParams({ from, to }).toString();
     return url.toString();
   }
 
