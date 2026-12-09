@@ -2,7 +2,6 @@ import { memo } from 'react';
 import {
   Bar,
   BarChart,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -10,6 +9,7 @@ import {
 } from 'recharts';
 import { Flex } from '@mantine/core';
 
+import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
 import type { NumberFormat } from '@/types';
 import { useContentFontSize } from '@/useUserPreferences';
 import { formatNumber } from '@/utils';
@@ -72,6 +72,10 @@ export const DBBarChart = (props: CategoricalChartProps) => {
     error,
     chartData,
     responseFormatError,
+    entryCells,
+    onEntryClick,
+    isPinned,
+    pinnedTooltipProps,
   } = useCategoricalChart(props);
   // Both axis allocations are character budgets at the default tick font, so
   // they scale with it rather than clipping the labels.
@@ -84,6 +88,7 @@ export const DBBarChart = (props: CategoricalChartProps) => {
 
   return (
     <ChartContainer title={props.title} toolbarItems={toolbarItems}>
+      <ChartTooltipOverlay {...pinnedTooltipProps} />
       {isLoading && !data ? (
         <ChartEmptyState isLoading />
       ) : isError && error ? (
@@ -137,12 +142,11 @@ export const DBBarChart = (props: CategoricalChartProps) => {
                   fontFamily: 'IBM Plex Mono, monospace',
                 }}
               />
-              <Bar dataKey="value">
-                {chartData.map(entry => (
-                  <Cell key={entry.label} fill={entry.color} stroke="none" />
-                ))}
+              <Bar dataKey="value" onClick={onEntryClick}>
+                {entryCells}
               </Bar>
               <Tooltip
+                active={isPinned ? false : undefined}
                 content={
                   <BarChartTooltip numberFormat={resolvedNumberFormat} />
                 }
