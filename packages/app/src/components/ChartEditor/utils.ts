@@ -44,6 +44,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { configReferencesReferenceVariable } from '@hyperdx/common-utils/dist/variables';
 
 import { getStoredLanguage } from '@/components/SearchInput';
 import { type SQLCompletion } from '@/components/SQLEditor/utils';
@@ -222,6 +223,21 @@ export function getFormReferenceVariables(
   });
 }
 
+/**
+ * Whether a chart form's text (SQL, expressions, markdown) references a data
+ * source or connection variable. Alerts run with every variable unselected,
+ * so such a reference would render as nothing.
+ */
+export function formTextUsesReferenceVariable(
+  form: ChartEditorFormState,
+  source: TSource | undefined,
+  variables: ChartVariable[] | undefined,
+): boolean {
+  if (!variables?.some(variable => variable.reference != null)) return false;
+  const config = convertFormStateToSavedChartConfig(form, source);
+  return config != null && configReferencesReferenceVariable(config, variables);
+}
+
 const isCustomOrderByDisplayType = (
   displayType: DisplayType | undefined,
 ): displayType is DisplayType.Table | DisplayType.Bar | DisplayType.Pie =>
@@ -270,6 +286,11 @@ export function convertFormStateToSavedChartConfig(
         'lineInterpolation',
         'alternateRowBackground',
         'seriesLimit',
+        // Exemplar overlay settings, authored in the display-settings drawer.
+        // PromQL is the one path that rebuilds its config from an allowlist, so
+        // a field missing here is silently dropped on save.
+        'enableExemplars',
+        'exemplarTraceSourceId',
         // 'alert', // TODO: Support alerts on PromQL (HDX-4636)
       ]),
       promqlExpression: formPromqlExpressions(form),
@@ -375,6 +396,8 @@ export function convertFormStateToChartConfig(
         'lineInterpolation',
         'alternateRowBackground',
         'seriesLimit',
+        'enableExemplars',
+        'exemplarTraceSourceId',
       ]),
       promqlExpression: formPromqlExpressions(form),
       connection: source?.connection ?? form.connection ?? '',

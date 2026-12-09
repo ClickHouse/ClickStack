@@ -1,8 +1,9 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
+import { createQueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 import { SIZE_NOTE_PREFIX, trimToolResponse } from '@/utils/trimToolResponse';
 
@@ -58,8 +59,6 @@ const searchSchema = z.object({
 // ─── Tool registration ───────────────────────────────────────────────────────
 
 export function registerSearch({ context, registerTool }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
     'clickstack_search',
     {
@@ -89,6 +88,8 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         return mcpUserError(timeRange.error);
       }
       const { startDate, endDate } = timeRange;
+      // Denoise sampling runs after the search, in whatever time it left.
+      const budget = createQueryBudget();
 
       const tile = buildTile('MCP Search', 24, 6, {
         displayType: 'search' as const,
@@ -98,16 +99,10 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         whereLanguage: input.whereLanguage,
       });
 
-      const result = await runConfigTile(
-        teamId.toString(),
-        tile,
-        startDate,
-        endDate,
-        {
-          maxResults: input.maxResults,
-          partialSearchResults: true,
-        },
-      );
+      const result = await runConfigTile(context, tile, startDate, endDate, {
+        maxResults: input.maxResults,
+        partialSearchResults: true,
+      });
 
       // ── Denoising post-processing ──
       if (!input.denoise || ('isError' in result && result.isError)) {
@@ -159,7 +154,7 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
       let denoised;
       try {
         denoised = await denoiseSearchResults(
-          teamId.toString(),
+          context,
           input.sourceId,
           denoiseStartDate,
           endDate,
@@ -167,6 +162,7 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
           {
             where: input.where,
             whereLanguage: input.whereLanguage,
+            budget,
           },
         );
       } catch (err) {

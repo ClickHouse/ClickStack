@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { getDashboards } from '@/controllers/dashboard';
@@ -10,7 +10,7 @@ import { isPromqlEnabled } from '@/mcp/utils/promql';
 import Dashboard from '@/models/dashboard';
 import { convertToExternalDashboard } from '@/routers/external-api/v2/utils/dashboards';
 
-import { withResolvedFilterVariableNames } from './variables';
+import { toMcpOutputFilters } from './variables';
 
 export function registerGetDashboard({
   context,
@@ -71,9 +71,7 @@ export function registerGetDashboard({
             text: JSON.stringify(
               {
                 ...externalDashboard,
-                filters: withResolvedFilterVariableNames(
-                  externalDashboard.filters ?? [],
-                ),
+                filters: toMcpOutputFilters(externalDashboard.filters ?? []),
                 ...(frontendUrl
                   ? { url: `${frontendUrl}/dashboards/${dashboard._id}` }
                   : {}),

@@ -1,4 +1,5 @@
 import {
+  configDependsOnReferenceVariable,
   displayTypeSupportsBuilderAlerts,
   displayTypeSupportsRawSqlAlerts,
   isFormulaSourceKind,
@@ -9,11 +10,10 @@ import {
   isPromqlSavedChartConfig,
   isRawSqlSavedChartConfig,
 } from '@hyperdx/common-utils/dist/guards';
-import { configUsesReferenceVariable } from '@hyperdx/common-utils/dist/referenceVariables';
 import { isRangeThresholdType } from '@hyperdx/common-utils/dist/types';
 import { groupBy } from 'lodash';
 import { type FilterQuery, Types } from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { recordOnboardingTaskCompletion } from '@/controllers/user';
 import type { ObjectId } from '@/models';
@@ -97,8 +97,11 @@ export const validateAlertInput = async (
     }
 
     // The alert checker cannot evaluate these tiles, so the alert would never run.
-    if (tile.config != null && !savedChartConfigSupportsAlerts(tile.config)) {
-      if (configUsesReferenceVariable(tile.config)) {
+    if (
+      tile.config != null &&
+      !savedChartConfigSupportsAlerts(tile.config, dashboard.filters)
+    ) {
+      if (configDependsOnReferenceVariable(tile.config, dashboard.filters)) {
         throw new Api400Error(
           'Alerts are not supported on tiles that use a data source or connection variable',
         );
@@ -336,6 +339,7 @@ export const makeAlert = (
 
     // Multi-window alerting
     numConsecutiveWindows: alert.numConsecutiveWindows ?? null,
+    renotifyIntervalMinutes: alert.renotifyIntervalMinutes ?? null,
   };
 };
 

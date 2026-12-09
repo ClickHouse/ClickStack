@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { add, differenceInSeconds } from 'date-fns';
 import SqlString from 'sqlstring';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   ColumnMetaType,
   filterColumnMetaByType,
@@ -214,6 +214,9 @@ export function convertToTimeChartConfig(
         // Overwrite (not conditionally spread) so a cleared `null` from the
         // source config is normalized to undefined rather than carried over.
         seriesLimit,
+        // Only feeds "View events" links (read from the unconverted config);
+        // leaving it in would refetch the chart whenever a table column changes.
+        eventTableSelect: undefined,
       }
     : {
         ...config,
@@ -1123,6 +1126,9 @@ export function formatResponseForTimeChart({
     isSingleValueColumn,
     hiddenSeriesCount,
     renderedSeriesCount,
+    // Logical group of each series, for counting other subsets (e.g. the drawn
+    // ones) in the same unit as renderedSeriesCount.
+    groupKeyByDataKey,
   };
 }
 

@@ -1454,5 +1454,150 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       expect(result.isError).toBe(true);
       expect(getFirstText(result)).toContain('$traces variable');
     });
+
+    it("expands a metric source variable's table field in a raw SQL tile", async () => {
+      const metricSource = await Source.create({
+        kind: SourceKind.Metric,
+        team: ctx.team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: '' },
+        timestampValueExpression: 'TimeUnix',
+        connection: ctx.connection._id,
+        metricTables: {
+          [MetricsDataType.Gauge.toLowerCase()]: DEFAULT_METRICS_TABLE.GAUGE,
+        },
+        name: 'Gauge Metrics',
+      });
+      const dashboard = await new Dashboard({
+        name: 'Metric variable dashboard',
+        tiles: [
+          {
+            id: 'metric-sql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              configType: 'sql',
+              name: 'Gauge table',
+              displayType: 'table',
+              connection: ctx.connection._id.toString(),
+              sqlTemplate:
+                'SELECT ${metrics.table.gauge:sqlstring} AS gauge_table',
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'metrics-filter',
+            type: 'DATA_SOURCE',
+            name: 'Metrics source',
+            variableName: 'metrics',
+            allowedSourceKinds: [SourceKind.Metric],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        savedFilterValues: [
+          {
+            type: 'variable',
+            name: 'metrics',
+            values: [metricSource._id.toString()],
+          },
+        ],
+        team: ctx.team._id,
+      }).save();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'metric-sql-tile',
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).result.data).toEqual([
+        { gauge_table: DEFAULT_METRICS_TABLE.GAUGE },
+      ]);
+    });
+  });
+
+  describe('"All" on a SQL query filter', () => {
+    const saveDashboard = async (filterSql: string) => {
+      const connectionId = ctx.connection._id.toString();
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'SQL query "All"',
+        tiles: [
+          {
+            name: 'Regions',
+            config: {
+              configType: 'sql',
+              displayType: 'table',
+              connectionId,
+              sqlTemplate:
+                "SELECT region FROM (SELECT arrayJoin(['us-east-1', 'us-west-1', 'eu-west-1']) AS region) " +
+                'WHERE $__filter(region, $region) ORDER BY region',
+            },
+          },
+        ],
+        filters: [
+          {
+            type: 'SQL_QUERY',
+            name: 'Region',
+            connectionId,
+            sqlTemplate: filterSql,
+            allowAll: true,
+            variableName: 'region',
+          },
+        ],
+      });
+      expect(result.isError).toBeFalsy();
+      return JSON.parse(getFirstText(result));
+    };
+
+    const queryAll = (dashboard: { id: string; tiles: { id: string }[] }) =>
+      callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard.id,
+        tileId: dashboard.tiles[0].id,
+        variableValues: [{ name: 'region', values: [], all: true }],
+      });
+
+    it("expands to the options the filter's query returns", async () => {
+      const dashboard = await saveDashboard(
+        "SELECT arrayJoin(['us-west-1', 'us-east-1'])",
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBeFalsy();
+      const rows = JSON.parse(getFirstText(result)).result.data;
+      expect(rows.map((row: { region: string }) => row.region)).toEqual([
+        'us-east-1',
+        'us-west-1',
+      ]);
+    });
+
+    it('rejects more than 1,000 options', async () => {
+      const dashboard = await saveDashboard(
+        'SELECT toString(number) FROM numbers(1001)',
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('covers more than 1,000 options');
+    });
+
+    it('reports a failing options query', async () => {
+      const dashboard = await saveDashboard(
+        'SELECT region FROM default.no_such_table',
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(
+        `Couldn't load the options for "All" on Region`,
+      );
+    });
   });
 });

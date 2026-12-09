@@ -445,6 +445,10 @@ describe('MCP Source Tools', () => {
       expect(output.source.columns[0]).toHaveProperty('name');
       expect(output.source.columns[0]).toHaveProperty('type');
       expect(output.source.columns[0]).toHaveProperty('jsType');
+      // What ClickHouse read for the call.
+      expect(output.statistics.queries).toBeGreaterThan(0);
+      expect(output.statistics.rows_read).toBeGreaterThan(0);
+      expect(output.statistics.bytes_read).toBeGreaterThan(0);
     });
 
     it('should return full column schema for a log source', async () => {
@@ -962,10 +966,10 @@ describe('MCP Source Tools', () => {
       expect(second.isError).toBeFalsy();
       const secondOutput = JSON.parse(getFirstText(second));
       // The second page must not repeat the first page's last name.
-      const firstNames = new Set(
-        (firstOutput.metrics as { name: string }[]).map(m => m.name),
-      );
-      for (const entry of secondOutput.metrics as { name: string }[]) {
+      const firstMetrics: { name: string }[] = firstOutput.metrics;
+      const secondMetrics: { name: string }[] = secondOutput.metrics;
+      const firstNames = new Set(firstMetrics.map(m => m.name));
+      for (const entry of secondMetrics) {
         expect(firstNames.has(entry.name)).toBe(false);
       }
     });

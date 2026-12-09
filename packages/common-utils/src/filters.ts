@@ -1,3 +1,4 @@
+import type { ClickHouseSettings } from '@clickhouse/client-common';
 import * as SQLParser from 'node-sql-parser';
 
 import { escapeSqlString, replaceJsonExpressions } from '@/core/utils';
@@ -36,7 +37,10 @@ import {
   escapePromqlStringValue,
   formatVariableValues,
   getVariableReferences,
+  hasSelection,
+  isFilterSingleSelect,
   substituteVariables,
+  type TemplateLanguage,
 } from '@/variables';
 
 export type FilterState = {
@@ -982,9 +986,15 @@ export function renderSqlQueryFilterValuesQuery({
 }: SqlQueryFilterTemplateContext & {
   sqlTemplate: string;
   dateRange: [Date, Date];
-}): { sql: string; params: Record<string, number> } {
-  const sql = expandSqlQueryFilterTemplate(sqlTemplate, context)
+}): {
+  sql: string;
+  params: Record<string, number>;
+  /** The filter's own SQL after expansion, without the values wrapper. */
+  expandedSql: string;
+} {
+  const expandedSql = expandSqlQueryFilterTemplate(sqlTemplate, context)
     .trim()
+    // A trailing `;` would be a syntax error inside the values subquery.
     .replace(/;+$/, '');
   // The SQL goes on its own lines so a trailing `--` comment can't swallow the
   // closing parenthesis.
@@ -994,14 +1004,45 @@ export function renderSqlQueryFilterValuesQuery({
   };
   return {
     // DISTINCT before the LIMIT, so repeated rows can't crowd out values.
-    sql: `SELECT DISTINCT toString(tupleElement(tuple(*), 1)) AS value FROM (\n${sql}\n) LIMIT ${SQL_QUERY_FILTER_VALUES_LIMIT}`,
+    sql: `SELECT DISTINCT toString(tupleElement(tuple(*), 1)) AS value FROM (\n${expandedSql}\n) LIMIT ${SQL_QUERY_FILTER_VALUES_LIMIT}`,
     // Only the params the SQL reads, so a query that ignores the time range
     // keeps its cache key, and isn't re-run, when the range changes.
     params: Object.fromEntries(
-      Object.entries(timeParams).filter(([name]) => sql.includes(`{${name}:`)),
+      Object.entries(timeParams).filter(([name]) =>
+        expandedSql.includes(`{${name}:`),
+      ),
     ),
+    expandedSql,
   };
 }
+
+/**
+ * Settings a SQL query filter's values query runs with. On timeout it returns
+ * the values read so far instead of failing.
+ */
+export const SQL_QUERY_FILTER_VALUES_SETTINGS = {
+  max_execution_time: 30,
+  timeout_overflow_mode: 'break',
+} satisfies ClickHouseSettings;
+
+/**
+ * Whether a values query was stopped at `max_execution_time`, so it returned
+ * only the values read so far. ClickHouse doesn't flag a cut-off result, and
+ * the elapsed time it reports after one is near zero, so this goes by how long
+ * the request took.
+ */
+export const isSqlQueryFilterValuesCutOff = (requestMs: number): boolean =>
+  requestMs >= SQL_QUERY_FILTER_VALUES_SETTINGS.max_execution_time * 1000;
+
+/** Rows from the values query, without nulls or repeats, in query order. */
+export const toSqlQueryFilterValues = (
+  rows: { value: string | null }[],
+): string[] =>
+  Array.from(
+    new Set(
+      rows.map(row => row.value).filter((value): value is string => !!value),
+    ),
+  );
 
 /** Derive the default `variableName` for a filter from its display name. */
 export function deriveVariableName(filterName: string): string {
@@ -1121,6 +1162,27 @@ export function isPrometheusLabelFilter<
   return filter.type === 'PROMETHEUS_LABEL';
 }
 
+/**
+ * Whether the filter's selection can be an "all" value sentinel: a static list
+ * or SQL query filter that opts in with `allowAll` and is multi-select.
+ *
+ * Limited to filters whose option list the author controls, so "all" is a known
+ * set. Query expression and Prometheus label options are capped and scoped to
+ * the time range, so "all" could silently miss values, and a broadcasting query
+ * expression filter would also need a rule for what "all" applies to tiles.
+ */
+export function filterSupportsAllValue(filter: {
+  type: DashboardFilterKind;
+  allowAll?: boolean;
+  maxSelections?: number;
+}): boolean {
+  return (
+    (filter.type === 'STATIC_LIST' || filter.type === 'SQL_QUERY') &&
+    filter.allowAll === true &&
+    !isFilterSingleSelect(filter)
+  );
+}
+
 /** Type guard for ADHOC type filters. */
 export function isAdhocFilter<T extends { type: DashboardFilterKind }>(
   filter: T,
@@ -1161,8 +1223,8 @@ export function isReferenceVariableFilterType(
 
 /** Type guard for reference variable filters; see `isReferenceVariableFilterType`. */
 export function isReferenceVariableFilter<
-  T extends { type: DashboardFilterKind },
->(filter: T): filter is Extract<T, { type: 'DATA_SOURCE' | 'CONNECTION' }> {
+  T extends { type?: DashboardFilterKind },
+>(filter: T): filter is T & { type: 'DATA_SOURCE' | 'CONNECTION' } {
   return isReferenceVariableFilterType(filter.type);
 }
 
@@ -1485,9 +1547,11 @@ export type FilterForVariableDeclaration = {
 
 /**
  * The variable-enabled filters a dashboard declares, paired with the name each
- * one answers to, in filter order. Data source variables are left out: their
- * value selects a tile's source or connection and is never substituted into
- * query text.
+ * one answers to, in filter order. Data source and connection variables are
+ * left out: their selection is an ID that text references read fields of, not
+ * values to render, so they are built separately by
+ * `buildReferenceChartVariables`. To match a filter by name across both, use
+ * `getFiltersDeclaringVariables`.
  */
 export function getDashboardVariableFilters<
   T extends FilterForVariableDeclaration,
@@ -1609,6 +1673,41 @@ export function resolvePromqlLabelFilterMatch(
   }
 }
 
+/** The fields `getFilterValuesTemplate` reads, shared by stored and external filters. */
+export type FilterValuesTemplateSource = {
+  type?: DashboardFilterKind;
+  sqlTemplate?: string;
+  where?: string;
+  whereLanguage?: TemplateLanguage | null;
+  match?: string;
+  sourceType?: string;
+};
+
+/**
+ * The template a filter's dropdown values query reads dashboard variables from,
+ * and its language. Undefined for a filter without one.
+ */
+export function getFilterValuesTemplate(
+  filter: FilterValuesTemplateSource,
+): { template: string; language: TemplateLanguage } | undefined {
+  if (filter.type === 'SQL_QUERY') {
+    return filter.sqlTemplate
+      ? { template: filter.sqlTemplate, language: 'sql' }
+      : undefined;
+  }
+  if (filter.type === 'PROMETHEUS_LABEL') {
+    return filter.match
+      ? { template: filter.match, language: 'promql' }
+      : undefined;
+  }
+  const hasWhere =
+    filter.type === 'QUERY_EXPRESSION' ||
+    (filter.type === 'ADHOC' && filter.sourceType === 'sql');
+  return hasWhere && filter.where
+    ? { template: filter.where, language: filter.whereLanguage ?? 'sql' }
+    : undefined;
+}
+
 /**
  * Variables whose selection a filter's dropdown-values query needs before it can
  * match anything.
@@ -1618,6 +1717,9 @@ export function resolvePromqlLabelFilterMatch(
  * Lucene reference to `("")` (rendered as `(1=1)`), so all of those list every
  * value while their variable is empty. A `sqlstring` reference renders as
  * `NULL` and a `csv` one as nothing at all, which match no rows.
+ *
+ * "All" counts as a selection even before its options load: the dashboard
+ * holds the query back until they do, or warns when it can't.
  */
 export function getPendingFilterValuesVariables(
   filter: { where?: string; whereLanguage?: 'lucene' | 'sql' },
@@ -1628,7 +1730,7 @@ export function getPendingFilterValuesVariables(
   if (variables == null || !where.trim() || whereLanguage !== 'sql') return [];
 
   const emptyVariableNames = new Set(
-    variables.filter(v => v.values.length === 0).map(v => v.name),
+    variables.filter(v => !v.all && !hasSelection(v)).map(v => v.name),
   );
   if (emptyVariableNames.size === 0) return [];
 

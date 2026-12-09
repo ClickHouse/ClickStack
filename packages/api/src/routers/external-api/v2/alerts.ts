@@ -1,6 +1,6 @@
 import express from 'express';
 import _ from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
   countAlerts,
@@ -329,6 +329,12 @@ function toInternalAlertInput(body: ExternalAlertInput): InternalAlertInput {
  *           nullable: true
  *           description: Fire the alert only after its condition has been met for this many consecutive evaluation windows. While the condition is met but fewer than this many consecutive windows have violated, the alert is in the PENDING state.
  *           example: 3
+ *         renotifyIntervalMinutes:
+ *           type: integer
+ *           minimum: 1
+ *           nullable: true
+ *           description: While the alert keeps firing, repeat its notification at most once every this many minutes. Omit or set to null to notify on every evaluation. The alert only notifies when it is evaluated, so a value below its interval has no effect. A resolve notification is always sent when the alert returns to OK.
+ *           example: 60
  *
  *     AlertResponse:
  *       allOf:

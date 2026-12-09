@@ -36,6 +36,7 @@ import type {
   BuilderChartConfig,
   BuilderChartConfigWithDateRange,
   MetadataMaterializedViews,
+  QuerySettings,
   TSource,
 } from '@/types';
 import {
@@ -62,6 +63,7 @@ import {
   getTextIndexDictionaryBlockSize,
   MetadataMVQueryOptions,
   objectHash,
+  querySettingsToClickHouseSettings,
   splitAndTrimWithBracket,
   TextIndexColumnQueryOptions,
   TextIndexMapColumnQueryOptions,
@@ -97,6 +99,9 @@ const TEXT_INDEX_KEYS_PER_QUERY = 10;
 // Smallest dictionary block size that gets one read per key; see
 // getMapTextIndexKeyValues.
 const PER_KEY_TEXT_INDEX_MIN_DICTIONARY_BLOCK_SIZE = 2048;
+// Text index values reads in flight per connection. Each holds a proxy socket
+// for the whole read, which on a slow service is tens of seconds. HDX-6272
+const MAX_CONCURRENT_TEXT_INDEX_READS = 4;
 
 /**
  * The index read could not be scoped to the requested date range, so it was
@@ -158,6 +163,46 @@ async function* inCompletionOrder<T>(
     yield value;
   }
 }
+
+/** Runs at most `max` tasks at once; the rest start in call order. */
+function createLimiter(max: number) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < max) active++;
+    // The finishing task hands its slot straight over, so `active` is unchanged.
+    else await new Promise<void>(resolve => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
+
+// Module-level: each hook builds its own Metadata, but they share a connection.
+const textIndexReadLimiters = new Map<
+  string,
+  ReturnType<typeof createLimiter>
+>();
+const limitTextIndexRead = <T>(
+  connectionId: string,
+  signal: AbortSignal | undefined,
+  task: () => Promise<T>,
+): Promise<T> => {
+  let limiter = textIndexReadLimiters.get(connectionId);
+  if (!limiter) {
+    limiter = createLimiter(MAX_CONCURRENT_TEXT_INDEX_READS);
+    textIndexReadLimiters.set(connectionId, limiter);
+  }
+  return limiter(() => {
+    // The node client ignores a signal that aborted before the query starts.
+    signal?.throwIfAborted();
+    return task();
+  });
+};
 
 export type MetricNames = {
   names: string[];
@@ -1106,6 +1151,7 @@ export class Metadata {
     dateRange,
     timestampValueExpression,
     limit = DEFAULT_MAX_INDEX_VALUES,
+    querySettings,
     signal,
   }: {
     databaseName: string;
@@ -1117,6 +1163,7 @@ export class Metadata {
     dateRange?: [Date, Date];
     timestampValueExpression?: string;
     limit?: number;
+    querySettings?: QuerySettings;
     signal?: AbortSignal;
   }): AsyncGenerator<string[], void, undefined> {
     const tableMetadata = await this.assertIndexReadable({
@@ -1163,7 +1210,10 @@ export class Metadata {
       query_params: sql.params,
       format: 'JSONEachRow',
       connectionId,
-      clickhouse_settings: this.getClickHouseSettings(),
+      clickhouse_settings: {
+        ...this.getClickHouseSettings(),
+        ...querySettingsToClickHouseSettings(querySettings),
+      },
       abort_signal: signal,
     });
 
@@ -1934,41 +1984,41 @@ export class Metadata {
         }
         const sql = concatChSql(' UNION ALL ', sqlBranches);
 
-        return await this.clickhouseClient
-          .query<'JSON'>({
-            query: sql.sql,
-            query_params: sql.params,
-            connectionId,
-            clickhouse_settings: perKey
-              ? {
-                  ...this.getClickHouseSettings(),
-                  // The per-key LIMIT bounds each read. A row cap would stop
-                  // the sorted dictionary read partway and leave the keys that
-                  // sort after it with no values.
-                  max_rows_to_read: '0',
-                }
-              : {
-                  // shortcut: bounds the shared read, but keys that sort after
-                  // a high-cardinality key can come back with no values; drop
-                  // it if that matters more than the read's cost.
-                  max_rows_to_read: String(
-                    this.getClickHouseSettings().max_rows_to_read ??
-                      DEFAULT_METADATA_MAX_ROWS_TO_READ,
-                  ),
-                  read_overflow_mode: 'break',
-                  ...this.getClickHouseSettings(),
-                },
-            abort_signal: signal,
-          })
-          .then(res =>
-            res.json<{ column: string; key: string; value: string[] }>(),
-          )
-          .then(d =>
-            d.data.map(row => ({
-              key: `${row.column}['${row.key}']`,
-              value: row.value,
-            })),
-          );
+        const result = await limitTextIndexRead(connectionId, signal, () =>
+          this.clickhouseClient
+            .query<'JSON'>({
+              query: sql.sql,
+              query_params: sql.params,
+              connectionId,
+              clickhouse_settings: perKey
+                ? {
+                    ...this.getClickHouseSettings(),
+                    // The per-key LIMIT bounds each read. A row cap would stop
+                    // the sorted dictionary read partway and leave the keys that
+                    // sort after it with no values.
+                    max_rows_to_read: '0',
+                  }
+                : {
+                    // shortcut: bounds the shared read, but keys that sort after
+                    // a high-cardinality key can come back with no values; drop
+                    // it if that matters more than the read's cost.
+                    max_rows_to_read: String(
+                      this.getClickHouseSettings().max_rows_to_read ??
+                        DEFAULT_METADATA_MAX_ROWS_TO_READ,
+                    ),
+                    read_overflow_mode: 'break',
+                    ...this.getClickHouseSettings(),
+                  },
+              abort_signal: signal,
+            })
+            .then(res =>
+              res.json<{ column: string; key: string; value: string[] }>(),
+            ),
+        );
+        return result.data.map(row => ({
+          key: `${row.column}['${row.key}']`,
+          value: row.value,
+        }));
       } catch (error) {
         // Text-index queries can fail transiently (part merged mid-read,
         // unsupported server, etc.). Isolate the failure so sibling
@@ -2030,21 +2080,22 @@ export class Metadata {
         }
         const sql = concatChSql(' UNION ALL ', sqlBranches);
 
-        const values = await this.clickhouseClient
-          .query<'JSON'>({
-            query: sql.sql,
-            query_params: sql.params,
-            connectionId,
-            clickhouse_settings: {
-              ...this.getClickHouseSettings(),
-              // See getMapTextIndexKeyValues.
-              max_rows_to_read: '0',
-            },
-            abort_signal: signal,
-          })
-          .then(res => res.json<KeyValues>())
-          .then(d => d.data);
-        return values;
+        const result = await limitTextIndexRead(connectionId, signal, () =>
+          this.clickhouseClient
+            .query<'JSON'>({
+              query: sql.sql,
+              query_params: sql.params,
+              connectionId,
+              clickhouse_settings: {
+                ...this.getClickHouseSettings(),
+                // See getMapTextIndexKeyValues.
+                max_rows_to_read: '0',
+              },
+              abort_signal: signal,
+            })
+            .then(res => res.json<KeyValues>()),
+        );
+        return result.data;
       } catch (error) {
         // See `getMapTextIndexKeyValues` — same isolation rationale.
         console.warn(
@@ -3512,6 +3563,7 @@ export class Metadata {
     timestampValueExpression,
     namePattern,
     limit = DEFAULT_METRIC_NAMES_LIMIT,
+    querySettings,
     signal,
   }: {
     databaseName: string;
@@ -3521,6 +3573,7 @@ export class Metadata {
     timestampValueExpression: string;
     namePattern?: string;
     limit?: number;
+    querySettings?: QuerySettings;
     signal?: AbortSignal;
   }): Promise<MetricNames> {
     if (!Number.isInteger(limit) || limit < 1) {
@@ -3582,6 +3635,7 @@ export class Metadata {
         connectionId,
         clickhouse_settings: {
           ...this.getClickHouseSettings(),
+          ...querySettingsToClickHouseSettings(querySettings),
           // Bounded by wall clock, not rows: a row cap under `ORDER BY ... LIMIT`
           // is what made the old result an arbitrary subset, so capping rows here
           // would reintroduce the bug this method removes. `max_execution_time`

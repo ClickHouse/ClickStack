@@ -1,5 +1,5 @@
 import { FIXED_TIME_BUCKET_EXPR_ALIAS } from '@hyperdx/common-utils/dist/core/renderChartConfig';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
@@ -72,8 +72,6 @@ const timeseriesSchema = z.object({
 // ─── Tool registration ───────────────────────────────────────────────────────
 
 export function registerTimeseries({ context, registerTool }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
     'clickstack_timeseries',
     {
@@ -82,7 +80,10 @@ export function registerTimeseries({ context, registerTool }: ToolRegistrar) {
       description:
         'Plot metrics over time as a line or stacked bar chart. ' +
         'Use this when you need to visualize trends, compare time-series, ' +
-        'or monitor metric changes over a time window.\n\n' +
+        'or monitor metric changes over a time window.\n' +
+        'groupBy and valueExpression accept ClickHouse expressions ' +
+        '(e.g. JSONExtractString); each select item can set its own "where" ' +
+        'for conditional series.\n\n' +
         PREFER_BUILDER_OVER_SQL_NUDGE +
         '\n\n' +
         'Requires sourceId — call clickstack_list_sources then clickstack_describe_source first. ' +
@@ -144,13 +145,9 @@ export function registerTimeseries({ context, registerTool }: ToolRegistrar) {
         ...(input.granularity ? { granularity: input.granularity } : {}),
       });
 
-      const result = await runConfigTile(
-        teamId.toString(),
-        tile,
-        startDate,
-        endDate,
-        { granularity: input.granularity },
-      );
+      const result = await runConfigTile(context, tile, startDate, endDate, {
+        granularity: input.granularity,
+      });
 
       // Surface language-mismatch warnings so the agent knows the top-level
       // where was not applied to every select item.

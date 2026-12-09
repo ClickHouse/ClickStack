@@ -9,6 +9,7 @@ import {
   alertDisplayNameSchema,
   alertNoteSchema,
   alertNumConsecutiveWindowsSchema,
+  alertRenotifyIntervalMinutesSchema,
   alertTagsSchema,
   AlertThresholdType,
   BackgroundChartSchema,
@@ -49,7 +50,7 @@ import {
   zAlertChannels,
 } from '@hyperdx/common-utils/dist/types';
 import { Types } from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AlertSource } from '@/models/alert';
 
@@ -438,6 +439,11 @@ const externalDashboardTimeChartConfigSchema = z.object({
   numberFormat: NumberFormatSchema.optional(),
   formulas: externalFormulasSchema,
   showOperandSeries: externalShowOperandSeriesSchema,
+  // Exemplar overlay (trace-linked markers). Rendering additionally requires an
+  // exemplar-eligible shape — single non-ratio histogram series, no group by —
+  // so setting this on an ineligible tile is inert rather than an error.
+  enableExemplars: z.boolean().optional(),
+  exemplarTraceSourceId: objectIdSchema.optional(),
 });
 
 const externalDashboardLineChartConfigSchema =
@@ -1306,6 +1312,7 @@ const alertBaseSchema = z.object({
   displayName: alertDisplayNameSchema,
   tags: alertTagsSchema,
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // External v2 alert schema. Inline alerts carry their chart config in the

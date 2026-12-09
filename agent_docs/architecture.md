@@ -106,7 +106,7 @@ pings `/v1/opamp` with status, and the server returns updated config when needed
 - **Model**: `models/agent.ts` - agent state persistence
 - **Proto**: `proto/` - Protocol Buffer definitions for OpAMP and anyvalue
 
-Config is derived from the team document with the ingestion API key.
+Config is derived from the team document with the ingestion API key. `INGESTION_API_KEY` is also accepted on all-in-one and dev builds, or anywhere with `ENABLE_INGESTION_API_KEY=true`.
 
 ### Background Tasks (`src/tasks/`)
 
@@ -133,6 +133,10 @@ Note: Background tasks do **not** run in Vercel preview deployments (see
 - **Relationships**: Use ObjectId references with proper population
 - **Indexing**: Strategic indexes for query performance
 - **Migrations**: Versioned migrations for schema changes (see `packages/api/migrations/`)
+- **No read-after-write**: Some deployments send reads
+  to replicas, which can lag the primary. Don't re-query a document you just
+  wrote; respond from what the write returned (`Model.create(...)`,
+  `findOneAndUpdate(..., { new: true })`).
 
 ## Security Requirements
 

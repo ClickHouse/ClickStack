@@ -2,16 +2,22 @@ import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { splitAndTrimWithBracket } from '@hyperdx/common-utils/dist/core/utils';
 import { trace } from '@opentelemetry/api';
 
+import type { ClickhouseClient } from '@/clickhouse';
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import { PREFER_BUILDER_OVER_SQL_NUDGE } from '@/mcp/tools/query/builderCatalog';
 import {
   clickHouseErrorResult,
   isQueryOutOfTime,
+  MCP_REQUEST_TIMEOUT,
   parseTimeRange,
 } from '@/mcp/tools/query/helpers';
-import { getMcpClickhouseClient } from '@/mcp/tools/trace/shared';
 import type { ToolRegistrar } from '@/mcp/tools/types';
+import {
+  getMcpClickhouseClient,
+  McpConnectionNotFoundError,
+} from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
+import { createQueryBudget } from '@/mcp/utils/timeout';
 import { trimToolResponse } from '@/utils/trimToolResponse';
 
 import { collectErrors } from './collect';
@@ -63,8 +69,6 @@ export function registerServiceHealth({
   context,
   registerTool,
 }: ToolRegistrar) {
-  const teamId = context.teamId.toString();
-
   registerTool(
     TOOL_NAME,
     {
@@ -90,10 +94,15 @@ export function registerServiceHealth({
         );
       }
 
-      const source = await loadHealthSource(teamId, input.sourceId, TOOL_NAME);
+      const source = await loadHealthSource(context, input.sourceId, TOOL_NAME);
       if ('isError' in source) return source;
-      const client = await getMcpClickhouseClient(teamId, source.connection);
-      if (!client) {
+      let client: ClickhouseClient;
+      try {
+        client = await getMcpClickhouseClient(context, source.connection, {
+          requestTimeout: MCP_REQUEST_TIMEOUT,
+        });
+      } catch (e) {
+        if (!(e instanceof McpConnectionNotFoundError)) throw e;
         return mcpUserError(
           `Connection not found for source: ${input.sourceId}`,
         );
@@ -105,12 +114,15 @@ export function registerServiceHealth({
       );
 
       const abort = new AbortController();
+      // Up to four query stages run one after another; they share the budget.
+      const budget = createQueryBudget();
       const ctx: QueryContext = {
         client,
         metadata: getMetadata(client),
         source,
         input,
-        signal: abort.signal,
+        signal: AbortSignal.any([abort.signal, budget.signal]),
+        budget,
       };
 
       try {
@@ -200,7 +212,10 @@ export function registerServiceHealth({
         abort.abort();
         return clickHouseErrorResult(e, {
           prefix: 'Failed to compute service health',
-          suffix: isQueryOutOfTime(e) ? TIMEOUT_SUFFIX : undefined,
+          suffix:
+            isQueryOutOfTime(e) || budget.signal.aborted
+              ? TIMEOUT_SUFFIX
+              : undefined,
         });
       }
     },

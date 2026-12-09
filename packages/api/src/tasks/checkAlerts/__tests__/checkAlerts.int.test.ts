@@ -8,9 +8,10 @@ import {
   Tile,
   WebhookService,
 } from '@hyperdx/common-utils/dist/types';
+import { fromAny, fromPartial } from '@total-typescript/shoehorn';
 import mongoose from 'mongoose';
 import ms from 'ms';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { createAlert } from '@/controllers/alerts';
@@ -1113,8 +1114,8 @@ describe('checkAlerts', () => {
       }> = {},
     ): AlertDetails => {
       const base = {
-        alert: { groupBy: overrides.alertGroupBy } as any,
-        source: {} as any,
+        alert: fromPartial<IAlert>({ groupBy: overrides.alertGroupBy }),
+        source: fromPartial<ISource>({}),
         previousMap: new Map(),
       };
 
@@ -1122,10 +1123,10 @@ describe('checkAlerts', () => {
         return {
           ...base,
           taskType: AlertTaskType.TILE,
-          tile: {
+          tile: fromPartial({
             config: { groupBy: overrides.tileGroupBy ?? '' },
-          } as any,
-          dashboard: {} as any,
+          }),
+          dashboard: fromPartial({}),
         };
       }
 
@@ -1143,7 +1144,7 @@ describe('checkAlerts', () => {
       return {
         ...base,
         taskType: AlertTaskType.SAVED_SEARCH,
-        savedSearch: {} as any,
+        savedSearch: fromPartial({}),
       };
     };
 
@@ -1277,15 +1278,15 @@ describe('checkAlerts', () => {
         defaultTableSelectExpression: 'Timestamp, Body',
       },
       savedSearch: {
-        _id: 'fake-saved-search-id' as any,
-        team: 'team-123' as any,
+        _id: fromAny('fake-saved-search-id'),
+        team: fromAny('team-123'),
         id: 'fake-saved-search-id',
         name: 'My Search',
         select: 'Body',
         where: 'Body: "error"',
         whereLanguage: 'lucene',
         orderBy: 'timestamp',
-        source: 'fake-source-id' as any,
+        source: fromAny('fake-source-id'),
         tags: ['test'],
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -1317,7 +1318,7 @@ describe('checkAlerts', () => {
         id: 'id-123',
         name: 'My Dashboard',
         tiles: [testTile],
-        team: 'team-123' as any,
+        team: fromAny('team-123'),
         tags: ['test'],
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -1335,6 +1336,7 @@ describe('checkAlerts', () => {
     });
     const defaultInlineAlertView: AlertMessageTemplateDefaultView = {
       alert: {
+        id: 'fake-inline-alert-id',
         thresholdType: AlertThresholdType.ABOVE,
         threshold: 1,
         source: AlertSource.INLINE,
@@ -1362,7 +1364,7 @@ describe('checkAlerts', () => {
     beforeEach(async () => {
       jest
         .spyOn(slack, 'postMessageToWebhook')
-        .mockResolvedValueOnce(null as any);
+        .mockResolvedValueOnce(fromAny(null));
     });
 
     afterEach(async () => {
@@ -1386,18 +1388,11 @@ describe('checkAlerts', () => {
         `"http://app:8080/dashboards/id-123?from=1679089083103&granularity=5+minute&to=1679093339103&highlightedTileId=test-tile-id"`,
       );
 
-      // Inline alerts link to the chart explorer seeded with the persisted
-      // config. Built programmatically — the URL-encoded config JSON makes an
-      // inline snapshot unreadable.
-      const expectedChartAlertUrl = new URL('http://app:8080/chart');
-      expectedChartAlertUrl.search = new URLSearchParams({
-        config: JSON.stringify(inlineAlertConfig),
-        from: '1679089083103',
-        to: '1679093339103',
-      }).toString();
       expect(
         buildAlertMessageTemplateHdxLink(alertProvider, defaultInlineAlertView),
-      ).toBe(expectedChartAlertUrl.toString());
+      ).toMatchInlineSnapshot(
+        `"http://app:8080/alerts/fake-inline-alert-id?from=1679089083103&to=1679093339103"`,
+      );
     });
 
     it('formatValueToMatchThreshold', () => {
@@ -2023,7 +2018,7 @@ describe('checkAlerts', () => {
 
       jest
         .spyOn(slack, 'postMessageToWebhook')
-        .mockResolvedValueOnce(null as any);
+        .mockResolvedValueOnce(fromAny(null));
 
       jest.spyOn(checkAlert, 'handleSendGenericWebhook');
     });
@@ -3030,13 +3025,9 @@ describe('checkAlerts', () => {
       expect(history2.state).toBe('OK');
       expect(history2.createdAt).toEqual(new Date('2023-11-16T22:15:00.000Z'));
 
-      // Notification links to the chart explorer seeded with the persisted
-      // config, padded by 7x granularity on both sides of the window.
-      const expectedUrl = new URL('http://app:8080/chart');
+      // Padded by 7x granularity on both sides of the window.
+      const expectedUrl = new URL(`http://app:8080/alerts/${details.alert.id}`);
       expectedUrl.search = new URLSearchParams({
-        config: JSON.stringify(
-          (await Alert.findById(details.alert.id))!.chartConfig,
-        ),
         from: String(
           new Date('2023-11-16T22:05:00.000Z').getTime() - ms('5m') * 7,
         ),
@@ -3072,7 +3063,9 @@ describe('checkAlerts', () => {
     it('INLINE alert (group by) - notifies per group', async () => {
       // Two groups fire, so two notifications go out (the shared beforeEach
       // only mocks a single call).
-      jest.spyOn(slack, 'postMessageToWebhook').mockResolvedValue(null as any);
+      jest
+        .spyOn(slack, 'postMessageToWebhook')
+        .mockResolvedValue(fromAny(null));
 
       const {
         team,
@@ -3246,7 +3239,7 @@ describe('checkAlerts', () => {
         webhookSettings: Partial<IWebhook>;
       }> = {}) => {
         const fixture = await setupSavedSearchAlertTest({
-          webhookSettings: webhookSettings as IWebhook,
+          webhookSettings,
         });
         const dashboard = await new Dashboard({
           name: 'Errors Dashboard',
@@ -4183,7 +4176,7 @@ describe('checkAlerts', () => {
               headers: status === 302 ? { Location: redirectTarget } : {},
             });
           });
-          global.fetch = fetchMock as any;
+          global.fetch = fetchMock;
 
           const {
             team,
@@ -4396,7 +4389,7 @@ describe('checkAlerts', () => {
             status: 500,
             text: jest.fn().mockResolvedValue('resolve send failed'),
           });
-        global.fetch = fetchMock as any;
+        global.fetch = fetchMock;
 
         const {
           team,
@@ -4571,7 +4564,7 @@ describe('checkAlerts', () => {
           status: 500,
           text: jest.fn().mockResolvedValue('group webhook failed'),
         });
-        global.fetch = fetchMock as any;
+        global.fetch = fetchMock;
 
         const {
           team,
@@ -4588,7 +4581,7 @@ describe('checkAlerts', () => {
             name: 'Generic Webhook',
             description: 'generic webhook',
             body: JSON.stringify({ text: '{{title}}' }),
-          } as IWebhook,
+          },
         });
 
         const now = new Date('2023-11-16T22:12:00.000Z');
@@ -5073,7 +5066,7 @@ describe('checkAlerts', () => {
           url: 'https://webhook.site/no-body',
           name: 'Bodyless Generic Webhook',
           // Intentionally no `body`.
-        } as IWebhook,
+        },
       });
 
       const now = new Date('2023-11-16T22:12:00.000Z');
@@ -6919,6 +6912,9 @@ describe('checkAlerts', () => {
       expect(serviceBHistories.length).toBe(2);
       expect(serviceBHistories[0].state).toBe('ALERT'); // First run
       expect(serviceBHistories[1].state).toBe('OK'); // Second run - auto-resolved due to missing data
+      // A value of 0 does not breach, so each evaluation covers every firing
+      // group and the next one can read only it.
+      expect(alertHistories.every(h => h.includesFiringGroups)).toBe(true);
       expect(serviceBHistories[1].createdAt).toEqual(
         new Date('2023-11-16T22:15:00.000Z'),
       );
@@ -6930,9 +6926,9 @@ describe('checkAlerts', () => {
       expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(4);
 
       // Verify the resolution notification was sent for service-b
-      const calls = (slack.postMessageToWebhook as jest.Mock).mock.calls;
+      const calls = jest.mocked(slack.postMessageToWebhook).mock.calls;
       const resolutionCall = calls.find(call =>
-        call[1].text.includes('My Search'),
+        call[1].text?.includes('My Search'),
       );
       expect(resolutionCall).toBeDefined();
     });
@@ -7615,9 +7611,9 @@ describe('checkAlerts', () => {
       expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(4);
 
       // Verify the resolution notification was sent for service-b
-      const calls = (slack.postMessageToWebhook as jest.Mock).mock.calls;
+      const calls = jest.mocked(slack.postMessageToWebhook).mock.calls;
       const resolutionCall = calls.find(call =>
-        call[1].text.includes('My Search'),
+        call[1].text?.includes('My Search'),
       );
       expect(resolutionCall).toBeDefined();
     });
@@ -8009,7 +8005,7 @@ describe('checkAlerts', () => {
       expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(2);
 
       // Validate webhook messages contain correct group names
-      const calls = (slack.postMessageToWebhook as jest.Mock).mock.calls;
+      const calls = jest.mocked(slack.postMessageToWebhook).mock.calls;
       const messages = calls.map((call: any) => ({
         url: call[0],
         text: call[1].text,
@@ -11498,11 +11494,158 @@ describe('checkAlerts', () => {
       expect((await Alert.findById(details.alert.id))!.state).toBe('OK');
       expect(slack.postMessageToWebhook).toHaveBeenCalledTimes(2);
 
-      const calls = (slack.postMessageToWebhook as jest.Mock).mock.calls;
+      const calls = jest.mocked(slack.postMessageToWebhook).mock.calls;
       expect(JSON.stringify(calls[0][1])).toContain('Alert for');
       expect(JSON.stringify(calls[1][1])).toContain(
         'The alert has been resolved',
       );
+    });
+
+    describe('re-notification (renotifyIntervalMinutes)', () => {
+      // Breaching rows in the given 5m windows (service 'api' unless given as
+      // [time, service]); evaluations run 2m after each window closes.
+      const runBreaches = async (
+        windows: (string | [string, string])[],
+        evaluations: string[],
+        renotifyIntervalMinutes?: number,
+        groupBy?: string,
+        silencedEvaluations: number[] = [],
+      ) => {
+        const {
+          team,
+          webhook,
+          connection,
+          source,
+          savedSearch,
+          teamWebhooksById,
+          clickhouseClient,
+        } = await setupSavedSearchAlertTest();
+
+        jest
+          .spyOn(slack, 'postMessageToWebhook')
+          .mockResolvedValue({ text: 'ok' });
+
+        const details = await createAlertDetails(
+          team,
+          source,
+          {
+            source: AlertSource.SAVED_SEARCH,
+            channel: { type: 'webhook', webhookId: webhook._id.toString() },
+            interval: '5m',
+            thresholdType: AlertThresholdType.ABOVE,
+            threshold: 1,
+            savedSearchId: savedSearch.id,
+            renotifyIntervalMinutes,
+            groupBy,
+          },
+          { taskType: AlertTaskType.SAVED_SEARCH, savedSearch },
+        );
+
+        await bulkInsertLogs(
+          windows.map(w => ({
+            ServiceName: typeof w === 'string' ? 'api' : w[1],
+            Timestamp: new Date(
+              `2024-01-01T${typeof w === 'string' ? w : w[0]}Z`,
+            ),
+            SeverityText: 'error',
+            Body: 'err',
+          })),
+        );
+
+        const notificationCounts: number[] = [];
+        for (const [i, time] of evaluations.entries()) {
+          details.alert.silenced = silencedEvaluations.includes(i)
+            ? { at: new Date(), until: new Date(Date.now() + 3600000) }
+            : undefined;
+          await processAlertAtTime(
+            new Date(`2024-01-01T${time}Z`),
+            details,
+            clickhouseClient,
+            connection,
+            alertProvider,
+            teamWebhooksById,
+          );
+          notificationCounts.push(
+            jest.mocked(slack.postMessageToWebhook).mock.calls.length,
+          );
+        }
+
+        const histories = await AlertHistory.find({
+          alert: details.alert.id,
+        }).sort({ createdAt: 1 });
+        return { notificationCounts, histories };
+      };
+
+      const SUSTAINED = ['00:05:00', '00:10:00', '00:15:00', '00:20:00'];
+      const EVALUATIONS = ['00:12:00', '00:17:00', '00:22:00', '00:27:00'];
+
+      it('notifies on every evaluation when unset', async () => {
+        const { notificationCounts } = await runBreaches(
+          SUSTAINED,
+          EVALUATIONS,
+        );
+        expect(notificationCounts).toEqual([1, 2, 3, 4]);
+      });
+
+      it('re-notifies only once the interval has passed', async () => {
+        // 10m interval, 5m windows: notify, skip, notify, skip.
+        const { notificationCounts, histories } = await runBreaches(
+          SUSTAINED,
+          EVALUATIONS,
+          10,
+        );
+        expect(notificationCounts).toEqual([1, 1, 2, 2]);
+        expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual([
+          '2024-01-01T00:10:00.000Z',
+          '2024-01-01T00:10:00.000Z',
+          '2024-01-01T00:20:00.000Z',
+          '2024-01-01T00:20:00.000Z',
+        ]);
+      });
+
+      it('notifies a new incident after a resolve, inside the interval', async () => {
+        // ALERT, OK (resolve notification), ALERT again.
+        const { notificationCounts, histories } = await runBreaches(
+          ['00:05:00', '00:15:00'],
+          ['00:12:00', '00:17:00', '00:22:00'],
+          60,
+        );
+        expect(histories.map(h => h.state)).toEqual(['ALERT', 'OK', 'ALERT']);
+        expect(notificationCounts).toEqual([1, 2, 3]);
+      });
+
+      it('keeps the interval across a short silence', async () => {
+        const { notificationCounts, histories } = await runBreaches(
+          SUSTAINED,
+          EVALUATIONS,
+          30,
+          undefined,
+          [1],
+        );
+        expect(notificationCounts).toEqual([1, 1, 1, 1]);
+        expect(histories.map(h => h.lastNotifiedAt?.toISOString())).toEqual(
+          Array(4).fill('2024-01-01T00:10:00.000Z'),
+        );
+      });
+
+      it('keeps a separate interval for each group', async () => {
+        // a breaches from 00:05, b from 00:10; both every window after that.
+        const { histories } = await runBreaches(
+          [
+            ...SUSTAINED.map((t): [string, string] => [t, 'a']),
+            ...SUSTAINED.slice(1).map((t): [string, string] => [t, 'b']),
+          ],
+          EVALUATIONS,
+          10,
+          'ServiceName',
+        );
+        const notifiedAt = (service: string) =>
+          histories
+            .filter(h => h.group === `ServiceName:${service}`)
+            .map(h => h.lastNotifiedAt?.toISOString().slice(11, 16));
+        expect(notifiedAt('a')).toEqual(['00:10', '00:10', '00:20', '00:20']);
+        expect(notifiedAt('b')).toEqual(['00:15', '00:15', '00:25']);
+      });
     });
 
     describe('multi-window alerting (numConsecutiveWindows)', () => {
@@ -11570,7 +11713,7 @@ describe('checkAlerts', () => {
 
         jest
           .spyOn(slack, 'postMessageToWebhook')
-          .mockResolvedValue(null as any);
+          .mockResolvedValue(fromAny(null));
 
         const details = await createAlertDetails(
           team,
@@ -11671,7 +11814,7 @@ describe('checkAlerts', () => {
 
         jest
           .spyOn(slack, 'postMessageToWebhook')
-          .mockResolvedValue(null as any);
+          .mockResolvedValue(fromAny(null));
 
         const details = await createAlertDetails(
           team,
@@ -11758,7 +11901,7 @@ describe('checkAlerts', () => {
 
         jest
           .spyOn(slack, 'postMessageToWebhook')
-          .mockResolvedValue(null as any);
+          .mockResolvedValue(fromAny(null));
 
         const details = await createAlertDetails(
           team,
@@ -12786,7 +12929,10 @@ describe('checkAlerts', () => {
               $gte: new Date(now.getTime() - getAlertHistoryLookbackMs('5m')),
             },
             state: { $ne: AlertState.ERROR },
-          }).explain('executionStats'),
+          })
+            // On 10 rows DocumentDB's planner often picks a seq scan; pin the index.
+            .hint('alert_1_createdAt_-1')
+            .explain('executionStats'),
         );
 
       expect(JSON.stringify(explain.queryPlanner.winningPlan)).toContain(

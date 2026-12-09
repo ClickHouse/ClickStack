@@ -3,12 +3,8 @@ import type { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { timeFilterExpr } from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import type { QuerySettings } from '@hyperdx/common-utils/dist/types';
 
-import { ClickhouseClient } from '@/clickhouse';
-import { getConnectionById } from '@/controllers/connection';
-import {
-  MCP_CLICKHOUSE_SETTINGS,
-  MCP_REQUEST_TIMEOUT,
-} from '@/mcp/tools/query/helpers';
+import { MCP_CLICKHOUSE_SETTINGS } from '@/mcp/tools/query/helpers';
+import type { QueryBudget } from '@/mcp/utils/timeout';
 
 export function durationDivisor(precision: number): number {
   // durationPrecision is the number of decimal digits in the stored value.
@@ -17,29 +13,20 @@ export function durationDivisor(precision: number): number {
   return Math.pow(10, Math.max(0, precision - 3));
 }
 
-export async function getMcpClickhouseClient(
-  teamId: string,
-  connectionId: string,
-): Promise<ClickhouseClient | null> {
-  const connection = await getConnectionById(teamId, connectionId, true);
-  if (!connection) return null;
-  return new ClickhouseClient({
-    host: connection.host,
-    username: connection.username,
-    password: connection.password,
-    requestTimeout: MCP_REQUEST_TIMEOUT,
-  });
-}
-
 // MCP settings win over source.querySettings so a source can't relax the
 // max_execution_time ceiling, or the readonly guard that blocks DDL/DML
-// injected through raw SQL filters.
-export function mcpQuerySettings(querySettings: QuerySettings | undefined) {
+// injected through raw SQL filters. With a budget, the query gets only the
+// time the budget has left.
+export function mcpQuerySettings(
+  querySettings: QuerySettings | undefined,
+  budget?: QueryBudget,
+) {
   return {
     ...(querySettings
       ? Object.fromEntries(querySettings.map(s => [s.setting, s.value]))
       : {}),
     ...MCP_CLICKHOUSE_SETTINGS,
+    ...(budget && { max_execution_time: budget.maxExecutionSec() }),
   };
 }
 
