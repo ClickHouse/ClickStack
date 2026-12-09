@@ -1558,6 +1558,7 @@ const Tile = ({
                   toolbarSuffix={toolbarSuffixItems}
                   enabled={chartEnabled}
                   config={effectiveQueriedConfig}
+                  onFilter={onFilter}
                 />
               )}
               {effectiveQueriedConfig?.displayType === DisplayType.Bar && (
@@ -1568,6 +1569,7 @@ const Tile = ({
                   toolbarSuffix={toolbarSuffixItems}
                   enabled={chartEnabled}
                   config={effectiveQueriedConfig}
+                  onFilter={onFilter}
                 />
               )}
               {effectiveQueriedConfig?.displayType === DisplayType.Heatmap &&
