@@ -161,9 +161,13 @@ export function useOnboardingCompletion(
             id,
             title: PRODUCT_TASKS[id].title,
             description: PRODUCT_TASKS[id].description,
-            href: override.onClick ? undefined : PRODUCT_TASKS[id].href,
             isComplete: completedTasks.has(id),
             ...override,
+            // After the spread: StepRow follows href first, so onClick must
+            // clear it even when the override also sets one.
+            href: override.onClick
+              ? undefined
+              : (override.href ?? PRODUCT_TASKS[id].href),
           },
         ];
       }),

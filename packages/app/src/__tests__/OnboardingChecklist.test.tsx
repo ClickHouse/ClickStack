@@ -391,6 +391,23 @@ describe('OnboardingChecklist', () => {
       expect(onClick).toHaveBeenCalled();
     });
 
+    it("runs an override's onClick even when it also sets href", async () => {
+      const onClick = jest.fn();
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { href: '/elsewhere', onClick } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      const row = screen.getByText(PRODUCT_TASKS.dashboard.title);
+      expect(row.closest('a')).toBeNull();
+      await userEvent.click(row);
+      expect(onClick).toHaveBeenCalled();
+    });
+
     it('waits for the overrides to be ready', () => {
       mockOverrides.current = { isReady: false, overrides: {} };
       setMe({ completedTasks: [], isDismissed: false });
