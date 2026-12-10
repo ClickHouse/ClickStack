@@ -8,7 +8,6 @@ import { PREFER_BUILDER_OVER_SQL_NUDGE } from './builderCatalog';
 import {
   annotateIncreaseTopNHint,
   buildTile,
-  mergeWhereIntoSelectItems,
   parseTimeRange,
   runConfigTile,
 } from './helpers';
@@ -53,7 +52,7 @@ const tableSchema = z.object({
     'Row filter applied to ALL select items. ' +
       'This scopes the entire query — use it to restrict by service, severity, etc. ' +
       'Each select item can also have its own per-metric "where" for cohort comparisons. ' +
-      'When both are set, they are ANDed together.\n\n' +
+      'When both are set, they are ANDed together, even if their whereLanguage differs.\n\n' +
       'Lucene example: "ServiceName:frontend"\n' +
       'SQL example: "ServiceName = \'frontend\'"',
   ),
@@ -67,7 +66,7 @@ const tableSchema = z.object({
     .describe(
       'Post-aggregation SQL HAVING condition, applied after grouping. ' +
         'Give the select item an alias and reference it, e.g. alias "Errors" and having "Errors > 10". ' +
-        'A bare aggregate such as count() ignores the top-level where.',
+        "A bare aggregate such as count() sees every row the top-level where keeps, ignoring the select items' own where.",
     ),
   orderBy: orderBySchema.describe(
     'Sort results by this column. For shape "table" on a non-metric source with groupBy set, ' +
@@ -321,39 +320,23 @@ export function registerTable({ context, registerTool }: ToolRegistrar) {
         displayType = 'table';
       }
 
-      // Inject top-level where into each select item so it becomes part
-      // of the aggCondition for every metric. Table/line/number/pie/bar display
-      // types don't have a chart-level where — filtering is per-select-item.
-      const { items: selectItems, warnings: mergeWarnings } =
-        mergeWhereIntoSelectItems(select, input.where, input.whereLanguage);
-
       const groupBy = displayType === 'number' ? undefined : input.groupBy;
       const tile = buildTile('MCP Table', 12, 4, {
         displayType,
         sourceId: input.sourceId,
-        select: selectItems,
+        select,
         groupBy,
         orderBy:
-          resolveOrderBy(input.orderBy, selectItems) ??
-          defaultOrderBy(selectItems, groupBy, displayType),
+          resolveOrderBy(input.orderBy, select) ??
+          defaultOrderBy(select, groupBy, displayType),
       });
 
       const result = await runConfigTile(context, tile, startDate, endDate, {
+        where: input.where,
+        whereLanguage: input.whereLanguage,
         having: input.having,
         limit: input.limit,
       });
-
-      // Surface language-mismatch warnings so the agent knows the top-level
-      // where was not applied to every select item.
-      if (mergeWarnings.length > 0 && result.content?.[0]?.type === 'text') {
-        try {
-          const parsed = JSON.parse(result.content[0].text);
-          parsed.warnings = mergeWarnings;
-          result.content[0].text = JSON.stringify(parsed, null, 2);
-        } catch {
-          // leave result unmodified
-        }
-      }
 
       // Surface the increase+groupBy top-N cap so the agent knows results
       // may be truncated to 20 groups.

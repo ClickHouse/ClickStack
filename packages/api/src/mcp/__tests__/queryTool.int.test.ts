@@ -6,6 +6,7 @@ import { ObjectId } from 'mongodb';
 import * as config from '@/config';
 import {
   bucketExponentialHistogramObservations,
+  bulkInsertData,
   bulkInsertLogs,
   bulkInsertMetricsGauge,
   bulkInsertMetricsHistogram,
@@ -490,6 +491,216 @@ describe('MCP Query Tools', () => {
               .sort(),
           ).toEqual(['b', 'c']);
         },
+      );
+    });
+  });
+
+  // ─── Top-level where with a per-item filter in another language ───────────
+
+  describe('top-level where with a per-item filter in another language', () => {
+    // The traces table is not truncated between tests, so scope every query
+    // to this run's services.
+    const run = `qw${Date.now()}`;
+    const serviceA = `${run}-a`;
+    const serviceB = `${run}-b`;
+    const now = Date.now();
+    const window = {
+      startTime: new Date(now - 60 * 60 * 1000).toISOString(),
+      endTime: new Date(now + 60 * 1000).toISOString(),
+    };
+    const sqlErrors = {
+      aggFn: 'count',
+      where: "StatusCode = 'STATUS_CODE_ERROR'",
+      whereLanguage: 'sql',
+      alias: 'Errors',
+    };
+    const luceneErrors = {
+      aggFn: 'count',
+      where: 'StatusCode:"STATUS_CODE_ERROR"',
+      whereLanguage: 'lucene',
+      alias: 'Errors',
+    };
+    const requests = { aggFn: 'count', alias: 'Requests' };
+
+    type Row = Record<string, string | number>;
+    const parse = (result: Awaited<ReturnType<typeof callTool>>) => {
+      expect(result.isError).toBeFalsy();
+      const parsed: { result: { data: Row[] }; warnings?: string[] } =
+        JSON.parse(getFirstText(result));
+      expect(parsed).not.toHaveProperty('warnings');
+      return parsed.result.data;
+    };
+    const ours = (rows: Row[]) =>
+      rows.filter(
+        r => r.ServiceName === serviceA || r.ServiceName === serviceB,
+      );
+
+    // Once: afterEach does not clear the traces table, so re-seeding would
+    // stack duplicates.
+    beforeAll(async () => {
+      // a: 10 spans, 3 errors. b: 20 spans, 7 errors.
+      const spans: Record<string, unknown>[] = [];
+      for (const [service, total, errors] of [
+        [serviceA, 10, 3],
+        [serviceB, 20, 7],
+      ] as const) {
+        for (let i = 0; i < total; i++) {
+          spans.push({
+            Timestamp: new Date(now - 10 * 60 * 1000 + i * 1000),
+            TraceId: `${service}-trace-${i}`,
+            SpanId: `${service}-span-${i}`,
+            ParentSpanId: '',
+            SpanName: 'GET /api',
+            SpanKind: 'SPAN_KIND_SERVER',
+            ServiceName: service,
+            Duration: 1e6,
+            StatusCode: i < errors ? 'STATUS_CODE_ERROR' : 'STATUS_CODE_OK',
+            StatusMessage: '',
+            SpanAttributes: {},
+            ResourceAttributes: {},
+          });
+        }
+      }
+      await bulkInsertData(
+        `${DEFAULT_DATABASE}.${DEFAULT_TRACES_TABLE}`,
+        spans,
+      );
+    });
+
+    it('applies a Lucene where to a SQL item filter in clickstack_table', async () => {
+      const rows = parse(
+        await callTool(client, 'clickstack_table', {
+          sourceId: traceSource._id.toString(),
+          select: [requests, sqlErrors],
+          where: `ServiceName:"${serviceA}"`,
+          whereLanguage: 'lucene',
+          ...window,
+        }),
+      );
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0].Requests)).toBe(10);
+      expect(Number(rows[0].Errors)).toBe(3);
+    });
+
+    it('applies a SQL where to a Lucene item filter in clickstack_table', async () => {
+      const rows = parse(
+        await callTool(client, 'clickstack_table', {
+          sourceId: traceSource._id.toString(),
+          select: [requests, luceneErrors],
+          where: `ServiceName = '${serviceA}'`,
+          whereLanguage: 'sql',
+          ...window,
+        }),
+      );
+      expect(Number(rows[0].Requests)).toBe(10);
+      expect(Number(rows[0].Errors)).toBe(3);
+    });
+
+    it('applies the where on shape "number" with no groupBy', async () => {
+      const rows = parse(
+        await callTool(client, 'clickstack_table', {
+          sourceId: traceSource._id.toString(),
+          select: [sqlErrors],
+          shape: 'number',
+          where: `ServiceName:"${serviceA}"`,
+          whereLanguage: 'lucene',
+          ...window,
+        }),
+      );
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0].Errors)).toBe(3);
+    });
+
+    it('drops the groups the where excludes, with having', async () => {
+      const rows = parse(
+        await callTool(client, 'clickstack_table', {
+          sourceId: traceSource._id.toString(),
+          select: [sqlErrors],
+          groupBy: 'ServiceName',
+          having: 'Errors > 0',
+          where: `ServiceName:"${serviceA}"`,
+          whereLanguage: 'lucene',
+          ...window,
+        }),
+      );
+      expect(rows).toEqual([
+        { Errors: expect.anything(), ServiceName: serviceA },
+      ]);
+      expect(Number(rows[0].Errors)).toBe(3);
+    });
+
+    it.each(['pie', 'bar'] as const)(
+      'applies the where on shape "%s"',
+      async shape => {
+        const rows = parse(
+          await callTool(client, 'clickstack_table', {
+            sourceId: traceSource._id.toString(),
+            select: [sqlErrors],
+            shape,
+            groupBy: 'ServiceName',
+            where: `ServiceName:"${serviceA}"`,
+            whereLanguage: 'lucene',
+            ...window,
+          }),
+        );
+        expect(rows.map(r => r.ServiceName)).toEqual([serviceA]);
+        expect(Number(rows[0].Errors)).toBe(3);
+      },
+    );
+
+    it('counts every service when the where is empty', async () => {
+      const rows = parse(
+        await callTool(client, 'clickstack_table', {
+          sourceId: traceSource._id.toString(),
+          select: [sqlErrors],
+          groupBy: 'ServiceName',
+          where: '',
+          whereLanguage: 'lucene',
+          ...window,
+        }),
+      );
+      expect(
+        Object.fromEntries(
+          ours(rows).map(r => [r.ServiceName, Number(r.Errors)]),
+        ),
+      ).toEqual({ [serviceA]: 3, [serviceB]: 7 });
+    });
+
+    it.each([
+      ['Lucene', 'SQL', `ServiceName:"${serviceA}"`, 'lucene', sqlErrors],
+      ['SQL', 'Lucene', `ServiceName = '${serviceA}'`, 'sql', luceneErrors],
+    ] as const)(
+      'applies a %s where to a %s item filter in clickstack_timeseries',
+      async (_where, _item, where, whereLanguage, errors) => {
+        const rows = parse(
+          await callTool(client, 'clickstack_timeseries', {
+            sourceId: traceSource._id.toString(),
+            select: [requests, errors],
+            where,
+            whereLanguage,
+            granularity: '1 minute',
+            ...window,
+          }),
+        );
+        expect(rows.reduce((acc, r) => acc + Number(r.Requests), 0)).toBe(10);
+        expect(rows.reduce((acc, r) => acc + Number(r.Errors), 0)).toBe(3);
+      },
+    );
+
+    it('applies the where to every group in clickstack_timeseries', async () => {
+      const rows = parse(
+        await callTool(client, 'clickstack_timeseries', {
+          sourceId: traceSource._id.toString(),
+          select: [sqlErrors],
+          groupBy: 'ServiceName',
+          where: `ServiceName:"${serviceA}"`,
+          whereLanguage: 'lucene',
+          granularity: '1 minute',
+          ...window,
+        }),
+      );
+      expect(new Set(rows.map(r => r.ServiceName))).toEqual(
+        new Set([serviceA]),
       );
     });
   });
@@ -2249,6 +2460,121 @@ describe('MCP Query Tools', () => {
 
       expect(result.isError).toBeFalsy();
       expect(getFirstText(result)).not.toMatch(/UUID are empty/);
+    });
+
+    describe('top-level where', () => {
+      const metricPoint = (
+        MetricName: string,
+        ServiceName: string,
+        host: string,
+        Value: number,
+        TimeUnix: Date,
+      ) => ({
+        MetricName,
+        ResourceAttributes: { 'service.name': ServiceName, host },
+        ServiceName,
+        TimeUnix,
+        Value,
+      });
+      const window = (now: Date) => ({
+        startTime: new Date(now.getTime() - 60_000).toISOString(),
+        endTime: new Date(now.getTime() + 60_000).toISOString(),
+      });
+      const rows = (result: Awaited<ReturnType<typeof callTool>>) => {
+        expect(result.isError).toBeFalsy();
+        const parsed: {
+          result: { data: Record<string, string | number>[] };
+        } = JSON.parse(getFirstText(result));
+        expect(parsed).not.toHaveProperty('warnings');
+        return parsed.result.data;
+      };
+
+      it('applies a Lucene where to every gauge metric, next to a SQL item filter', async () => {
+        const metricSource = await createMetricSource();
+        const now = new Date();
+        await bulkInsertMetricsGauge([
+          metricPoint('system.cpu.utilization', 'svc-a', 'h1', 0.2, now),
+          metricPoint('system.cpu.utilization', 'svc-a', 'h2', 0.6, now),
+          metricPoint('system.cpu.utilization', 'svc-b', 'h1', 0.9, now),
+          metricPoint('system.memory.usage', 'svc-a', 'h1', 100, now),
+          metricPoint('system.memory.usage', 'svc-b', 'h1', 500, now),
+        ]);
+
+        const data = rows(
+          await callTool(client, 'clickstack_table', {
+            sourceId: metricSource._id.toString(),
+            select: [
+              {
+                aggFn: 'avg',
+                metricType: 'gauge',
+                metricName: 'system.cpu.utilization',
+                where: "ResourceAttributes['host'] = 'h1'",
+                whereLanguage: 'sql',
+                alias: 'cpu',
+              },
+              {
+                aggFn: 'avg',
+                metricType: 'gauge',
+                metricName: 'system.memory.usage',
+                alias: 'mem',
+              },
+            ],
+            where: 'ServiceName:"svc-a"',
+            whereLanguage: 'lucene',
+            ...window(now),
+          }),
+        );
+
+        expect(data).toHaveLength(1);
+        expect(Number(data[0].cpu)).toBeCloseTo(0.2);
+        expect(Number(data[0].mem)).toBe(100);
+      });
+
+      it('keeps only the matching groups for aggFn:"increase" with groupBy', async () => {
+        const metricSource = await createMetricSource();
+        const now = new Date();
+        const sumPoint = (
+          ServiceName: string,
+          Value: number,
+          offset: number,
+        ) => ({
+          MetricName: 'http.server.request.count',
+          AggregationTemporality: 1,
+          IsMonotonic: true,
+          ResourceAttributes: { 'service.name': ServiceName },
+          ServiceName,
+          TimeUnix: new Date(now.getTime() + offset),
+          Value,
+        });
+        await bulkInsertMetricsSum([
+          sumPoint('svc-a', 100, 0),
+          sumPoint('svc-a', 25, 1000),
+          sumPoint('svc-b', 400, 0),
+          sumPoint('svc-b', 50, 1000),
+        ]);
+        const query = (where: string) =>
+          callTool(client, 'clickstack_table', {
+            sourceId: metricSource._id.toString(),
+            select: [
+              {
+                aggFn: 'increase',
+                metricType: 'sum',
+                metricName: 'http.server.request.count',
+                alias: 'requests',
+              },
+            ],
+            groupBy: 'ServiceName',
+            orderBy: 'ServiceName ASC',
+            where,
+            whereLanguage: 'lucene',
+            ...window(now),
+          });
+
+        const all = rows(await query(''));
+        expect(all.map(r => r.ServiceName)).toEqual(['svc-a', 'svc-b']);
+        const filtered = rows(await query('ServiceName:"svc-a"'));
+        expect(filtered).toEqual([all[0]]);
+      });
     });
 
     describe('clickstack_table grouped by a time expression over TimeUnix', () => {
