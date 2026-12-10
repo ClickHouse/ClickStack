@@ -33,7 +33,6 @@ import {
   clauseDirty,
   ClausePopover,
   clauseResetDisabled,
-  storedClause,
 } from './ClausePopover';
 import { SortableColumn } from './SortableColumn';
 
@@ -42,6 +41,7 @@ const columnId = (item: string, index: number) => `${index}:${item}`;
 export function ColumnsPopover({
   value,
   defaultValue,
+  dimmed,
   fieldOptions,
   knownColumns,
   onApply,
@@ -49,14 +49,16 @@ export function ColumnsPopover({
   sourceId,
   dateRange,
 }: {
-  /** The SELECT expression in the search form. */
+  /** The SELECT in effect. */
   value: string;
-  /** The source's SELECT, used while `value` is empty. */
+  /** The SELECT that "Reset to default" restores. */
   defaultValue: string;
+  /** Mute the button: the search has no SELECT of its own. */
+  dimmed?: boolean;
   fieldOptions: string[];
   knownColumns: Set<string>;
-  /** Called with the new SELECT and the items it no longer contains. */
-  onApply: (select: string, removedItems: string[]) => void;
+  /** Called with the SELECT the user applied. */
+  onApply: (select: string) => void;
   tableConnection: TableConnection | undefined;
   sourceId?: string;
   dateRange?: [Date, Date];
@@ -72,12 +74,7 @@ export function ColumnsPopover({
   // onOptionSubmit. Ignore that write so the field clears.
   const ignoreNextChangeRef = useRef(false);
 
-  // An empty stored SELECT means "use the source default". An empty draft does
-  // not: the user may have removed every column before adding a replacement.
-  const storedColumns = (select: string) =>
-    splitAndTrimWithBracket(select || defaultValue);
-
-  const shown = storedColumns(value);
+  const shown = useMemo(() => splitAndTrimWithBracket(value), [value]);
   const items = useMemo(() => splitAndTrimWithBracket(draft), [draft]);
 
   const options = useMemo(
@@ -137,14 +134,12 @@ export function ColumnsPopover({
       name="Columns"
       summary={fieldListSummary(shown)}
       count={shown.length}
-      dimmed={value.trim() === ''}
-      title={value || defaultValue}
+      dimmed={dimmed}
+      title={value}
       initialMode="pick"
       onOpen={() => {
         setEdit(null);
-        // The form stores "" while the source default is in use. Show that
-        // default as the editor value; Apply keeps "" unless it was edited.
-        setDraft(value || defaultValue);
+        setDraft(value);
         setSearch('');
       }}
       onReset={() => {
@@ -156,19 +151,8 @@ export function ColumnsPopover({
       applyDisabled={clauseApplyDisabled(draft)}
       // A column edit or search text not yet added is unsaved too. A click
       // outside reads `dirty` before the edit's blur has committed it.
-      dirty={
-        clauseDirty(draft, value, defaultValue) ||
-        pendingEdit ||
-        search.trim() !== ''
-      }
-      onApply={() => {
-        const submitted = storedClause(draft, value, defaultValue);
-        const next = storedColumns(submitted);
-        onApply(
-          submitted,
-          storedColumns(value).filter(item => !next.includes(item)),
-        );
-      }}
+      dirty={clauseDirty(draft, value) || pendingEdit || search.trim() !== ''}
+      onApply={() => onApply(draft)}
       data-testid="search-columns-button"
       renderPick={() => (
         <Stack gap="xs">

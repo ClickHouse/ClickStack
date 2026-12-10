@@ -30,6 +30,7 @@ import {
   mergePath,
   orderByAfterRemovingSelectItem,
   orderByAfterRemovingSelectItems,
+  orderByAfterSelectChange,
   parseTimestampToMs,
   resolveConditionalColor,
   selectItemsWithRemovedAlias,
@@ -1721,6 +1722,64 @@ describe('orderByAfterRemovingSelectItem', () => {
         'Timestamp DESC',
       ),
     ).toBe('message_id DESC');
+  });
+});
+
+describe('orderByAfterSelectChange', () => {
+  const change = (
+    prevSelect: string,
+    nextSelect: string,
+    orderBy: string,
+    fallbackOrderBy = 'Timestamp DESC',
+  ) =>
+    orderByAfterSelectChange({
+      prevSelect,
+      nextSelect,
+      orderBy,
+      fallbackOrderBy,
+      sourceOrderBy: 'Timestamp DESC',
+    });
+
+  it('leaves the sort alone when no column left the list', () => {
+    expect(change('Timestamp', 'Timestamp, Body', 'Body ASC')).toBe('Body ASC');
+    expect(change('Timestamp, Body', 'Body, Timestamp', '')).toBe('');
+  });
+
+  it('drops the sort on the alias of a column that left', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp',
+        'message DESC, Timestamp ASC',
+      ),
+    ).toBe('Timestamp ASC');
+  });
+
+  it('keeps the sort when the alias is still defined, even on a new expression', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp, lower(Body) AS message',
+        'message DESC',
+      ),
+    ).toBe('message DESC');
+  });
+
+  it('falls back when every sort key went with its column', () => {
+    expect(
+      change('Timestamp, upper(Body) AS message', 'Timestamp', 'message DESC'),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('strips the alias from the fallback sort when the form sort is empty', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp',
+        '',
+        'message DESC, ServiceName ASC',
+      ),
+    ).toBe('ServiceName ASC');
   });
 });
 
