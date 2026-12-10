@@ -436,13 +436,15 @@ export default function useServiceMap({
             // rolled-up node-level rows and unmatched LEFT JOINs come back as
             // '' rather than null — normalize those to undefined (no edge).
             const clientServiceName =
-              (row.client_serviceName as string) || undefined;
+              typeof row.client_serviceName === 'string'
+                ? row.client_serviceName || undefined
+                : undefined;
             const dimensionValues = (side: 'server' | 'client') =>
               dimensions.map((_, i) =>
                 String(row[`${side}_${dimensionAlias(i)}`] ?? ''),
               );
             return {
-              serverServiceName: row.server_serviceName as string,
+              serverServiceName: String(row.server_serviceName ?? ''),
               serverDimensions: dimensionValues('server'),
               clientServiceName,
               clientDimensions: clientServiceName

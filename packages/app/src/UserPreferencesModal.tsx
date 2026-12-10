@@ -87,6 +87,8 @@ export const UserPreferencesModal = ({
   const [crtVisible, setCrtVisible] = React.useState(false);
   React.useEffect(() => {
     if (!opened) {
+      // Closing the modal resets the CRT preview; the modal is not remounted.
+      // oxlint-disable-next-line react/set-state-in-effect
       setCrtUnlocked(false);
       setCrtVisible(false);
     } else if (userPreferences.crtMode) {

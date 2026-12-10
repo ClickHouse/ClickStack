@@ -1216,7 +1216,7 @@ function DBSearchPageContent() {
     'isLive',
     parseAsBoolean.withDefault(true),
   );
-  const [interval, setInterval] = useQueryState(
+  const [interval, setTimeInterval] = useQueryState(
     'liveInterval',
     parseAsInteger.withDefault(LIVE_TAIL_DURATION_MS),
   );
@@ -1434,7 +1434,7 @@ function DBSearchPageContent() {
         // Same writes as picking a live tail range in the time picker.
         const [start, end] = parseRelativeTimeQuery(landing.intervalMs, nowMs);
         setIsLive(true, { history: 'replace' });
-        setInterval(landing.intervalMs, { history: 'replace' });
+        setTimeInterval(landing.intervalMs, { history: 'replace' });
         onTimeRangeSelect(start, end, null, { history: 'replace' });
         const label = getRelativeTimeOptionLabel(landing.intervalMs);
         if (label) setAppliedTimeInput(label);
@@ -1486,7 +1486,7 @@ function DBSearchPageContent() {
     directTraceId,
     sources,
     setIsLive,
-    setInterval,
+    setTimeInterval,
     onTimeRangeSelect,
     setAppliedTimeInput,
   ]);
@@ -2506,10 +2506,10 @@ function DBSearchPageContent() {
     (rangeMs: number) => {
       const _range = parseRelativeTimeQuery(rangeMs);
       setIsLive(true);
-      setInterval(rangeMs);
+      setTimeInterval(rangeMs);
       onTimeRangeSelect(_range[0], _range[1], null);
     },
-    [setIsLive, setInterval, onTimeRangeSelect],
+    [setIsLive, setTimeInterval, onTimeRangeSelect],
   );
   const directTraceFocusDate = useMemo(
     () =>

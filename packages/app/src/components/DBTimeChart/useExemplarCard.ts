@@ -166,11 +166,13 @@ export function useExemplarCard({
   // markers a card was anchored to no longer exist.
   useEffect(() => {
     if (isPlotRendered) return;
+    // oxlint-disable-next-line react/set-state-in-effect
     setPinnedExemplar(null);
     setHoveredExemplar(null);
   }, [isPlotRendered]);
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
     setPinnedExemplar(null);
     setHoveredExemplar(null);
   }, [displayType]);

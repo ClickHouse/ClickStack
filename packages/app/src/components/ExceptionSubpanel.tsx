@@ -716,7 +716,11 @@ export const ExceptionSubpanel = ({
   return (
     <div>
       {exceptionValues.map((exception, i) => (
-        <ExceptionValueSection key={i} exception={exception} isCause={i > 0} />
+        <ExceptionValueSection
+          key={`${exception.type}:${exception.value ?? ''}`}
+          exception={exception}
+          isCause={i > 0}
+        />
       ))}
       {/* {shouldShowSourceMapFtux && <SourceMapsFtux />} */}
 

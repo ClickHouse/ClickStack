@@ -440,6 +440,8 @@ export default function DBDeltaChart({
     ),
   );
   useEffect(() => {
+    // The page index is local state, so it resets when the grid inputs change.
+    // oxlint-disable-next-line react/set-state-in-effect
     setActivePage(1);
   }, [columns, rows, xMin, xMax, yMin, yMax]);
 

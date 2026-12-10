@@ -227,7 +227,7 @@ describe('DBTimeChart exemplar trace wiring', () => {
       // A window around the exemplar is required, not cosmetic: without from/to
       // the search page falls back to the last 14 days, so a marker on a
       // dashboard pinned to an older absolute range opened an empty trace view.
-      const [url] = mockRouterPush.mock.calls[0] as [string];
+      const [url]: [string] = mockRouterPush.mock.calls[0];
       const params = new URLSearchParams(url.split('?')[1]);
       expect(params.get('source')).toBe('explicit-traces');
       expect(params.get('traceId')).toBe('abc123');

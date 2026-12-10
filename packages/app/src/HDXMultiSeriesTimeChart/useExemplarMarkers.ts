@@ -176,6 +176,8 @@ export function useExemplarMarkers({
       hoveredExemplarKey != null &&
       !exemplarPoints.some(p => p.key === hoveredExemplarKey)
     ) {
+      // The <g> is already gone, so no mouseleave will clear the hover.
+      // oxlint-disable-next-line react/set-state-in-effect
       setHoveredExemplarKey(null);
       onExemplarHoverEnd?.();
     }

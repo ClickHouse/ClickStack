@@ -408,9 +408,9 @@ const TimePickerComponent = ({
           <Card w={180} p={0}>
             <ScrollArea h={300} scrollbarSize={5}>
               <Stack gap={0} p="xs">
-                {relativeTimeOptions.map((item, index) => {
+                {relativeTimeOptions.map(item => {
                   if (item === 'divider') {
-                    return <Separator key={index} size="sm" />;
+                    return <Separator key="divider" size="sm" />;
                   }
                   const isDisabledForLiveTail =
                     isRelative && !item[2] && item[0] !== LIVE_TAIL_TIME_QUERY;

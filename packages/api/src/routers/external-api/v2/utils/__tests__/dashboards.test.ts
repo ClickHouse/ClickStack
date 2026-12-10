@@ -721,13 +721,13 @@ describe('exemplar settings round-trip', () => {
     w: 6,
     h: 4,
     name: 'Latency',
-    config: {
+    config: fromAny({
       displayType,
       sourceId,
       select: [{ aggFn: 'avg', valueExpression: 'Duration' }],
       enableExemplars: true,
       exemplarTraceSourceId: traceSourceId,
-    } as ConfigTile['config'],
+    }),
   });
 
   it.each(['line', 'stacked_bar'] as const)(
@@ -745,12 +745,10 @@ describe('exemplar settings round-trip', () => {
     'returns both settings for a %s tile on the way out',
     displayType => {
       const internal = convertToInternalTileConfig(externalTile(displayType));
-      const dashboard = {
-        _id: new mongoose.Types.ObjectId(),
+      const dashboard = makeDoc({
         name: 'D',
         tiles: [{ ...externalTile(displayType), config: internal.config }],
-        tags: [],
-      } as unknown as DashboardDocument;
+      });
 
       const [tile] = convertToExternalDashboard(dashboard).tiles;
       expect(tile.config).toMatchObject({
