@@ -6,6 +6,7 @@ import api from '@/api';
 import { useBrandDisplayName } from '@/brand';
 import { NOW } from '@/config';
 import { useConnections } from '@/connection';
+import { useOnboardingTaskOverrides } from '@/extensions/onboardingTasks';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { useSources } from '@/source';
 
@@ -42,6 +43,7 @@ export function useOnboardingCompletion(
     useConnections();
   const { data: sources, isLoading: isSourcesLoading } = useSources();
   const dismissOnboarding = api.useDismissOnboarding();
+  const { isReady: overridesReady, overrides } = useOnboardingTaskOverrides();
 
   const onboardingData = me?.onboardingData;
   const completedTasks = useMemo(
@@ -151,14 +153,25 @@ export function useOnboardingCompletion(
   // Product-usage tasks are persisted per user, surfaced only after setup.
   const productSteps: OnboardingStep[] = useMemo(
     () =>
-      PRODUCT_TASK_ORDER.map(id => ({
-        id,
-        title: PRODUCT_TASKS[id].title,
-        description: PRODUCT_TASKS[id].description,
-        href: PRODUCT_TASKS[id].href,
-        isComplete: completedTasks.has(id),
-      })),
-    [completedTasks],
+      PRODUCT_TASK_ORDER.flatMap(id => {
+        const { hidden, ...override } = overrides[id] ?? {};
+        if (hidden) return [];
+        return [
+          {
+            id,
+            title: PRODUCT_TASKS[id].title,
+            description: PRODUCT_TASKS[id].description,
+            isComplete: completedTasks.has(id),
+            ...override,
+            // After the spread: StepRow follows href first, so onClick must
+            // clear it even when the override also sets one.
+            href: override.onClick
+              ? undefined
+              : (override.href ?? PRODUCT_TASKS[id].href),
+          },
+        ];
+      }),
+    [completedTasks, overrides],
   );
 
   const isTeamAgeEligible =
@@ -189,6 +202,7 @@ export function useOnboardingCompletion(
     !isTeamLoading &&
     !isConnectionsLoading &&
     !isSourcesLoading &&
+    overridesReady &&
     sourceRowsSettled;
 
   // Celebrate only for an in-session completion: latch the load-time state once,

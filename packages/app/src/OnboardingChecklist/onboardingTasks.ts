@@ -1,6 +1,13 @@
 import { isNonEmptyWhereExpr } from '@hyperdx/common-utils/dist/core/renderChartConfig';
-import type { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
-import { ONBOARDING_TASK_IDS } from '@hyperdx/common-utils/dist/types';
+import type {
+  BaseOnboardingTaskId,
+  OnboardingTaskId,
+} from '@hyperdx/common-utils/dist/types';
+
+import {
+  CHECKLIST_TASK_ORDER,
+  EXTENSION_TASKS,
+} from '@/extensions/onboardingTasks';
 
 export interface OnboardingStep {
   id: string;
@@ -12,12 +19,30 @@ export interface OnboardingStep {
   onClick?: () => void;
 }
 
-// Exhaustive Record so a new ONBOARDING_TASK_IDS entry is a compile error here
+export interface OnboardingTaskCopy {
+  title: string;
+  description: string;
+  href: string;
+}
+
+/** A change an extension applies to one task when the checklist renders. */
+interface OnboardingTaskOverride {
+  hidden?: boolean;
+  href?: string;
+  /** Replaces the task's link. */
+  onClick?: () => void;
+  isLoading?: boolean;
+}
+
+export interface OnboardingTaskOverrides {
+  /** False while the overrides still depend on loading data. */
+  isReady: boolean;
+  overrides: Partial<Record<OnboardingTaskId, OnboardingTaskOverride>>;
+}
+
+// Exhaustive Records so a new ONBOARDING_TASK_IDS entry is a compile error here
 // until given copy + a link.
-export const PRODUCT_TASKS: Record<
-  OnboardingTaskId,
-  { title: string; description: string; href: string }
-> = {
+const BASE_TASKS: Record<BaseOnboardingTaskId, OnboardingTaskCopy> = {
   advancedQuery: {
     title: 'Explore your data',
     description: 'Run a search with a filter or query condition',
@@ -40,9 +65,13 @@ export const PRODUCT_TASKS: Record<
   },
 };
 
-// Declaration order of the SSOT tuple is the render order.
+export const PRODUCT_TASKS: Record<OnboardingTaskId, OnboardingTaskCopy> = {
+  ...BASE_TASKS,
+  ...EXTENSION_TASKS,
+};
+
 export const PRODUCT_TASK_ORDER: readonly OnboardingTaskId[] =
-  ONBOARDING_TASK_IDS;
+  CHECKLIST_TASK_ORDER;
 
 // A blank default search must not count; a non-empty where (either language) or
 // any applied filter does. Pure so it's testable without the search page.
