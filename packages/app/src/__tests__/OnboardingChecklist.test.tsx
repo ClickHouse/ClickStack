@@ -34,10 +34,10 @@ jest.mock('@/brand', () => ({
 }));
 const NO_OVERRIDES: OnboardingTaskOverrides = { isReady: true, overrides: {} };
 const mockOverrides = { current: NO_OVERRIDES };
-// Builds with their own checklist tasks replace ./extensions. Pin the overrides
-// so this suite tests the shared behavior in every build.
-jest.mock('@/OnboardingChecklist/extensions', () => ({
-  ...jest.requireActual('@/OnboardingChecklist/extensions'),
+// Pin the overrides so this suite covers the checklist's own behavior, whatever
+// the extension point provides.
+jest.mock('@/extensions/onboardingTasks', () => ({
+  ...jest.requireActual('@/extensions/onboardingTasks'),
   useOnboardingTaskOverrides: () => mockOverrides.current,
 }));
 

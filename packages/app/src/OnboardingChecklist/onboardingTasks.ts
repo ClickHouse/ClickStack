@@ -4,7 +4,10 @@ import type {
   OnboardingTaskId,
 } from '@hyperdx/common-utils/dist/types';
 
-import { CHECKLIST_TASK_ORDER, EXTENSION_TASKS } from './extensions';
+import {
+  CHECKLIST_TASK_ORDER,
+  EXTENSION_TASKS,
+} from '@/extensions/onboardingTasks';
 
 export interface OnboardingStep {
   id: string;
@@ -37,7 +40,7 @@ export interface OnboardingTaskOverrides {
   overrides: Partial<Record<OnboardingTaskId, OnboardingTaskOverride>>;
 }
 
-// Exhaustive Records so a new ONBOARDING_TASK_IDS entry is a compile error
+// Exhaustive Records so a new ONBOARDING_TASK_IDS entry is a compile error here
 // until given copy + a link.
 const BASE_TASKS: Record<BaseOnboardingTaskId, OnboardingTaskCopy> = {
   advancedQuery: {

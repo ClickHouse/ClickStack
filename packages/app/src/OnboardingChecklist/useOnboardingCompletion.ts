@@ -6,10 +6,10 @@ import api from '@/api';
 import { useBrandDisplayName } from '@/brand';
 import { NOW } from '@/config';
 import { useConnections } from '@/connection';
+import { useOnboardingTaskOverrides } from '@/extensions/onboardingTasks';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { useSources } from '@/source';
 
-import { useOnboardingTaskOverrides } from './extensions';
 import {
   OnboardingStep,
   PRODUCT_TASK_ORDER,

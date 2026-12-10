@@ -1,5 +1,3 @@
-// Onboarding task ids that types.ts appends to ONBOARDING_TASK_IDS. Builds that
-// add their own checklist tasks replace this file, so their ids don't touch
-// types.ts; this build adds none. types.ts imports this file, so it must not
-// import from types.ts.
+// Extra onboarding task ids, appended to ONBOARDING_TASK_IDS in types.ts so
+// new ids don't edit that file. Empty by default.
 export const EXTENSION_ONBOARDING_TASK_IDS = [] as const;
