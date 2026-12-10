@@ -212,6 +212,29 @@ const mcpSaveSourceSchema = z.object({
       'Grouping label for source selectors; sources with the same section are ' +
         'listed together, e.g. "Billing".',
     ),
+  disabled: z
+    .boolean()
+    .optional()
+    .describe(
+      'When true, the source is hidden from source pickers. Omit or false to ' +
+        'keep it visible.',
+    ),
+  querySettings: z
+    .array(
+      z.object({
+        setting: z
+          .string()
+          .min(1)
+          .describe('ClickHouse setting name, e.g. max_threads.'),
+        value: z.string().min(1).describe('Setting value, as a string.'),
+      }),
+    )
+    .max(10)
+    .optional()
+    .describe(
+      'ClickHouse settings applied to every query against this source, at ' +
+        'most 10, e.g. [{"setting": "max_threads", "value": "4"}].',
+    ),
   displayedTimestampValueExpression: z
     .string()
     .optional()
@@ -223,6 +246,15 @@ const mcpSaveSourceSchema = z.object({
     .optional()
     .describe(
       'Log, trace, and metric sources. Expression for the service name, e.g. ServiceName.',
+    ),
+  serviceVersionExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Log and trace sources. Expression for the running release of a ' +
+        'service. Defaults to the OpenTelemetry service.version resource ' +
+        'attribute when unset; set it when the version lives elsewhere, such ' +
+        'as an image tag attribute.',
     ),
   resourceAttributesExpression: z
     .string()
@@ -312,6 +344,14 @@ const mcpSaveSourceSchema = z.object({
       'Log sources. Expression for the OpenTelemetry log EventName, e.g. ' +
         'EventName. Omit if the table has no such column.',
     ),
+  tableFilterExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Log sources. Deprecated SQL predicate AND-ed into every query on the ' +
+        'source. Keep an existing value when updating; do not set it on new ' +
+        'sources (use a ClickHouse row policy instead).',
+    ),
 
   // ── Trace (required for trace kind) ──
   durationExpression: z
@@ -392,6 +432,13 @@ const mcpSaveSourceSchema = z.object({
         'Nested(Timestamp DateTime64(9), Name LowCardinality(String), ' +
         'Attributes Map(LowCardinality(String), String)).',
     ),
+  spanLinksValueExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Trace sources. Expression for span links to other traces or spans, ' +
+        'e.g. Links.',
+    ),
 
   // ── Highlighted attribute expressions (advanced) ──
   highlightedTraceAttributeExpressions: highlightedAttributeExpressionsSchema()
@@ -440,6 +487,13 @@ const mcpSaveSourceSchema = z.object({
 
   // ── Metric ──
   metricTables: metricTablesSchema.optional(),
+  seriesTable: z
+    .string()
+    .optional()
+    .describe(
+      'Metric sources only. Unified metrics series table in databaseName, ' +
+        'for teams with the metrics series table enabled.',
+    ),
   minAutoGranularity: z
     .string()
     .optional()
@@ -542,8 +596,9 @@ function stripMongooseId(value: unknown): unknown {
 /**
  * Inverse of buildSourceInput: produce the flat clickstack_save_source shape
  * from a stored source so describe_source can emit a round-trippable `config`
- * (clone / read-modify-write). Keys come from mcpSaveSourceSchema, so there is
- * no hand-maintained list to keep in sync.
+ * (clone / read-modify-write). Keys come from mcpSaveSourceSchema, so a stored
+ * field missing from that schema is invisible here and wiped by the next
+ * update; sourceSaveSchemaParity.test.ts fails CI when that happens.
  */
 export function extractSourceConfig(
   source: Record<string, unknown>,
@@ -573,9 +628,10 @@ export function extractSourceConfig(
       case 'metadataMaterializedViews':
         return stripMongooseId(source.metadataMaterializedViews);
       case 'materializedViews':
-        return Array.isArray(source.materializedViews)
-          ? source.materializedViews.map(stripMongooseId)
-          : source.materializedViews;
+      case 'querySettings': {
+        const items = source[key];
+        return Array.isArray(items) ? items.map(stripMongooseId) : items;
+      }
       default:
         return source[key];
     }
@@ -596,4 +652,29 @@ export function extractSourceConfig(
       .map(key => [key, resolve(key)] as const)
       .filter(([key, value]) => keep(key, value)),
   );
+}
+
+// Values a save stores on its own, so dropping one loses nothing.
+const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
+  disabled: false,
+  durationPrecision: 3,
+} satisfies Partial<McpSaveSourceInput>;
+
+/**
+ * Fields set on the stored source that a full-replace save of `next` clears
+ * because they were left out. Both sides go through extractSourceConfig, so
+ * unset, null, '' and [] all count as absent.
+ */
+export function findRemovedSourceFields(
+  existing: Record<string, unknown>,
+  next: Record<string, unknown>,
+): string[] {
+  const before = extractSourceConfig(existing);
+  const after = extractSourceConfig(next);
+  return Object.entries(before)
+    .filter(
+      ([key, value]) =>
+        key !== 'id' && !(key in after) && value !== SAVE_DEFAULTS[key],
+    )
+    .map(([key]) => key);
 }

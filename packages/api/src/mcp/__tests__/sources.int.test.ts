@@ -1466,6 +1466,10 @@ describe('MCP Source Tools', () => {
           keyRollupTable: 'otel_traces_key_rollup_15m',
           granularity: '15 minute',
         },
+        spanLinksValueExpression: 'Links',
+        serviceVersionExpression: "ResourceAttributes['service.version']",
+        querySettings: [{ setting: 'max_threads', value: '4' }],
+        disabled: true,
       });
 
       // 1. describe returns a round-trippable config block.
@@ -1499,6 +1503,14 @@ describe('MCP Source Tools', () => {
         keyRollupTable: 'otel_traces_key_rollup_15m',
         granularity: '15 minute',
       });
+      expect(config.spanLinksValueExpression).toBe('Links');
+      expect(config.serviceVersionExpression).toBe(
+        "ResourceAttributes['service.version']",
+      );
+      expect(config.querySettings).toEqual([
+        { setting: 'max_threads', value: '4' },
+      ]);
+      expect(config.disabled).toBe(true);
 
       // 2. clone: drop id, rename, feed config straight into save_source.
       const { id: _id, ...cloneInput } = config;
@@ -1526,6 +1538,14 @@ describe('MCP Source Tools', () => {
       expect(stored?.get('rowKeyExpression')).toBe(
         'ServiceName, Timestamp, _block_number, _block_offset',
       );
+      expect(stored?.get('spanLinksValueExpression')).toBe('Links');
+      expect(stored?.get('serviceVersionExpression')).toBe(
+        "ResourceAttributes['service.version']",
+      );
+      expect(stored?.get('disabled')).toBe(true);
+      expect(stored?.toObject().querySettings).toEqual([
+        { setting: 'max_threads', value: '4' },
+      ]);
 
       // 4. describe the clone: advanced config round-trips identically.
       const describedClone = await callTool(
@@ -1635,6 +1655,110 @@ describe('MCP Source Tools', () => {
       const stored = await Source.findById(created._id);
       expect(stored?.name).toBe('Renamed');
       expect(stored?.get('minAutoGranularity')).toBe('1 minute');
+    });
+
+    async function renameViaDescribe(sourceId: string) {
+      const described = await callTool(client, 'clickstack_describe_source', {
+        sourceId,
+      });
+      const config = JSON.parse(getFirstText(described)).source.config;
+      const result = await callTool(client, 'clickstack_save_source', {
+        ...config,
+        name: 'Renamed',
+      });
+      expect(result.isError).toBeFalsy();
+      return { config, output: JSON.parse(getFirstText(result)) };
+    }
+
+    it('keeps tableFilterExpression on a log source through describe -> save', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Log,
+        team: team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, Body',
+        connection: connection._id,
+        name: 'Filtered Logs',
+        tableFilterExpression: "ServiceName = 'billing'",
+      });
+
+      const { config, output } = await renameViaDescribe(
+        created._id.toString(),
+      );
+      expect(config.tableFilterExpression).toBe("ServiceName = 'billing'");
+      expect(output.removedFields).toBeUndefined();
+      expect(output.warning).toBeUndefined();
+
+      const stored = await Source.findById(created._id);
+      expect(stored?.name).toBe('Renamed');
+      expect(stored?.get('tableFilterExpression')).toBe(
+        "ServiceName = 'billing'",
+      );
+    });
+
+    it('keeps seriesTable on a metric source through describe -> save', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Metric,
+        team: team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: '' },
+        timestampValueExpression: 'TimeUnix',
+        resourceAttributesExpression: 'ResourceAttributes',
+        metricTables: { gauge: 'otel_metrics_gauge' },
+        connection: connection._id,
+        name: 'Series Metrics',
+        seriesTable: 'otel_metrics_series',
+      });
+
+      const { config, output } = await renameViaDescribe(
+        created._id.toString(),
+      );
+      expect(config.seriesTable).toBe('otel_metrics_series');
+      expect(output.removedFields).toBeUndefined();
+
+      const stored = await Source.findById(created._id);
+      expect(stored?.get('seriesTable')).toBe('otel_metrics_series');
+    });
+
+    it('reports removedFields when an update omits a stored field, and clears it', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Trace,
+        team: team._id,
+        from: {
+          databaseName: DEFAULT_DATABASE,
+          tableName: DEFAULT_TRACES_TABLE,
+        },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, SpanName',
+        durationExpression: 'Duration',
+        traceIdExpression: 'TraceId',
+        spanIdExpression: 'SpanId',
+        parentSpanIdExpression: 'ParentSpanId',
+        spanNameExpression: 'SpanName',
+        spanKindExpression: 'SpanKind',
+        spanLinksValueExpression: 'Links',
+        connection: connection._id,
+        name: 'Linked Traces',
+      });
+
+      const described = await callTool(client, 'clickstack_describe_source', {
+        sourceId: created._id.toString(),
+      });
+      const { spanLinksValueExpression: _links, ...config } = JSON.parse(
+        getFirstText(described),
+      ).source.config;
+
+      const result = await callTool(client, 'clickstack_save_source', {
+        ...config,
+        logSourceId: logSource._id.toString(),
+      });
+      expect(result.isError).toBeFalsy();
+      const output = JSON.parse(getFirstText(result));
+      expect(output.removedFields).toEqual(['spanLinksValueExpression']);
+      expect(output.warning).toContain('spanLinksValueExpression');
+
+      const stored = await Source.findById(created._id);
+      expect(stored?.get('logSourceId')).toBe(logSource._id.toString());
+      expect(stored?.get('spanLinksValueExpression')).toBeUndefined();
     });
 
     it('updates an existing log source (full replace)', async () => {
@@ -1779,6 +1903,9 @@ describe('MCP Source Tools', () => {
       });
 
       expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).removedFields).toEqual([
+        'serviceNameExpression',
+      ]);
       const stored = await Source.findById(created._id);
       expect(stored?.get('bodyExpression')).toBe('Body2');
       // Omitted optional field is cleared by the full replace.

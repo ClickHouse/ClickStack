@@ -1,4 +1,5 @@
 import { SourceSchemaNoId } from '@hyperdx/common-utils/dist/types';
+import { trace } from '@opentelemetry/api';
 import mongoose from 'mongoose';
 
 import * as config from '@/config';
@@ -15,7 +16,11 @@ import { isPromqlEnabled } from '@/mcp/utils/promql';
 import { getMcpSource } from '@/mcp/utils/sources';
 import { isDuplicateKeyError } from '@/utils/errors';
 
-import { buildMcpSaveSourceSchema, buildSourceInput } from './schemas';
+import {
+  buildMcpSaveSourceSchema,
+  buildSourceInput,
+  findRemovedSourceFields,
+} from './schemas';
 
 export function registerSaveSource({
   context,
@@ -34,6 +39,7 @@ export function registerSaveSource({
         '(provide id) so shipped telemetry becomes queryable. Update is a ' +
         'full replace of the source definition: start from the `config` ' +
         'returned by clickstack_describe_source and change only what you need. ' +
+        'Omit a field to clear it; the response lists removedFields. ' +
         'Required for all kinds: kind, ' +
         'name, connection, databaseName, tableName, timestampValueExpression. ' +
         'Kind-specific requirements: log & trace need ' +
@@ -85,11 +91,26 @@ export function registerSaveSource({
 
       try {
         if (sourceId != null) {
+          const existing = await getMcpSource(context, sourceId);
+          if (!existing) {
+            return mcpUserError('Source not found');
+          }
+          const removedFields = findRemovedSourceFields(
+            existing.toObject(),
+            parsed.data,
+          );
+          trace
+            .getActiveSpan()
+            ?.setAttribute(
+              'mcp.save_source.removed_fields_count',
+              removedFields.length,
+            );
+
           const updated = await updateSource(teamId, sourceId, sourceData);
           if (!updated) {
             return mcpUserError('Source not found');
           }
-          return sourceResult(updated, frontendUrl);
+          return sourceResult(updated, frontendUrl, removedFields);
         }
 
         const created = await createSource(teamId, sourceData);
@@ -145,6 +166,7 @@ async function validateCorrelatedSourceIds(
 function sourceResult(
   source: { toJSON(opts: { getters: boolean }): unknown } | null | undefined,
   frontendUrl: string | undefined,
+  removedFields: string[] = [],
 ) {
   return {
     content: [
@@ -154,6 +176,13 @@ function sourceResult(
           {
             ...(source?.toJSON({ getters: true }) as Record<string, unknown>),
             ...(frontendUrl ? { url: `${frontendUrl}/team#sources` } : {}),
+            ...(removedFields.length > 0 && {
+              removedFields,
+              warning:
+                `This update cleared ${removedFields.join(', ')} because the ` +
+                'input omitted them. If that was unintended, save again ' +
+                'including their previous values.',
+            }),
           },
           null,
           2,
