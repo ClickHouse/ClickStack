@@ -50,11 +50,12 @@ import {
   getClickHouseErrorType,
   isClickHouseError,
 } from '@/utils/clickhouseErrors';
-import { trimToolResponse } from '@/utils/trimToolResponse';
+import { type TrimResult, trimToolResponse } from '@/utils/trimToolResponse';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { externalDashboardTileSchemaWithId } from '@/utils/zod';
 
 import { runPromqlTile } from './promqlTile';
+import { PROMQL_TRIMMED_NOTE, trimPromqlTileResult } from './promqlTileTrim';
 import { runEventPatterns } from './runEventPatterns';
 import {
   partialSearchHint,
@@ -373,11 +374,25 @@ function formatQueryResult(
   partial?: SearchCoverage,
 ) {
   // Trimmed under its response key, so note paths read `result.data…`.
-  const {
+  return formatTrimmedQueryResult(
+    result,
+    trimToolResponse({ result }, maxResponseChars),
+    { partial },
+  );
+}
+
+function formatTrimmedQueryResult(
+  result: unknown,
+  {
     data: { result: trimmedResult },
     isTrimmed,
     notes: trimNotes,
-  } = trimToolResponse({ result }, maxResponseChars);
+  }: TrimResult<{ result: unknown }>,
+  {
+    partial,
+    trimmedNote = 'Result was trimmed for context size. Narrow the time range or add filters to reduce data.',
+  }: { partial?: SearchCoverage; trimmedNote?: string } = {},
+) {
   const empty = isEmptyResult(result);
   // A partial empty result did not search the whole range, so "no data
   // found" would be wrong.
@@ -397,7 +412,7 @@ function formatQueryResult(
             result: trimmedResult,
             ...(isTrimmed
               ? {
-                  note: 'Result was trimmed for context size. Narrow the time range or add filters to reduce data.',
+                  note: trimmedNote,
                   trimNotes,
                 }
               : {}),
@@ -757,10 +772,15 @@ export async function runConfigTile(
       // The Prometheus API returns no read counts (unlike the JSON statistics
       // of a SQL query), so wall time is the cost signal. It covers the whole
       // tile: the source lookup and backend probe as well as the queries.
-      return formatQueryResult({
+      const tileResult = {
         ...result,
         elapsedMs: Math.round(performance.now() - started),
-      });
+      };
+      return formatTrimmedQueryResult(
+        tileResult,
+        trimPromqlTileResult(tileResult, options?.maxResponseChars),
+        { trimmedNote: PROMQL_TRIMMED_NOTE },
+      );
     } catch (e) {
       if (e instanceof PromQLQueryError) {
         return e.category === 'user'
