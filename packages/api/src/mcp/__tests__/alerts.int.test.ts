@@ -261,6 +261,10 @@ describe('MCP Alert Tools', () => {
         expect(output).toHaveLength(1);
         expect(output[0].name).toBeUndefined();
         expect(output[0].displayName).toBe('Test Dashboard - Error Count');
+        expect(output[0]).toMatchObject({
+          dashboardId: dashboard._id.toString(),
+          tileId: 'tile-1',
+        });
       });
     });
 
@@ -976,6 +980,7 @@ describe('MCP Alert Tools', () => {
         expect(output[0]).toHaveProperty('displayName');
         expect(output[0]).toHaveProperty('tags');
         expect(output[0].chartConfig).toBeUndefined();
+        expect(output[0]).not.toHaveProperty('dashboardId');
       });
 
       it('clickstack_get_alert detail includes chartConfig and falls back to its name', async () => {

@@ -10,6 +10,7 @@ import {
 } from '@/fixtures';
 import { createTestClient } from '@/mcp/__tests__/mcpTestUtils';
 import { McpContext } from '@/mcp/tools/types';
+import Alert, { AlertSource, AlertThresholdType } from '@/models/alert';
 import Connection from '@/models/connection';
 import { Source } from '@/models/source';
 
@@ -86,4 +87,29 @@ export function setupDashboardTests() {
   });
 
   return ctx;
+}
+
+/** Stores a tile alert directly, as the UI or REST API would. */
+export function createTileAlert({
+  teamId,
+  dashboardId,
+  tileId,
+  name = '5xx errors',
+}: {
+  teamId: string;
+  dashboardId: string;
+  tileId: string;
+  name?: string;
+}) {
+  return Alert.create({
+    team: teamId,
+    dashboard: dashboardId,
+    tileId,
+    source: AlertSource.TILE,
+    name,
+    threshold: 10,
+    thresholdType: AlertThresholdType.ABOVE,
+    interval: '5m',
+    channel: { type: 'webhook', webhookId: '000000000000000000000001' },
+  });
 }

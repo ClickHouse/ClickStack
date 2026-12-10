@@ -21,6 +21,7 @@ import {
   convertExternalTilesToInternal,
   convertToExternalDashboard,
   createDashboardBodySchema,
+  getTileIdsLosingAlerts,
   isPromqlFilter,
   resolveSavedQueryLanguage,
   updateDashboardBodySchema,
@@ -29,6 +30,7 @@ import {
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { objectIdSchema, tagsSchema } from '@/utils/zod';
 
+import { findAlertsAtRisk, getAlertsAtRiskError } from './alerts';
 import type { McpDashboardFilter, McpSavedFilterValues } from './schemas';
 import {
   buildMcpFiltersParam,
@@ -65,6 +67,8 @@ export function registerSaveDashboard({
         'every tile in one call (or clickstack_query_tile for a single tile) and confirm the ' +
         'queries work and return expected data. Tiles can silently fail ' +
         'due to incorrect filter syntax, missing attributes, or wrong column names. ' +
+        'An update that drops a tile with alerts, or changes it so it cannot alert, ' +
+        'is refused and lists the alerts. ' +
         'TIP: To update a single tile without resubmitting all tiles, use clickstack_patch_dashboard instead.',
       inputSchema: z.object({
         id: objectIdSchema
@@ -427,6 +431,20 @@ async function updateDashboard({
 
   if (parsedContainers !== undefined) {
     setPayload.containers = parsedContainers;
+  }
+
+  const alertsAtRisk = await findAlertsAtRisk({
+    teamId,
+    dashboardId,
+    tilesLosingAlerts: getTileIdsLosingAlerts({
+      internalTiles,
+      existingTileIds,
+      filters: setPayload.filters ?? existingDashboard.filters,
+    }),
+  });
+  const alertsAtRiskError = getAlertsAtRiskError(alertsAtRisk);
+  if (alertsAtRiskError) {
+    return alertsAtRiskError;
   }
 
   const updatedDashboard = await Dashboard.findOneAndUpdate(

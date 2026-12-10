@@ -10,6 +10,7 @@ import { isPromqlEnabled } from '@/mcp/utils/promql';
 import Dashboard from '@/models/dashboard';
 import { convertToExternalDashboard } from '@/routers/external-api/v2/utils/dashboards';
 
+import { findTileAlerts } from './alerts';
 import { toMcpOutputFilters } from './variables';
 
 export function registerGetDashboard({
@@ -26,7 +27,8 @@ export function registerGetDashboard({
       annotations: READ_ONLY_TOOL,
       description:
         'Without an ID: list all dashboards (returns IDs, names, tags). ' +
-        'With an ID: get full dashboard detail including all tiles and configuration.',
+        'With an ID: get full dashboard detail including all tiles and configuration. ' +
+        "Includes alerts attached to tiles; changing a tile's type or removing it can delete them.",
       inputSchema: z.object({
         id: z
           .string()
@@ -64,6 +66,13 @@ export function registerGetDashboard({
       const externalDashboard = convertToExternalDashboard(dashboard, {
         hidePromql: !isPromqlEnabled(context),
       });
+      // Top-level rather than per tile, so tiles still round-trip unchanged
+      // into clickstack_save_dashboard / clickstack_patch_dashboard.
+      const alerts = await findTileAlerts({
+        teamId,
+        dashboardId: id,
+        tileIds: externalDashboard.tiles.map(t => t.id),
+      });
       return {
         content: [
           {
@@ -72,6 +81,7 @@ export function registerGetDashboard({
               {
                 ...externalDashboard,
                 filters: toMcpOutputFilters(externalDashboard.filters ?? []),
+                alerts,
                 ...(frontendUrl
                   ? { url: `${frontendUrl}/dashboards/${dashboard._id}` }
                   : {}),
