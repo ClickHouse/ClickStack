@@ -26,7 +26,7 @@ export interface OnboardingTaskCopy {
 }
 
 /** A change an extension applies to one task when the checklist renders. */
-export interface OnboardingTaskOverride {
+interface OnboardingTaskOverride {
   hidden?: boolean;
   href?: string;
   /** Replaces the task's link. */
