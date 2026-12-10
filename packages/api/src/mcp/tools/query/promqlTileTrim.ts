@@ -19,13 +19,24 @@ type PromqlTileRows = Pick<PromqlChartRows, 'data'> & {
 /** The rows packRows keeps, and the labels of the series they name. */
 type PackedRows = { rowCount: number; seriesLabels: SeriesLabels };
 
-/** The note on a trimmed PromQL result, in place of the generic one. */
-export const PROMQL_TRIMMED_NOTE =
+const SERIES_TRIMMED_NOTE =
   'Result was trimmed for context size. The series kept are the first ones ' +
   'the query returned, not the largest. Aggregate in the expression, e.g. ' +
   'sum by (job) (<expr>), and rank the result with ' +
   'topk(10, sum by (job) (<expr>)) to see the largest. topk on raw series ' +
   'keeps all their labels and may still be trimmed. Or narrow the time range.';
+
+// A histogram heatmap needs `sum by (le)`, so aggregating by anything else
+// breaks it; fewer steps is what shrinks it.
+const HISTOGRAM_TRIMMED_NOTE =
+  'Result was trimmed for context size. The buckets kept are the first ones ' +
+  'the query returned. Use a coarser granularity or narrow the time range.';
+
+/** The note on a trimmed PromQL tile result, in place of the generic one. */
+export const promqlTrimmedNote = (config: { heatmap?: { mode?: string } }) =>
+  config.heatmap?.mode === 'histogram'
+    ? HISTOGRAM_TRIMMED_NOTE
+    : SERIES_TRIMMED_NOTE;
 
 /**
  * Trims a PromQL tile result for a tool response. trimToolResponse keeps every

@@ -55,7 +55,7 @@ import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { externalDashboardTileSchemaWithId } from '@/utils/zod';
 
 import { runPromqlTile } from './promqlTile';
-import { PROMQL_TRIMMED_NOTE, trimPromqlTileResult } from './promqlTileTrim';
+import { promqlTrimmedNote, trimPromqlTileResult } from './promqlTileTrim';
 import { runEventPatterns } from './runEventPatterns';
 import {
   partialSearchHint,
@@ -779,7 +779,7 @@ export async function runConfigTile(
       return formatTrimmedQueryResult(
         tileResult,
         trimPromqlTileResult(tileResult, options?.maxResponseChars),
-        { trimmedNote: PROMQL_TRIMMED_NOTE },
+        { trimmedNote: promqlTrimmedNote(savedConfig) },
       );
     } catch (e) {
       if (e instanceof PromQLQueryError) {

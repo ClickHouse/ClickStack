@@ -1,7 +1,10 @@
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
 
 import { toPromqlTileResult } from '@/mcp/tools/query/promqlTile';
-import { trimPromqlTileResult } from '@/mcp/tools/query/promqlTileTrim';
+import {
+  promqlTrimmedNote,
+  trimPromqlTileResult,
+} from '@/mcp/tools/query/promqlTileTrim';
 import { trimToolResponse } from '@/utils/trimToolResponse';
 
 const t0 = new Date('2026-11-02T10:00:00Z').getTime() / 1000;
@@ -136,5 +139,18 @@ describe('trimPromqlTileResult', () => {
     expect(trimPromqlTileResult(result, 2000)).toEqual(
       trimToolResponse({ result }, 2000),
     );
+  });
+});
+
+describe('promqlTrimmedNote', () => {
+  it('suggests aggregating series', () => {
+    expect(promqlTrimmedNote({})).toContain('sum by (job) (<expr>)');
+  });
+
+  it('suggests a coarser granularity for a histogram heatmap, which needs sum by (le)', () => {
+    const note = promqlTrimmedNote({ heatmap: { mode: 'histogram' } });
+
+    expect(note).toContain('coarser granularity');
+    expect(note).not.toContain('sum by');
   });
 });
