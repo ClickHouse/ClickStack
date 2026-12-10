@@ -9,6 +9,7 @@ import { useConnections } from '@/connection';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { useSources } from '@/source';
 
+import { useOnboardingTaskOverrides } from './extensions';
 import {
   OnboardingStep,
   PRODUCT_TASK_ORDER,
@@ -42,6 +43,7 @@ export function useOnboardingCompletion(
     useConnections();
   const { data: sources, isLoading: isSourcesLoading } = useSources();
   const dismissOnboarding = api.useDismissOnboarding();
+  const { isReady: overridesReady, overrides } = useOnboardingTaskOverrides();
 
   const onboardingData = me?.onboardingData;
   const completedTasks = useMemo(
@@ -151,14 +153,21 @@ export function useOnboardingCompletion(
   // Product-usage tasks are persisted per user, surfaced only after setup.
   const productSteps: OnboardingStep[] = useMemo(
     () =>
-      PRODUCT_TASK_ORDER.map(id => ({
-        id,
-        title: PRODUCT_TASKS[id].title,
-        description: PRODUCT_TASKS[id].description,
-        href: PRODUCT_TASKS[id].href,
-        isComplete: completedTasks.has(id),
-      })),
-    [completedTasks],
+      PRODUCT_TASK_ORDER.flatMap(id => {
+        const { hidden, ...override } = overrides[id] ?? {};
+        if (hidden) return [];
+        return [
+          {
+            id,
+            title: PRODUCT_TASKS[id].title,
+            description: PRODUCT_TASKS[id].description,
+            href: override.onClick ? undefined : PRODUCT_TASKS[id].href,
+            isComplete: completedTasks.has(id),
+            ...override,
+          },
+        ];
+      }),
+    [completedTasks, overrides],
   );
 
   const isTeamAgeEligible =
@@ -189,6 +198,7 @@ export function useOnboardingCompletion(
     !isTeamLoading &&
     !isConnectionsLoading &&
     !isSourcesLoading &&
+    overridesReady &&
     sourceRowsSettled;
 
   // Celebrate only for an in-session completion: latch the load-time state once,
