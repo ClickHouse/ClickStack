@@ -406,7 +406,6 @@ export const RawLogTable = memo(
     variant = 'default',
     onRemoveColumn,
     toolbarLeading,
-    controlsAboveTable = false,
   }: {
     wrapLines?: boolean;
     displayedColumns: string[];
@@ -452,10 +451,11 @@ export const RawLogTable = memo(
     rowActions?: (row: Record<string, unknown>) => React.ReactNode;
     variant?: DBRowTableVariant;
     onRemoveColumn?: (column: string) => void;
-    /** Rendered on the left of the bar above the table. */
+    /**
+     * Rendered on the left of a bar above the table. When set, the table
+     * actions move from the last column header into that bar.
+     */
     toolbarLeading?: React.ReactNode;
-    /** Keep the header actions above the table instead of in the last column. */
-    controlsAboveTable?: boolean;
   }) => {
     const dedupedRows = useMemo(() => {
       const lIds = new Set();
@@ -1073,7 +1073,9 @@ export const RawLogTable = memo(
       [],
     );
 
-    // Above the scroll area, so a wide table can't scroll these out of view.
+    // In the bar above the scroll area when there is one, so a wide table
+    // can't scroll these out of view.
+    const controlsAboveTable = toolbarLeading != null;
     const wrapLinesLabel = wrapLinesEnabled ? 'Unwrap lines' : 'Wrap lines';
     const csvLabel = `Download as CSV (max ${maxRows.toLocaleString()} rows)${isLimited ? ', data truncated' : ''}`;
     const rowSelectionMenu = enableRowSelection ? (
@@ -1155,7 +1157,7 @@ export const RawLogTable = memo(
 
     return (
       <Flex direction="column" h="100%">
-        {(controlsAboveTable || toolbarLeading != null) && (
+        {controlsAboveTable && (
           <Flex
             gap="sm"
             align="center"
@@ -1169,13 +1171,9 @@ export const RawLogTable = memo(
               style={{ flex: '1 1 auto', maxWidth: '100%' }}
             >
               {toolbarLeading}
-              {controlsAboveTable && rowSelectionMenu}
+              {rowSelectionMenu}
             </Group>
-            {controlsAboveTable && (
-              <Group wrap="nowrap" style={{ flexShrink: 0 }}>
-                {tableControls}
-              </Group>
-            )}
+            <Box style={{ flexShrink: 0 }}>{tableControls}</Box>
           </Flex>
         )}
         <Box pos="relative" style={{ flex: 1, minHeight: 0 }}>
@@ -1831,7 +1829,6 @@ function DBSqlRowTableComponent({
   errorVariant,
   onResolvedColumnsChange,
   toolbarLeading,
-  controlsAboveTable,
 }: {
   config: BuilderChartConfigWithDateRange;
   sourceId?: string;
@@ -1866,7 +1863,6 @@ function DBSqlRowTableComponent({
   errorVariant?: ChartErrorStateVariant;
   onResolvedColumnsChange?: (meta: ColumnMetaType[]) => void;
   toolbarLeading?: React.ReactNode;
-  controlsAboveTable?: boolean;
 }) {
   const { data: me } = api.useMe();
   const { toggleColumn, displayedColumns: contextDisplayedColumns } =
@@ -2116,7 +2112,6 @@ function DBSqlRowTableComponent({
         onRemoveColumn={toggleColumn ? onRemoveColumnFromTable : undefined}
         tableId={tableId}
         toolbarLeading={toolbarLeading}
-        controlsAboveTable={controlsAboveTable}
       />
     </>
   );

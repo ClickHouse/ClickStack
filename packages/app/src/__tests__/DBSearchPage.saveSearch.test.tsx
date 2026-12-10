@@ -184,6 +184,8 @@ jest.mock('@/components/SourceSelect', () => ({
   SourceSelectControlled: () => <div />,
 }));
 jest.mock('@/components/SQLEditor/SQLInlineEditor', () => ({
+  __esModule: true,
+  default: () => <div />,
   SQLInlineEditorControlled: () => <div />,
 }));
 jest.mock('@/components/Tags', () => ({
@@ -325,7 +327,10 @@ describe('DBSearchPage save search flow', () => {
     });
   });
 
-  it('keeps a saved search clause when Update follows a blank Apply', async () => {
+  // On a saved search the popovers' default is the saved clause, and Apply
+  // stores a draft that matches the default as "". A stored "" means the
+  // source default, so the page has to keep the saved clause in the URL.
+  it('keeps the saved clauses after Reset to default and Apply', async () => {
     window.history.pushState(
       {},
       '',
@@ -342,23 +347,33 @@ describe('DBSearchPage save search flow', () => {
       filters: [],
       tags: [],
     };
-    // Apply stores "" when the draft matches the default, which on a saved
-    // search is its own clause.
     mockSearchedConfig = {
       ...mockSearchedConfig,
-      select: '',
-      orderBy: '',
+      select: 'Timestamp, Body',
+      orderBy: 'Timestamp DESC',
     };
     const user = userEvent.setup();
     render(<DBSearchPage />, {
       wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
     });
 
-    await user.click(await screen.findByTestId('update-search-button'));
-    await user.click(await screen.findByTestId('save-search-submit-button'));
+    await user.click(await screen.findByTestId('search-columns-button'));
+    await user.click(await screen.findByTestId('search-columns-button-reset'));
+    await user.click(screen.getByTestId('search-columns-button-apply'));
+    await user.click(await screen.findByTestId('search-sort-button'));
+    await user.click(await screen.findByTestId('search-sort-button-reset'));
+    await user.click(screen.getByTestId('search-sort-button-apply'));
 
     await waitFor(() => {
-      expect(mockUpdateSavedSearch).toHaveBeenCalledWith(
+      expect(mockSearchedConfig).toEqual(
+        expect.objectContaining({ select: 'Body', orderBy: 'Body DESC' }),
+      );
+    });
+
+    await user.click(await screen.findByTestId('update-search-button'));
+    await user.click(await screen.findByTestId('save-search-submit-button'));
+    await waitFor(() => {
+      expect(mockUpdateSavedSearch).toHaveBeenLastCalledWith(
         expect.objectContaining({
           id: 'saved-1',
           select: 'Body',
@@ -419,46 +434,6 @@ describe('DBSearchPage save search flow', () => {
         expect.anything(),
       );
     });
-  });
-
-  it('keeps a saved search clause when a tag is added after a blank Apply', async () => {
-    window.history.pushState(
-      {},
-      '',
-      '/search/saved-1?from=100&to=200&isLive=false',
-    );
-    mockSavedSearch = {
-      id: 'saved-1',
-      name: 'Errors',
-      source: 'log-source',
-      select: 'Timestamp, Body',
-      where: 'level:error',
-      whereLanguage: 'lucene',
-      orderBy: 'Body DESC',
-      filters: [],
-      tags: [],
-    };
-    mockSearchedConfig = {
-      ...mockSearchedConfig,
-      select: '',
-      orderBy: '',
-    };
-    const user = userEvent.setup();
-    render(<DBSearchPage />, {
-      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
-    });
-
-    await user.click(await screen.findByTestId('mock-add-tag'));
-
-    expect(mockUpdateSavedSearch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'saved-1',
-        select: 'Timestamp, Body',
-        orderBy: 'Body DESC',
-        tags: ['new-tag'],
-      }),
-      expect.anything(),
-    );
   });
 
   it('writes empty clauses when updating tags after switching sources', async () => {

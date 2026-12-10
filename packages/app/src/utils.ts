@@ -1307,8 +1307,6 @@ export const withMapKeyAlias = (
   return `${column} AS "${key}"`;
 };
 
-const sortKeyName = (key: string) => key.replace(/\s+(ASC|DESC)$/i, '');
-
 /** Drop ORDER BY keys that name one of these aliases. Undefined when none did. */
 const orderByWithoutAliases = (
   orderBy: string,
@@ -1316,11 +1314,20 @@ const orderByWithoutAliases = (
 ): string | undefined => {
   if (aliases.length === 0) return undefined;
   // An alias can be written bare, double-quoted, or backtick-quoted in ORDER BY
-  const aliasKeys = new Set(
-    aliases.flatMap(alias => [alias, `"${alias}"`, `\`${alias}\``]),
-  );
+  const aliasForms = aliases.flatMap(alias => [
+    alias,
+    `"${alias}"`,
+    `\`${alias}\``,
+  ]);
+  // The alias may be followed by ASC/DESC, NULLS FIRST/LAST, COLLATE, or
+  // WITH FILL, so match it as the key's leading token.
+  const sortsByAlias = (key: string) =>
+    aliasForms.some(
+      form =>
+        key === form || (key.startsWith(form) && /\s/.test(key[form.length])),
+    );
   const keys = splitAndTrimWithBracket(orderBy);
-  const kept = keys.filter(key => !aliasKeys.has(sortKeyName(key)));
+  const kept = keys.filter(key => !sortsByAlias(key));
   if (kept.length === keys.length) return undefined;
   return kept.join(', ');
 };

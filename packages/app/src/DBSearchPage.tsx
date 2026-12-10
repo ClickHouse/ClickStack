@@ -510,15 +510,6 @@ export function GeneratedSqlButton({
   );
 }
 
-function savedClauseFallback<T extends { source: string }>(
-  savedSearch: T | null | undefined,
-  source: string | null | undefined,
-): T | undefined {
-  return savedSearch != null && savedSearch.source === source
-    ? savedSearch
-    : undefined;
-}
-
 function SaveSearchModalComponent({
   searchedConfig,
   opened,
@@ -602,16 +593,8 @@ function SaveSearchModalComponent({
     id: searchedConfig.source,
     kinds: [SourceKind.Log, SourceKind.Trace],
   });
-  // An empty SELECT or sort means the saved clause when one is loaded, else the
-  // source default, as the results table reads it. Save what the table runs.
-  const savedClauses = savedClauseFallback(savedSearch, searchedConfig.source);
   const effectiveSelect =
-    searchedConfig.select ||
-    savedClauses?.select ||
-    sourceObj?.defaultTableSelectExpression ||
-    '';
-  const effectiveOrderBy =
-    searchedConfig.orderBy || savedClauses?.orderBy || '';
+    searchedConfig.select || sourceObj?.defaultTableSelectExpression || '';
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -634,7 +617,7 @@ function SaveSearchModalComponent({
             whereLanguage:
               searchedConfig.whereLanguage ?? getStoredLanguage() ?? 'lucene',
             source: searchedConfig.source ?? '',
-            orderBy: effectiveOrderBy,
+            orderBy: searchedConfig.orderBy ?? '',
             filters: searchedConfig.filters ?? [],
             tags: tags,
             ...defaultTimeRangeUpdate,
@@ -663,7 +646,7 @@ function SaveSearchModalComponent({
             whereLanguage:
               searchedConfig.whereLanguage ?? getStoredLanguage() ?? 'lucene',
             source: searchedConfig.source ?? '',
-            orderBy: effectiveOrderBy,
+            orderBy: searchedConfig.orderBy ?? '',
             filters: searchedConfig.filters ?? [],
             tags: tags,
             ...defaultTimeRangeUpdate,
@@ -686,16 +669,7 @@ function SaveSearchModalComponent({
 
   const isPending = createSavedSearch.isPending || updateSavedSearch.isPending;
 
-  // The preview has to match what Update saves, so it falls back to the saved
-  // clauses before the source defaults.
-  const savedClauseDefaults = useMemo(
-    () => ({ select: savedClauses?.select, orderBy: savedClauses?.orderBy }),
-    [savedClauses?.select, savedClauses?.orderBy],
-  );
-  const { data: chartConfig } = useSearchedConfigToChartConfig(
-    searchedConfig,
-    savedClauseDefaults,
-  );
+  const { data: chartConfig } = useSearchedConfigToChartConfig(searchedConfig);
 
   return (
     <Modal
@@ -1358,31 +1332,32 @@ function DBSearchPageContent() {
 
   const defaultOrderBy = useDefaultOrderBy(inputSource);
 
+  // The saved search this route loaded, while the source dropdown is still on
+  // its source. Its clauses are what an empty SELECT or ORDER BY stands for.
+  const activeSavedSearch =
+    savedSearchId != null &&
+    savedSearch?.id === savedSearchId &&
+    savedSearch.source === inputSource
+      ? savedSearch
+      : undefined;
+
   // The default search config to use when the user hasn't changed the search config
-  const defaultSearchConfig = useMemo(() => {
-    let _savedSearch = savedSearch;
-    // Ensure to not use the saved search if the saved search id is not the same as the current saved search id
-    if (!savedSearchId || savedSearch?.id !== savedSearchId) {
-      _savedSearch = undefined;
-    }
-    // Ensure to not use the saved search if the input source is not the same as the saved search source
-    if (inputSource !== savedSearch?.source) {
-      _savedSearch = undefined;
-    }
-    return {
+  const defaultSearchConfig = useMemo(
+    () => ({
       select:
-        _savedSearch?.select ??
+        activeSavedSearch?.select ??
         (searchedSource?.kind === SourceKind.Log ||
         searchedSource?.kind === SourceKind.Trace
           ? searchedSource.defaultTableSelectExpression
           : undefined),
-      where: _savedSearch?.where ?? '',
-      whereLanguage: _savedSearch?.whereLanguage ?? 'lucene',
-      source: _savedSearch?.source,
-      filters: _savedSearch?.filters ?? [],
-      orderBy: _savedSearch?.orderBy || defaultOrderBy,
-    };
-  }, [searchedSource, inputSource, savedSearch, defaultOrderBy, savedSearchId]);
+      where: activeSavedSearch?.where ?? '',
+      whereLanguage: activeSavedSearch?.whereLanguage ?? 'lucene',
+      source: activeSavedSearch?.source,
+      filters: activeSavedSearch?.filters ?? [],
+      orderBy: activeSavedSearch?.orderBy || defaultOrderBy,
+    }),
+    [searchedSource, activeSavedSearch, defaultOrderBy],
+  );
 
   // const { data: inputSourceObj } = useSource({ id: inputSource });
   const { data: inputSourceObjs } = useSources();
@@ -1933,20 +1908,16 @@ function DBSearchPageContent() {
   const handleUpdateTags = useCallback(
     (newTags: string[]) => {
       if (savedSearch?.id) {
-        const saved = savedClauseFallback(savedSearch, searchedConfig.source);
         updateSavedSearch.mutate(
           {
             id: savedSearch.id,
             name: savedSearch.name,
-            // An empty SELECT or ORDER BY in the URL means "the saved clause"
-            // only while still on that source; after switching sources it means
-            // the new source's default.
-            select: searchedConfig.select || saved?.select || '',
+            select: searchedConfig.select ?? '',
             where: searchedConfig.where ?? '',
             whereLanguage:
               searchedConfig.whereLanguage ?? getStoredLanguage() ?? 'lucene',
             source: searchedConfig.source ?? '',
-            orderBy: searchedConfig.orderBy || saved?.orderBy || '',
+            orderBy: searchedConfig.orderBy ?? '',
             filters: searchedConfig.filters ?? [],
             tags: newTags,
           },
@@ -2673,28 +2644,34 @@ function DBSearchPageContent() {
   // The dropdown source can move before the URL source does. An empty SELECT
   // is shown as this default, so it has to follow the dropdown, the same way
   // the sort default follows useDefaultOrderBy(inputSource).
-  const savedSelect =
-    savedSearchId &&
-    savedSearch?.id === savedSearchId &&
-    inputSource === savedSearch.source
-      ? savedSearch.select
-      : undefined;
   const sourceDefaultSelect =
     inputSourceObj?.kind === SourceKind.Log ||
     inputSourceObj?.kind === SourceKind.Trace
       ? inputSourceObj.defaultTableSelectExpression
       : undefined;
-  const defaultSelect = savedSelect || sourceDefaultSelect || '';
+  // `||`, not `??`: a saved search can store select: "", which means the source
+  // default.
+  const defaultSelect = activeSavedSearch?.select || sourceDefaultSelect || '';
+  const activeSavedSelect = activeSavedSearch?.select;
+  const activeSavedOrderBy = activeSavedSearch?.orderBy;
 
+  // The popovers apply "" for a draft that matches the default, and on a saved
+  // search that default is the saved clause. A stored "" means the source
+  // default, so keep the saved clause itself in the URL. Otherwise Save,
+  // Update, and tag edits would write "" and drop it.
   const applySelect = useCallback(
     (select: string, removedItems: string[]) => {
-      setValue('select', select);
+      const nextSelect = select || activeSavedSelect || '';
+      setValue('select', nextSelect);
       setValue(
         'orderBy',
         orderByAfterRemovingSelectItems(
           // An empty SELECT means the default, so keep the sorts on aliases
           // that default still defines.
-          selectItemsWithRemovedAlias(removedItems, select || defaultSelect),
+          selectItemsWithRemovedAlias(
+            removedItems,
+            nextSelect || defaultSelect,
+          ),
           getValues('orderBy') ?? '',
           defaultSearchConfig.orderBy ?? '',
           defaultOrderBy ?? '',
@@ -2703,6 +2680,7 @@ function DBSearchPageContent() {
       onSubmit();
     },
     [
+      activeSavedSelect,
       setValue,
       getValues,
       defaultSearchConfig.orderBy,
@@ -2714,10 +2692,10 @@ function DBSearchPageContent() {
 
   const applyOrderBy = useCallback(
     (orderBy: string) => {
-      setValue('orderBy', orderBy);
+      setValue('orderBy', orderBy || activeSavedOrderBy || '');
       onSubmit();
     },
-    [setValue, onSubmit],
+    [activeSavedOrderBy, setValue, onSubmit],
   );
 
   // SELECT and ORDER BY shape the results table, so they sit on that table
@@ -3534,7 +3512,6 @@ function DBSearchPageContent() {
                             onSelectedRowsChange={onSelectedRowsChange}
                             onResolvedColumnsChange={onResolvedColumnsChange}
                             toolbarLeading={resultsClauseEditors}
-                            controlsAboveTable
                           />
                         )}
                     </Box>

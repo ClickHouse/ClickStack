@@ -1702,6 +1702,26 @@ describe('orderByAfterRemovingSelectItem', () => {
       ),
     ).toBe('`a,b` DESC');
   });
+
+  it('drops a sort on the alias when the key has modifiers after it', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        "message DESC NULLS LAST, `message` ASC COLLATE 'en', Timestamp DESC",
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('keeps a sort on a different name that starts with the alias', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        'message_id DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('message_id DESC');
+  });
 });
 
 describe('getLogSeverityLevel', () => {
