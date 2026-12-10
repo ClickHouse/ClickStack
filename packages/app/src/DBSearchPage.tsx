@@ -510,6 +510,15 @@ export function GeneratedSqlButton({
   );
 }
 
+function savedClauseFallback<T extends { source: string }>(
+  savedSearch: T | null | undefined,
+  source: string | null | undefined,
+): T | undefined {
+  return savedSearch != null && savedSearch.source === source
+    ? savedSearch
+    : undefined;
+}
+
 function SaveSearchModalComponent({
   searchedConfig,
   opened,
@@ -595,10 +604,7 @@ function SaveSearchModalComponent({
   });
   // An empty SELECT or sort means the saved clause when one is loaded, else the
   // source default, as the results table reads it. Save what the table runs.
-  const savedClauses =
-    savedSearch != null && savedSearch.source === searchedConfig.source
-      ? savedSearch
-      : undefined;
+  const savedClauses = savedClauseFallback(savedSearch, searchedConfig.source);
   const effectiveSelect =
     searchedConfig.select ||
     savedClauses?.select ||
@@ -1927,18 +1933,20 @@ function DBSearchPageContent() {
   const handleUpdateTags = useCallback(
     (newTags: string[]) => {
       if (savedSearch?.id) {
+        const saved = savedClauseFallback(savedSearch, searchedConfig.source);
         updateSavedSearch.mutate(
           {
             id: savedSearch.id,
             name: savedSearch.name,
-            // An empty SELECT or ORDER BY in the URL means "the saved clause",
-            // so writing it back as-is would erase the saved one.
-            select: searchedConfig.select || savedSearch.select || '',
+            // An empty SELECT or ORDER BY in the URL means "the saved clause"
+            // only while still on that source; after switching sources it means
+            // the new source's default.
+            select: searchedConfig.select || saved?.select || '',
             where: searchedConfig.where ?? '',
             whereLanguage:
               searchedConfig.whereLanguage ?? getStoredLanguage() ?? 'lucene',
             source: searchedConfig.source ?? '',
-            orderBy: searchedConfig.orderBy || savedSearch.orderBy || '',
+            orderBy: searchedConfig.orderBy || saved?.orderBy || '',
             filters: searchedConfig.filters ?? [],
             tags: newTags,
           },
@@ -2676,7 +2684,7 @@ function DBSearchPageContent() {
     inputSourceObj?.kind === SourceKind.Trace
       ? inputSourceObj.defaultTableSelectExpression
       : undefined;
-  const defaultSelect = savedSelect ?? sourceDefaultSelect ?? '';
+  const defaultSelect = savedSelect || sourceDefaultSelect || '';
 
   const applySelect = useCallback(
     (select: string, removedItems: string[]) => {

@@ -461,6 +461,90 @@ describe('DBSearchPage save search flow', () => {
     );
   });
 
+  it('writes empty clauses when updating tags after switching sources', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSources.push({
+      id: 'trace-source',
+      kind: SourceKind.Trace,
+      name: 'Trace Source',
+      from: { databaseName: 'db', tableName: 'traces' },
+      timestampValueExpression: 'Timestamp',
+      defaultTableSelectExpression: 'Timestamp, SpanName',
+      connection: 'conn',
+    });
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: 'Timestamp, Body',
+      where: '',
+      whereLanguage: 'lucene',
+      orderBy: 'Body DESC',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      source: 'trace-source',
+      select: '',
+      orderBy: '',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('mock-add-tag'));
+
+    expect(mockUpdateSavedSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'saved-1',
+        source: 'trace-source',
+        select: '',
+        orderBy: '',
+        tags: ['new-tag'],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('falls back to the source default columns when saved SELECT is empty', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: '',
+      where: '',
+      whereLanguage: 'lucene',
+      orderBy: '',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      select: '',
+      orderBy: '',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('search-columns-button'));
+    expect(
+      await screen.findByLabelText('Remove Timestamp'),
+    ).toBeInTheDocument();
+  });
+
   it('saves the columns applied in the popover on Update', async () => {
     window.history.pushState(
       {},
