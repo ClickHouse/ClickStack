@@ -863,23 +863,30 @@ export default class DefaultAlertProvider implements AlertProvider {
  * CHECK_ALERTS_MAX_OPEN_CONNECTIONS: how many alert queries can run on one
  * ClickHouse connection at once. All alerts of a connection share one client,
  * and `--concurrency` doesn't raise this. Unset or invalid keeps the client's
- * default of 10. Read on each call so tests can set it; an invalid value is
- * logged once, not on every run.
+ * default of 10; values above 1024 use 1024, the most `--concurrency` allows.
+ * Read on each call so tests can set it; a bad value is logged once, not on
+ * every run.
  */
+const MAX_ALERTS_OPEN_CONNECTIONS = 1024;
 let warnedMaxOpenConnections: string | undefined;
 export function getAlertsMaxOpenConnections(): number | undefined {
   const raw = process.env.CHECK_ALERTS_MAX_OPEN_CONNECTIONS?.trim();
   if (!raw) return undefined;
-  if (/^[1-9]\d*$/.test(raw)) return Number(raw);
+  const valid = /^[1-9]\d*$/.test(raw);
+  const value = valid
+    ? Math.min(Number(raw), MAX_ALERTS_OPEN_CONNECTIONS)
+    : undefined;
+  if (valid && Number(raw) <= MAX_ALERTS_OPEN_CONNECTIONS) return value;
   if (warnedMaxOpenConnections !== raw) {
     warnedMaxOpenConnections = raw;
     logger.warn({
-      message:
-        'CHECK_ALERTS_MAX_OPEN_CONNECTIONS must be a positive integer; using the default of 10',
+      message: valid
+        ? `CHECK_ALERTS_MAX_OPEN_CONNECTIONS is above ${MAX_ALERTS_OPEN_CONNECTIONS}; using ${MAX_ALERTS_OPEN_CONNECTIONS}`
+        : 'CHECK_ALERTS_MAX_OPEN_CONNECTIONS must be a positive integer; using the default of 10',
       value: raw,
     });
   }
-  return undefined;
+  return value;
 }
 
 /**
