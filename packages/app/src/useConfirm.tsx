@@ -41,9 +41,17 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     return () => router.events.off('routeChangeStart', dismiss);
   }, [router.events]);
 
+  // The dialog shows one request at a time. A caller still waiting when a newer
+  // request replaces it gets `false`, rather than a promise that never settles.
+  const pendingResolveRef = React.useRef<((value: boolean) => void) | null>(
+    null,
+  );
+
   const confirm = React.useCallback<ConfirmFn>(
     (message, confirmLabel, options) => {
       return new Promise<boolean>(resolve => {
+        pendingResolveRef.current?.(false);
+        pendingResolveRef.current = resolve;
         setState({
           message,
           confirmLabel,
@@ -71,8 +79,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         onClose={state?.onClose ?? (() => {})}
         centered
         withCloseButton={false}
-        // Above every app modal (some go to 9999) so it never opens behind
-        // the one that asked; below notifications and spotlight.
+        // Above every app modal (some go to 9999) and popover so it never opens
+        // behind the one that asked; below notifications and spotlight.
         zIndex={100_000}
       >
         <Text size="sm" opacity={0.7}>
