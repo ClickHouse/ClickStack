@@ -1966,6 +1966,52 @@ describe('MCP Source Tools', () => {
       ).toBe(true);
     });
 
+    it('reports fields a kind change drops separately from omitted ones', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Log,
+        team: team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, Body',
+        bodyExpression: 'Body',
+        severityTextExpression: 'SeverityText',
+        connection: connection._id,
+        name: 'Log Becoming Trace',
+      });
+
+      const result = await callTool(client, 'clickstack_save_source', {
+        id: created._id.toString(),
+        kind: 'trace',
+        name: 'Now A Trace',
+        connection: connection._id.toString(),
+        databaseName: DEFAULT_DATABASE,
+        tableName: DEFAULT_TRACES_TABLE,
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, SpanName',
+        durationExpression: 'Duration',
+        traceIdExpression: 'TraceId',
+        spanIdExpression: 'SpanId',
+        parentSpanIdExpression: 'ParentSpanId',
+        spanNameExpression: 'SpanName',
+        spanKindExpression: 'SpanKind',
+        bodyExpression: 'Body',
+      });
+
+      expect(result.isError).toBeFalsy();
+      const output = JSON.parse(getFirstText(result));
+      expect(output.removedFields).toEqual([
+        'severityTextExpression',
+        'bodyExpression',
+      ]);
+      expect(output.droppedByKind).toEqual(['bodyExpression']);
+      expect(output.warning).toContain(
+        'This update cleared severityTextExpression because the input omitted',
+      );
+      expect(output.warning).toContain(
+        "trace sources don't support bodyExpression",
+      );
+    });
+
     it('full-replaces optional fields on update (omitted => cleared, present => stored)', async () => {
       const created = await Source.create({
         kind: SourceKind.Log,

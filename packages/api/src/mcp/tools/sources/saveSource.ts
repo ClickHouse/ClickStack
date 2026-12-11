@@ -20,6 +20,7 @@ import {
   buildMcpSaveSourceSchema,
   buildSourceInput,
   findRemovedSourceFields,
+  type RemovedSourceFields,
 } from './schemas';
 
 export function registerSaveSource({
@@ -101,7 +102,7 @@ export function registerSaveSource({
           );
           if (filterError) return mcpUserError(filterError);
 
-          const removedFields = findRemovedSourceFields(
+          const removed = findRemovedSourceFields(
             existing.toObject(),
             assembled,
             parsed.data,
@@ -111,13 +112,16 @@ export function registerSaveSource({
           if (!updated) {
             return mcpUserError('Source not found');
           }
-          trace
-            .getActiveSpan()
-            ?.setAttribute(
-              'mcp.save_source.removed_fields_count',
-              removedFields.length,
-            );
-          return sourceResult(updated, frontendUrl, removedFields);
+          trace.getActiveSpan()?.setAttributes({
+            'mcp.save_source.removed_fields_count':
+              removed.omitted.length + removed.droppedByKind.length,
+            'mcp.save_source.dropped_by_kind_count':
+              removed.droppedByKind.length,
+          });
+          return sourceResult(updated, frontendUrl, {
+            ...removed,
+            kind: parsed.data.kind,
+          });
         }
 
         const filterError = checkTableFilterExpression(parsed.data, undefined);
@@ -194,10 +198,43 @@ function checkTableFilterExpression(
   );
 }
 
+/**
+ * removedFields lists everything the update lost; droppedByKind repeats the
+ * subset the agent did send, since resending those won't keep them.
+ */
+function removedFieldsResult({
+  omitted,
+  droppedByKind,
+  kind,
+}: RemovedSourceFields & { kind: string }) {
+  const removedFields = [...omitted, ...droppedByKind];
+  if (removedFields.length === 0) return {};
+  const warnings = [
+    ...(omitted.length > 0
+      ? [
+          `This update cleared ${omitted.join(', ')} because the input ` +
+            'omitted them. If that was unintended, save again including ' +
+            'their previous values.',
+        ]
+      : []),
+    ...(droppedByKind.length > 0
+      ? [
+          `${kind} sources don't support ${droppedByKind.join(', ')}, so ` +
+            'this update dropped them. Resending them will not keep them.',
+        ]
+      : []),
+  ];
+  return {
+    removedFields,
+    ...(droppedByKind.length > 0 && { droppedByKind }),
+    warning: warnings.join(' '),
+  };
+}
+
 function sourceResult(
   source: { toJSON(opts: { getters: boolean }): unknown } | null | undefined,
   frontendUrl: string | undefined,
-  removedFields: string[] = [],
+  removed?: RemovedSourceFields & { kind: string },
 ) {
   return {
     content: [
@@ -207,13 +244,7 @@ function sourceResult(
           {
             ...(source?.toJSON({ getters: true }) as Record<string, unknown>),
             ...(frontendUrl ? { url: `${frontendUrl}/team#sources` } : {}),
-            ...(removedFields.length > 0 && {
-              removedFields,
-              warning:
-                `This update cleared ${removedFields.join(', ')} because the ` +
-                'input omitted them. If that was unintended, save again ' +
-                'including their previous values.',
-            }),
+            ...(removed && removedFieldsResult(removed)),
           },
           null,
           2,

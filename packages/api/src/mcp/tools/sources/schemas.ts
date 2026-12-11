@@ -662,24 +662,31 @@ export const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
   durationPrecision: 3,
 } satisfies Partial<McpSaveSourceInput>;
 
+export type RemovedSourceFields = {
+  /** Left out of the input, so the save clears them or resets them to defaults. */
+  omitted: string[];
+  /** Sent, but the source's (new) kind doesn't accept them, so parsing dropped them. */
+  droppedByKind: string[];
+};
+
 /**
- * Fields set on the stored source that a full-replace save clears because
- * they were left out. `input` is what the agent sent and `parsed` is what
- * SourceSchemaNoId makes of it: a field only survives if it is in both, since
- * parsing drops fields the kind doesn't accept and fills in defaults the agent
- * never chose (an omitted durationPrecision of 9 is reset to 3). Everything
- * goes through extractSourceConfig, so unset, null, '' and [] count as absent
- * (except an empty tableName, which metric sources store).
+ * Fields set on the stored source that a full-replace save loses.
+ * `assembled` is the agent's input in buildSourceInput shape and `parsed` is
+ * what SourceSchemaNoId makes of it: a field only survives if it is in both,
+ * since parsing drops fields the kind doesn't accept and fills in defaults the
+ * agent never chose (an omitted durationPrecision of 9 is reset to 3).
+ * Everything goes through extractSourceConfig, so unset, null, '' and [] count
+ * as absent (except an empty tableName, which metric sources store).
  */
 export function findRemovedSourceFields(
   existing: Record<string, unknown>,
-  input: Record<string, unknown>,
+  assembled: Record<string, unknown>,
   parsed: Record<string, unknown>,
-): string[] {
+): RemovedSourceFields {
   const before = extractSourceConfig(existing);
-  const sent = extractSourceConfig(input);
+  const sent = extractSourceConfig(assembled);
   const saved = extractSourceConfig(parsed);
-  return Object.entries(before)
+  const lost = Object.entries(before)
     .filter(
       ([key, value]) =>
         key !== 'id' &&
@@ -687,4 +694,8 @@ export function findRemovedSourceFields(
         value !== SAVE_DEFAULTS[key],
     )
     .map(([key]) => key);
+  return {
+    omitted: lost.filter(key => !(key in sent)),
+    droppedByKind: lost.filter(key => key in sent),
+  };
 }

@@ -25,6 +25,8 @@ function removed(
   return findRemovedSourceFields(existing, next, SourceSchemaNoId.parse(next));
 }
 
+const NONE = { omitted: [], droppedByKind: [] };
+
 describe('findRemovedSourceFields', () => {
   it('lists stored fields the next save leaves out', () => {
     expect(
@@ -34,7 +36,10 @@ describe('findRemovedSourceFields', () => {
         spanLinksValueExpression: 'Links',
         querySettings: [{ setting: 'max_threads', value: '4' }],
       }),
-    ).toEqual(['querySettings', 'spanLinksValueExpression']);
+    ).toEqual({
+      omitted: ['querySettings', 'spanLinksValueExpression'],
+      droppedByKind: [],
+    });
   });
 
   it('ignores values that only differ from unset by a default or emptiness', () => {
@@ -47,12 +52,12 @@ describe('findRemovedSourceFields', () => {
         querySettings: [],
         section: '',
       }),
-    ).toEqual([]);
+    ).toEqual(NONE);
   });
 
   it('reports a non-default value the parse would reset to its default', () => {
     expect(removed({ ...input, disabled: true, durationPrecision: 9 })).toEqual(
-      ['disabled', 'durationPrecision'],
+      { omitted: ['disabled', 'durationPrecision'], droppedByKind: [] },
     );
   });
 
@@ -62,15 +67,23 @@ describe('findRemovedSourceFields', () => {
         { ...input, durationPrecision: 9 },
         { ...input, durationPrecision: 9 },
       ),
-    ).toEqual([]);
+    ).toEqual(NONE);
   });
 
-  it('reports fields the new kind drops on a kind change', () => {
+  it('separates fields the new kind drops from fields the input left out', () => {
     expect(
       removed(
-        { ...input, kind: 'log', bodyExpression: 'Body' },
+        {
+          ...input,
+          kind: 'log',
+          bodyExpression: 'Body',
+          severityTextExpression: 'SeverityText',
+        },
         { ...input, bodyExpression: 'Body' },
       ),
-    ).toEqual(['bodyExpression']);
+    ).toEqual({
+      omitted: ['severityTextExpression'],
+      droppedByKind: ['bodyExpression'],
+    });
   });
 });
