@@ -66,7 +66,8 @@ const tableSchema = z.object({
     .describe(
       'Post-aggregation SQL HAVING condition, applied after grouping. ' +
         'Give the select item an alias and reference it, e.g. alias "Errors" and having "Errors > 10". ' +
-        "A bare aggregate such as count() sees every row the top-level where keeps, ignoring the select items' own where.",
+        'Reference an alias rather than a bare aggregate such as count(): a bare aggregate sees the rows the top-level where keeps, ' +
+        "further narrowed by the select items' own where only when every item sets one.",
     ),
   orderBy: orderBySchema.describe(
     'Sort results by this column. For shape "table" on a non-metric source with groupBy set, ' +

@@ -332,8 +332,9 @@ export const mcpSelectItemSchema = z.object({
 // applied imperatively in the timeseries / table tool handlers via
 // `validateMetricSelectItems`. We intentionally skip `.superRefine` here
 // because Zod 3.x widens optional-field types post-refine, which breaks
-// strict-typed downstream consumers like `resolveOrderBy`. The dashboard tile schema, whose consumers don't trip
-// on the widening, keeps its own `.superRefine`.
+// strict-typed downstream consumers like `resolveOrderBy`. The dashboard
+// tile schema, whose consumers don't trip on the widening, keeps its own
+// `.superRefine`.
 
 /**
  * Concrete shape of a parsed MCP select item. Mirrors the runtime values

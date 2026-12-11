@@ -498,12 +498,13 @@ describe('MCP Query Tools', () => {
   // ─── Top-level where with a per-item filter in another language ───────────
 
   describe('top-level where with a per-item filter in another language', () => {
-    // The traces table is not truncated between tests, so scope every query
-    // to this run's services.
+    // The traces table is not truncated between tests or files, so scope every
+    // query to this run's services, and seed days in the past: other files
+    // expect no spans in the last hour.
     const run = `qw${Date.now()}`;
     const serviceA = `${run}-a`;
     const serviceB = `${run}-b`;
-    const now = Date.now();
+    const now = Date.now() - 3 * 24 * 60 * 60 * 1000;
     const window = {
       startTime: new Date(now - 60 * 60 * 1000).toISOString(),
       endTime: new Date(now + 60 * 1000).toISOString(),
@@ -595,6 +596,26 @@ describe('MCP Query Tools', () => {
       expect(Number(rows[0].Requests)).toBe(10);
       expect(Number(rows[0].Errors)).toBe(3);
     });
+
+    it.each([
+      ['Lucene', `ServiceName:"${serviceA}"`, 'lucene', luceneErrors],
+      ['SQL', `ServiceName = '${serviceA}'`, 'sql', sqlErrors],
+    ] as const)(
+      'still ANDs a %s where with an item filter in the same language',
+      async (_lang, where, whereLanguage, errors) => {
+        const rows = parse(
+          await callTool(client, 'clickstack_table', {
+            sourceId: traceSource._id.toString(),
+            select: [requests, errors],
+            where,
+            whereLanguage,
+            ...window,
+          }),
+        );
+        expect(Number(rows[0].Requests)).toBe(10);
+        expect(Number(rows[0].Errors)).toBe(3);
+      },
+    );
 
     it('applies the where on shape "number" with no groupBy', async () => {
       const rows = parse(
