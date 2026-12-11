@@ -47,7 +47,8 @@ import {
 import { extractSourceConfig } from './schemas';
 
 // How far back to look when querying the rollup tables for value samples.
-const VALUE_SAMPLE_LOOKBACK_MS = 24 * 60 * 60 * 1000; // 24 hours
+const VALUE_SAMPLE_LOOKBACK_HOURS = 24;
+const VALUE_SAMPLE_LOOKBACK_MS = VALUE_SAMPLE_LOOKBACK_HOURS * 60 * 60 * 1000;
 
 // When discovery's signal is aborted; it then returns what it has so far.
 export const DESCRIBE_TIMEOUT_MS = MCP_TOOL_TIMEOUT_MS;
@@ -247,10 +248,12 @@ async function describeSourceSchema(
   const skippedStages: string[] = [];
   // Stages that ran to completion but came back empty or failed.
   const samplingWarnings: string[] = [];
+  const emptyStages = new Set<SampledStage>();
   const warnEmptySample = (stage: SampledStage, error: unknown) => {
     const reason = error instanceof Error ? ` (${error.message})` : '';
+    emptyStages.add(stage);
     samplingWarnings.push(
-      `${stage}: no values returned for the last 24 hours${reason}`,
+      `${stage}: no values returned for the last ${VALUE_SAMPLE_LOOKBACK_HOURS} hours${reason}`,
     );
     samplingWarningsCounter.add(1, { stage });
   };
@@ -316,6 +319,7 @@ async function describeSourceSchema(
         ),
       ],
       samplingWarnings,
+      lcValuesMissing: emptyStages.has('lowCardinalityValues'),
     });
 
   // ── 2. Map attribute keys ─────────────────────────────────────────────
@@ -540,6 +544,7 @@ async function describeSourceSchema(
     isMetricSource,
     skippedStages,
     samplingWarnings,
+    lcValuesMissing: emptyStages.has('lowCardinalityValues'),
   });
 }
 
@@ -549,12 +554,14 @@ function formatDescribeResult({
   isMetricSource,
   skippedStages,
   samplingWarnings,
+  lcValuesMissing,
 }: {
   sourceId: string;
   meta: Record<string, unknown>;
   isMetricSource: boolean;
   skippedStages: string[];
   samplingWarnings: string[];
+  lcValuesMissing: boolean;
 }): ToolResult {
   // Flag partial results so the LLM knows value samples may be incomplete.
   // Copy rather than mutate: the backstop snapshot renders `meta` while
@@ -567,9 +574,6 @@ function formatDescribeResult({
     }),
   };
 
-  const lcValuesMissing = samplingWarnings.some(w =>
-    w.startsWith('lowCardinalityValues:'),
-  );
   const lcValuesHint = lcValuesMissing
     ? 'No column values were sampled (see samplingWarnings). Do not guess filter values — ' +
       'check the real values first with clickstack_table (groupBy the column) or clickstack_search.'
