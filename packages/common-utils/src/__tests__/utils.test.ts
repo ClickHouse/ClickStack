@@ -3586,6 +3586,19 @@ describe('utils', () => {
       expect(result).toBeUndefined();
     });
 
+    it('parses an engine_full that ends with a SETTINGS clause', () => {
+      const result = getDistributedTableArgs(
+        makeMetadata(
+          "Distributed('cluster', 'db', 'tbl', rand()) SETTINGS fsync_after_insert = 0, bytes_to_delay_insert = 100000",
+        ),
+      );
+      expect(result).toEqual({
+        cluster: 'cluster',
+        database: 'db',
+        table: 'tbl',
+      });
+    });
+
     it('handles a complex sharding expression with nested parentheses', () => {
       const result = getDistributedTableArgs(
         makeMetadata(
