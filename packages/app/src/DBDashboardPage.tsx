@@ -88,7 +88,6 @@ import {
   Alert,
   Anchor,
   Box,
-  Breadcrumbs,
   Button,
   Flex,
   Group,
@@ -3309,19 +3308,9 @@ function DBDashboardPage({
     ) : null;
 
   const pageBreadcrumbs = (
-    <Flex justify="space-between" align="center" gap="sm" w="100%">
-      <Breadcrumbs fz="sm">
-        <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-          Dashboards
-        </Anchor>
-        <Text fz="sm" c="dimmed" maw={500} truncate="end" lh={1}>
-          {isLocalDashboard
-            ? 'Temporary Dashboard'
-            : (dashboard?.name ?? 'Untitled')}
-        </Text>
-      </Breadcrumbs>
-      {dashboardMeta}
-    </Flex>
+    <Anchor component={Link} href="/dashboards/list">
+      Dashboards
+    </Anchor>
   );
 
   const dashboardName = (
@@ -3330,8 +3319,8 @@ function DBDashboardPage({
       value={dashboard?.name ?? ''}
       placeholder="Untitled dashboard"
       aria-label="Dashboard name"
-      size="md"
-      headingLevel={3}
+      size="sm"
+      headingLevel={1}
       data-testid="dashboard-name-input"
       onCommit={editedName => {
         if (dashboard == null) return;
@@ -3538,13 +3527,6 @@ function DBDashboardPage({
       </Menu>
     </Group>
   ) : null;
-
-  const titleRow = (
-    <Flex justify="space-between" align="flex-start" gap="sm">
-      {dashboardName}
-      {dashboardActions}
-    </Flex>
-  );
 
   const queryToolbar = (
     <Flex
@@ -3963,9 +3945,17 @@ function DBDashboardPage({
             onExit={exitKioskMode}
           />
         ) : (
-          <PageHeader breadcrumbs={pageBreadcrumbs} stickyRow={queryToolbar}>
-            {titleRow}
-          </PageHeader>
+          <PageHeader
+            breadcrumbs={pageBreadcrumbs}
+            title={dashboardName}
+            actions={
+              <Group gap="sm" wrap="nowrap" align="center">
+                {dashboardMeta}
+                {dashboardActions}
+              </Group>
+            }
+            stickyRow={queryToolbar}
+          />
         )
       }
       padded

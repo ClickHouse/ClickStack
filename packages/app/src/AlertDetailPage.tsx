@@ -6,12 +6,10 @@ import { AlertInterval } from '@hyperdx/common-utils/dist/types';
 import {
   ActionIcon,
   Anchor,
-  Breadcrumbs,
   Container,
   Group,
   Skeleton,
   Stack,
-  Text,
   Tooltip,
 } from '@mantine/core';
 import { IconExternalLink } from '@tabler/icons-react';
@@ -122,42 +120,38 @@ function AlertDetailBody({ alert }: { alert: AlertsPageItem }) {
     <>
       <PageHeader
         breadcrumbs={
-          <Breadcrumbs fz="sm">
-            <Anchor component={Link} href="/alerts" fz="sm" c="dimmed">
-              Alerts
-            </Anchor>
-            <Text fz="sm" c="dimmed">
-              {alert.displayName || 'Alert'}
-            </Text>
-          </Breadcrumbs>
+          <Anchor component={Link} href="/alerts">
+            Alerts
+          </Anchor>
+        }
+        title={alert.displayName || 'Alert'}
+        titleTestId="alert-detail-name"
+        badge={
+          alert.state != null ? (
+            <AlertStateBadge state={alert.state} />
+          ) : undefined
         }
         leading={
-          <Group gap="sm">
-            {alert.state != null && <AlertStateBadge state={alert.state} />}
-            <Text fw={500} data-testid="alert-detail-name">
-              {alert.displayName}
-            </Text>
-            {alertUrl && (
-              /* Next to the name rather than in the actions row: it navigates
-                 to what the alert watches, so it belongs with the identity,
-                 not with the verbs acting on the alert. */
-              <Tooltip
-                label={`Open ${getAlertSourceLabel(alert).toLowerCase()}`}
-                withArrow
+          alertUrl ? (
+            /* Next to the name rather than in the actions row: it navigates
+               to what the alert watches, so it belongs with the identity,
+               not with the verbs acting on the alert. */
+            <Tooltip
+              label={`Open ${getAlertSourceLabel(alert).toLowerCase()}`}
+              withArrow
+            >
+              <ActionIcon
+                component={Link}
+                href={alertUrl}
+                variant="subtle"
+                size="md"
+                aria-label={`Open ${getAlertSourceLabel(alert).toLowerCase()}`}
+                data-testid="open-alert-source"
               >
-                <ActionIcon
-                  component={Link}
-                  href={alertUrl}
-                  variant="subtle"
-                  size="md"
-                  aria-label={`Open ${getAlertSourceLabel(alert).toLowerCase()}`}
-                  data-testid="open-alert-source"
-                >
-                  <IconExternalLink size={16} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-          </Group>
+                <IconExternalLink size={16} />
+              </ActionIcon>
+            </Tooltip>
+          ) : undefined
         }
         actions={
           <Group gap="sm" wrap="nowrap">
@@ -172,6 +166,10 @@ function AlertDetailBody({ alert }: { alert: AlertsPageItem }) {
               dateRange={searchedTimeRange}
               onDeleted={() => router.push('/alerts')}
             />
+          </Group>
+        }
+        toolbar={
+          <Group justify="flex-end" w="100%">
             <TimePicker
               inputValue={displayedTimeInputValue}
               setInputValue={setDisplayedTimeInputValue}

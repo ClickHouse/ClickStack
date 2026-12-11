@@ -6,7 +6,7 @@
   display: flex;
   font-weight: 500;
   gap: 16px;
-  min-height: 60px;
+  min-height: 40px;
   justify-content: space-between;
   line-height: 1;
 
@@ -69,7 +69,7 @@
   padding-top: 0;
 }
 
-/* Breadcrumbs row + toolbar row inside one sticky header */
+/* Name row + query toolbar inside one sticky header */
 .headerStacked {
   align-items: stretch;
   flex-direction: column;
@@ -79,10 +79,49 @@
   padding-block: var(--mantine-spacing-xs);
 }
 
-.breadcrumbsRow {
+.nameRow {
+  align-items: center;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  min-height: 40px;
+  min-width: 0;
+  width: 100%;
+}
+
+.identity {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+
+  /* The name is the piece that truncates. Crumbs, the badge, and anything
+     after the name stay intact. */
+  > :not(.title):not(.titleSlot) {
+    flex-shrink: 0;
+  }
+}
+
+.breadcrumbs {
+  color: var(--color-text-muted);
   flex-shrink: 0;
+  font-size: 13px;
   font-weight: 400;
   line-height: 1.2;
+
+  a {
+    color: inherit;
+    font-size: inherit;
+    text-decoration: none;
+  }
+}
+
+.crumbSep {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .toolbarRow {
@@ -95,20 +134,33 @@
   min-width: 0;
 }
 
-.start {
-  align-items: center;
-  display: flex;
-  flex: 1;
-  gap: 12px;
+.title,
+.titleSlot {
+  color: var(--color-text-default);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0;
   min-width: 0;
 }
 
 .title {
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.titleSlot {
+  max-width: 100%;
+
+  h1,
+  h2,
+  h3 {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.2;
+    margin: 0;
+  }
 }
 
 .actions {

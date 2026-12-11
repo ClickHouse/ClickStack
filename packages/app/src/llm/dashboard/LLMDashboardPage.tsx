@@ -15,7 +15,6 @@ import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
   Anchor,
   Box,
-  Breadcrumbs,
   Button,
   Grid,
   Group,
@@ -28,6 +27,7 @@ import { IconInfoCircle } from '@tabler/icons-react';
 
 import { usePageTitle } from '@/brand';
 import OnboardingModal from '@/components/OnboardingModal';
+import { PageLayout } from '@/components/PageLayout';
 import SearchWhereInput, {
   getStoredLanguage,
 } from '@/components/SearchInput/SearchWhereInput';
@@ -210,18 +210,16 @@ function LLMDashboardPage() {
       : null;
 
   return (
-    <Box p="sm" data-testid="llm-dashboard-page">
-      <Head>
-        <title>{title}</title>
-      </Head>
-      <Breadcrumbs mb="sm" mt="xs" fz="sm">
-        <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
+    <PageLayout
+      data-testid="llm-dashboard-page"
+      breadcrumbs={
+        <Anchor component={Link} href="/dashboards/list">
           Dashboards
         </Anchor>
+      }
+      title="LLM"
+      badge={
         <Group gap="xs" wrap="nowrap">
-          <Text fz="sm" c="dimmed">
-            LLM
-          </Text>
           <Badge size="sm" text="Beta" state="info" />
           <HoverCard
             width={420}
@@ -268,105 +266,119 @@ function LLMDashboardPage() {
             </HoverCard.Dropdown>
           </HoverCard>
         </Group>
-      </Breadcrumbs>
-      <OnboardingModal requireSource={false} />
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          onSubmit();
-          return false;
-        }}
-      >
-        <Group gap="xs" mb="sm" wrap="nowrap" align="flex-start">
-          <SourceSelectControlled
-            control={control}
-            name="source"
-            allowedSourceKinds={[SourceKind.Trace]}
-            size="sm"
-            data-testid="llm-dashboard-source-select"
-          />
-          <SourceSelectControlled
-            control={control}
-            name="logSource"
-            allowedSourceKinds={[SourceKind.Log]}
-            size="sm"
-            data-testid="llm-dashboard-log-source-select"
-          />
-          <SessionSelect
-            value={appliedConfig.sessionId}
-            onChange={sessionId => setAppliedConfig({ sessionId })}
-            source={source}
-            expressions={expressions}
-            dateRange={searchedTimeRange}
-            size="sm"
-            data-testid="llm-dashboard-session-select"
-          />
-          <UserSelect
-            value={appliedConfig.userId}
-            onChange={userId => setAppliedConfig({ userId })}
-            source={source}
-            expressions={expressions}
-            dateRange={searchedTimeRange}
-            size="sm"
-            data-testid="llm-dashboard-user-select"
-          />
-          <Box style={{ flexGrow: 1 }}>
-            <SearchWhereInput
-              tableConnection={tcFromSource(source)}
-              sourceId={sourceId}
-              dateRange={searchedTimeRange}
+      }
+      toolbar={
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            onSubmit();
+            return false;
+          }}
+          style={{ width: '100%' }}
+        >
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            <SourceSelectControlled
               control={control}
-              name="where"
-              onSubmit={onSubmit}
-              enableHotkey
-              data-testid="llm-dashboard-search-input"
-              minWidth="200px"
+              name="source"
+              allowedSourceKinds={[SourceKind.Trace]}
+              size="sm"
+              data-testid="llm-dashboard-source-select"
             />
-          </Box>
-          <TimePicker
-            inputValue={displayedTimeInputValue}
-            setInputValue={setDisplayedTimeInputValue}
-            onSearch={onSearch}
-          />
-          <Button variant="primary" type="submit" size="sm">
-            Search
-          </Button>
-        </Group>
-      </form>
-      {chartProps != null && (
+            <SourceSelectControlled
+              control={control}
+              name="logSource"
+              allowedSourceKinds={[SourceKind.Log]}
+              size="sm"
+              data-testid="llm-dashboard-log-source-select"
+            />
+            <SessionSelect
+              value={appliedConfig.sessionId}
+              onChange={sessionId => setAppliedConfig({ sessionId })}
+              source={source}
+              expressions={expressions}
+              dateRange={searchedTimeRange}
+              size="sm"
+              data-testid="llm-dashboard-session-select"
+            />
+            <UserSelect
+              value={appliedConfig.userId}
+              onChange={userId => setAppliedConfig({ userId })}
+              source={source}
+              expressions={expressions}
+              dateRange={searchedTimeRange}
+              size="sm"
+              data-testid="llm-dashboard-user-select"
+            />
+            <Box style={{ flexGrow: 1 }}>
+              <SearchWhereInput
+                tableConnection={tcFromSource(source)}
+                sourceId={sourceId}
+                dateRange={searchedTimeRange}
+                control={control}
+                name="where"
+                onSubmit={onSubmit}
+                enableHotkey
+                data-testid="llm-dashboard-search-input"
+                minWidth="200px"
+              />
+            </Box>
+            <TimePicker
+              inputValue={displayedTimeInputValue}
+              setInputValue={setDisplayedTimeInputValue}
+              onSearch={onSearch}
+            />
+            <Button variant="primary" type="submit" size="sm">
+              Search
+            </Button>
+          </Group>
+        </form>
+      }
+      padded
+      content={
         <>
-          <LLMEmptyStateBanner {...chartProps} />
-          <LLMSessionPanel {...chartProps} />
-          <Tabs keepMounted={false} onChange={setTab} value={tab}>
-            <Tabs.List mb="sm">
-              <Tabs.Tab value="overview">Overview</Tabs.Tab>
-              <Tabs.Tab value="latency">Latency</Tabs.Tab>
-              <Tabs.Tab value="sessions">Sessions</Tabs.Tab>
-              <Tabs.Tab value="errors">Errors</Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="overview">
-              <Grid grow={false} w="100%" maw="100%">
-                <OverviewCharts {...chartProps} />
-                <TokenCostCharts {...chartProps} />
-                <EfficiencyCharts {...chartProps} />
-                <AttributionCharts {...chartProps} />
-                <LatencyCharts {...chartProps} />
-                <AgentToolCharts {...chartProps} />
-              </Grid>
-            </Tabs.Panel>
-            <Tabs.Panel value="latency">
-              <LatencyTab {...chartProps} onWhereChange={handleWhereChange} />
-            </Tabs.Panel>
-            <Tabs.Panel value="sessions">
-              <SessionsTab {...chartProps} />
-            </Tabs.Panel>
-            <Tabs.Panel value="errors">
-              <ErrorsTab {...chartProps} />
-            </Tabs.Panel>
-          </Tabs>
+          <Head>
+            <title>{title}</title>
+          </Head>
+          <OnboardingModal requireSource={false} />
+          {chartProps != null && (
+            <>
+              <LLMEmptyStateBanner {...chartProps} />
+              <LLMSessionPanel {...chartProps} />
+              <Tabs keepMounted={false} onChange={setTab} value={tab}>
+                <Tabs.List mb="sm">
+                  <Tabs.Tab value="overview">Overview</Tabs.Tab>
+                  <Tabs.Tab value="latency">Latency</Tabs.Tab>
+                  <Tabs.Tab value="sessions">Sessions</Tabs.Tab>
+                  <Tabs.Tab value="errors">Errors</Tabs.Tab>
+                </Tabs.List>
+                <Tabs.Panel value="overview">
+                  <Grid grow={false} w="100%" maw="100%">
+                    <OverviewCharts {...chartProps} />
+                    <TokenCostCharts {...chartProps} />
+                    <EfficiencyCharts {...chartProps} />
+                    <AttributionCharts {...chartProps} />
+                    <LatencyCharts {...chartProps} />
+                    <AgentToolCharts {...chartProps} />
+                  </Grid>
+                </Tabs.Panel>
+                <Tabs.Panel value="latency">
+                  <LatencyTab
+                    {...chartProps}
+                    onWhereChange={handleWhereChange}
+                  />
+                </Tabs.Panel>
+                <Tabs.Panel value="sessions">
+                  <SessionsTab {...chartProps} />
+                </Tabs.Panel>
+                <Tabs.Panel value="errors">
+                  <ErrorsTab {...chartProps} />
+                </Tabs.Panel>
+              </Tabs>
+            </>
+          )}
         </>
-      )}
-    </Box>
+      }
+    />
   );
 }
 

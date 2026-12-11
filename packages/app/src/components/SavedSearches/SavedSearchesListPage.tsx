@@ -38,7 +38,7 @@ import { useConfirm } from '@/useConfirm';
 import { groupByTags } from '@/utils/groupByTags';
 
 export default function SavedSearchesListPage() {
-  const title = usePageTitle('Saved Searches');
+  const title = usePageTitle('Saved searches');
   const { data: savedSearches, isLoading, isError } = useSavedSearches();
   const confirm = useConfirm();
   const deleteSavedSearch = useDeleteSavedSearch();
@@ -128,7 +128,7 @@ export default function SavedSearchesListPage() {
       <Head>
         <title>{title}</title>
       </Head>
-      <PageHeader title="Saved Searches" />
+      <PageHeader title="Saved searches" />
       <Container
         maw={1200}
         py="lg"

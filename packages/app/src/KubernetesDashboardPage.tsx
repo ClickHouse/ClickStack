@@ -21,7 +21,6 @@ import {
   ActionIcon,
   Alert,
   Anchor,
-  Breadcrumbs,
   Card,
   Flex,
   Grid,
@@ -1326,14 +1325,9 @@ function KubernetesDashboardPage() {
   );
 
   const pageBreadcrumbs = (
-    <Breadcrumbs fz="sm">
-      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-        Dashboards
-      </Anchor>
-      <Text fz="sm" c="dimmed">
-        Kubernetes
-      </Text>
-    </Breadcrumbs>
+    <Anchor component={Link} href="/dashboards/list">
+      Dashboards
+    </Anchor>
   );
 
   // Extracted for the same reason as `headerLeading` / `headerActions` /
@@ -1712,8 +1706,13 @@ function KubernetesDashboardPage() {
     <PageLayout
       data-testid="kubernetes-dashboard-page"
       breadcrumbs={pageBreadcrumbs}
-      leading={headerLeading}
-      actions={headerActions}
+      title="Kubernetes"
+      toolbar={
+        <Group gap="sm" wrap="nowrap" justify="space-between" w="100%">
+          {headerLeading}
+          {headerActions}
+        </Group>
+      }
       padded
       content={dashboardBody}
     />
