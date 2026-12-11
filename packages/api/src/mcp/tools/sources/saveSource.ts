@@ -97,19 +97,20 @@ export function registerSaveSource({
           }
           const removedFields = findRemovedSourceFields(
             existing.toObject(),
+            assembled,
             parsed.data,
           );
+
+          const updated = await updateSource(teamId, sourceId, sourceData);
+          if (!updated) {
+            return mcpUserError('Source not found');
+          }
           trace
             .getActiveSpan()
             ?.setAttribute(
               'mcp.save_source.removed_fields_count',
               removedFields.length,
             );
-
-          const updated = await updateSource(teamId, sourceId, sourceData);
-          if (!updated) {
-            return mcpUserError('Source not found');
-          }
           return sourceResult(updated, frontendUrl, removedFields);
         }
 

@@ -1,13 +1,7 @@
 import { SourceSchemaNoId } from '@hyperdx/common-utils/dist/types';
 
 import { buildMcpSaveSourceSchema } from '@/mcp/tools/sources/schemas';
-import {
-  LogSource,
-  MetricSource,
-  PromqlSource,
-  SessionSource,
-  TraceSource,
-} from '@/models/source';
+import { Source } from '@/models/source';
 
 // clickstack_save_source is a full replace, and describe_source's `config` is
 // keyed off the MCP save schema. A stored field missing from that schema is
@@ -29,13 +23,8 @@ const SYSTEM_PATHS = new Set([
   'kind',
 ]);
 
-const models = {
-  log: LogSource,
-  trace: TraceSource,
-  session: SessionSource,
-  metric: MetricSource,
-  promql: PromqlSource,
-};
+// Every registered discriminator, so a new source kind is checked too.
+const models = Object.entries(Source.discriminators ?? {});
 
 describe('clickstack_save_source schema parity', () => {
   it.each(SourceSchemaNoId.options.map(o => [o.shape.kind.value, o] as const))(
@@ -48,7 +37,13 @@ describe('clickstack_save_source schema parity', () => {
     },
   );
 
-  it.each(Object.entries(models))(
+  it('finds a Mongoose model for every source kind', () => {
+    expect(models.map(([kind]) => kind).sort()).toEqual(
+      SourceSchemaNoId.options.map(o => o.shape.kind.value).sort(),
+    );
+  });
+
+  it.each(models)(
     'covers every stored path on the %s Mongoose model',
     (_kind, model) => {
       const paths = Object.keys(model.schema.paths).filter(

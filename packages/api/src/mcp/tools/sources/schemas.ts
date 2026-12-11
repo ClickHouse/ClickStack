@@ -661,20 +661,27 @@ const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
 } satisfies Partial<McpSaveSourceInput>;
 
 /**
- * Fields set on the stored source that a full-replace save of `next` clears
- * because they were left out. Both sides go through extractSourceConfig, so
- * unset, null, '' and [] all count as absent.
+ * Fields set on the stored source that a full-replace save clears because
+ * they were left out. `input` is what the agent sent and `parsed` is what
+ * SourceSchemaNoId makes of it: a field only survives if it is in both, since
+ * parsing drops fields the kind doesn't accept and fills in defaults the agent
+ * never chose (an omitted durationPrecision of 9 is reset to 3). Everything
+ * goes through extractSourceConfig, so unset, null, '' and [] count as absent.
  */
 export function findRemovedSourceFields(
   existing: Record<string, unknown>,
-  next: Record<string, unknown>,
+  input: Record<string, unknown>,
+  parsed: Record<string, unknown>,
 ): string[] {
   const before = extractSourceConfig(existing);
-  const after = extractSourceConfig(next);
+  const sent = extractSourceConfig(input);
+  const saved = extractSourceConfig(parsed);
   return Object.entries(before)
     .filter(
       ([key, value]) =>
-        key !== 'id' && !(key in after) && value !== SAVE_DEFAULTS[key],
+        key !== 'id' &&
+        !(key in sent && key in saved) &&
+        value !== SAVE_DEFAULTS[key],
     )
     .map(([key]) => key);
 }

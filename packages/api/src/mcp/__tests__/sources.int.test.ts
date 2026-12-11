@@ -1761,6 +1761,43 @@ describe('MCP Source Tools', () => {
       expect(stored?.get('spanLinksValueExpression')).toBeUndefined();
     });
 
+    it('reports durationPrecision when an omitted value is reset to the default', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Trace,
+        team: team._id,
+        from: {
+          databaseName: DEFAULT_DATABASE,
+          tableName: DEFAULT_TRACES_TABLE,
+        },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, SpanName',
+        durationExpression: 'Duration',
+        durationPrecision: 9,
+        traceIdExpression: 'TraceId',
+        spanIdExpression: 'SpanId',
+        parentSpanIdExpression: 'ParentSpanId',
+        spanNameExpression: 'SpanName',
+        spanKindExpression: 'SpanKind',
+        connection: connection._id,
+        name: 'Nanosecond Traces',
+      });
+
+      const described = await callTool(client, 'clickstack_describe_source', {
+        sourceId: created._id.toString(),
+      });
+      const { durationPrecision: _precision, ...config } = JSON.parse(
+        getFirstText(described),
+      ).source.config;
+
+      const result = await callTool(client, 'clickstack_save_source', config);
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).removedFields).toEqual([
+        'durationPrecision',
+      ]);
+      const stored = await Source.findById(created._id);
+      expect(stored?.get('durationPrecision')).toBe(3);
+    });
+
     it('updates an existing log source (full replace)', async () => {
       const created = await Source.create({
         kind: SourceKind.Log,
