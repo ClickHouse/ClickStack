@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolRegistrar } from '@/mcp/tools/types';
 
+import { registerDeleteAlert } from './deleteAlert';
 import { registerDeleteWebhook } from './deleteWebhook';
 import { registerGetAlert } from './getAlert';
 import { registerGetWebhook } from './getWebhook';
@@ -12,6 +13,7 @@ const alertsTools: ToolDefinition = (registrar: ToolRegistrar) => {
   registerSaveWebhook(registrar);
   registerDeleteWebhook(registrar);
   registerSaveAlert(registrar);
+  registerDeleteAlert(registrar);
 };
 
 export default alertsTools;
