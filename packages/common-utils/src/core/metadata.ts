@@ -3825,7 +3825,14 @@ export function tcFromChartConfig(
   };
 }
 
-export function tcFromSource(source?: TSource): TableConnection {
+/**
+ * Pass a plain source object, not a hydrated Mongoose document (call
+ * `.toObject()` first): its subdocuments make object-hash throw when building
+ * metadata cache keys, which silently empties rollup-backed value lookups.
+ */
+type PlainSource = TSource & { toObject?: never };
+
+export function tcFromSource(source?: PlainSource): TableConnection {
   return {
     databaseName: source?.from?.databaseName ?? '',
     tableName: source?.from?.tableName ?? '',
