@@ -515,6 +515,12 @@ export type ClickhouseClientOptions = {
   customLogger?: Logger;
   /** Tags every query this client issues. */
   attribution?: QueryAttribution;
+  /**
+   * Most sockets the Node client opens to ClickHouse at once, so the most
+   * queries in flight (`max_open_connections`). Unset keeps the client's
+   * default of 10. Only the alert client in the API sets it.
+   */
+  maxOpenConnections?: number;
 };
 
 export abstract class BaseClickhouseClient {

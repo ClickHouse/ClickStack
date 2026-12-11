@@ -854,8 +854,32 @@ export default class DefaultAlertProvider implements AlertProvider {
       requestTimeout: requestTimeout ?? 30_000,
       // Fallback for anything outside a per-alert scope.
       attribution: { surface: 'alert' },
+      maxOpenConnections: getAlertsMaxOpenConnections(),
     });
   }
+}
+
+/**
+ * CHECK_ALERTS_MAX_OPEN_CONNECTIONS: how many alert queries can run on one
+ * ClickHouse connection at once. All alerts of a connection share one client,
+ * and `--concurrency` doesn't raise this. Unset or invalid keeps the client's
+ * default of 10. Read on each call so tests can set it; an invalid value is
+ * logged once, not on every run.
+ */
+let warnedMaxOpenConnections: string | undefined;
+export function getAlertsMaxOpenConnections(): number | undefined {
+  const raw = process.env.CHECK_ALERTS_MAX_OPEN_CONNECTIONS?.trim();
+  if (!raw) return undefined;
+  if (/^[1-9]\d*$/.test(raw)) return Number(raw);
+  if (warnedMaxOpenConnections !== raw) {
+    warnedMaxOpenConnections = raw;
+    logger.warn({
+      message:
+        'CHECK_ALERTS_MAX_OPEN_CONNECTIONS must be a positive integer; using the default of 10',
+      value: raw,
+    });
+  }
+  return undefined;
 }
 
 /**
