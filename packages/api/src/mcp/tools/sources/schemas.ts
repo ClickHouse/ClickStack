@@ -1,6 +1,7 @@
 import {
   PromqlSourceBackendSchema,
   SourceKind,
+  SourceSchemaNoId,
 } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
 
@@ -212,6 +213,29 @@ const mcpSaveSourceSchema = z.object({
       'Grouping label for source selectors; sources with the same section are ' +
         'listed together, e.g. "Billing".',
     ),
+  disabled: z
+    .boolean()
+    .optional()
+    .describe(
+      'When true, the source is hidden from source pickers. Omit or false to ' +
+        'keep it visible.',
+    ),
+  querySettings: z
+    .array(
+      z.object({
+        setting: z
+          .string()
+          .min(1)
+          .describe('ClickHouse setting name, e.g. max_threads.'),
+        value: z.string().min(1).describe('Setting value, as a string.'),
+      }),
+    )
+    .max(10)
+    .optional()
+    .describe(
+      'ClickHouse settings applied to every query against this source, at ' +
+        'most 10, e.g. [{"setting": "max_threads", "value": "4"}].',
+    ),
   displayedTimestampValueExpression: z
     .string()
     .optional()
@@ -223,6 +247,15 @@ const mcpSaveSourceSchema = z.object({
     .optional()
     .describe(
       'Log, trace, and metric sources. Expression for the service name, e.g. ServiceName.',
+    ),
+  serviceVersionExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Log and trace sources. Expression for the running release of a ' +
+        'service. Defaults to the OpenTelemetry service.version resource ' +
+        'attribute when unset; set it when the version lives elsewhere, such ' +
+        'as an image tag attribute.',
     ),
   resourceAttributesExpression: z
     .string()
@@ -312,6 +345,15 @@ const mcpSaveSourceSchema = z.object({
       'Log sources. Expression for the OpenTelemetry log EventName, e.g. ' +
         'EventName. Omit if the table has no such column.',
     ),
+  tableFilterExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Log sources. Deprecated SQL predicate AND-ed into every query on the ' +
+        'source. Only an existing value is accepted: keep it when updating, or ' +
+        'omit it to clear it. New or changed values are rejected; use a ' +
+        'ClickHouse row policy instead.',
+    ),
 
   // ── Trace (required for trace kind) ──
   durationExpression: z
@@ -392,6 +434,13 @@ const mcpSaveSourceSchema = z.object({
         'Nested(Timestamp DateTime64(9), Name LowCardinality(String), ' +
         'Attributes Map(LowCardinality(String), String)).',
     ),
+  spanLinksValueExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Trace sources. Expression for span links to other traces or spans, ' +
+        'e.g. Links.',
+    ),
 
   // ── Highlighted attribute expressions (advanced) ──
   highlightedTraceAttributeExpressions: highlightedAttributeExpressionsSchema()
@@ -440,6 +489,13 @@ const mcpSaveSourceSchema = z.object({
 
   // ── Metric ──
   metricTables: metricTablesSchema.optional(),
+  seriesTable: z
+    .string()
+    .optional()
+    .describe(
+      'Metric sources only. Unified metrics series table in databaseName, ' +
+        'for teams with the metrics series table enabled.',
+    ),
   minAutoGranularity: z
     .string()
     .optional()
@@ -542,8 +598,9 @@ function stripMongooseId(value: unknown): unknown {
 /**
  * Inverse of buildSourceInput: produce the flat clickstack_save_source shape
  * from a stored source so describe_source can emit a round-trippable `config`
- * (clone / read-modify-write). Keys come from mcpSaveSourceSchema, so there is
- * no hand-maintained list to keep in sync.
+ * (clone / read-modify-write). Keys come from mcpSaveSourceSchema, so a stored
+ * field missing from that schema is invisible here and wiped by the next
+ * update; sourceSaveSchemaParity.test.ts fails CI when that happens.
  */
 export function extractSourceConfig(
   source: Record<string, unknown>,
@@ -573,9 +630,10 @@ export function extractSourceConfig(
       case 'metadataMaterializedViews':
         return stripMongooseId(source.metadataMaterializedViews);
       case 'materializedViews':
-        return Array.isArray(source.materializedViews)
-          ? source.materializedViews.map(stripMongooseId)
-          : source.materializedViews;
+      case 'querySettings': {
+        const items = source[key];
+        return Array.isArray(items) ? items.map(stripMongooseId) : items;
+      }
       default:
         return source[key];
     }
@@ -595,5 +653,63 @@ export function extractSourceConfig(
     Object.keys(mcpSaveSourceSchema.shape)
       .map(key => [key, resolve(key)] as const)
       .filter(([key, value]) => keep(key, value)),
+  );
+}
+
+// Values a save stores on its own, so dropping one loses nothing. Pinned to the
+// Zod and Mongoose defaults by sourceSaveSchemaParity.test.ts.
+export const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
+  disabled: false,
+  durationPrecision: 3,
+} satisfies Partial<McpSaveSourceInput>;
+
+export type RemovedSourceFields = {
+  /** Left out of the input, so the save clears them or resets them to defaults. */
+  omitted: string[];
+  /** Not accepted by the source's (new) kind, so resending them won't help. */
+  droppedByKind: string[];
+};
+
+/**
+ * Fields set on the stored source that a full-replace save loses.
+ * `assembled` is the agent's input in buildSourceInput shape and `parsed` is
+ * what SourceSchemaNoId makes of it: a field only survives if it is in both,
+ * since parsing drops fields the kind doesn't accept and fills in defaults the
+ * agent never chose (an omitted durationPrecision of 9 is reset to 3).
+ * Everything goes through extractSourceConfig, so unset, null, '' and [] count
+ * as absent (except an empty tableName, which metric sources store).
+ */
+export function findRemovedSourceFields(
+  existing: Record<string, unknown>,
+  assembled: Record<string, unknown>,
+  parsed: Record<string, unknown>,
+): RemovedSourceFields {
+  const before = extractSourceConfig(existing);
+  const sent = extractSourceConfig(assembled);
+  const saved = extractSourceConfig(parsed);
+  const lost = Object.entries(before)
+    .filter(
+      ([key, value]) =>
+        key !== 'id' &&
+        !(key in sent && key in saved) &&
+        value !== SAVE_DEFAULTS[key],
+    )
+    .map(([key]) => key);
+  const accepted = acceptedSourceKeys(parsed.kind);
+  return {
+    omitted: lost.filter(key => accepted.has(key)),
+    droppedByKind: lost.filter(key => !accepted.has(key)),
+  };
+}
+
+/** Flat save_source keys the given kind's SourceSchemaNoId option keeps. */
+function acceptedSourceKeys(kind: unknown): Set<string> {
+  const option = SourceSchemaNoId.options.find(
+    o => o.shape.kind.value === kind,
+  );
+  return new Set(
+    Object.keys(option?.shape ?? {}).flatMap(key =>
+      key === 'from' ? ['databaseName', 'tableName'] : [key],
+    ),
   );
 }
