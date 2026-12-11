@@ -1696,6 +1696,59 @@ describe('MCP Source Tools', () => {
       );
     });
 
+    it('rejects a new or changed tableFilterExpression but allows clearing it', async () => {
+      const logInput = {
+        kind: 'log',
+        name: 'Filtered Logs',
+        connection: connection._id.toString(),
+        databaseName: DEFAULT_DATABASE,
+        tableName: DEFAULT_LOGS_TABLE,
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, Body',
+      };
+
+      const createResult = await callTool(client, 'clickstack_save_source', {
+        ...logInput,
+        tableFilterExpression: "ServiceName = 'billing'",
+      });
+      expect(createResult.isError).toBe(true);
+      expect(getFirstText(createResult)).toContain('tableFilterExpression');
+      expect(await Source.findOne({ name: 'Filtered Logs' })).toBeNull();
+
+      const created = await Source.create({
+        ...logInput,
+        kind: SourceKind.Log,
+        team: team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
+        connection: connection._id,
+        tableFilterExpression: "ServiceName = 'billing'",
+      });
+      const id = created._id.toString();
+
+      const changeResult = await callTool(client, 'clickstack_save_source', {
+        ...logInput,
+        id,
+        tableFilterExpression: '1 = 1',
+      });
+      expect(changeResult.isError).toBe(true);
+      expect(getFirstText(changeResult)).toContain('tableFilterExpression');
+      expect((await Source.findById(id))?.get('tableFilterExpression')).toBe(
+        "ServiceName = 'billing'",
+      );
+
+      const clearResult = await callTool(client, 'clickstack_save_source', {
+        ...logInput,
+        id,
+      });
+      expect(clearResult.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(clearResult)).removedFields).toEqual([
+        'tableFilterExpression',
+      ]);
+      expect(
+        (await Source.findById(id))?.get('tableFilterExpression'),
+      ).toBeUndefined();
+    });
+
     it('keeps seriesTable on a metric source through describe -> save', async () => {
       const created = await Source.create({
         kind: SourceKind.Metric,

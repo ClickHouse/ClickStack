@@ -95,6 +95,12 @@ export function registerSaveSource({
           if (!existing) {
             return mcpUserError('Source not found');
           }
+          const filterError = checkTableFilterExpression(
+            parsed.data,
+            existing.get('tableFilterExpression'),
+          );
+          if (filterError) return mcpUserError(filterError);
+
           const removedFields = findRemovedSourceFields(
             existing.toObject(),
             assembled,
@@ -113,6 +119,9 @@ export function registerSaveSource({
             );
           return sourceResult(updated, frontendUrl, removedFields);
         }
+
+        const filterError = checkTableFilterExpression(parsed.data, undefined);
+        if (filterError) return mcpUserError(filterError);
 
         const created = await createSource(teamId, sourceData);
         return sourceResult(created, frontendUrl);
@@ -162,6 +171,27 @@ async function validateCorrelatedSourceIds(
     }
   }
   return null;
+}
+
+/**
+ * tableFilterExpression is deprecated, so a save may keep the stored value or
+ * clear it, but never introduce or change one. Returns a user-facing error
+ * string, or null when the value is allowed.
+ */
+function checkTableFilterExpression(
+  parsed: object,
+  stored: unknown,
+): string | null {
+  const next =
+    'tableFilterExpression' in parsed ? parsed.tableFilterExpression : null;
+  if (typeof next !== 'string' || next.length === 0 || next === stored) {
+    return null;
+  }
+  return (
+    'tableFilterExpression is deprecated: keep the existing value or omit it ' +
+    'to clear it. Use a ClickHouse row policy to restrict the data a source ' +
+    'returns.'
+  );
 }
 
 function sourceResult(

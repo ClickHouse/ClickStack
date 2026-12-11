@@ -1,6 +1,9 @@
 import { SourceSchemaNoId } from '@hyperdx/common-utils/dist/types';
 
-import { buildMcpSaveSourceSchema } from '@/mcp/tools/sources/schemas';
+import {
+  buildMcpSaveSourceSchema,
+  SAVE_DEFAULTS,
+} from '@/mcp/tools/sources/schemas';
 import { Source } from '@/models/source';
 
 // clickstack_save_source is a full replace, and describe_source's `config` is
@@ -56,6 +59,32 @@ describe('clickstack_save_source schema parity', () => {
       expect(missing).toEqual([]);
     },
   );
+
+  // findRemovedSourceFields ignores a dropped field holding its default, so a
+  // default it doesn't know about would be reported as cleared on every save.
+  it('mirrors every Zod and Mongoose scalar default in SAVE_DEFAULTS', () => {
+    const defaults = new Map<string, unknown>();
+    for (const option of SourceSchemaNoId.options) {
+      for (const [key, field] of Object.entries(option.shape)) {
+        if (field._def.typeName === 'ZodDefault') {
+          defaults.set(key, field._def.defaultValue());
+        }
+      }
+    }
+    for (const [, model] of models) {
+      for (const [path, type] of Object.entries(model.schema.paths)) {
+        const value: unknown = type.options?.default;
+        if (
+          !SYSTEM_PATHS.has(path) &&
+          value !== undefined &&
+          typeof value !== 'function'
+        ) {
+          defaults.set(path, value);
+        }
+      }
+    }
+    expect(Object.fromEntries(defaults)).toEqual(SAVE_DEFAULTS);
+  });
 
   it('has no MCP field that no source kind accepts', () => {
     const accepted = new Set(

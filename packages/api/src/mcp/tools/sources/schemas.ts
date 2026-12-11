@@ -349,8 +349,9 @@ const mcpSaveSourceSchema = z.object({
     .optional()
     .describe(
       'Log sources. Deprecated SQL predicate AND-ed into every query on the ' +
-        'source. Keep an existing value when updating; do not set it on new ' +
-        'sources (use a ClickHouse row policy instead).',
+        'source. Only an existing value is accepted: keep it when updating, or ' +
+        'omit it to clear it. New or changed values are rejected; use a ' +
+        'ClickHouse row policy instead.',
     ),
 
   // ── Trace (required for trace kind) ──
@@ -654,8 +655,9 @@ export function extractSourceConfig(
   );
 }
 
-// Values a save stores on its own, so dropping one loses nothing.
-const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
+// Values a save stores on its own, so dropping one loses nothing. Pinned to the
+// Zod and Mongoose defaults by sourceSaveSchemaParity.test.ts.
+export const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
   disabled: false,
   durationPrecision: 3,
 } satisfies Partial<McpSaveSourceInput>;
@@ -666,7 +668,8 @@ const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
  * SourceSchemaNoId makes of it: a field only survives if it is in both, since
  * parsing drops fields the kind doesn't accept and fills in defaults the agent
  * never chose (an omitted durationPrecision of 9 is reset to 3). Everything
- * goes through extractSourceConfig, so unset, null, '' and [] count as absent.
+ * goes through extractSourceConfig, so unset, null, '' and [] count as absent
+ * (except an empty tableName, which metric sources store).
  */
 export function findRemovedSourceFields(
   existing: Record<string, unknown>,
