@@ -5,7 +5,6 @@ import { deleteSavedSearch } from '@/controllers/savedSearch';
 import { IDEMPOTENT_DESTRUCTIVE_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
-import Alert from '@/models/alert';
 import { objectIdSchema } from '@/utils/zod';
 
 export function registerDeleteSavedSearch({
@@ -33,17 +32,11 @@ export function registerDeleteSavedSearch({
       const span = trace.getActiveSpan();
       span?.setAttribute('mcp.saved_search.id', savedSearchId);
 
-      // Counted before the delete because the controller's cascade does not
-      // report how many alerts it removed.
-      const deletedAlertCount = await Alert.countDocuments({
-        savedSearch: savedSearchId,
-        team: teamId,
-      });
-
       const deleted = await deleteSavedSearch(teamId, savedSearchId);
       if (deleted == null) {
         return mcpUserError('Saved search not found');
       }
+      const { deletedAlertCount } = deleted;
 
       span?.setAttribute(
         'mcp.saved_search.deleted_alert_count',
