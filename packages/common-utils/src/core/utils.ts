@@ -1801,8 +1801,17 @@ const stripQuotes = (s: string) => s.replace(/^["'`]|["'`]$/g, '');
 export function getDistributedTableArgs(
   tableMetadata: TableMetadata,
 ): { cluster: string; database: string; table: string } | undefined {
-  const args = tableMetadata.engine_full.match(/Distributed\((.+)\)$/)?.[1];
-  const splitArgs = splitAndTrimWithBracket(args ?? '');
+  const engineFull = tableMetadata.engine_full;
+  // engine_full can continue past the closing paren (e.g. a SETTINGS clause),
+  // so find the matching paren instead of assuming it is the last character.
+  const engineStart = engineFull.indexOf('Distributed(');
+  const openParen =
+    engineStart === -1 ? -1 : engineStart + 'Distributed'.length;
+  const closeParen =
+    openParen === -1 ? -1 : findBalancedParens(engineFull, openParen);
+  const args =
+    closeParen === -1 ? '' : engineFull.slice(openParen + 1, closeParen);
+  const splitArgs = splitAndTrimWithBracket(args);
 
   if (splitArgs.length < 3) {
     console.error(
