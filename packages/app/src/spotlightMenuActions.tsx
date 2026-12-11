@@ -116,7 +116,7 @@ const MENU_PAGES: MenuPage[] = [
   {
     id: 'service-health',
     label: 'Service health',
-    description: 'HTTP, Database and Infrastructure metrics',
+    description: 'HTTP, database, and infrastructure metrics',
     href: '/services',
     icon: <IconActivityHeartbeat size={16} />,
   },
