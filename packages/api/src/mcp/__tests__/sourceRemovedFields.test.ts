@@ -70,20 +70,21 @@ describe('findRemovedSourceFields', () => {
     ).toEqual(NONE);
   });
 
-  it('separates fields the new kind drops from fields the input left out', () => {
+  it('separates fields the new kind drops, sent or not, from omitted ones', () => {
     expect(
       removed(
         {
           ...input,
           kind: 'log',
+          serviceNameExpression: 'ServiceName',
           bodyExpression: 'Body',
           severityTextExpression: 'SeverityText',
         },
         { ...input, bodyExpression: 'Body' },
       ),
     ).toEqual({
-      omitted: ['severityTextExpression'],
-      droppedByKind: ['bodyExpression'],
+      omitted: ['serviceNameExpression'],
+      droppedByKind: ['bodyExpression', 'severityTextExpression'],
     });
   });
 });

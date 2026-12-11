@@ -1973,6 +1973,7 @@ describe('MCP Source Tools', () => {
         from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
         timestampValueExpression: 'Timestamp',
         defaultTableSelectExpression: 'Timestamp, Body',
+        serviceNameExpression: 'ServiceName',
         bodyExpression: 'Body',
         severityTextExpression: 'SeverityText',
         connection: connection._id,
@@ -2000,15 +2001,19 @@ describe('MCP Source Tools', () => {
       expect(result.isError).toBeFalsy();
       const output = JSON.parse(getFirstText(result));
       expect(output.removedFields).toEqual([
-        'severityTextExpression',
+        'serviceNameExpression',
         'bodyExpression',
+        'severityTextExpression',
       ]);
-      expect(output.droppedByKind).toEqual(['bodyExpression']);
+      expect(output.droppedByKind).toEqual([
+        'bodyExpression',
+        'severityTextExpression',
+      ]);
       expect(output.warning).toContain(
-        'This update cleared severityTextExpression because the input omitted',
+        'This update cleared serviceNameExpression because the input omitted',
       );
       expect(output.warning).toContain(
-        "trace sources don't support bodyExpression",
+        "trace sources don't support bodyExpression, severityTextExpression",
       );
     });
 

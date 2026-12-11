@@ -1,6 +1,7 @@
 import {
   PromqlSourceBackendSchema,
   SourceKind,
+  SourceSchemaNoId,
 } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
 
@@ -665,7 +666,7 @@ export const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
 export type RemovedSourceFields = {
   /** Left out of the input, so the save clears them or resets them to defaults. */
   omitted: string[];
-  /** Sent, but the source's (new) kind doesn't accept them, so parsing dropped them. */
+  /** Not accepted by the source's (new) kind, so resending them won't help. */
   droppedByKind: string[];
 };
 
@@ -694,8 +695,21 @@ export function findRemovedSourceFields(
         value !== SAVE_DEFAULTS[key],
     )
     .map(([key]) => key);
+  const accepted = acceptedSourceKeys(parsed.kind);
   return {
-    omitted: lost.filter(key => !(key in sent)),
-    droppedByKind: lost.filter(key => key in sent),
+    omitted: lost.filter(key => accepted.has(key)),
+    droppedByKind: lost.filter(key => !accepted.has(key)),
   };
+}
+
+/** Flat save_source keys the given kind's SourceSchemaNoId option keeps. */
+function acceptedSourceKeys(kind: unknown): Set<string> {
+  const option = SourceSchemaNoId.options.find(
+    o => o.shape.kind.value === kind,
+  );
+  return new Set(
+    Object.keys(option?.shape ?? {}).flatMap(key =>
+      key === 'from' ? ['databaseName', 'tableName'] : [key],
+    ),
+  );
 }

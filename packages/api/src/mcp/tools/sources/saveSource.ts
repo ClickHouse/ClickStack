@@ -200,7 +200,7 @@ function checkTableFilterExpression(
 
 /**
  * removedFields lists everything the update lost; droppedByKind repeats the
- * subset the agent did send, since resending those won't keep them.
+ * subset the source's kind doesn't accept, since resending those won't help.
  */
 function removedFieldsResult({
   omitted,
