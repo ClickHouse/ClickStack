@@ -270,8 +270,9 @@ export const mcpSelectItemSchema = z.object({
     .optional()
     .default('')
     .describe(
-      'Conditional aggregation filter — restricts which rows are included in THIS metric ' +
-        '(combined with the top-level time/where filter via AND). ' +
+      'Conditional aggregation filter — restricts which rows are included in THIS metric. ' +
+        'The top-level time range and where always apply, in their own language; this filter ' +
+        'is ANDed with them, and its whereLanguage may differ from the top-level one. ' +
         'Compiles to <aggFn>If(...): e.g. quantile + where=Timestamp<X → quantileIf(0.99)(Duration, Timestamp<X). ' +
         'Use this to compute before/after deltas or per-segment metrics in a single query: ' +
         'set where: "Timestamp < \'2026-05-09T23:40:00Z\'" on one item and ' +
@@ -331,9 +332,9 @@ export const mcpSelectItemSchema = z.object({
 // applied imperatively in the timeseries / table tool handlers via
 // `validateMetricSelectItems`. We intentionally skip `.superRefine` here
 // because Zod 3.x widens optional-field types post-refine, which breaks
-// strict-typed downstream consumers like `mergeWhereIntoSelectItems` and
-// `resolveOrderBy`. The dashboard tile schema, whose consumers don't trip
-// on the widening, keeps its own `.superRefine`.
+// strict-typed downstream consumers like `resolveOrderBy`. The dashboard
+// tile schema, whose consumers don't trip on the widening, keeps its own
+// `.superRefine`.
 
 /**
  * Concrete shape of a parsed MCP select item. Mirrors the runtime values

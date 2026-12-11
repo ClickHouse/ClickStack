@@ -251,64 +251,6 @@ export function annotateIncreaseTopNHint(
   }
 }
 
-// ─── Where merging ───────────────────────────────────────────────────────────
-
-export interface MergeWhereResult<T> {
-  items: T[];
-  /** Non-empty when items were skipped due to language mismatch. */
-  warnings: string[];
-}
-
-/**
- * Merge a top-level `where` filter into each select item so it becomes part
- * of the per-item aggCondition. Table/line/number/pie display types don't have
- * a chart-level where — filtering is per-select-item.
- *
- * When the top-level and item-level languages differ, the item's own filter
- * takes precedence (we can't easily merge Lucene + SQL). A warning is returned
- * so callers can surface it in the response.
- */
-export function mergeWhereIntoSelectItems<
-  T extends {
-    where?: string;
-    whereLanguage?: 'lucene' | 'sql';
-  },
->(
-  items: T[],
-  topWhere: string,
-  topLang: 'lucene' | 'sql',
-): MergeWhereResult<T> {
-  if (!topWhere) return { items, warnings: [] };
-
-  const warnings: string[] = [];
-
-  const merged = items.map((item, idx) => {
-    const itemWhere = item.where || '';
-    const itemLang = item.whereLanguage || 'lucene';
-
-    // If both languages match, combine with AND
-    if (itemWhere && itemLang === topLang) {
-      const combined = `(${topWhere}) AND (${itemWhere})`;
-      return { ...item, where: combined, whereLanguage: topLang };
-    }
-
-    // If the item has no where, just use the top-level
-    if (!itemWhere) {
-      return { ...item, where: topWhere, whereLanguage: topLang };
-    }
-
-    // Languages differ — keep item's where unchanged (can't easily merge
-    // Lucene + SQL). The item's own filter takes precedence.
-    warnings.push(
-      `select[${idx}]: top-level where (${topLang}) was NOT applied because this item uses whereLanguage:"${itemLang}". ` +
-        `Set the item's whereLanguage to "${topLang}" or rewrite the top-level where in ${itemLang} to apply both filters.`,
-    );
-    return item;
-  });
-
-  return { items: merged, warnings };
-}
-
 // ─── Tile construction ───────────────────────────────────────────────────────
 
 /**
@@ -507,6 +449,13 @@ export async function runConfigTile(
     maxResponseChars?: number;
     /** Post-aggregation SQL HAVING condition for builder tiles (MCP table tool). */
     having?: string;
+    /**
+     * Chart-level row filter for builder tiles that aren't searches (MCP
+     * table/timeseries tools). Rendered into WHERE and ANDed with each select
+     * item's own filter, whatever the language of either.
+     */
+    where?: string;
+    whereLanguage?: 'lucene' | 'sql';
     /** SQL LIMIT for builder tiles that aren't searches (MCP table tool). */
     limit?: number;
     /** Source lookup for raw SQL tiles, so a batch can share one per-call cache. */
@@ -670,11 +619,18 @@ export async function runConfigTile(
         ? { granularity: options?.granularity ?? 'auto' }
         : {};
 
-    // having/limit come from the MCP table tool's own inputs, not from the
-    // tile, so dashboard tiles and the app keep their current behaviour.
+    // where/having/limit come from the MCP table/timeseries tools' own
+    // inputs, not from the tile, so dashboard tiles and the app keep their
+    // current behaviour.
     const tableToolOverrides = isSearch
       ? {}
       : {
+          ...(options?.where?.trim()
+            ? {
+                where: options.where,
+                whereLanguage: options.whereLanguage ?? 'lucene',
+              }
+            : {}),
           ...(options?.having
             ? { having: options.having, havingLanguage: 'sql' as const }
             : {}),
