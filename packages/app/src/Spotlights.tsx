@@ -1,33 +1,22 @@
 import * as React from 'react';
 import { useRouter } from 'next/router';
 import { Spotlight, SpotlightActionData } from '@mantine/spotlight';
-import {
-  IconActivityHeartbeat,
-  IconBell,
-  IconChartLine,
-  IconDeviceLaptop,
-  IconGridDots,
-  IconHelpCircle,
-  IconLayout,
-  IconLogs,
-  IconSearch,
-} from '@tabler/icons-react';
+import { IconLayout, IconLogs, IconSearch } from '@tabler/icons-react';
 
-import { useBrandDisplayName, useLogomark } from './brand';
 import { IS_K8S_DASHBOARD_ENABLED } from './config';
 import { useDashboards } from './dashboard';
 import { useSavedSearches } from './savedSearch';
+import { useMenuSpotlightActions } from './spotlightMenuActions';
 import { useSettingsSpotlightActions } from './spotlightSettingsActions';
 
 import '@mantine/spotlight/styles.css';
 
 export const useSpotlightActions = () => {
   const router = useRouter();
-  const brandName = useBrandDisplayName();
-  const logomark = useLogomark({ size: 16 });
 
   const { data: logViewsData } = useSavedSearches();
   const { data: dashboardsData } = useDashboards();
+  const menuActions = useMenuSpotlightActions();
   const settingsActions = useSettingsSpotlightActions();
 
   const actions = React.useMemo<SpotlightActionData[]>(() => {
@@ -91,12 +80,19 @@ export const useSpotlightActions = () => {
             },
           ]
         : []),
+      {
+        id: 'preset-llm',
+        label: 'LLM',
+        description: 'LLM calls, token usage, cost, and latency by model',
+        href: '/llm',
+        keywords: ['preset', 'dashboard', 'ai', 'genai', 'tokens', 'cost'],
+      },
     ];
 
     presetDashboards.forEach(preset => {
       logViewActions.push({
         id: preset.id,
-        group: 'Preset Dashboards',
+        group: 'Preset dashboards',
         leftSection: <IconLayout size={16} />,
         label: preset.label,
         description: preset.description,
@@ -107,108 +103,10 @@ export const useSpotlightActions = () => {
       });
     });
 
-    logViewActions.push(
-      {
-        id: 'search',
-        group: 'Menu',
-        leftSection: <IconLogs size={16} />,
-        label: 'Search',
-        description: 'Start a new search',
-        keywords: ['log', 'events', 'logs'],
-        onClick: () => {
-          router.push('/search');
-        },
-      },
-      {
-        id: 'chart-explorer',
-        group: 'Menu',
-        leftSection: <IconChartLine size={16} />,
-        label: 'Chart Explorer',
-        description: 'Explore your data',
-        keywords: ['graph', 'metrics'],
-        onClick: () => {
-          router.push('/chart');
-        },
-      },
-      {
-        id: 'new-dashboard',
-        group: 'Menu',
-        leftSection: <IconGridDots size={16} />,
-        label: 'New Dashboard',
-        description: 'Create a new dashboard',
-        keywords: ['graph'],
-        onClick: () => {
-          router.push('/dashboards');
-        },
-      },
-      {
-        id: 'sessions',
-        group: 'Menu',
-        leftSection: <IconDeviceLaptop size={16} />,
-        label: 'Client Sessions',
-        description: 'View client sessions',
-        keywords: ['browser', 'web'],
-        onClick: () => {
-          router.push('/sessions');
-        },
-      },
-      {
-        id: 'alerts',
-        group: 'Menu',
-        leftSection: <IconBell size={16} />,
-        label: 'Alerts',
-        description: 'View and manage alerts',
-        onClick: () => {
-          router.push('/alerts');
-        },
-      },
-      {
-        id: 'service-health',
-        group: 'Menu',
-        label: 'Service Health',
-        leftSection: <IconActivityHeartbeat size={16} />,
-        description: 'HTTP, Database and Infrastructure metrics',
-        onClick: () => {
-          router.push('/services');
-        },
-      },
-      {
-        id: 'documentation',
-        group: 'Menu',
-        leftSection: <IconHelpCircle size={16} />,
-        label: 'Documentation',
-        keywords: ['help', 'docs'],
-        onClick: () => {
-          router.push(
-            'https://clickhouse.com/docs/use-cases/observability/clickstack',
-          );
-        },
-      },
-      {
-        id: 'cloud',
-        group: 'Menu',
-        leftSection: logomark,
-        label: `${brandName} Cloud`,
-        description: `Ready to use ${brandName} Cloud? Get started for free.`,
-        keywords: ['account', 'profile'],
-        onClick: () => {
-          router.push(
-            'https://clickhouse.com/docs/use-cases/observability/clickstack/getting-started#deploy-with-clickhouse-cloud',
-          );
-        },
-      },
-      ...settingsActions,
-    );
+    logViewActions.push(...menuActions, ...settingsActions);
 
     return logViewActions;
-  }, [
-    brandName,
-    logomark,
-    logViewsData,
-    dashboardsData,
-    router,
-    settingsActions,
-  ]);
+  }, [logViewsData, dashboardsData, router, menuActions, settingsActions]);
 
   return { actions };
 };
