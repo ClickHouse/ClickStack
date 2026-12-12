@@ -124,10 +124,7 @@ import ChartErrorState, {
   ChartErrorStateVariant,
 } from './charts/ChartErrorState';
 import { getAdhocCellCondition } from './DBTable/adhocCellCondition';
-import {
-  getFittedColumnWidth,
-  measureColumnContentWidth,
-} from './DBTable/columnFit';
+import { fitColumn } from './DBTable/columnFit';
 import DBRowTableFieldWithPopover from './DBTable/DBRowTableFieldWithPopover';
 import DBRowTableRowButtons from './DBTable/DBRowTableRowButtons';
 import {
@@ -875,16 +872,13 @@ export const RawLogTable = memo(
         return;
       }
       if (tableRef.current == null || tableContainerRef == null) return;
-      const contentWidth = measureColumnContentWidth(
+      // The width now, not the last one the resize observer reported
+      fitColumn(
+        table,
         tableRef.current,
+        tableContainerRef.clientWidth,
         columnId,
       );
-      // The width now, not the last one the resize observer reported
-      const width = getFittedColumnWidth(
-        contentWidth,
-        tableContainerRef.clientWidth,
-      );
-      table.setColumnSizing(sizes => ({ ...sizes, [columnId]: width }));
     };
 
     // Sum actual column widths to derive a pixel min-width for the table.

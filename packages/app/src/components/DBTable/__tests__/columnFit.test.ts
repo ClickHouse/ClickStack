@@ -1,4 +1,11 @@
 import {
+  ColumnSizingState,
+  functionalUpdate,
+  Updater,
+} from '@tanstack/react-table';
+
+import {
+  fitColumn,
   getFittedColumnWidth,
   measureColumnContentWidth,
 } from '@/components/DBTable/columnFit';
@@ -119,6 +126,36 @@ describe('measureColumnContentWidth', () => {
     expect(table.innerHTML).toBe(html);
   });
 
+  it('sets the copy styles as important, so a class like w-100 cannot override the width', () => {
+    const table = renderTable(
+      `<tbody><tr>${bodyCell('service', 'api')}</tr></tbody>`,
+    );
+    const measured: HTMLElement[] = [];
+    rectSpy.mockImplementation(function (this: HTMLElement) {
+      measured.push(this);
+      return {
+        width: 0,
+        height: 0,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      };
+    });
+
+    measureColumnContentWidth(table, 'service');
+
+    const copy = measured.find(el => el.style.visibility === 'hidden');
+    expect(
+      ['position', 'visibility', 'width'].map(property =>
+        copy?.style.getPropertyPriority(property),
+      ),
+    ).toEqual(['important', 'important', 'important']);
+  });
+
   it('returns 0 when the column has no cells', () => {
     const table = renderTable(
       `<tbody><tr>${bodyCell('service', 'api')}</tr></tbody>`,
@@ -147,5 +184,53 @@ describe('getFittedColumnWidth', () => {
 
   it('never caps below the minimum column width', () => {
     expect(getFittedColumnWidth(2000, 60)).toBe(50);
+  });
+});
+
+describe('fitColumn', () => {
+  let rectSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    rectSpy = mockLayout();
+  });
+
+  afterEach(() => {
+    rectSpy.mockRestore();
+    document.body.innerHTML = '';
+  });
+
+  it('sets the fitted width the way a drag does, keeping the other widths', () => {
+    const table = renderTable(
+      `<tbody><tr>${bodyCell('service', 'checkout-service')}</tr></tbody>`,
+    );
+    let sizes: Record<string, number> = { body: 300 };
+    const tanstackTable = {
+      setColumnSizing: (updater: Updater<ColumnSizingState>) => {
+        sizes = functionalUpdate(updater, sizes);
+      },
+    };
+
+    fitColumn(tanstackTable, table, 1400, 'service');
+
+    expect(sizes).toEqual({
+      body: 300,
+      service: 'checkout-service'.length * CHAR_WIDTH,
+    });
+  });
+
+  it('caps the width by the visible table width it is given', () => {
+    const table = renderTable(
+      `<tbody><tr>${bodyCell('service', 'x'.repeat(100))}</tr></tbody>`,
+    );
+    let sizes: Record<string, number> = {};
+    const tanstackTable = {
+      setColumnSizing: (updater: Updater<ColumnSizingState>) => {
+        sizes = functionalUpdate(updater, sizes);
+      },
+    };
+
+    fitColumn(tanstackTable, table, 500, 'service');
+
+    expect(sizes).toEqual({ service: 250 });
   });
 });
