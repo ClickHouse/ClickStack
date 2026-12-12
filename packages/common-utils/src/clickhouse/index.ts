@@ -23,6 +23,7 @@ import {
   setChartSelectsAlias,
 } from '@/core/renderChartConfig';
 import {
+  escapeSqlString,
   extractSettingsClauseFromEnd,
   hashCode,
   type QuotedIdentifierReplacements,
@@ -930,7 +931,9 @@ export function parameterizedQueryToSql({
 }) {
   return Object.entries(params).reduce((acc, [key, value]) => {
     return acc.replace(new RegExp(`{${key}:(\\w+)}`, 'g'), (_, type) => {
-      return type === 'String' ? `'${value}'` : String(value);
+      return type === 'String'
+        ? `'${escapeSqlString(String(value))}'`
+        : String(value);
     });
   }, sql);
 }

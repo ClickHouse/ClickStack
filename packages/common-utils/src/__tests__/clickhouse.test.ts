@@ -5,6 +5,7 @@ import {
   convertCHDataTypeToJSType,
   isCHFixedStringType,
   JSDataType,
+  parameterizedQueryToSql,
 } from '@/clickhouse';
 import { ClickhouseClient } from '@/clickhouse/node';
 import { Metadata, MetadataCache } from '@/core/metadata';
@@ -141,6 +142,17 @@ describe('convertCHDataTypeToJSType - unit - type', () => {
     const dataType = ')@#D)#Q$J)($*()@random type should not pass';
     const res = convertCHDataTypeToJSType(dataType);
     expect(res).toBeNull();
+  });
+});
+
+describe('parameterizedQueryToSql', () => {
+  it('escapes String params', () => {
+    expect(
+      parameterizedQueryToSql({
+        sql: 'SELECT {a:String}, {n:Int32}',
+        params: { a: "x' OR 1=1 --\\", n: 5 },
+      }),
+    ).toBe("SELECT 'x'' OR 1=1 --\\\\', 5");
   });
 });
 

@@ -3,6 +3,7 @@ import router from 'next/router';
 import { useAtom, useAtomValue } from 'jotai';
 import { atomWithStorage } from 'jotai/utils';
 import get from 'lodash/get';
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import {
   Box,
   Button,
@@ -86,7 +87,7 @@ export function buildJSONExtractQuery(
     .map((p, i) =>
       arrayIndexes?.has(parsedJsonRootPath.length + i) && /^\d+$/.test(p)
         ? `${Number(p) + 1}`
-        : `'${p}'`,
+        : `'${escapeSqlString(p)}'`,
     )
     .join(', ');
   return `${jsonExtractFn}(${baseArg}, ${jsonPathArgs})`;
@@ -670,7 +671,7 @@ export function DBRowJsonViewer({
             }
 
             let defaultWhere = `${searchFieldPath} = ${
-              typeof value === 'string' ? `'${value}'` : value
+              typeof value === 'string' ? `'${escapeSqlString(value)}'` : value
             }`;
 
             // FIXME: TOTAL HACK
@@ -678,7 +679,7 @@ export function DBRowJsonViewer({
               searchFieldPath == 'Timestamp' ||
               searchFieldPath == 'TimestampTime'
             ) {
-              defaultWhere = `${searchFieldPath} = parseDateTime64BestEffort('${value}', 9)`;
+              defaultWhere = `${searchFieldPath} = parseDateTime64BestEffort('${escapeSqlString(String(value))}', 9)`;
             }
             router.push(
               generateSearchUrl({

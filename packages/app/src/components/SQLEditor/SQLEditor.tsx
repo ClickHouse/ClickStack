@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useController, UseControllerProps } from 'react-hook-form';
 import { acceptCompletion } from '@codemirror/autocomplete';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import { Paper, useMantineColorScheme } from '@mantine/core';
 import CodeMirror, {
   Compartment,
@@ -94,7 +95,7 @@ export default function SQLEditor({
         // Suggest column names for autocompletion, including Map keys
         ...(fields?.map(column => {
           if (column.path.length > 1) {
-            return `${column.path[0]}['${column.path[1]}']`;
+            return `${column.path[0]}['${escapeSqlString(column.path[1])}']`;
           }
           return column.path[0];
         }) ?? []),

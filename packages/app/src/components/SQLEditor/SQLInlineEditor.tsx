@@ -13,6 +13,7 @@ import {
   Field,
   TableConnectionChoice,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import {
   Flex,
   Paper,
@@ -183,7 +184,7 @@ export default function SQLInlineEditor({
       const identifiers = [
         ...(filteredFields?.map(column => {
           if (column.path.length > 1) {
-            return `${column.path[0]}['${column.path[1]}']`;
+            return `${column.path[0]}['${escapeSqlString(column.path[1])}']`;
           }
           return column.path[0];
         }) ?? []),

@@ -7,6 +7,7 @@ import {
   convertToDashboardDocument,
   convertToDashboardTemplate,
   convertToNumberChartConfig,
+  ensureQuotedSqlIdentifier,
   extractSettingsClauseFromEnd,
   findJsonExpressions,
   formatDate,
@@ -28,6 +29,7 @@ import {
   parseToNumber,
   parseToStartOfFunction,
   pickBucketTimestampColumn,
+  quoteSqlIdentifier,
   replaceJsonExpressions,
   resolvePercentileAggFn,
   splitAndTrimCSV,
@@ -55,6 +57,33 @@ describe('utils', () => {
   });
   afterAll(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('quoteSqlIdentifier', () => {
+    it.each([
+      ['otel_logs', '`otel_logs`'],
+      ['my.table', '`my.table`'],
+      ['a`b', '`a\\`b`'],
+      ['a\\b', '`a\\\\b`'],
+      ['a\\`b', '`a\\\\\\`b`'],
+      ['spans` WHERE 1=1 --', '`spans\\` WHERE 1=1 --`'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(quoteSqlIdentifier(input)).toBe(expected);
+    });
+  });
+
+  describe('ensureQuotedSqlIdentifier', () => {
+    it.each([
+      ['name', '`name`'],
+      ['`name`', '`name`'],
+      ['`a``b`', '`a``b`'],
+      ['`a\\`b`', '`a\\`b`'],
+      ['`', '`\\``'],
+      ['`a` OR 1=1 OR `b`', '`\\`a\\` OR 1=1 OR \\`b\\``'],
+      ['`a\\`', '`\\`a\\\\\\``'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(ensureQuotedSqlIdentifier(input)).toBe(expected);
+    });
   });
 
   describe('formatDate', () => {

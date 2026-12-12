@@ -7,6 +7,7 @@ import {
   Metadata,
   MetadataCache,
   parseKeyPath,
+  quoteIdentifierIfNeeded,
   quoteResultColumnNameIfNeeded,
 } from '@/core/metadata';
 import * as renderChartConfigModule from '@/core/renderChartConfig';
@@ -4914,6 +4915,17 @@ describe('Metadata', () => {
         ),
       ).toBe(true);
     });
+  });
+});
+
+describe('quoteIdentifierIfNeeded', () => {
+  it.each([
+    ['Body', 'Body'],
+    ['my-col', '`my-col`'],
+    ['a`b', '`a``b`'],
+    ['a\\', '`a\\\\`'],
+  ])('quotes %j as %j', (input, expected) => {
+    expect(quoteIdentifierIfNeeded(input)).toBe(expected);
   });
 });
 
