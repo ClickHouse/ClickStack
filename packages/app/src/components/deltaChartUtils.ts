@@ -31,6 +31,7 @@ export {
 // Local binding for use in filter key helpers below (the re-export above
 // only makes it available to consumers, not to this file's own functions).
 import { stripTypeWrappers } from '@hyperdx/common-utils/dist/core/eventDeltas';
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 
 // ---------------------------------------------------------------------------
 // UI-only helpers
@@ -168,7 +169,7 @@ export function flattenedKeyToSqlExpression(
 
     if (baseType.startsWith('Map(')) {
       if (key.startsWith(col.name + '.')) {
-        const mapKey = key.slice(col.name.length + 1).replace(/'/g, "''");
+        const mapKey = escapeSqlString(key.slice(col.name.length + 1));
         return `${col.name}['${mapKey}']`;
       }
     } else if (baseType.startsWith('Array(')) {
@@ -180,7 +181,7 @@ export function flattenedKeyToSqlExpression(
         const match = key.match(pattern);
         if (match) {
           const chIndex = parseInt(match[1], 10) + 1;
-          const mapKey = match[2].replace(/'/g, "''");
+          const mapKey = escapeSqlString(match[2]);
           return `${col.name}[${chIndex}]['${mapKey}']`;
         }
       }

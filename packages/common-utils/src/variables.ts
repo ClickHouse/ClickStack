@@ -6,6 +6,7 @@ import {
   escapeSqlString,
   findBalancedParens,
   isQuoteEscapedByBackslash,
+  quoteSqlIdentifier,
   splitAndTrimWithBracket,
 } from './core/utils';
 import {
@@ -77,9 +78,6 @@ const isStringLiteralFormat = (format: string | undefined) =>
  * reads a backslash as an escape inside backticks, so it is escaped along with
  * the backtick; otherwise a value ending in `\` could close the identifier early.
  */
-const quoteSqlIdentifier = (value: string) =>
-  `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
-
 const escapeRegexValue = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

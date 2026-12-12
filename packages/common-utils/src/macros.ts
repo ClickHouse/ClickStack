@@ -7,7 +7,11 @@ import {
   PromqlMacroName,
 } from './core/promql';
 import { injectPromqlLabelMatchers } from './core/promqlLabelInjection';
-import { findBalancedParens, splitAndTrimWithBracket } from './core/utils';
+import {
+  findBalancedParens,
+  quoteSqlIdentifier,
+  splitAndTrimWithBracket,
+} from './core/utils';
 import { MacroExpansionError, MalformedMacroArgsError } from './macroErrors';
 import { RawSqlQueryParam, renderQueryParam } from './rawSqlParams';
 import {
@@ -456,7 +460,7 @@ export function replaceMacros(
         }
 
         if (args.length === 0) {
-          return `\`${from.databaseName}\`.\`${from.tableName}\``;
+          return `${quoteSqlIdentifier(from.databaseName)}.${quoteSqlIdentifier(from.tableName)}`;
         }
 
         if (!metricTables) {
@@ -482,7 +486,7 @@ export function replaceMacros(
             `Macro '$__sourceTable(metricType)': No table configured for metric type '${metricType}'.`,
           );
         }
-        return `\`${from.databaseName}\`.\`${table}\``;
+        return `${quoteSqlIdentifier(from.databaseName)}.${quoteSqlIdentifier(table)}`;
       },
     },
   ];

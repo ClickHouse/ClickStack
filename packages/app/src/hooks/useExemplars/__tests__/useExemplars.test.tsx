@@ -864,6 +864,25 @@ describe('useExemplarTraceMeta', () => {
     expect(query).not.toContain('EventDate, EventTime >=');
   });
 
+  it('quotes the source database and table names', async () => {
+    renderHook(
+      () =>
+        useExemplarTraceMeta(
+          'abc123',
+          {
+            ...traceSource,
+            from: { databaseName: 'd`b', tableName: 't\\`x' },
+          } as TSource,
+          timestamp,
+        ),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(mockQuery).toHaveBeenCalled());
+    const { query } = mockQuery.mock.calls[0][0];
+    expect(query).toContain('FROM `d\\`b`.`t\\\\\\`x`');
+  });
+
   it('does not query without a timestamp to bound on', async () => {
     renderHook(() => useExemplarTraceMeta('abc123', traceSource, undefined), {
       wrapper,

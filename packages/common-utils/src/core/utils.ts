@@ -170,6 +170,16 @@ export function splitAndTrimCSV(input: string): string[] {
 export const escapeSqlString = (value: string) =>
   value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 
+/** Backtick-quote a ClickHouse identifier, escaping `\` and `` ` ``. */
+export const quoteSqlIdentifier = (value: string) =>
+  `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
+
+const QUOTED_SQL_IDENTIFIER = /^`(?:[^`\\]|\\.|``)*`$/;
+
+/** Keep a well-formed backtick-quoted identifier as is, otherwise quote it. */
+export const ensureQuotedSqlIdentifier = (value: string) =>
+  QUOTED_SQL_IDENTIFIER.test(value) ? value : quoteSqlIdentifier(value);
+
 export function isQuoteEscapedByBackslash(
   input: string,
   index: number,
