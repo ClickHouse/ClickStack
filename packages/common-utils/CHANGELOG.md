@@ -1,5 +1,12 @@
 # @hyperdx/common-utils
 
+## 0.37.1
+
+### Patch Changes
+
+- b61b04f05: fix: clickstack_describe_source returns column value samples (`lowCardinalityValues`) for sources with a KV rollup table, and reports `samplingWarnings` when sampling returns nothing instead of claiming the values are real. `tcFromSource` now rejects hydrated Mongoose documents at compile time.
+- 934b0b62a: Quote table and field identifiers and escape filter values in generated queries
+
 ## 0.37.0
 
 ### Minor Changes

@@ -1,5 +1,20 @@
 # @hyperdx/api
 
+## 2.49.0
+
+### Minor Changes
+
+- a45061e64: feat: Add `clickstack_delete_alert` and `clickstack_delete_saved_search` MCP tools so agents can delete alerts and saved searches without calling the REST API
+
+### Patch Changes
+
+- b61b04f05: fix: clickstack_describe_source returns column value samples (`lowCardinalityValues`) for sources with a KV rollup table, and reports `samplingWarnings` when sampling returns nothing instead of claiming the values are real. `tcFromSource` now rejects hydrated Mongoose documents at compile time.
+- fe3729518: fix(mcp): apply the top-level `where` of `clickstack_table` and `clickstack_timeseries` to every select item, even when an item's own `where` uses a different language. Previously that item silently counted rows from every service, and the response carried a `warnings` array saying so; that array is no longer returned.
+- 934b0b62a: Quote table and field identifiers and escape filter values in generated queries
+- Updated dependencies [b61b04f05]
+- Updated dependencies [934b0b62a]
+  - @hyperdx/common-utils@0.37.1
+
 ## 2.48.0
 
 ### Minor Changes

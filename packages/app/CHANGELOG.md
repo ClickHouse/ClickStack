@@ -1,5 +1,24 @@
 # @hyperdx/app
 
+## 2.49.0
+
+### Minor Changes
+
+- 255b441e4: feat: Edit search SELECT and ORDER BY from Columns and Sort popovers on the results table, and tidy the table controls row
+
+### Patch Changes
+
+- a8d9e7265: Show the Service map Beta badge on the page instead of in the sidebar
+- e4bd7fa19: fix: load careers page job listings from the ClickHouse Ashby job board instead of Greenhouse
+- 934b0b62a: Quote table and field identifiers and escape filter values in generated queries
+- 9b96252b2: Add Service map, Saved searches, Dashboards, Dashboard templates, Import dashboard, and the LLM preset dashboard to the Cmd+K menu, and hide Alerts there in local mode
+- Updated dependencies [b61b04f05]
+- Updated dependencies [a45061e64]
+- Updated dependencies [fe3729518]
+- Updated dependencies [934b0b62a]
+  - @hyperdx/api@2.49.0
+  - @hyperdx/common-utils@0.37.1
+
 ## 2.48.0
 
 ### Minor Changes
