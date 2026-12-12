@@ -106,8 +106,7 @@ export class Drain {
     for (const delimiter of this.extraDelimiters) {
       c = c.split(delimiter).join(' ');
     }
-    if (c.length === 0) return [];
-    return c.split(/\s+/);
+    return c.split(/\s+/).filter(Boolean);
   }
 
   getSeqDistance(
