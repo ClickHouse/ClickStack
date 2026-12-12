@@ -122,3 +122,8 @@ export function buildSearchFiltersConfig({
         ...overrides,
       };
 }
+
+export type SearchHistogramConfig = ReturnType<
+  typeof buildSearchHistogramConfig
+>;
+export type TraceHeatmapConfig = ReturnType<typeof buildTraceHeatmapConfig>;

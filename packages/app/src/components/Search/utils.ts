@@ -14,6 +14,12 @@ export const QUERY_KEY_PREFIX = 'search';
 // quantile scans.
 export const RED_QUERY_KEY_PREFIX = `${QUERY_KEY_PREFIX}-red`;
 
+// Clicks inside the results panel keep the row side panel open (so users can
+// scroll the table or select a different row); clicks anywhere else on the page
+// dismiss it.
+export const SEARCH_RESULTS_PANEL_KEEP_OPEN_SELECTOR =
+  '[data-testid="search-results-panel"]';
+
 // Helper function to get the default source id
 export function getDefaultSourceId(
   sources: Pick<TSource, 'id' | 'kind' | 'disabled'>[] | undefined,
