@@ -9,7 +9,10 @@ import {
   tcFromSource,
   unquoteIdentifier,
 } from '@hyperdx/common-utils/dist/core/metadata';
-import { splitAndTrimWithBracket } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  ensureQuotedSqlIdentifier,
+  splitAndTrimWithBracket,
+} from '@hyperdx/common-utils/dist/core/utils';
 import {
   CATEGORICAL_PALETTE_TOKENS,
   ChartPaletteToken,
@@ -1193,10 +1196,7 @@ export const mergePath = (
       if (arrayIndexes?.has(i + 1) && /^\d+$/.test(v)) {
         return `${expr}[${Number(v) + 1}]`;
       }
-      const quoted = v
-        .split('.')
-        .map(v => (v.startsWith('`') && v.endsWith('`') ? v : `\`${v}\``))
-        .join('.');
+      const quoted = v.split('.').map(ensureQuotedSqlIdentifier).join('.');
       return `${expr}.${quoted}`;
     }, key);
   }
@@ -1413,7 +1413,7 @@ export function formatAttributeClause(
   isSql: boolean,
 ): string {
   return isSql
-    ? `${column}['${field}']='${escapeSqlValueSingleQuoted(value)}'`
+    ? `${column}['${escapeSqlValueSingleQuoted(field)}']='${escapeSqlValueSingleQuoted(value)}'`
     : `${column}.${field}:"${escapeLuceneDoubleQuoted(value)}"`;
 }
 

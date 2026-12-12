@@ -55,6 +55,10 @@ describe('formatAttributeClause', () => {
     expect(formatAttributeClause('data', 'user-id', "O'Brien", true)).toBe(
       "data['user-id']='O''Brien'",
     );
+
+    expect(formatAttributeClause('data', "k' OR 1=1 --\\", 'v', true)).toBe(
+      "data['k'' OR 1=1 --\\\\']='v'",
+    );
   });
 
   it('should format lucene attribute clause correctly', () => {
@@ -1325,6 +1329,15 @@ describe('mergePath', () => {
     it('emits dotted backtick-quoted accessor', () => {
       expect(mergePath(['BodyJson', 'service', 'name'], ['BodyJson'])).toBe(
         'BodyJson.`service`.`name`',
+      );
+    });
+
+    it('escapes backticks and backslashes in keys', () => {
+      expect(mergePath(['BodyJson', 'a`b', 'c\\'], ['BodyJson'])).toBe(
+        'BodyJson.`a\\`b`.`c\\\\`',
+      );
+      expect(mergePath(['BodyJson', '`a` OR 1=1 OR `b`'], ['BodyJson'])).toBe(
+        'BodyJson.`\\`a\\` OR 1=1 OR \\`b\\``',
       );
     });
 

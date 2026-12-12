@@ -20,7 +20,7 @@ import { DBTimeChart } from '@/components/DBTimeChart';
 import { DrawerBody, DrawerHeader } from '@/components/DrawerUtils';
 import ServiceDashboardEndpointPerformanceChart from '@/components/ServiceDashboardEndpointPerformanceChart';
 import SlowestEventsTile from '@/components/ServiceDashboardSlowestEventsTile';
-import { useServiceDashboardExpressions } from '@/serviceDashboard';
+import { inList, useServiceDashboardExpressions } from '@/serviceDashboard';
 import { EndpointLatencyChart } from '@/ServicesDashboardPage';
 import { useSource } from '@/source';
 import { useZIndex, ZIndexContext } from '@/zIndex';
@@ -56,13 +56,13 @@ export default function ServiceDashboardEndpointSidePanel({
     const filters: Filter[] = [
       {
         type: 'sql',
-        condition: `${expressions.endpoint} IN ('${endpoint}') AND ${expressions.isSpanKindServer}`,
+        condition: `${inList(expressions.endpoint, endpoint ?? '')} AND ${expressions.isSpanKindServer}`,
       },
     ];
     if (service) {
       filters.push({
         type: 'sql',
-        condition: `${expressions.service} IN ('${service}')`,
+        condition: inList(expressions.service, service),
       });
     }
     return filters;

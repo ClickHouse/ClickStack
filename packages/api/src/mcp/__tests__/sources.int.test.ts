@@ -12,6 +12,7 @@ import {
   DEFAULT_LOGS_TABLE,
   DEFAULT_METRICS_TABLE,
   DEFAULT_TRACES_TABLE,
+  executeSqlCommand,
   getLoggedInAgent,
   getServer,
   seedExponentialHistogramMetric,
@@ -806,6 +807,148 @@ describe('MCP Source Tools', () => {
 
       expect(result.isError).toBe(true);
       expect(getFirstText(result)).toContain('not found');
+    });
+
+    describe('column value sampling', () => {
+      const table = 'mcp_describe_sampling_spans';
+      const rollup = `${table}_kv_rollup`;
+      const mv = `${rollup}_mv`;
+
+      beforeAll(async () => {
+        await executeSqlCommand(
+          `CREATE TABLE IF NOT EXISTS ${DEFAULT_DATABASE}.${table} (
+            Timestamp DateTime64(9),
+            TraceId String,
+            SpanId String,
+            SpanName String,
+            Duration UInt64,
+            ServiceName LowCardinality(String),
+            StatusCode LowCardinality(String),
+            SpanAttributes Map(LowCardinality(String), String)
+          ) ENGINE = MergeTree ORDER BY Timestamp`,
+        );
+        await executeSqlCommand(
+          `CREATE TABLE IF NOT EXISTS ${DEFAULT_DATABASE}.${rollup} (
+            Timestamp DateTime,
+            ColumnIdentifier LowCardinality(String),
+            Key LowCardinality(String),
+            Value String,
+            count UInt64
+          ) ENGINE = SummingMergeTree ORDER BY (ColumnIdentifier, Key, Timestamp, Value)`,
+        );
+        await executeSqlCommand(
+          `CREATE MATERIALIZED VIEW IF NOT EXISTS ${DEFAULT_DATABASE}.${mv} TO ${DEFAULT_DATABASE}.${rollup}
+          AS WITH elements AS (
+            SELECT 'NativeColumn' AS ColumnIdentifier, toStartOfFifteenMinutes(Timestamp) AS Timestamp,
+              'ServiceName' AS Key, CAST(ServiceName AS String) AS Value
+            FROM ${DEFAULT_DATABASE}.${table}
+            UNION ALL
+            SELECT 'NativeColumn' AS ColumnIdentifier, toStartOfFifteenMinutes(Timestamp) AS Timestamp,
+              'StatusCode' AS Key, CAST(StatusCode AS String) AS Value
+            FROM ${DEFAULT_DATABASE}.${table}
+          )
+          SELECT Timestamp, ColumnIdentifier, Key, Value, count() AS count FROM elements
+          GROUP BY Timestamp, ColumnIdentifier, Key, Value`,
+        );
+      });
+
+      beforeEach(async () => {
+        await executeSqlCommand(`TRUNCATE TABLE ${DEFAULT_DATABASE}.${table}`);
+        await executeSqlCommand(`TRUNCATE TABLE ${DEFAULT_DATABASE}.${rollup}`);
+      });
+
+      afterAll(async () => {
+        await executeSqlCommand(
+          `DROP VIEW IF EXISTS ${DEFAULT_DATABASE}.${mv}`,
+        );
+        await executeSqlCommand(
+          `DROP TABLE IF EXISTS ${DEFAULT_DATABASE}.${rollup}`,
+        );
+        await executeSqlCommand(
+          `DROP TABLE IF EXISTS ${DEFAULT_DATABASE}.${table}`,
+        );
+      });
+
+      const insertSpans = () =>
+        executeSqlCommand(
+          `INSERT INTO ${DEFAULT_DATABASE}.${table}
+            (Timestamp, TraceId, SpanId, SpanName, Duration, ServiceName, StatusCode, SpanAttributes)
+          VALUES
+            (now64(9) - INTERVAL 1 MINUTE, 't1', 's1', 'GET /cart', 100, 'checkout', 'STATUS_CODE_ERROR', map('http.method', 'GET')),
+            (now64(9) - INTERVAL 1 MINUTE, 't2', 's2', 'GET /cart', 100, 'checkout', 'STATUS_CODE_OK', map('http.method', 'GET'))`,
+        );
+
+      const createSamplingSource = (withRollup: boolean) =>
+        Source.create({
+          kind: SourceKind.Trace,
+          team: team._id,
+          from: { databaseName: DEFAULT_DATABASE, tableName: table },
+          timestampValueExpression: 'Timestamp',
+          connection: connection._id,
+          name: withRollup ? 'Rollup traces' : 'Raw traces',
+          spanNameExpression: 'SpanName',
+          durationExpression: 'Duration',
+          durationPrecision: 9,
+          traceIdExpression: 'TraceId',
+          spanIdExpression: 'SpanId',
+          statusCodeExpression: 'StatusCode',
+          serviceNameExpression: 'ServiceName',
+          ...(withRollup && {
+            metadataMaterializedViews: {
+              kvRollupTable: rollup,
+              granularity: '15 minute',
+            },
+          }),
+        });
+
+      const describeSampling = async (sourceId: string) => {
+        const result = await callTool(client, 'clickstack_describe_source', {
+          sourceId,
+        });
+        expect(result.isError).toBeFalsy();
+        return JSON.parse(getFirstText(result));
+      };
+
+      it('returns rollup-backed values for a source with a KV rollup table', async () => {
+        await insertSpans();
+        const source = await createSamplingSource(true);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(output.source.lowCardinalityValues.StatusCode).toEqual(
+          expect.arrayContaining(['STATUS_CODE_ERROR', 'STATUS_CODE_OK']),
+        );
+        expect(output.source.lowCardinalityValues.ServiceName).toEqual([
+          'checkout',
+        ]);
+        expect(output.source.samplingWarnings).toBeUndefined();
+        expect(output.usage.lowCardinalityValues).toContain('REAL values');
+      });
+
+      it('returns values from the raw table for a source without a rollup', async () => {
+        await insertSpans();
+        const source = await createSamplingSource(false);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(output.source.lowCardinalityValues.StatusCode).toEqual(
+          expect.arrayContaining(['STATUS_CODE_ERROR', 'STATUS_CODE_OK']),
+        );
+        expect(output.source.samplingWarnings).toBeUndefined();
+      });
+
+      it('reports samplingWarnings when column sampling returns no values', async () => {
+        const source = await createSamplingSource(true);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(output.source.lowCardinalityValues).toBeUndefined();
+        expect(output.source.partial).toBeUndefined();
+        expect(output.source.samplingWarnings).toEqual([
+          'lowCardinalityValues: no values returned for the last 24 hours',
+        ]);
+        expect(output.usage.lowCardinalityValues).not.toContain('REAL values');
+      });
     });
   });
 

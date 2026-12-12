@@ -5,7 +5,11 @@ import {
   TableMetadata,
   tcFromSource,
 } from '@hyperdx/common-utils/dist/core/metadata';
-import { resolvePercentileAggFn } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  ensureQuotedSqlIdentifier,
+  escapeSqlString,
+  resolvePercentileAggFn,
+} from '@hyperdx/common-utils/dist/core/utils';
 import {
   AILineTableResponse,
   AssistantLineTableConfigSchema,
@@ -235,14 +239,9 @@ const mergePath = (path: string[], jsonColumns: string[] = []) => {
   }
   return jsonColumns.includes(key)
     ? `${key}.${rest
-        .map(v =>
-          v
-            .split('.')
-            .map(v => (v.startsWith('`') && v.endsWith('`') ? v : `\`${v}\``))
-            .join('.'),
-        )
+        .map(v => v.split('.').map(ensureQuotedSqlIdentifier).join('.'))
         .join('.')}`
-    : `${key}['${rest.join("']['")}']`;
+    : `${key}${rest.map(v => `['${escapeSqlString(v)}']`).join('')}`;
 };
 
 export function getChartConfigFromResolvedConfig(

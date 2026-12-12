@@ -1,5 +1,9 @@
 import { pick } from 'lodash';
 import {
+  escapeSqlString,
+  quoteSqlIdentifier,
+} from '@hyperdx/common-utils/dist/core/utils';
+import {
   pickSampleWeightExpressionProps,
   TTraceSource,
 } from '@hyperdx/common-utils/dist/types';
@@ -38,8 +42,8 @@ export default function ServiceDashboardEndpointPerformanceChart({
   }
 
   const parentSpanWhereCondition = [
-    service && `${expressions.service} = '${service}'`,
-    endpoint && `${expressions.spanName} = '${endpoint}'`,
+    service && `${expressions.service} = '${escapeSqlString(service)}'`,
+    endpoint && `${expressions.spanName} = '${escapeSqlString(endpoint)}'`,
     // Ideally should use `timeFilterExpr`, but it returns chSql while filter.condition is string
     `${source.timestampValueExpression} >=
         fromUnixTimestamp64Milli(${dateRange[0].getTime()}) AND
@@ -50,7 +54,7 @@ export default function ServiceDashboardEndpointPerformanceChart({
     .join(' AND ');
 
   const selectTraceIdsSql = `SELECT distinct ${expressions.traceId}
-    FROM ${source.from.databaseName}.${source.from.tableName}
+    FROM ${quoteSqlIdentifier(source.from.databaseName)}.${quoteSqlIdentifier(source.from.tableName)}
     WHERE ${parentSpanWhereCondition}
     `;
 
@@ -163,7 +167,7 @@ export default function ServiceDashboardEndpointPerformanceChart({
                 ? [
                     {
                       type: 'sql' as const,
-                      condition: `${expressions.service} = '${service}'`,
+                      condition: `${expressions.service} = '${escapeSqlString(service)}'`,
                     },
                   ]
                 : []),
@@ -173,7 +177,7 @@ export default function ServiceDashboardEndpointPerformanceChart({
               },
               {
                 type: 'sql',
-                condition: `${expressions.duration} >= 0 AND ${expressions.spanName} != '${endpoint}'`,
+                condition: `${expressions.duration} >= 0 AND ${expressions.spanName} != '${escapeSqlString(endpoint ?? '')}'`,
               },
             ],
             numberFormat: MS_NUMBER_FORMAT,

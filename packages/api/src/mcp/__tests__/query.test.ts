@@ -19,7 +19,6 @@ import {
   errorHint,
   INCREASE_TOP_N_CAP,
   isServerError,
-  mergeWhereIntoSelectItems,
   normalizeBodyExpression,
   parseTimeRange,
 } from '@/mcp/tools/query/helpers';
@@ -108,8 +107,6 @@ describe('parseTimeRange', () => {
   });
 });
 
-// ─── mergeWhereIntoSelectItems ───────────────────────────────────────────────
-
 describe('normalizeBodyExpression', () => {
   it.each([
     ['Body', 'Body'],
@@ -161,98 +158,6 @@ describe('normalizeBodyExpression', () => {
     "JSONExtractString(Body, 'm'' OR 1=1)",
   ])('rejects %s', expr => {
     expect(normalizeBodyExpression(expr)).toBeNull();
-  });
-});
-
-describe('mergeWhereIntoSelectItems', () => {
-  it('should return items unchanged when topWhere is empty', () => {
-    const items = [{ where: 'level:error', whereLanguage: 'lucene' as const }];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      '',
-      'lucene',
-    );
-    expect(result).toBe(items); // same reference, not a copy
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should inject top-level where when item has no where', () => {
-    const items = [{ where: '', whereLanguage: 'lucene' as const }];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    expect(result[0].where).toBe('service:api');
-    expect(result[0].whereLanguage).toBe('lucene');
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should AND-combine when languages match', () => {
-    const items = [{ where: 'level:error', whereLanguage: 'lucene' as const }];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    expect(result[0].where).toBe('(service:api) AND (level:error)');
-    expect(result[0].whereLanguage).toBe('lucene');
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should AND-combine SQL filters when both use sql', () => {
-    const items = [
-      { where: 'StatusCode >= 500', whereLanguage: 'sql' as const },
-    ];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      "ServiceName = 'api'",
-      'sql',
-    );
-    expect(result[0].where).toBe(
-      "(ServiceName = 'api') AND (StatusCode >= 500)",
-    );
-    expect(result[0].whereLanguage).toBe('sql');
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should skip item and emit warning when languages differ', () => {
-    const items = [
-      { where: 'StatusCode >= 500', whereLanguage: 'sql' as const },
-    ];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    // Item's own where is kept unchanged
-    expect(result[0].where).toBe('StatusCode >= 500');
-    expect(result[0].whereLanguage).toBe('sql');
-    // A warning is emitted
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('select[0]');
-    expect(warnings[0]).toContain('was NOT applied');
-  });
-
-  it('should handle mixed items — some merged, some skipped', () => {
-    const items = [
-      { where: 'level:error', whereLanguage: 'lucene' as const },
-      { where: 'StatusCode >= 500', whereLanguage: 'sql' as const },
-      { where: '', whereLanguage: 'lucene' as const },
-    ];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    // Item 0: merged (both lucene)
-    expect(result[0].where).toBe('(service:api) AND (level:error)');
-    // Item 1: skipped (sql vs lucene)
-    expect(result[1].where).toBe('StatusCode >= 500');
-    // Item 2: injected (empty where)
-    expect(result[2].where).toBe('service:api');
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('select[1]');
   });
 });
 
