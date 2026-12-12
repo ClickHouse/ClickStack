@@ -27,6 +27,7 @@ import {
   extractSettingsClauseFromEnd,
   hashCode,
   type QuotedIdentifierReplacements,
+  quoteSqlIdentifier,
   replaceBacktickedIdentifiers,
   replaceJsonExpressions,
   restoreReplacements,
@@ -931,9 +932,9 @@ export function parameterizedQueryToSql({
 }) {
   return Object.entries(params).reduce((acc, [key, value]) => {
     return acc.replace(new RegExp(`{${key}:(\\w+)}`, 'g'), (_, type) => {
-      return type === 'String'
-        ? `'${escapeSqlString(String(value))}'`
-        : String(value);
+      if (type === 'String') return `'${escapeSqlString(String(value))}'`;
+      if (type === 'Identifier') return quoteSqlIdentifier(String(value));
+      return String(value);
     });
   }, sql);
 }

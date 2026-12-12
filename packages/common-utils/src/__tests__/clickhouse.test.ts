@@ -154,6 +154,15 @@ describe('parameterizedQueryToSql', () => {
       }),
     ).toBe("SELECT 'x'' OR 1=1 --\\\\', 5");
   });
+
+  it('quotes Identifier params', () => {
+    expect(
+      parameterizedQueryToSql({
+        sql: 'SELECT * FROM {db:Identifier}.{t:Identifier}',
+        params: { db: 'my-db', t: 'a`b' },
+      }),
+    ).toBe('SELECT * FROM `my-db`.`a\\`b`');
+  });
 });
 
 describe('isCHFixedStringType', () => {
