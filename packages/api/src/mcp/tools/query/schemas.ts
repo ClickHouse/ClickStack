@@ -9,15 +9,18 @@ import { mcpUserError } from '@/mcp/utils/errors';
 const WHERE_DESCRIPTION =
   'Row filter.\n\n' +
   'FIRST: pick a language (whereLanguage):\n' +
-  '  Lucene:           Column:value          e.g. level:error\n' +
-  '  Lucene map attrs: Column.key:value      e.g. SpanAttributes.http.method:GET\n' +
-  "  SQL:              Column = 'value'       e.g. StatusCode = 500\n" +
+  '  Lucene:           Column:value          e.g. SeverityText:error\n' +
+  '  Lucene map attrs: Column.key:value      e.g. SpanAttributes.http.request.method:GET\n' +
+  "  SQL:              Column = 'value'       e.g. ServiceName = 'api'\n" +
   "  SQL map attrs:    SpanAttributes['key'] = 'value'\n\n" +
   'MAP ATTRIBUTES:\n' +
-  '  Lucene uses DOT notation:    SpanAttributes.http.method:GET\n' +
-  "  SQL uses BRACKET notation:   SpanAttributes['http.method'] = 'GET'\n\n" +
+  '  Lucene uses DOT notation:    SpanAttributes.http.request.method:GET\n' +
+  "  SQL uses BRACKET notation:   SpanAttributes['http.request.method'] = 'GET'\n" +
+  '  Key is set (Lucene):         SpanAttributes.http.route:*\n\n' +
   "WRONG: SpanAttributes['key']:value   (Lucene cannot parse bracket syntax)\n" +
-  'WRONG: level = "error"               (SQL syntax with whereLanguage:"lucene")\n\n' +
+  'WRONG: SeverityText = \'error\'        (SQL syntax with whereLanguage:"lucene")\n' +
+  'WRONG: service.name:api              (no map prefix, read as a column; use ResourceAttributes.service.name:api)\n' +
+  'WRONG: _exists_:http.route           (not supported; use SpanAttributes.http.route:*)\n\n' +
   'SUBSTRING TRAP: Lucene field:value matches ANY row containing "value" as a substring, not exact equality.\n' +
   '  SpanKind:Server matches "Server", "ServerStreaming", "InternalServer", etc.\n' +
   '  For exact match, quote the value: SpanKind:"Server" (compiles to a case-sensitive =, so a sort-key\n' +
@@ -260,7 +263,8 @@ export const mcpSelectItemSchema = z.object({
         'Any ClickHouse expression is allowed — common useful forms: ' +
         '"Duration / 1e6" (ns→ms), ' +
         '"toFloat64OrZero(SpanAttributes[\'response.size_bytes\'])" (cast attribute), ' +
-        '"if(StatusCode = \'STATUS_CODE_ERROR\', 1, 0)" (boolean→numeric for ratios).\n\n' +
+        "\"if(lower(StatusCode) IN ('error', 'status_code_error'), 1, 0)\" (boolean→numeric for ratios; " +
+        'exporters write Error or STATUS_CODE_ERROR).\n\n' +
         'METRIC SOURCES: optional — defaults to "Value" (the metric value column) when ' +
         'metricType/metricName are set. Set explicitly only if you want to transform the ' +
         'metric value (e.g. "Value / 1e6").',
@@ -278,9 +282,10 @@ export const mcpSelectItemSchema = z.object({
         'set where: "Timestamp < \'2026-05-09T23:40:00Z\'" on one item and ' +
         '"Timestamp >= \'2026-05-09T23:40:00Z\'" on another to get baseline-vs-anomaly p99 ' +
         'in one round trip — much faster than re-running the same query with a different time range. ' +
-        'Examples (lucene): "level:error", "service.name:api AND http.status_code:>=500". ' +
+        'Examples (lucene): "SeverityText:error", ' +
+        '"ServiceName:api AND SpanAttributes.http.response.status_code:>=500". ' +
         'Set whereLanguage:"sql" for raw SQL conditions like ' +
-        "\"SpanAttributes['http.method'] = 'POST'\" or \"Timestamp < '2026-05-09 23:40:00'\".",
+        "\"SpanAttributes['http.request.method'] = 'POST'\" or \"Timestamp < '2026-05-09 23:40:00'\".",
     ),
   whereLanguage: z
     .enum(['lucene', 'sql'])

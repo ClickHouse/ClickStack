@@ -310,6 +310,7 @@ async function describeSourceSchema(
   progress.snapshot = () =>
     formatDescribeResult({
       sourceId,
+      sourceKind: source.kind,
       meta,
       isMetricSource,
       skippedStages: [
@@ -540,6 +541,7 @@ async function describeSourceSchema(
   progress.partial = skippedStages.length > 0;
   return formatDescribeResult({
     sourceId,
+    sourceKind: source.kind,
     meta,
     isMetricSource,
     skippedStages,
@@ -548,8 +550,29 @@ async function describeSourceSchema(
   });
 }
 
+// Agents that never fetch the query_guide prompt still call this tool, so the
+// key differences between SDK generations that cause empty results go here.
+const OTEL_KEYS_HINTS = new Map<SourceKind, string>([
+  [
+    SourceKind.Trace,
+    'Keys vary by SDK generation: current http.request.method, http.response.status_code, ' +
+      'url.full (client) or url.path (server); legacy http.method, http.status_code, ' +
+      'http.url, http.target; http.route is unchanged. Check mapAttributeKeys; if both appear, ' +
+      "filter on both. Exceptions are span events: has(Events.Name, 'exception') (SQL).",
+  ],
+  [
+    SourceKind.Log,
+    'If keyColumns.severityNumber is set, errors are (SeverityNumber >= 17 OR ' +
+      "(SeverityNumber = 0 AND match(lower(SeverityText), '^(err|fatal|crit|emerg|alert)'))). " +
+      'keyColumns.eventName values: browser.navigation, browser.user_action.click, ' +
+      "browser.console, exception. Browser session: LogAttributes['session.id'] " +
+      "(legacy: ResourceAttributes['rum.sessionId']); one key per lookup, not an OR.",
+  ],
+]);
+
 function formatDescribeResult({
   sourceId,
+  sourceKind,
   meta,
   isMetricSource,
   skippedStages,
@@ -557,6 +580,7 @@ function formatDescribeResult({
   lcValuesMissing,
 }: {
   sourceId: string;
+  sourceKind: SourceKind;
   meta: Record<string, unknown>;
   isMetricSource: boolean;
   skippedStages: string[];
@@ -583,6 +607,8 @@ function formatDescribeResult({
       : 'These are the REAL values in your data — use them in filters instead of guessing. ' +
         'Example: where: "SeverityText:error" (if \'error\' appears in the sampled values above).';
 
+  const otelKeysHint = OTEL_KEYS_HINTS.get(sourceKind);
+
   const queryNextStep = isMetricSource
     ? `Use clickstack_timeseries or clickstack_table with sourceId "${sourceId}" and metricType/metricName from above. ` +
       'Summary metrics (metricTables.summary) are not supported by those tools — ' +
@@ -602,8 +628,9 @@ function formatDescribeResult({
       topLevelColumns:
         'Use directly in valueExpression/groupBy with PascalCase: Duration, StatusCode, SpanName',
       mapAttributes:
-        "Use bracket syntax: SpanAttributes['http.method'], ResourceAttributes['service.name']",
+        "Use bracket syntax: SpanAttributes['http.request.method'], ResourceAttributes['service.name']",
       lowCardinalityValues: lcValuesHint,
+      ...(otelKeysHint && { otelKeys: otelKeysHint }),
       ...(isMetricSource && {
         metricNames:
           'Each entry maps a metric kind (gauge/sum/histogram/exponential histogram/summary) to a sample of metric names ' +
@@ -615,7 +642,7 @@ function formatDescribeResult({
     nextSteps: {
       query: queryNextStep,
       mapAttributeAccess:
-        "Use bracket syntax for map columns: ResourceAttributes['service.name'], SpanAttributes['http.method']",
+        "Use bracket syntax for map columns: ResourceAttributes['service.name'], SpanAttributes['http.request.method']",
       ...(discoveryNextStep && { discovery: discoveryNextStep }),
     },
     statistics: getQueryCost(),
