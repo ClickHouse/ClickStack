@@ -438,6 +438,12 @@ describe('RawLogTable', () => {
         ),
       );
 
+    // Column widths are only saved for tables with a tableId.
+    const savedColumnSizeKeys = () =>
+      Object.keys(window.localStorage).filter(key =>
+        key.endsWith('-column-sizes'),
+      );
+
     const storedSizes = (): unknown =>
       JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}');
 
@@ -517,22 +523,67 @@ describe('RawLogTable', () => {
       expect(getHeaderCell(container, 'col2').style.width).toBe('800px');
     });
 
-    it('does not fit columns of a table that does not save its widths', async () => {
+    it('fits a column of a table that does not save its widths, and the last column fills the rest', async () => {
       const { container } = renderWithMantine(
         <RawLogTable
           {...baseProps}
           rows={[{ col1: 'abcdefghij', col2: 'y' }]}
         />,
       );
-      const handle = within(getHeaderCell(container, 'col1')).getByTestId(
-        'column-resize-handle',
-      );
-      expect(handle.getAttribute('title')).toBeNull();
 
       await fitColumn(container, 'col1');
 
-      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
-      expect(getHeaderCell(container, 'col2').style.width).toBe('840px');
+      expect(getHeaderCell(container, 'col1').style.width).toBe('80px');
+      expect(getHeaderCell(container, 'col2').style.width).toBe(
+        `${TABLE_WIDTH - 80}px`,
+      );
+      expect(savedColumnSizeKeys()).toEqual([]);
+    });
+
+    it('returns the last column to filling a table that does not save its widths', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable {...baseProps} rows={[{ col1: 'a', col2: 'b' }]} />,
+      );
+
+      // From the 840px it fills, 140px to the left
+      fireEvent.mouseDown(
+        within(getHeaderCell(container, 'col2')).getByTestId(
+          'column-resize-handle',
+        ),
+        { clientX: 840 },
+      );
+      fireEvent.mouseMove(document, { clientX: 700 });
+      fireEvent.mouseUp(document, { clientX: 700 });
+      expect(getHeaderCell(container, 'col2').style.width).toBe('700px');
+
+      await fitColumn(container, 'col2');
+
+      expect(getHeaderCell(container, 'col2').style.width).toBe(
+        `${TABLE_WIDTH - 160}px`,
+      );
+      expect(savedColumnSizeKeys()).toEqual([]);
+    });
+
+    it('keeps the last column filling the rest after a drag in a table that does not save its widths', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable {...baseProps} rows={[{ col1: 'a', col2: 'b' }]} />,
+      );
+
+      // From the default 160px, 40px to the right
+      fireEvent.mouseDown(
+        within(getHeaderCell(container, 'col1')).getByTestId(
+          'column-resize-handle',
+        ),
+        { clientX: 100 },
+      );
+      fireEvent.mouseMove(document, { clientX: 140 });
+      fireEvent.mouseUp(document, { clientX: 140 });
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe('200px');
+      expect(getHeaderCell(container, 'col2').style.width).toBe(
+        `${TABLE_WIDTH - 200}px`,
+      );
+      expect(savedColumnSizeKeys()).toEqual([]);
     });
   });
 

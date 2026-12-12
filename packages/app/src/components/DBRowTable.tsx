@@ -509,9 +509,19 @@ export const RawLogTable = memo(
     const expandInlineOnRowClick =
       prefersInlineExpand && (!canOpenSidePanel || highlightedLineId == null);
 
-    const [columnSizeStorage, setColumnSizeStorage] = useLocalStorage<
+    const [storedColumnSizes, setStoredColumnSizes] = useLocalStorage<
       Record<string, number>
     >(`${tableId}-column-sizes`, {});
+    // Without a tableId, widths aren't saved and only last while the table is
+    // mounted. Keeping them here rather than inside TanStack lets the last
+    // column's fill width follow a resized column.
+    const [unsavedColumnSizes, setUnsavedColumnSizes] = useState<
+      Record<string, number>
+    >({});
+    const columnSizeStorage = tableId ? storedColumnSizes : unsavedColumnSizes;
+    const setColumnSizeStorage = tableId
+      ? setStoredColumnSizes
+      : setUnsavedColumnSizes;
 
     //once the user has scrolled within 500px of the bottom of the table, fetch more data if there is any
     const FETCH_NEXT_PAGE_PX = 500;
@@ -850,13 +860,10 @@ export const RawLogTable = memo(
         onColumnSizingChange: onColumnSizingChange,
       };
 
-      return tableId
-        ? { ...initReactTableProps, ...columnSizeProps }
-        : initReactTableProps;
+      return { ...initReactTableProps, ...columnSizeProps };
     }, [
       columns,
       dedupedRows,
-      tableId,
       sortOrder,
       enableSorting,
       onSortingChange,
@@ -1234,14 +1241,8 @@ export const RawLogTable = memo(
                             key={header.id}
                             header={header}
                             isLast={isLast}
-                            // Only saved widths feed the last column's fill
-                            // width, so elsewhere a fit would leave the rows
-                            // out of line with the header.
-                            onFitToContent={
-                              tableId
-                                ? () =>
-                                    fitColumnToContent(header.column.id, isLast)
-                                : undefined
+                            onFitToContent={() =>
+                              fitColumnToContent(header.column.id, isLast)
                             }
                             onRemoveColumn={
                               onRemoveColumn &&
