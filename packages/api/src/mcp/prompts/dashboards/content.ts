@@ -3,6 +3,8 @@
 // no AI hallmarks) so the prose-lint hook treats it like any other
 // reviewer-facing artifact.
 
+import { OTEL_SEMCONV_GUIDE } from '@/mcp/prompts/otelSemconv';
+
 import {
   PROMQL_DASHBOARD_SECTION,
   PROMQL_QUERY_GUIDE_SECTION,
@@ -92,8 +94,9 @@ Use RAW SQL tiles (with connectionId) only for queries the builder cannot expres
 - Top-level columns use PascalCase by default: Duration, StatusCode, SpanName, Body, SeverityText, ServiceName, SpanKind.
   NOTE: These are defaults for the standard HyperDX schema. Custom sources may use different names.
   Always call clickstack_describe_source to get the real column names, keyColumns, and sampled values for each source.
-- Map-type columns use bracket syntax: SpanAttributes['http.method'], ResourceAttributes['service.name'].
-  NEVER use dot notation for Map columns. Always use brackets.
+- Map-type columns use bracket syntax: SpanAttributes['http.request.method'], ResourceAttributes['service.name'].
+  NEVER use dot notation for Map columns in valueExpression, groupBy, or SQL. Always use brackets.
+  Lucene where filters are the exception: they take the map column prefix with dots (SpanAttributes.http.route:*).
 - JSON-type columns use dot notation: JsonColumn.key.subkey.
   Check the jsType returned by clickstack_describe_source to determine whether a column is Map or JSON.
 
@@ -113,7 +116,7 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
 
 4. INVENTORY-STYLE TABLES PUT THE GROUP BY ON THE LEFT. Set groupByColumnsOnLeft: true on tables that read like a list of things (one row per service, per endpoint, per tenant).
 
-5. RED COLUMNS FOR SERVICE / ENDPOINT TABLES. Request rate (count), Error rate (count with where: "StatusCode:STATUS_CODE_ERROR"), Duration (quantile P95 on the Duration column). Three columns, all aliased.
+5. RED COLUMNS FOR SERVICE / ENDPOINT TABLES. Request rate (count), Error rate (count with where: "StatusCode:Error"), Duration (quantile P95 on the Duration column). Three columns, all aliased.
 
 6. PER-SERIES NUMBER FORMAT FOR DURATIONS. Put numberFormat on each select item that needs special rendering. Example: { output: "duration", factor: 0.000000001 } on a Duration percentile. NEVER set chart-level numberFormat for tables that mix counts and durations; the count columns will render as 0:00:00.
 
@@ -156,7 +159,7 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
      ]
    Use tabs when one container needs to show different views of the same data (Throughput / Latency / Errors over time, for instance); the tab bar appears when a container has two or more tabs declared.
 
-12. VALIDATE EVERY TILE AFTER SAVE. After clickstack_save_dashboard, call clickstack_query_tile on EVERY tile (not just one). Save validates input shape; it does NOT validate query semantics. Some queries pass save and fail at render time (known gaps: Lucene comparison/wildcard on map attributes, malformed having clauses). If query_tile returns an error, fix the tile and re-save before declaring the dashboard ready.
+12. VALIDATE EVERY TILE AFTER SAVE. After clickstack_save_dashboard, call clickstack_query_tile on EVERY tile (not just one). Save validates input shape; it does NOT validate query semantics. Some queries pass save and fail at render time (known gaps: Lucene on a map key without its map column prefix, malformed having clauses). If query_tile returns an error, fix the tile and re-save before declaring the dashboard ready.
 
 13. NO TITLE-RECAP MARKDOWN TILE. The dashboard's name shows in the title bar. Adding a markdown tile with the dashboard name (or a "About this dashboard" header) doubles the title and eats a row of vertical space because markdown heading styles render at title-bar scale. Skip the markdown tile entirely on starter dashboards.
 
@@ -166,10 +169,11 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
 
 == ADAPT, DO NOT COPY ==
 
-The dashboard_examples prompt returns concrete example shapes. Read them as patterns to adapt to the user's actual request and schema, not as literal templates to substitute names into. Specifically: the literal "ServiceName", "StatusCode:STATUS_CODE_ERROR", "Duration" come from the standard HyperDX schema. Real source schemas may use different column names and status values; always verify with clickstack_list_sources before reusing literals.
+The dashboard_examples prompt returns concrete example shapes. Read them as patterns to adapt to the user's actual request and schema, not as literal templates to substitute names into. Specifically: the literal "ServiceName", "StatusCode:Error", "Duration" come from the standard HyperDX schema. Real source schemas may use different column names and status values; always verify with clickstack_list_sources before reusing literals.
 
 IMPORTANT: The exact values for StatusCode and SeverityText vary by deployment.
-Do NOT assume values like "STATUS_CODE_ERROR", "Ok", "error", or "fatal".
+Do NOT assume values like "Ok", "error", or "fatal". An errored span has StatusCode "Error" or
+"STATUS_CODE_ERROR" depending on the exporter; Lucene StatusCode:Error matches both.
 Always call clickstack_describe_source first and inspect the lowCardinalityValues
 returned for each source to discover the real values used in your data.
 
@@ -181,7 +185,7 @@ Dashboards open with a 15-minute default window. There is no dashboard-level fie
 
 - Using valueExpression with aggFn "count" (count takes no valueExpression).
 - Forgetting valueExpression for non-count aggFns (avg, sum, min, max, quantile all require it).
-- Using dot notation for Map-type attributes (always use SpanAttributes['key'] bracket syntax).
+- Using dot notation for Map-type attributes in valueExpression, groupBy, or SQL (use SpanAttributes['key'] bracket syntax; Lucene uses SpanAttributes.key).
 - Skipping clickstack_list_sources + clickstack_describe_source (you need real source IDs, column names, and values).
 - Skipping clickstack_query_tile after save (tiles can silently fail on syntax or attribute mismatches).
 - Setting chart-level numberFormat on a table that mixes counts and durations (counts render as 0:00:00).
@@ -245,7 +249,7 @@ Pairing: the Services table wires row-click to drill into a partner per-service 
         sourceId: "${traceSourceId}",
         select: [
           { aggFn: "count", alias: "Requests" },
-          { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" },
+          { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" },
           {
             aggFn: "quantile", level: 0.95, valueExpression: "Duration", alias: "P95 Duration",
             numberFormat: { output: "duration", factor: 0.000000001 }
@@ -308,7 +312,7 @@ Pairing: the Services table wires row-click to drill into a partner per-service 
         displayType: "stacked_bar",
         sourceId: "${traceSourceId}",
         select: [
-          { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" }
+          { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" }
         ],
         groupBy: "ServiceName"
       }
@@ -355,7 +359,7 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
       config: {
         displayType: "number",
         sourceId: "${traceSourceId}",
-        select: [ { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" } ]
+        select: [ { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" } ]
       }
     },
     {
@@ -404,7 +408,7 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
         sourceId: "${traceSourceId}",
         select: [
           { aggFn: "count", alias: "Requests" },
-          { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" },
+          { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" },
           {
             aggFn: "quantile", level: 0.95, valueExpression: "Duration", alias: "P95 Duration",
             numberFormat: { output: "duration", factor: 0.000000001 }
@@ -421,7 +425,7 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
       config: {
         displayType: "stacked_bar",
         sourceId: "${traceSourceId}",
-        select: [ { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" } ],
+        select: [ { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" } ],
         groupBy: "SpanName"
       }
     },
@@ -444,8 +448,8 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
       config: {
         displayType: "search",
         sourceId: "${traceSourceId}",
-        select: "Timestamp, ServiceName, SpanName, StatusMessage, SpanAttributes['http.status_code'] AS HttpStatus, Duration",
-        where: "StatusCode:STATUS_CODE_ERROR AND StatusMessage:*",
+        select: "Timestamp, ServiceName, SpanName, StatusMessage, SpanAttributes['http.response.status_code'] AS HttpStatus, Duration",
+        where: "StatusCode:Error AND StatusMessage:*",
         whereLanguage: "lucene"
       }
     }
@@ -590,7 +594,7 @@ Why this shape: the per-series where on each aggregation is the right place to s
       config: {
         displayType: "number",
         sourceId: "${traceSourceId}",
-        select: [ { aggFn: "count", where: "SpanKind:Client AND StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" } ]
+        select: [ { aggFn: "count", where: "SpanKind:Client AND StatusCode:Error", whereLanguage: "lucene", alias: "Errors" } ]
       }
     },
     {
@@ -616,7 +620,7 @@ Why this shape: the per-series where on each aggregation is the right place to s
         sourceId: "${traceSourceId}",
         select: [
           { aggFn: "count", where: "SpanKind:Client", whereLanguage: "lucene", alias: "Calls" },
-          { aggFn: "count", where: "SpanKind:Client AND StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" },
+          { aggFn: "count", where: "SpanKind:Client AND StatusCode:Error", whereLanguage: "lucene", alias: "Errors" },
           {
             aggFn: "quantile", level: 0.95, valueExpression: "Duration",
             where: "SpanKind:Client", whereLanguage: "lucene", alias: "P95 Duration",
@@ -681,7 +685,7 @@ copy the right ID and discover which filters are available.
         sourceId: "${traceSourceId}",
         groupBy: "ResourceAttributes['service.name']",
         select: [
-          { aggFn: "count", alias: "Errors", where: "StatusCode:STATUS_CODE_ERROR" },
+          { aggFn: "count", alias: "Errors", where: "StatusCode:Error" },
           { aggFn: "count", alias: "Total" }
         ],
         onClick: {
@@ -764,7 +768,7 @@ When to use: the user wants metric-like infrastructure visibility (request rate,
         displayType: "line",
         connectionId: "${connectionId}",
         sourceId: "${traceSourceId}",
-        sqlTemplate: "SELECT $__timeInterval(Timestamp) AS ts, ServiceName, countIf(StatusCode = 'STATUS_CODE_ERROR') / count() AS error_rate FROM otel_traces WHERE $__timeFilter(Timestamp) AND $__filters GROUP BY ServiceName, ts ORDER BY ts"
+        sqlTemplate: "SELECT $__timeInterval(Timestamp) AS ts, ServiceName, countIf(lower(StatusCode) IN ('error', 'status_code_error')) / count() AS error_rate FROM otel_traces WHERE $__timeFilter(Timestamp) AND $__filters GROUP BY ServiceName, ts ORDER BY ts"
       }
     }
   ]
@@ -847,7 +851,7 @@ Examples:
   { aggFn: "avg", valueExpression: "Duration" }
   { aggFn: "quantile", valueExpression: "Duration", level: 0.95 }
   { aggFn: "count_distinct", valueExpression: "ResourceAttributes['service.name']" }
-  { aggFn: "sum", valueExpression: "Duration", where: "StatusCode:STATUS_CODE_ERROR" }
+  { aggFn: "sum", valueExpression: "Duration", where: "StatusCode:Error" }
   { valueExpression: "Duration" }  // heatmap tile only (no aggFn; chart-level displayType is the discriminator)
 
 == COLUMN NAMING ==
@@ -860,15 +864,17 @@ Top-level columns (PascalCase defaults, use directly in valueExpression and grou
   the real column names and keyColumns expressions for each source.
 
 Map-type columns (bracket syntax, access keys via ['key']):
-  SpanAttributes['http.method']
+  SpanAttributes['http.request.method']
   SpanAttributes['http.route']
-  SpanAttributes['http.status_code']
+  SpanAttributes['http.response.status_code']
   ResourceAttributes['service.name']
-  ResourceAttributes['deployment.environment']
+  ResourceAttributes['deployment.environment.name']
+  Key names differ between SDK generations; see OPENTELEMETRY ATTRIBUTE KEYS.
 
-IMPORTANT: Always use bracket syntax for Map-type columns. Never use dot notation for Maps.
-  Correct:   SpanAttributes['http.method']
-  Incorrect: SpanAttributes.http.method
+IMPORTANT: In valueExpression, groupBy, and SQL, always use bracket syntax for Map-type columns.
+  Correct:   SpanAttributes['http.request.method']
+  Incorrect: SpanAttributes.http.request.method
+  (Lucene where filters are the exception; see LUCENE FILTER SYNTAX.)
 
 JSON-type columns (dot notation, access nested keys via dot path):
   JsonColumn.key.subkey
@@ -879,19 +885,22 @@ JSON-type columns (dot notation, access nested keys via dot path):
 
 Used in the "where" field of select items and search tiles.
 
-  Basic match:        level:error
-  AND:                service.name:api AND http.status_code:>=500
-  OR:                 level:error OR level:fatal
-  NOT:                NOT level:debug
+  Basic match:        SeverityText:error
+  AND:                ServiceName:"api" AND SpanAttributes.http.response.status_code:>=500
+  OR:                 SeverityText:error OR SeverityText:fatal
+  NOT:                NOT SeverityText:debug
   Wildcard:           ServiceName:front*
   Phrase:             "connection refused"   (default search column, e.g. the log body)
-  Exists:             _exists_:http.route
+  Exists:             SpanAttributes.http.route:*   (key set and non-empty)
   Range (numeric):    Duration:>1000000000
-  Range (inclusive):  http.status_code:[400 TO 499]
-  Grouped:            (level:error OR level:fatal) AND service.name:api
+  Range (inclusive):  SpanAttributes.http.response.status_code:[400 TO 499]
+  Grouped:            (SeverityText:error OR SeverityText:fatal) AND ServiceName:"api"
 
-NOTE: In Lucene filters, use dot notation for attribute keys (service.name, http.method).
-This is different from valueExpression and groupBy which require bracket syntax (SpanAttributes['http.method']).
+NOTE: A Lucene field is a column name or a map column plus key in dot form:
+SpanAttributes.http.route, ResourceAttributes.service.name, LogAttributes.user.id.
+A dotted key without its map column (service.name:api) is read as a column name and the query fails.
+There is no level field and no _exists_ operator: filter log level on SeverityText or SeverityNumber,
+and use field:* for "has a value". valueExpression and groupBy use bracket syntax (SpanAttributes['http.route']).
 
 *** SUBSTRING MATCHING (field:value and field:value*) ***
 
@@ -925,24 +934,27 @@ Lucene field:value does NOT mean exact equality. It translates to ilike(field, '
 
 *** MAP-ATTRIBUTE GOTCHA ***
 
-Lucene queries that reference map-attribute keys via dotted paths (http.status_code, db.system, deployment.environment, anything under SpanAttributes / ResourceAttributes / LogAttributes) are NOT reliably translated to bracket access. Operators (>=, >, <=, <), wildcards (*), AND simple equality all hit translator gaps depending on the column. Symptoms: tile saves fine; clickstack_query_tile returns an error or returns zero rows when there should be matches; the dashboard renders "Error loading chart" on the tile. Do NOT trust dotted-path Lucene; use SQL with bracket access for ALL map-attribute filtering.
+A Lucene field resolves only as an exact column name or as <MapColumn>.<key>. Anything else is emitted verbatim as a column identifier, so a dotted key without its map column (http.response.status_code, db.system.name, deployment.environment.name) is NOT translated to bracket access. Symptoms: the tile saves fine; clickstack_query_tile returns an unknown-identifier error; the dashboard renders "Error loading chart" on the tile.
 
-  Unreliable in Lucene (any operation, any operator):
-    http.status_code:>=500    (operator)
-    http.route:*              (wildcard -- also hits the substring matching trap above)
-    db.system:mongodb         (simple equality; the translator does NOT map this to SpanAttributes['db.system'])
+  Broken in Lucene (no map column prefix):
+    http.response.status_code:>=500    (operator)
+    http.route:*                       (exists)
+    db.system.name:mongodb             (equality; NOT mapped to SpanAttributes['db.system.name'])
 
-  Reliable in Lucene (top-level columns only):
-    Duration:>1000000000      (top-level numeric range)
-    ServiceName:checkout      (top-level string -- but remember this is a substring match, not exact!)
+  Works in Lucene (map column prefix, or a top-level column):
+    SpanAttributes.http.response.status_code:>=500
+    SpanAttributes.http.route:*             (key set and non-empty)
+    SpanAttributes.db.system.name:mongodb   (substring match, like any unquoted value)
+    Duration:>1000000000                    (top-level numeric range)
+    ServiceName:checkout                    (top-level string; a substring match, not exact!)
 
-Workaround: switch to SQL with bracket access. Map values are stored as strings, so quote the comparison value.
+Map values are strings. A Lucene comparison (>=, <) on a map key compares text, which is fine for same-width values such as status codes; a range [a TO b] with numeric bounds casts to a number. For exact matches, numeric comparisons on other keys, or anything else Lucene cannot express, use SQL with bracket access. Quote string values; cast before a numeric comparison, e.g. toFloat64OrNull(SpanAttributes['key']) >= 100 (quoting compares text, the same as Lucene):
 
   whereLanguage: "sql"
-  where: "SpanAttributes['http.status_code'] >= '500'"
+  where: "SpanAttributes['http.response.status_code'] >= '500'"
 
   whereLanguage: "sql"
-  where: "SpanAttributes['db.system'] = 'mongodb'"
+  where: "SpanAttributes['db.system.name'] = 'mongodb'"
 
   whereLanguage: "sql"
   where: "SpanAttributes['http.route'] != ''"     (filters out empty keys; map values are often empty)
@@ -952,11 +964,15 @@ Workaround: switch to SQL with bracket access. Map values are stored as strings,
 Alternative to Lucene. Set whereLanguage: "sql" when using SQL syntax.
 
   Basic:              SeverityText = 'error'
-  AND/OR:             ServiceName = 'api' AND StatusCode = 'STATUS_CODE_ERROR'
+  AND/OR:             ServiceName = 'api' AND lower(StatusCode) IN ('error', 'status_code_error')
   IN:                 ServiceName IN ('api', 'web', 'worker')
   LIKE:               StatusMessage LIKE '%timeout%'
   Comparison:         Duration > 1000000000
-  Map access:         SpanAttributes['http.status_code'] = '500'
+  Map access:         SpanAttributes['http.response.status_code'] = '500'
+
+== OPENTELEMETRY ATTRIBUTE KEYS ==
+
+${OTEL_SEMCONV_GUIDE}
 
 == RAW SQL TEMPLATES ==
 
@@ -1129,7 +1145,7 @@ backgroundChart is for number builder tiles only. Raw SQL number tiles (configTy
 Set asRatio: true on line / stacked_bar / table tiles with exactly 2 select items
 to plot the first as a ratio of the second. Useful for error rates:
   select: [
-    { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", alias: "Errors" },
+    { aggFn: "count", where: "StatusCode:Error", alias: "Errors" },
     { aggFn: "count", alias: "Total" }
   ],
   asRatio: true
@@ -1439,7 +1455,7 @@ Example, dashboard drill-down with multiple row-driven filters:
       {
         "kind": "expressionTemplate",
         "expression": "Environment",
-        "template": "{{ResourceAttributes['deployment.environment']}}"
+        "template": "{{ResourceAttributes['deployment.environment.name']}}"
       }
     ]
   }
@@ -1468,7 +1484,7 @@ When pairing a service-inventory table with a service-detail dashboard, use targ
 
 Builder table tiles do NOT currently expose a groupBy alias / "AS" field. When the groupBy expression is a plain column (ServiceName, SpanName, StatusCode, SeverityText), the result column comes back with that same name, so {{ServiceName}} in an onClick template just works.
 
-When the groupBy expression is a map attribute (SpanAttributes['http.route'], ResourceAttributes['deployment.environment']), the result column name is the raw expression (arrayElement(SpanAttributes, 'http.route') or similar), which is not a valid Handlebars identifier and cannot be referenced as {{Route}} or {{http.route}}.
+When the groupBy expression is a map attribute (SpanAttributes['http.route'], ResourceAttributes['deployment.environment.name']), the result column name is the raw expression (arrayElement(SpanAttributes, 'http.route') or similar), which is not a valid Handlebars identifier and cannot be referenced as {{Route}} or {{http.route}}.
 
 Workaround: when you need a row-click drill-down from a map-attribute groupBy, author the tile as raw SQL (configType: "sql", displayType: "table") with an explicit AS alias on the groupBy column. Reference that alias from the onClick template.
 
@@ -1564,8 +1580,8 @@ drill into a pattern with clickstack_search.
    Correct: { aggFn: "avg", valueExpression: "Duration" }
 
 3. Using dot notation for Map-type attributes in valueExpression or groupBy
-   Wrong:   groupBy: "SpanAttributes.http.method"
-   Correct: groupBy: "SpanAttributes['http.method']"
+   Wrong:   groupBy: "SpanAttributes.http.request.method"
+   Correct: groupBy: "SpanAttributes['http.request.method']"
    NOTE: JSON-type columns DO use dot notation. Check jsType from clickstack_describe_source.
 
 4. Multiple select items on number / pie / bar / heatmap tiles
@@ -1588,7 +1604,7 @@ drill into a pattern with clickstack_search.
    The dashboard filter applies globally; tiles do not need the literal. On mixed-source dashboards where only some tiles carry the column, add appliesToSourceIds: ["<id>", ...] to scope the filter to just those sources instead of breaking the unrelated tiles.
 
 8. Forgetting to validate tiles after saving
-   Always call clickstack_query_tile on EVERY tile after clickstack_save_dashboard, not just one. Save validates input shape but not query semantics. Several known gaps (Lucene comparison/wildcard on map attributes, malformed having) pass save and fail at render time. A dashboard with one bad tile renders the whole page in a degraded state; the user sees "Error loading chart" with no way to know which tile broke unless you validated. If query_tile returns an error, fix the where / SQL and re-save before declaring the dashboard ready.
+   Always call clickstack_query_tile on EVERY tile after clickstack_save_dashboard, not just one. Save validates input shape but not query semantics. Several known gaps (Lucene on a map key without its map column prefix, malformed having) pass save and fail at render time. A dashboard with one bad tile renders the whole page in a degraded state; the user sees "Error loading chart" with no way to know which tile broke unless you validated. If query_tile returns an error, fix the where / SQL and re-save before declaring the dashboard ready.
 
 9. Using connectionId with builder tiles, or omitting connectionId or sourceId on a single-table SQL tile
    Builder tiles (line, table, etc.) use sourceId (no connectionId).
@@ -1597,7 +1613,9 @@ drill into a pattern with clickstack_search.
    Only omit sourceId on a SQL tile when the query spans multiple tables (e.g. JOINs).
 
 10. Assuming StatusCode or SeverityText values
-    Values like STATUS_CODE_ERROR, Ok, error, fatal vary by deployment.
+    Values like Ok, error, fatal vary by deployment. Errored spans have StatusCode Error or
+    STATUS_CODE_ERROR depending on the exporter: match both with Lucene StatusCode:Error or SQL
+    lower(StatusCode) IN ('error', 'status_code_error').
     Always call clickstack_describe_source and inspect the lowCardinalityValues
     before writing filters that depend on these columns.
 
@@ -1617,13 +1635,13 @@ drill into a pattern with clickstack_search.
     Correct: select: [{ aggFn: "quantile", level: 0.95, valueExpression: "Duration", alias: "P95" }]
     Every select entry MUST carry an alias. This applies to number tiles too, not just tables. Without alias the result column is named after the raw expression, which breaks orderBy references, breaks onClick template lookups, and shows ugly headers on tables. Number tiles render the value with the tile name in the UI, so the missing alias is invisible there, but the underlying query still emits a raw-expression column name. Treat "no alias" as a save-time bug, not a style nit.
 
-14. Lucene on a map-attribute path (any operation)
-    Wrong:   where: "http.status_code:>=500"      (operator)
-    Wrong:   where: "http.route:*"                (wildcard)
-    Wrong:   where: "db.system:mongodb"           (equality; translator does NOT map to SpanAttributes['db.system'])
-    Correct: where: "SpanAttributes['http.status_code'] >= '500'"   (whereLanguage: "sql")
-    Correct: where: "SpanAttributes['db.system'] = 'mongodb'"        (whereLanguage: "sql")
-    Lucene parses dotted-path queries happily at save time but the translator does not reliably map them to bracket access. Behavior varies by column and operator. Treat any Lucene filter on a map-attribute key as a save-time bug and use SQL with bracket access for ALL map-attribute filtering. Map values are stored as strings; quote the comparison value.
+14. Lucene on a map-attribute key without its map column
+    Wrong:   where: "http.response.status_code:>=500"    (read as a column name; fails at query time)
+    Wrong:   where: "db.system.name:mongodb"             (NOT mapped to SpanAttributes['db.system.name'])
+    Correct: where: "SpanAttributes.http.response.status_code:>=500"   (whereLanguage: "lucene")
+    Correct: where: "SpanAttributes.http.route:*"                      (whereLanguage: "lucene"; key set and non-empty)
+    Correct: where: "SpanAttributes['db.system.name'] = 'mongodb'"     (whereLanguage: "sql"; exact match)
+    Lucene resolves a field as a column or as <MapColumn>.<key>; any other dotted name is passed through as a column identifier, so the tile saves and then fails to render. Lucene has no _exists_ (use field:*) and no level field (use SeverityText or SeverityNumber). Map values are stored as strings; in SQL, quote string values and cast numeric ones (toFloat64OrNull(...) >= 100).
 
 15. Lucene field:value and field:value* (substring matching, not exact or true prefix)
     Wrong:   where: "SpanKind:Server"             (whereLanguage: "lucene"; translates to ilike(SpanKind, '%Server%') and matches "ServerStreaming", "InternalServer", etc.)

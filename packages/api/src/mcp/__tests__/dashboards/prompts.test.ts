@@ -4,6 +4,7 @@ import {
   buildQueryGuidePrompt,
 } from '@/mcp/prompts/dashboards/content';
 import { buildSourceSummary } from '@/mcp/prompts/dashboards/helpers';
+import { OTEL_SEMCONV_GUIDE } from '@/mcp/prompts/otelSemconv';
 
 describe('MCP Dashboard Prompts', () => {
   describe('buildQueryGuidePrompt', () => {
@@ -142,26 +143,72 @@ describe('MCP Dashboard Prompts', () => {
       expect(section).toMatch(/number tiles too/);
     });
 
-    it('documents the Lucene map-attribute gotcha across all operators including simple equality', () => {
-      // The original rule covered only comparison/wildcard. Claude's
-      // second pass showed simple equality (db.system:mongodb) also
-      // fails to translate to SpanAttributes['db.system']. Broaden the
-      // gotcha to "ALL Lucene operations on map-attribute paths".
+    it('documents that Lucene map filters need the map column prefix', () => {
+      // A Lucene field resolves only as a column or <MapColumn>.<key>; a bare
+      // dotted key (db.system.name:mongodb) is emitted as an unknown
+      // identifier and the tile fails at render time.
       const prompt = buildQueryGuidePrompt();
       const luceneIdx = prompt.indexOf('== LUCENE FILTER SYNTAX ==');
       const luceneBody = prompt.slice(luceneIdx);
-      expect(luceneBody).toMatch(/NOT reliably translated to bracket access/);
-      expect(luceneBody).toMatch(/http\.status_code:>=500/); // operator
-      expect(luceneBody).toMatch(/http\.route:\*/); // wildcard
-      expect(luceneBody).toMatch(/db\.system:mongodb/); // simple equality
+      expect(luceneBody).toMatch(/NOT translated to bracket access/);
+      expect(luceneBody).toMatch(/http\.response\.status_code:>=500/); // operator
+      expect(luceneBody).toMatch(/http\.route:\*/); // exists
+      expect(luceneBody).toMatch(/db\.system\.name:mongodb/); // simple equality
+      expect(luceneBody).toMatch(
+        /SpanAttributes\.http\.response\.status_code:>=500/,
+      );
+      expect(luceneBody).toMatch(/SpanAttributes\.http\.route:\*/);
       expect(luceneBody).toMatch(/use SQL with bracket access/);
 
       // Also a top-level entry in COMMON MISTAKES for discoverability.
       const mistakesIdx = prompt.indexOf('== COMMON MISTAKES ==');
       const mistakesBody = prompt.slice(mistakesIdx);
       expect(mistakesBody).toMatch(
-        /Lucene on a map-attribute path \(any operation\)/,
+        /Lucene on a map-attribute key without its map column/,
       );
+    });
+
+    it('teaches OpenTelemetry semconv keys and drops broken examples', () => {
+      const prompt = buildQueryGuidePrompt();
+      const heading = '== OPENTELEMETRY ATTRIBUTE KEYS ==';
+      const idx = prompt.indexOf(heading);
+      expect(idx).toBeGreaterThan(-1);
+      expect(prompt).toContain(OTEL_SEMCONV_GUIDE);
+      const section = prompt.slice(idx);
+      for (const needle of [
+        "SpanAttributes['http.request.method']",
+        "SpanAttributes['http.response.status_code']",
+        'SeverityNumber >= 17',
+        'EventName',
+        'session.id',
+        'rum.sessionId',
+        "has(Events.Name, 'exception')",
+        "lower(StatusCode) IN ('error', 'status_code_error')",
+      ]) {
+        expect(section).toContain(needle);
+      }
+
+      // Legacy keys may appear only in the semconv section's legacy column.
+      const beforeSection = prompt.slice(0, idx);
+      expect(beforeSection).not.toContain("'http.method'");
+      expect(beforeSection).not.toContain("'http.status_code'");
+      expect(beforeSection).not.toContain("'db.system'");
+      expect(beforeSection).not.toContain("'deployment.environment'");
+
+      // These compile to a bare identifier, a missing operator, or a
+      // substring that never matches the current exporter's 'Error'.
+      const prompts = [
+        prompt,
+        buildCreateDashboardPrompt('<SOURCES>', 'trace-id', 'log-id'),
+        buildDashboardExamplesPrompt('trace-id', 'log-id', 'conn-id'),
+      ];
+      for (const text of prompts) {
+        expect(text).not.toMatch(/\blevel:(error|fatal|debug|warn|info)/);
+        expect(text).not.toContain('_exists_:');
+        expect(text).not.toContain('StatusCode:STATUS_CODE_ERROR');
+        expect(text).not.toContain("StatusCode = 'STATUS_CODE_ERROR'");
+        expect(text).not.toContain("'http.method'");
+      }
     });
 
     it('documents the Lucene fuzzy-substring behavior on top-level columns', () => {

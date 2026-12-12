@@ -374,7 +374,7 @@ async function sampleAttributeValues({
   tableName: string;
   connectionId: string;
   metricName: string;
-  // attributeKeys is shape { mapColumn: keyName[] } e.g. { Attributes: ['http.method', 'http.route'] }
+  // attributeKeys is shape { mapColumn: keyName[] } e.g. { Attributes: ['http.request.method', 'http.route'] }
   attributeKeys: Record<string, string[]>;
   startDate: Date;
   endDate: Date;
