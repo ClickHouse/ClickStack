@@ -387,15 +387,154 @@ describe('toPromqlTableRows', () => {
     expect(result.rows).toBe(3);
   });
 
+  it('keeps filling existing rows after the row cap is reached', () => {
+    const result = toPromqlTableRows(
+      [
+        {
+          expression: 'first',
+          alias: 'first',
+          isBucketed: false,
+          result: [
+            { metric: { service: 'api' }, values: [[1, 10]] },
+            { metric: { service: 'web' }, values: [[1, 20]] },
+          ],
+        },
+        {
+          expression: 'second',
+          alias: 'second',
+          isBucketed: false,
+          result: [
+            { metric: { service: 'db' }, values: [[1, 99]] },
+            { metric: { service: 'api' }, values: [[1, 2]] },
+            { metric: { service: 'web' }, values: [[1, 3]] },
+            { metric: { service: 'cache' }, values: [[1, 88]] },
+          ],
+        },
+        {
+          expression: 'third',
+          alias: 'third',
+          isBucketed: false,
+          result: [
+            { metric: { service: 'db' }, values: [[1, 77]] },
+            { metric: { service: 'api' }, values: [[1, 100]] },
+            { metric: { service: 'web' }, values: [[1, 200]] },
+          ],
+        },
+      ],
+      2,
+    );
+
+    expect(result.data).toEqual([
+      { service: 'api', first: 10, second: 2, third: 100 },
+      { service: 'web', first: 20, second: 3, third: 200 },
+    ]);
+    expect(result.rows).toBe(2);
+  });
+
   it('unions the labels across expressions', () => {
     const result = toPromqlTableRows([
       instantResult({ service: 'accounting' }, 1, 1),
-      instantResult({ pod: 'a' }, 1, 2),
+      {
+        ...instantResult({ pod: 'a' }, 1, 2),
+        expression: 'up{pod="a"}',
+      },
     ]);
 
     expect(result.data).toEqual([
-      { pod: '', service: 'accounting', Value: 1 },
-      { pod: 'a', service: '', Value: 2 },
+      { pod: '', service: 'accounting', Value_1: 1, Value_2: null },
+      { pod: 'a', service: '', Value_1: null, Value_2: 2 },
+    ]);
+    expect(result.meta).toEqual([
+      { name: 'pod', type: 'String' },
+      { name: 'service', type: 'String' },
+      { name: 'Value_1', type: 'Float64' },
+      { name: 'Value_2', type: 'Float64' },
+    ]);
+  });
+
+  it('joins expressions on the label set, one value column per expression', () => {
+    const result = toPromqlTableRows([
+      {
+        expression: 'max by (service) (requests)',
+        alias: 'requests',
+        isBucketed: false,
+        result: [
+          { metric: { service: 'api' }, values: [[1, 10]] },
+          { metric: { service: 'web' }, values: [[1, 20]] },
+        ],
+      },
+      {
+        expression: 'max by (service) (errors)',
+        alias: 'errors',
+        isBucketed: false,
+        result: [
+          { metric: { service: 'api' }, values: [[1, 2]] },
+          { metric: { service: 'db' }, values: [[1, 3]] },
+        ],
+      },
+    ]);
+
+    expect(result.data).toEqual([
+      { service: 'api', requests: 10, errors: 2 },
+      { service: 'web', requests: 20, errors: null },
+      { service: 'db', requests: null, errors: 3 },
+    ]);
+    expect(result.meta).toEqual([
+      { name: 'service', type: 'String' },
+      { name: 'requests', type: 'Float64' },
+      { name: 'errors', type: 'Float64' },
+    ]);
+  });
+
+  it('joins range queries on the label set and timestamp', () => {
+    const result = toPromqlTableRows([
+      {
+        expression: 'requests',
+        isBucketed: true,
+        result: [
+          {
+            metric: { service: 'api' },
+            values: [
+              [1700000000, 1],
+              [1700000060, 2],
+            ],
+          },
+        ],
+      },
+      {
+        expression: 'errors',
+        isBucketed: true,
+        result: [
+          {
+            metric: { service: 'api' },
+            values: [
+              [1700000000, 0],
+              [1700000120, 4],
+            ],
+          },
+        ],
+      },
+    ]);
+
+    expect(result.data).toEqual([
+      {
+        Timestamp: '2023-11-14T22:13:20.000Z',
+        service: 'api',
+        Value_1: 1,
+        Value_2: 0,
+      },
+      {
+        Timestamp: '2023-11-14T22:14:20.000Z',
+        service: 'api',
+        Value_1: 2,
+        Value_2: null,
+      },
+      {
+        Timestamp: '2023-11-14T22:15:20.000Z',
+        service: 'api',
+        Value_1: null,
+        Value_2: 4,
+      },
     ]);
   });
 
@@ -447,19 +586,22 @@ describe('toPromqlTableRows', () => {
       '__proto__',
       'constructor',
       'pod',
-      'Value',
+      'Value_1',
+      'Value_2',
     ]);
     expect(Object.entries(result.data[0])).toEqual([
       ['__proto__', 'b'],
       ['constructor', 'a'],
       ['pod', ''],
-      ['Value', 1],
+      ['Value_1', 1],
+      ['Value_2', null],
     ]);
     expect(Object.entries(result.data[1])).toEqual([
       ['__proto__', ''],
       ['constructor', ''],
       ['pod', 'x'],
-      ['Value', 2],
+      ['Value_1', null],
+      ['Value_2', 2],
     ]);
   });
 });

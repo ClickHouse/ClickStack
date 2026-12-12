@@ -62,11 +62,12 @@ describe('getQueriedPromqlSeries', () => {
     { expression: 'rate(errors[5m])' },
   ];
 
-  it('keeps every expression for a time series chart', () => {
+  it('keeps every expression for charts that plot several result sets', () => {
     for (const displayType of [
       DisplayType.Line,
       DisplayType.StackedBar,
       DisplayType.StackedLine,
+      DisplayType.Table,
     ]) {
       expect(getQueriedPromqlSeries({ promqlExpression, displayType })).toEqual(
         promqlExpression,
@@ -77,7 +78,6 @@ describe('getQueriedPromqlSeries', () => {
   it('keeps only the first expression for other display types', () => {
     for (const displayType of [
       DisplayType.Number,
-      DisplayType.Table,
       DisplayType.Pie,
       DisplayType.Bar,
       undefined,

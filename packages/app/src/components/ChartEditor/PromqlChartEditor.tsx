@@ -91,7 +91,7 @@ export default function PromqlChartEditor({
   const { data: metricNames } = usePromqlMetricNames(promqlSource?.id);
 
   const displayTypeSupportsMultiExpression =
-    isTimeSeriesDisplayType(displayType);
+    isTimeSeriesDisplayType(displayType) || displayType === DisplayType.Table;
   const canAddExpression =
     displayTypeSupportsMultiExpression &&
     expressions.length < MAX_PROMQL_EXPRESSIONS;
