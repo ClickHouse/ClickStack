@@ -265,15 +265,10 @@ function DBServiceMapPage() {
   const hasTraceSources = sources != null && defaultSource != null;
   const isLoading = sources == null;
 
-  // Beta lives on the page, not the nav. This page's sticky bar is inputs
-  // only, so the name and badge sit in the breadcrumbs row above them.
-  const headerBreadcrumbs = (
-    <Group gap="xs" wrap="nowrap" data-testid="service-map-beta-badge">
-      <Text size="sm" fw={500}>
-        Service map
-      </Text>
+  const betaBadge = (
+    <span data-testid="service-map-beta-badge">
       <Badge size="sm" text="Beta" state="info" />
-    </Group>
+    </span>
   );
 
   const head = useMemo(
@@ -339,7 +334,8 @@ function DBServiceMapPage() {
         {head}
         <PageLayout
           data-testid="service-map-page"
-          breadcrumbs={headerBreadcrumbs}
+          title="Service map"
+          badge={betaBadge}
           fillViewport
           content={
             <>
@@ -397,9 +393,14 @@ function DBServiceMapPage() {
       {head}
       <PageLayout
         data-testid="service-map-page"
-        breadcrumbs={headerBreadcrumbs}
-        leading={sourceSelect}
-        actions={headerActions}
+        title="Service map"
+        badge={betaBadge}
+        toolbar={
+          <Group gap="sm" wrap="nowrap" justify="space-between" w="100%">
+            {sourceSelect}
+            {headerActions}
+          </Group>
+        }
         fillViewport
         content={
           <>

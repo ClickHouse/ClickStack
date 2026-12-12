@@ -4,44 +4,34 @@ import classNames from 'classnames';
 import styles from './PageHeader.module.scss';
 
 /**
- * Two valid composition forms, in order of preference:
- *
- * 1. **Structured slots** — `title` / `leading` / `actions` / `breadcrumbs`.
- *    Preferred for any page whose header fits the standard model: a title
- *    or breadcrumb trail above a horizontal toolbar that splits cleanly
- *    into a leading group (source picker, edit control) and a trailing
- *    group (Run, Save, time picker, refresh). Examples:
- *    - title-only:    `AlertsPage`, `DashboardsListPage`, `SavedSearchesListPage`
- *    - leading+actions: `DBServiceMapPage`
- *    - breadcrumbs+leading+actions: `KubernetesDashboardPage`
- *
- * 2. **Custom `children`** — the escape hatch for pages whose toolbar
- *    can't be expressed as leading + actions (e.g. a single full-width
- *    `<Group justify="space-between">` of mixed widgets where the search
- *    input grows to 50% width). `SessionsPage` uses this form. Reach
- *    for it only when the structured slots actively misrepresent the
- *    intended layout — otherwise the structured form keeps headers
- *    visually consistent across pages.
+ * Name row (`title`, `badge`, parent `breadcrumbs`, `actions`) plus an
+ * optional `toolbar` row for query controls. `children` is the escape
+ * hatch when that split does not fit (`SessionsPage`, `TeamPage`).
  */
 export type PageHeaderProps = {
-  /** Plain-text page title for standard list and tool pages. */
-  title?: string;
-  /** Content after the title (source picker, badge, edit control). */
+  /**
+   * Page name. A string renders as the shared heading. Pass a node for an
+   * editable name (`InlineNameInput`, `EditablePageName`).
+   */
+  title?: React.ReactNode;
+  /** Applied to the heading when `title` is a string. */
+  titleTestId?: string;
+  /** Sits immediately after the name. Beta badges go here. */
+  badge?: React.ReactNode;
+  /** Extra identity content after the badge (a link, a status). */
   leading?: React.ReactNode;
-  /** Right-aligned controls (time picker, Run/Save, sampling). */
+  /** Page actions on the right of the name row. Query controls go in `toolbar`. */
   actions?: React.ReactNode;
   /**
-   * Location trail inside the sticky header (above the toolbar when `leading` / `actions` exist).
-   * Use with dashboard-style routes; omit `title` when the toolbar has inputs.
+   * Parent crumbs only, on the name row before the title. The current page
+   * is `title`, not the last crumb.
    */
   breadcrumbs?: React.ReactNode;
+  /** Query controls (source, filters, time range, Run) on a second row. */
+  toolbar?: React.ReactNode;
   /**
-   * Escape hatch for pages whose toolbar can't be expressed as the
-   * structured `title` / `leading` / `actions` slots (e.g.
-   * `SessionsPage`'s full-width source/search/time/run row, or
-   * `TeamPage`'s inline-editable team name). Prefer the structured
-   * slots whenever the layout fits — they keep page chrome consistent
-   * across the app.
+   * Escape hatch when the name row and toolbar do not fit (Sessions'
+   * full-width query row, Team's editable name). Prefer the slots above.
    */
   children?: React.ReactNode;
   className?: string;
@@ -54,9 +44,9 @@ export type PageHeaderProps = {
    * scroll container instead.
    *
    * Use this for pages that have a tall header (e.g. dashboards with
-   * breadcrumbs + an editable name + a query toolbar) where only a
-   * specific row — typically the controls users keep reaching for while
-   * scrolling, like the query toolbar — should remain visible.
+   * a name row plus a query toolbar) where only a specific row — typically
+   * the controls users keep reaching for while scrolling — should remain
+   * visible.
    *
    * When omitted, the header behaves as a single sticky block.
    */
@@ -64,24 +54,61 @@ export type PageHeaderProps = {
   /**
    * Add block padding that only shows once the toolbar outgrows `min-height`.
    * Use for a header that can grow (Sessions' multi-line search); omit on
-   * title-only pages so they keep a flush 60px bar.
+   * title-only pages so they keep a flush 40px bar.
    */
   growing?: boolean;
 };
 
 export function PageHeader({
   title,
+  titleTestId,
+  badge,
   leading,
   actions,
   breadcrumbs,
+  toolbar,
   children,
   className,
   'data-testid': testId,
   stickyRow,
   growing = false,
 }: PageHeaderProps) {
-  const hasToolbar = title != null || leading != null || actions != null;
-  const hasBreadcrumbs = breadcrumbs != null;
+  const titleNode =
+    typeof title === 'string' ? (
+      <h1 className={styles.title} data-testid={titleTestId}>
+        {title}
+      </h1>
+    ) : title != null ? (
+      <div className={styles.titleSlot}>{title}</div>
+    ) : null;
+
+  const hasNameRow =
+    title != null ||
+    badge != null ||
+    leading != null ||
+    actions != null ||
+    breadcrumbs != null;
+  const hasToolbarRow = toolbar != null;
+
+  const nameRow = hasNameRow ? (
+    <div className={styles.nameRow}>
+      <div className={styles.identity}>
+        {breadcrumbs != null && (
+          <div className={styles.breadcrumbs}>{breadcrumbs}</div>
+        )}
+        {breadcrumbs != null && title != null && (
+          <span className={styles.crumbSep} aria-hidden="true">
+            /
+          </span>
+        )}
+        {titleNode}
+        {badge}
+        {leading}
+      </div>
+      {actions != null && <div className={styles.actions}>{actions}</div>}
+    </div>
+  ) : null;
+
   const hasStickyRow = stickyRow != null;
 
   // Detect when the sticky row reaches `top: 0` of the scroll container.
@@ -102,6 +129,7 @@ export function PageHeader({
     observer.observe(node);
     return () => observer.disconnect();
   }, [hasStickyRow]);
+
   // When a `stickyRow` is provided, the chrome above it scrolls with the
   // page. The chrome and the sticky row render as siblings (Fragment) so
   // the sticky row's containing block is the page layout root rather
@@ -111,49 +139,18 @@ export function PageHeader({
   const chromeClassName = classNames(
     styles.header,
     growing && styles.growing,
+    (hasToolbarRow || (nameRow != null && children != null)) &&
+      styles.headerStacked,
     chromeStickyClass,
     className,
   );
 
-  const toolbarInner = (
-    <>
-      <div className={styles.start}>
-        {title != null && <h1 className={styles.title}>{title}</h1>}
-        {leading}
-      </div>
-      {actions != null && <div className={styles.actions}>{actions}</div>}
-    </>
-  );
-
   const chrome =
-    !hasToolbar && !hasBreadcrumbs ? (
-      // Only render the chrome `<header>` if there's something to put in
-      // it. A page with only a `stickyRow` (no breadcrumbs, no title)
-      // skips the empty chrome entirely.
-      children != null ? (
-        <header className={chromeClassName} data-testid={testId}>
-          {children}
-        </header>
-      ) : null
-    ) : hasBreadcrumbs && hasToolbar ? (
-      <header
-        className={classNames(chromeClassName, styles.headerStacked)}
-        data-testid={testId}
-      >
-        <div className={styles.breadcrumbsRow}>{breadcrumbs}</div>
-        <div className={styles.toolbarRow}>{toolbarInner}</div>
-      </header>
-    ) : hasBreadcrumbs && !hasToolbar ? (
-      <header
-        className={classNames(chromeClassName, styles.headerStacked)}
-        data-testid={testId}
-      >
-        <div className={styles.breadcrumbsRow}>{breadcrumbs}</div>
-        {children}
-      </header>
-    ) : (
+    nameRow == null && !hasToolbarRow && children == null ? null : (
       <header className={chromeClassName} data-testid={testId}>
-        {toolbarInner}
+        {nameRow}
+        {hasToolbarRow && <div className={styles.toolbarRow}>{toolbar}</div>}
+        {children}
       </header>
     );
 

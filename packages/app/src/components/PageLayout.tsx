@@ -5,28 +5,18 @@ import { PageHeader, type PageHeaderProps } from './PageHeader';
 import styles from './PageLayout.module.scss';
 
 /**
- * Two valid composition forms — pick the one that matches your page,
- * preferring the structured slots whenever possible:
- *
- * 1. **Structured slots** — pass `title` / `leading` / `actions` /
- *    `breadcrumbs` directly to `PageLayout`. These forward into an
- *    internal `<PageHeader>`. Preferred for the standard
- *    title-or-breadcrumb + horizontal-toolbar layout. Examples:
- *    `KubernetesDashboardPage` (breadcrumbs + leading + actions),
- *    `DBServiceMapPage` (leading + actions),
- *    `AlertsPage` / `DashboardsListPage` (title-only).
- *
- * 2. **Custom `header`** — pass a fully-formed `<PageHeader>{...}`
- *    (or any node) when the toolbar can't be expressed as leading +
- *    actions (see `SessionsPage`'s full-width source/search/time/run
- *    row). Reach for this only when the structured slots actively
- *    misrepresent the layout.
- *
- * See `PageHeaderProps` for the underlying slot semantics.
+ * Forwards the `PageHeader` slots. Pass `header` only when those slots
+ * do not fit (see `SessionsPage`).
  */
 export type PageLayoutProps = Pick<
   PageHeaderProps,
-  'title' | 'leading' | 'actions' | 'breadcrumbs' | 'children'
+  | 'title'
+  | 'badge'
+  | 'leading'
+  | 'actions'
+  | 'breadcrumbs'
+  | 'toolbar'
+  | 'children'
 > & {
   /** Page content below the header. */
   content: React.ReactNode;
@@ -48,9 +38,11 @@ export type PageLayoutProps = Pick<
 
 export function PageLayout({
   title,
+  badge,
   leading,
   actions,
   breadcrumbs,
+  toolbar,
   children: headerChildren,
   header,
   content,
@@ -63,15 +55,19 @@ export function PageLayout({
   const headerNode =
     header ??
     (title != null ||
+    badge != null ||
     leading != null ||
     actions != null ||
     breadcrumbs != null ||
+    toolbar != null ||
     headerChildren ? (
       <PageHeader
         title={title}
+        badge={badge}
         leading={leading}
         actions={actions}
         breadcrumbs={breadcrumbs}
+        toolbar={toolbar}
       >
         {headerChildren}
       </PageHeader>

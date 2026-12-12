@@ -18,7 +18,6 @@ import {
 import {
   ActionIcon,
   Anchor,
-  Breadcrumbs,
   Button,
   Grid,
   Group,
@@ -618,28 +617,26 @@ function ClickhousePage() {
   );
 
   const pageBreadcrumbs = (
-    <Breadcrumbs fz="sm">
-      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-        Dashboards
-      </Anchor>
-      <Text fz="sm" c="dimmed">
-        ClickHouse
-      </Text>
-    </Breadcrumbs>
+    <Anchor component={Link} href="/dashboards/list">
+      Dashboards
+    </Anchor>
   );
 
   return (
     <PageLayout
       data-testid="clickhouse-dashboard-page"
       breadcrumbs={pageBreadcrumbs}
-      leading={
-        <ConnectionSelectControlled
-          control={control}
-          name="connection"
-          size="xs"
-        />
+      title="ClickHouse"
+      toolbar={
+        <Group gap="sm" wrap="nowrap" justify="space-between" w="100%">
+          <ConnectionSelectControlled
+            control={control}
+            name="connection"
+            size="xs"
+          />
+          {headerActions}
+        </Group>
       }
-      actions={headerActions}
       padded
       content={
         <>

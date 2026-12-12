@@ -13,7 +13,7 @@ export function DashboardKioskHeader({
   return (
     <PageHeader
       data-testid="kiosk-header"
-      title={dashboardName || 'Untitled Dashboard'}
+      title={dashboardName || 'Untitled dashboard'}
       actions={
         <Group gap="md" wrap="nowrap">
           <Group
