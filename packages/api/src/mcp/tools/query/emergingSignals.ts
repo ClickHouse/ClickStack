@@ -79,7 +79,7 @@ const emergingSignalsSchema = z.object({
     .describe(
       'Column expression to mine patterns from. Auto-detected from the source ' +
         'if omitted (Body for logs, SpanName for traces). ' +
-        'Example: "Body", "SpanName", "SpanAttributes[\'http.url\']".',
+        'Example: "Body", "SpanName", "SpanAttributes[\'url.path\']".',
     ),
   maxBodyChars: z
     .number()

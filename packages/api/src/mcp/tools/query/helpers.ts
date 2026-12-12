@@ -94,7 +94,7 @@ export function resolveBodyExpression(
  * `-`. No spaces, parentheses, commas or operators, so it cannot carry a
  * function call or a second condition.
  *
- * Accepts: `Body`, `SpanAttributes['http.url']`
+ * Accepts: `Body`, `SpanAttributes['url.path']`
  * Rejects: `Body) OR (1=1`, `lower(Body)`
  */
 // eslint-disable-next-line no-useless-escape

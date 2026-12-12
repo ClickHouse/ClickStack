@@ -79,7 +79,7 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         'it returns the rows found so far with a `partial` block (reason, requestedRange, coveredRange, incompleteRange) ' +
         'and a `hints` entry naming the next call.\n\n' +
         'Column naming: top-level columns are PascalCase (Duration, StatusCode). ' +
-        "Map attributes use bracket syntax: SpanAttributes['http.method'].",
+        "Map attributes use bracket syntax: SpanAttributes['http.request.method'].",
       inputSchema: searchSchema,
     },
     async input => {

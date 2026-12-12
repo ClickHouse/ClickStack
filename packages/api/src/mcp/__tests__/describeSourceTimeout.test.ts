@@ -452,6 +452,38 @@ describe('clickstack_describe_source deadline', () => {
     });
   });
 
+  describe('otelKeys usage hint', () => {
+    it('lists current and legacy HTTP keys for trace sources', async () => {
+      const { usage } = parse(await runWithClock(0));
+
+      expect(usage.otelKeys).toContain('http.request.method');
+      expect(usage.otelKeys).toContain('http.method');
+      expect(usage.otelKeys).toContain("has(Events.Name, 'exception')");
+    });
+
+    it('covers severity, event names and session keys for log sources', async () => {
+      jest
+        .mocked(getSource)
+        .mockResolvedValue(fromAny({ ...traceSource, kind: SourceKind.Log }));
+
+      const { usage } = parse(await runWithClock(0));
+
+      expect(usage.otelKeys).toContain('SeverityNumber >= 17');
+      expect(usage.otelKeys).toContain('browser.navigation');
+      expect(usage.otelKeys).toContain("ResourceAttributes['rum.sessionId']");
+      expect(usage.otelKeys).toContain("LogAttributes['session.id']");
+    });
+
+    it('is omitted for metric sources', async () => {
+      jest.mocked(getSource).mockResolvedValue(fromAny(metricSource));
+      jest.mocked(sampleMetricNamesWithLookback).mockResolvedValue([]);
+
+      const { usage } = parse(await runWithClock(0));
+
+      expect(usage.otelKeys).toBeUndefined();
+    });
+  });
+
   describe('PromQL sources', () => {
     beforeEach(() => {
       jest

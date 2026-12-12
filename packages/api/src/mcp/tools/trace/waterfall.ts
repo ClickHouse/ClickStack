@@ -1,5 +1,6 @@
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import { errorStatusPredicateSql } from '@hyperdx/common-utils/dist/core/spanPredicates';
 import { pickBucketTimestampColumn } from '@hyperdx/common-utils/dist/core/utils';
 import {
   type BuilderChartConfigWithDateRange,
@@ -77,7 +78,7 @@ const traceSchema = z.object({
     .describe(
       'How to choose the trace when traceId is not provided:\n' +
         '  slowest – trace with the longest single span (use for latency investigations)\n' +
-        '  first_error – earliest trace containing a span with STATUS_CODE_ERROR\n' +
+        '  first_error – earliest trace containing an errored span\n' +
         '  most_recent – the most recent trace matching pickFilter',
     ),
   startTime: z
@@ -410,27 +411,18 @@ export function registerTraceWaterfall({
 
       let pickedTraceId = input.traceId;
       if (!pickedTraceId) {
-        // Compose pickFilter with the pickBy-specific filter when needed.
-        let effectiveFilter = input.pickFilter;
-        let effectiveLanguage = input.pickFilterLanguage;
-        if (input.pickBy === 'first_error') {
-          // Statuses are typically stored as enum strings. Use SQL so we don't
-          // depend on lucene mapping the raw column name.
-          const errFilter = `${statusCodeExpr} = 'STATUS_CODE_ERROR'`;
-          if (effectiveFilter && effectiveLanguage === 'sql') {
-            effectiveFilter = `(${effectiveFilter}) AND (${errFilter})`;
-          } else if (effectiveFilter && effectiveLanguage === 'lucene') {
-            // Run lucene filter inside parens, AND with raw SQL.
-            // Easiest: convert to sql by AND-joining a fresh sql-only condition
-            // means we'd have to render lucene first. Compromise: tell user
-            // to express the error filter in pickFilter directly.
-            effectiveFilter = `(${effectiveFilter}) AND StatusCode:STATUS_CODE_ERROR`;
-            effectiveLanguage = 'lucene';
-          } else {
-            effectiveFilter = errFilter;
-            effectiveLanguage = 'sql';
-          }
-        }
+        // A separate SQL filter keeps pickFilter in its own language, and the
+        // shared predicate matches both exporter values (Error and
+        // STATUS_CODE_ERROR).
+        const pickByFilters =
+          input.pickBy === 'first_error'
+            ? [
+                {
+                  type: 'sql' as const,
+                  condition: errorStatusPredicateSql(statusCodeExpr),
+                },
+              ]
+            : undefined;
 
         const orderBy =
           input.pickBy === 'slowest'
@@ -451,8 +443,9 @@ export function registerTraceWaterfall({
             },
           ],
           from: source.from,
-          where: effectiveFilter,
-          whereLanguage: effectiveLanguage,
+          where: input.pickFilter,
+          whereLanguage: input.pickFilterLanguage,
+          filters: pickByFilters,
           connection: source.connection.toString(),
           timestampValueExpression: tsExpr,
           implicitColumnExpression: source.implicitColumnExpression,
@@ -493,7 +486,7 @@ export function registerTraceWaterfall({
                     hint:
                       'No traces matched. Widen the time range, relax pickFilter, or ' +
                       'pass a specific traceId.',
-                    pickFilter: effectiveFilter,
+                    pickFilter: input.pickFilter,
                     pickBy: input.pickBy,
                   },
                   null,
