@@ -162,17 +162,20 @@ describe('SortPopover', () => {
 
   it('shows the source default as the SQL value, not a placeholder', async () => {
     const orderBy = '(TimestampTime, Timestamp) DESC';
-    const { onApply } = renderPopover({ value: '', defaultValue: orderBy });
+    const { onApply } = renderPopover({
+      value: orderBy,
+      defaultValue: orderBy,
+    });
     openPopover();
     fireEvent.click(await screen.findByText('SQL'));
     expect(screen.getByLabelText('ORDER BY')).toHaveValue(orderBy);
     fireEvent.click(screen.getByTestId('search-sort-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('');
+    expect(onApply).toHaveBeenCalledWith(orderBy);
   });
 
   it('lists every field of a tuple sort and can add another', async () => {
     const { onApply } = renderPopover({
-      value: '',
+      value: '(TimestampTime, Timestamp) DESC',
       defaultValue: '(TimestampTime, Timestamp) DESC',
       fieldOptions: ['Body', 'Timestamp', 'TimestampTime'],
     });
@@ -225,7 +228,7 @@ describe('SortPopover', () => {
     expect(screen.getByLabelText('Remove ServiceName')).toBeInTheDocument();
   });
 
-  it('resets a changed sort to the source default', async () => {
+  it('resets a changed sort to the default', async () => {
     const { onApply } = renderPopover({
       value: 'Body ASC',
       defaultValue: 'Timestamp DESC',
@@ -235,7 +238,7 @@ describe('SortPopover', () => {
     expect(await screen.findByDisplayValue('Timestamp')).toBeInTheDocument();
     expect(screen.getByTestId('search-sort-button-reset')).toBeDisabled();
     fireEvent.click(screen.getByTestId('search-sort-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('');
+    expect(onApply).toHaveBeenCalledWith('Timestamp DESC');
   });
 
   it('does not apply on cancel', async () => {

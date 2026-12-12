@@ -58,8 +58,8 @@ describe('ColumnsPopover', () => {
     confirm.mockResolvedValue(true);
   });
 
-  it('shows the column count and falls back to the default SELECT', () => {
-    renderPopover({ value: '' });
+  it('shows the column count', () => {
+    renderPopover({ value: 'Timestamp, ServiceName, Body' });
     expect(screen.getByTestId('search-columns-button')).toHaveAccessibleName(
       'Columns 3 fields',
     );
@@ -107,7 +107,7 @@ describe('ColumnsPopover', () => {
     fireEvent.click(await screen.findByLabelText('Remove Body'));
     expect(screen.getByLabelText('Remove `a,b`')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('Timestamp, `a,b`', ['Body']);
+    expect(onApply).toHaveBeenCalledWith('Timestamp, `a,b`');
   });
 
   it('removes one copy when the same column is listed twice', async () => {
@@ -120,7 +120,7 @@ describe('ColumnsPopover', () => {
     fireEvent.click(removes[0]);
     expect(screen.getAllByLabelText('Remove Body')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('Body', []);
+    expect(onApply).toHaveBeenCalledWith('Body');
   });
 
   it('does not add a map key that is already selected under its alias', async () => {
@@ -146,7 +146,7 @@ describe('ColumnsPopover', () => {
     openPopover();
     fireEvent.click(await screen.findByLabelText('Remove Body'));
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('Timestamp', ['Body']);
+    expect(onApply).toHaveBeenCalledWith('Timestamp');
   });
 
   it('leaves a typed map subscript unchanged', async () => {
@@ -190,7 +190,7 @@ describe('ColumnsPopover', () => {
     expect(input).toHaveValue('');
     expect(screen.getByLabelText('Remove SeverityText')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('Timestamp, Body, SeverityText', []);
+    expect(onApply).toHaveBeenCalledWith('Timestamp, Body, SeverityText');
   });
 
   it('adds a typed expression such as an alias', async () => {
@@ -208,7 +208,6 @@ describe('ColumnsPopover', () => {
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
     expect(onApply).toHaveBeenCalledWith(
       'Timestamp, Body, upper(Body) as message',
-      [],
     );
   });
 
@@ -227,7 +226,7 @@ describe('ColumnsPopover', () => {
       };
     };
 
-    it('renames an alias on Enter and reports the old item as removed', async () => {
+    it('renames an alias on Enter', async () => {
       const { onApply, input } = await openWithTz();
       expect(input).toHaveValue(tz);
       fireEvent.change(input, {
@@ -243,7 +242,6 @@ describe('ColumnsPopover', () => {
       fireEvent.click(screen.getByTestId('search-columns-button-apply'));
       expect(onApply).toHaveBeenCalledWith(
         `Timestamp, LogAttributes['tz'] AS "timezone"`,
-        [tz],
       );
     });
 
@@ -258,7 +256,6 @@ describe('ColumnsPopover', () => {
       fireEvent.click(screen.getByTestId('search-columns-button-apply'));
       expect(onApply).toHaveBeenCalledWith(
         `Timestamp, LogAttributes['tz'] AS "timezone"`,
-        [tz],
       );
     });
 
@@ -306,7 +303,7 @@ describe('ColumnsPopover', () => {
     });
   });
 
-  it('resets a changed column list to the source default', async () => {
+  it('resets a changed column list to the default', async () => {
     const { onApply } = renderPopover();
     openPopover();
     fireEvent.click(await screen.findByLabelText('Remove Body'));
@@ -314,11 +311,11 @@ describe('ColumnsPopover', () => {
     expect(screen.getByLabelText('Remove ServiceName')).toBeInTheDocument();
     expect(screen.getByTestId('search-columns-button-reset')).toBeDisabled();
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('', []);
+    expect(onApply).toHaveBeenCalledWith('Timestamp, ServiceName, Body');
   });
 
-  it('shows the default SELECT as the SQL value', async () => {
-    renderPopover({ value: '' });
+  it('shows the SELECT in effect as the SQL value', async () => {
+    renderPopover({ value: 'Timestamp, ServiceName, Body' });
     openPopover();
     expect(
       await screen.findByTestId('search-columns-button-reset'),
@@ -337,7 +334,7 @@ describe('ColumnsPopover', () => {
       target: { value: 'count()' },
     });
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
-    expect(onApply).toHaveBeenCalledWith('count()', ['Timestamp', 'Body']);
+    expect(onApply).toHaveBeenCalledWith('count()');
   });
 
   it('says Apply is what updates the search', async () => {
