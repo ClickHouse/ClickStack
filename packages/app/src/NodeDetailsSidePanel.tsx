@@ -2,7 +2,10 @@ import * as React from 'react';
 import { parseAsString, useQueryState } from 'nuqs';
 import { Badge } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
-import { convertDateRangeToGranularityString } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  convertDateRangeToGranularityString,
+  escapeLucenePhrase,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { TLogSource, TMetricSource } from '@hyperdx/common-utils/dist/types';
 import {
   Card,
@@ -57,7 +60,7 @@ const NodeDetails = ({
   dateRange: [Date, Date];
   metricSource: TMetricSource;
 }) => {
-  const where = `${metricSource.resourceAttributesExpression}.k8s.node.name:"${name}"`;
+  const where = `${metricSource.resourceAttributesExpression}.k8s.node.name:"${escapeLucenePhrase(name)}"`;
   const groupBy = ['k8s.node.name'];
 
   const { data } = useQueriedChartConfig(
@@ -233,7 +236,7 @@ function NodeDetailsSidePanelInner({
   const drawerZIndex = contextZIndex + 10;
 
   const metricsWhere = React.useMemo(() => {
-    return `${metricSource?.resourceAttributesExpression}.k8s.node.name:"${nodeName}"`;
+    return `${metricSource?.resourceAttributesExpression}.k8s.node.name:"${escapeLucenePhrase(nodeName)}"`;
   }, [nodeName, metricSource]);
 
   const { data: logsTableMetadata } = useTableMetadata(tcFromSource(logSource));
@@ -262,7 +265,7 @@ function NodeDetailsSidePanelInner({
       chartConfig: {
         source: logSource.id,
         from: logSource.from,
-        where: `${logSource?.resourceAttributesExpression}.k8s.node.name:"${nodeName}"`,
+        where: `${logSource?.resourceAttributesExpression}.k8s.node.name:"${escapeLucenePhrase(nodeName)}"`,
         whereLanguage: 'lucene',
         select: '',
         timestampValueExpression: logSource.timestampValueExpression ?? '',
@@ -283,7 +286,7 @@ function NodeDetailsSidePanelInner({
 
   // HACK: craft where clause for logs given the ServiceName is part of the primary key
   const logsWhere = React.useMemo(() => {
-    const _where = `${logSource?.resourceAttributesExpression}.k8s.node.name:"${nodeName}"`;
+    const _where = `${logSource?.resourceAttributesExpression}.k8s.node.name:"${escapeLucenePhrase(nodeName)}"`;
     if (
       logServiceNames &&
       logServiceNames[0].value.length > 0 &&
@@ -292,7 +295,7 @@ function NodeDetailsSidePanelInner({
       const _svs: string[] = logServiceNames[0].value;
       const _key = logServiceNames[0].key;
       return `(${_svs
-        .map(sv => `${_key}:"${sv}"`)
+        .map(sv => `${_key}:"${escapeLucenePhrase(sv)}"`)
         .join(' OR ')}) AND ${_where}`;
     }
     return _where;

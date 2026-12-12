@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { escapeRegExp } from 'lodash';
 import { useForm, useWatch } from 'react-hook-form';
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
 import { FilterState } from '@hyperdx/common-utils/dist/filters';
 import {
   BuilderChartConfigWithDateRange,
@@ -310,7 +311,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
 
     // Add new filter if value is not null
     if (value) {
-      newQuery = `${fullAttribute}:"${value}" ${newQuery}`.trim();
+      newQuery =
+        `${fullAttribute}:"${escapeLucenePhrase(value)}" ${newQuery}`.trim();
     }
 
     setSearchQuery(newQuery);

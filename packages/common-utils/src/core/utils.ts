@@ -170,6 +170,14 @@ export function splitAndTrimCSV(input: string): string[] {
 export const escapeSqlString = (value: string) =>
   value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 
+/** Escape a value for embedding in a double-quoted Lucene phrase. */
+export const escapeLucenePhrase = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/** Escape the characters that would end a Lucene field name. */
+export const escapeLuceneField = (field: string) =>
+  field.replace(/[\\\s"():]/g, '\\$&');
+
 /** Backtick-quote a ClickHouse identifier, escaping `\` and `` ` ``. */
 export const quoteSqlIdentifier = (value: string) =>
   `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;

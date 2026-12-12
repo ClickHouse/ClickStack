@@ -2,7 +2,10 @@ import * as React from 'react';
 import { parseAsString, useQueryState } from 'nuqs';
 import { Badge } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
-import { convertDateRangeToGranularityString } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  convertDateRangeToGranularityString,
+  escapeLucenePhrase,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { TLogSource, TMetricSource } from '@hyperdx/common-utils/dist/types';
 import {
   Card,
@@ -56,7 +59,7 @@ const NamespaceDetails = ({
   dateRange: [Date, Date];
   metricSource?: TMetricSource;
 }) => {
-  const where = `${metricSource?.resourceAttributesExpression}.k8s.namespace.name:"${name}"`;
+  const where = `${metricSource?.resourceAttributesExpression}.k8s.namespace.name:"${escapeLucenePhrase(name)}"`;
   const groupBy = ['k8s.namespace.name'];
 
   const { data } = useQueriedChartConfig(
@@ -220,7 +223,7 @@ function NamespaceDetailsSidePanelInner({
   const drawerZIndex = contextZIndex + 10;
 
   const metricsWhere = React.useMemo(() => {
-    return `${metricSource?.resourceAttributesExpression}.k8s.namespace.name:"${namespaceName}"`;
+    return `${metricSource?.resourceAttributesExpression}.k8s.namespace.name:"${escapeLucenePhrase(namespaceName)}"`;
   }, [namespaceName, metricSource]);
 
   const { data: logsTableMetadata } = useTableMetadata(tcFromSource(logSource));
@@ -249,7 +252,7 @@ function NamespaceDetailsSidePanelInner({
       chartConfig: {
         source: logSource.id,
         from: logSource.from,
-        where: `${logSource?.resourceAttributesExpression}.k8s.namespace.name:"${namespaceName}"`,
+        where: `${logSource?.resourceAttributesExpression}.k8s.namespace.name:"${escapeLucenePhrase(namespaceName)}"`,
         whereLanguage: 'lucene',
         select: '',
         timestampValueExpression: logSource.timestampValueExpression ?? '',
@@ -270,7 +273,7 @@ function NamespaceDetailsSidePanelInner({
 
   // HACK: craft where clause for logs given the ServiceName is part of the primary key
   const logsWhere = React.useMemo(() => {
-    const _where = `${logSource?.resourceAttributesExpression}.k8s.namespace.name:"${namespaceName}"`;
+    const _where = `${logSource?.resourceAttributesExpression}.k8s.namespace.name:"${escapeLucenePhrase(namespaceName)}"`;
     if (
       logServiceNames &&
       logServiceNames[0].value.length > 0 &&
@@ -279,7 +282,7 @@ function NamespaceDetailsSidePanelInner({
       const _svs: string[] = logServiceNames[0].value;
       const _key = logServiceNames[0].key;
       return `(${_svs
-        .map(sv => `${_key}:"${sv}"`)
+        .map(sv => `${_key}:"${escapeLucenePhrase(sv)}"`)
         .join(' OR ')}) AND ${_where}`;
     }
     return _where;

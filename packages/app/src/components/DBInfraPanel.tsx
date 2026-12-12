@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { add, min, sub } from 'date-fns';
 import {
   convertDateRangeToGranularityString,
+  escapeLucenePhrase,
   Granularity,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
@@ -130,7 +131,7 @@ const InfraCorrelationGroup = ({
   // for a host that has none.
   const hasCorrelateValue = Boolean(correlateValue);
   const where = metricSource
-    ? `${metricSource.resourceAttributesExpression}.${correlation.correlateAttribute}:"${correlateValue}"`
+    ? `${metricSource.resourceAttributesExpression}.${correlation.correlateAttribute}:"${escapeLucenePhrase(correlateValue)}"`
     : '';
 
   const dateRange = useMemo<[Date, Date]>(() => {
@@ -276,7 +277,7 @@ const InfraCorrelationGroup = ({
               <Box p="md" py="sm">
                 <KubeTimeline
                   logSource={logSource}
-                  q={`\`${correlation.timeline.queryAttribute}\`:"${resourceAttributes?.[correlation.timeline.queryAttribute]}"`}
+                  q={`\`${correlation.timeline.queryAttribute}\`:"${escapeLucenePhrase(String(resourceAttributes?.[correlation.timeline.queryAttribute] ?? ''))}"`}
                   dateRange={[
                     sub(new Date(timestamp), { days: 1 }),
                     add(new Date(timestamp), { days: 1 }),

@@ -1,7 +1,10 @@
 import { use, useCallback, useMemo } from 'react';
 import isString from 'lodash/isString';
 import pickBy from 'lodash/pickBy';
-import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  escapeLuceneField,
+  escapeSqlString,
+} from '@hyperdx/common-utils/dist/core/utils';
 import {
   isLogSource,
   SourceKind,
@@ -524,7 +527,7 @@ export function RowOverviewPanel({
                       generateSearchUrl ? _generateSearchUrl : undefined
                     }
                     displayedKey={key}
-                    name={`${'resourceAttributesExpression' in source ? source.resourceAttributesExpression : ''}.${key}`}
+                    name={`${'resourceAttributesExpression' in source ? source.resourceAttributesExpression : ''}.${escapeLuceneField(key)}`}
                     value={value as string}
                   />
                 ))}

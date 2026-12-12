@@ -8,7 +8,10 @@ import {
 import type { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/browser';
 import type { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
-import { getFirstTimestampValueExpression } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  escapeLucenePhrase,
+  getFirstTimestampValueExpression,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { filtersToQuery } from '@hyperdx/common-utils/dist/filters';
 import {
   DateRange,
@@ -614,7 +617,7 @@ export function buildRRWebStreamChartConfig({
     dateRange: [startDate, endDate] as [Date, Date],
     from: source.from,
     whereLanguage: 'lucene' as const,
-    where: `ServiceName:"${serviceName}" AND ${sessionIdFilter(sessionTableSessionIdColumns(), sessionId, sessionIdKey)}`,
+    where: `ServiceName:"${escapeLucenePhrase(serviceName)}" AND ${sessionIdFilter(sessionTableSessionIdColumns(), sessionId, sessionIdKey)}`,
     timestampValueExpression: source.timestampValueExpression,
     implicitColumnExpression:
       SESSION_TABLE_EXPRESSIONS.implicitColumnExpression,

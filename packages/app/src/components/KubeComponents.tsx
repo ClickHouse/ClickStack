@@ -4,6 +4,7 @@ import { sub } from 'date-fns';
 import { Badge } from '@clickhouse/click-ui';
 import type { ResponseJSON } from '@hyperdx/common-utils/dist/clickhouse';
 import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
 import {
   BuilderChartConfigWithDateRange,
   DateRange,
@@ -125,7 +126,7 @@ const renderKubeEvent = (source: TLogSource) => (event: KubeEvent) => {
   try {
     // FIXME: should check if it works in v2
     href = `/search?q=${encodeURIComponent(
-      `${source.resourceAttributesExpression}.k8s.pod.name:"${event['k8s.pod.name']}"`,
+      `${source.resourceAttributesExpression}.k8s.pod.name:"${escapeLucenePhrase(event['k8s.pod.name'] ?? '')}"`,
     )}&source=${source.id}&from=${new Date(event.timestamp).getTime() - 1000 * 60 * 15}&to=${
       new Date(event.timestamp).getTime() + 1
     }`;

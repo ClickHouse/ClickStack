@@ -77,6 +77,10 @@ describe('formatAttributeClause', () => {
     expect(formatAttributeClause('data', 'user-id', 'say "hello"', false)).toBe(
       'data.user-id:"say \\"hello\\""',
     );
+
+    expect(formatAttributeClause('data', 'k OR x', 'v\\', false)).toBe(
+      'data.k\\ OR\\ x:"v\\\\"',
+    );
   });
 
   it('escapes backslashes so a trailing backslash cannot escape the closing quote', () => {

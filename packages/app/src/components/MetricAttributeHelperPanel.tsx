@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Badge } from '@clickhouse/click-ui';
-import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  escapeLuceneField,
+  escapeLucenePhrase,
+  escapeSqlString,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { TMetricSource } from '@hyperdx/common-utils/dist/types';
 import {
   Box,
@@ -149,7 +153,7 @@ function formatWhereClause(
   if (language === 'sql') {
     return `${category}['${escapeSqlString(name)}'] = '${escapeSqlString(value)}'`;
   }
-  return `${category}.${name}:"${value}"`;
+  return `${category}.${escapeLuceneField(name)}:"${escapeLucenePhrase(value)}"`;
 }
 
 function formatGroupByClause(
@@ -160,7 +164,7 @@ function formatGroupByClause(
   if (language === 'sql') {
     return `${category}['${escapeSqlString(name)}']`;
   }
-  return `${category}.${name}`;
+  return `${category}.${escapeLuceneField(name)}`;
 }
 
 export interface AttributeValueListProps {

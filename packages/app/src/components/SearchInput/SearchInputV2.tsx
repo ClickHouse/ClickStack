@@ -5,6 +5,10 @@ import {
   Field,
   TableConnectionChoice,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  escapeLuceneField,
+  escapeLucenePhrase,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { genEnglishExplanation } from '@hyperdx/common-utils/dist/queryParser';
 import { Group } from '@mantine/core';
 import { IconBook } from '@tabler/icons-react';
@@ -37,7 +41,7 @@ export class LuceneLanguageFormatter implements ILanguageFormatter {
     return `${f.path.join('.')} (${f.jsType})`;
   }
   formatKeyValPair(key: string, value: string): string {
-    return `${key}:"${value}"`;
+    return `${escapeLuceneField(key)}:"${escapeLucenePhrase(value)}"`;
   }
 }
 
