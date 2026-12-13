@@ -1,10 +1,12 @@
 import {
   buildImportBlock,
   buildImportFile,
+  buildPulumiImportFile,
   collectImportableResources,
   dashboardHasUnexportableTiles,
   IAC_MANIFEST_LIMIT,
   type IacImportManifest,
+  type IacResourceRef,
   type IacResourceType,
   isAddressableTile,
   isImportableAlert,
@@ -513,6 +515,53 @@ describe('resource id validation', () => {
     expect(() =>
       buildImportBlock({ type: 'alert', id: ID.toUpperCase() }, TEAM_ID),
     ).not.toThrow();
+  });
+});
+
+describe('buildPulumiImportFile', () => {
+  it('uses the bridged ClickHouse schema and stable, team-scoped identities', () => {
+    const resources = [
+      { type: 'alert', id: ID },
+      { type: 'connection', id: ID },
+      { type: 'dashboard', id: ID, name: 'Display name' },
+      { type: 'saved_search', id: ID },
+      { type: 'source', id: ID },
+      { type: 'webhook', id: ID },
+    ] satisfies IacResourceRef[];
+    const file = buildPulumiImportFile({ teamId: TEAM_ID, resources });
+    const entries = JSON.parse(file).resources;
+    expect(entries.map(({ type }: { type: string }) => type)).toEqual([
+      'clickhouse:index/clickstackAlert:ClickstackAlert',
+      'clickhouse:index/clickstackConnection:ClickstackConnection',
+      'clickhouse:index/clickstackDashboard:ClickstackDashboard',
+      'clickhouse:index/clickstackSavedSearch:ClickstackSavedSearch',
+      'clickhouse:index/clickstackSource:ClickstackSource',
+      'clickhouse:index/clickstackWebhook:ClickstackWebhook',
+    ]);
+    for (const [index, ref] of resources.entries()) {
+      const entry = entries.at(index);
+      expect(entry.name).toBe(`${ref.type}_${ID}`);
+      expect(entry.id).toBe(`${TEAM_ID}/${ID}`);
+      expect(entry.parameterization).toMatchObject({
+        pluginName: 'terraform-provider',
+        pluginVersion: '1.5.1',
+      });
+      expect(JSON.parse(atob(entry.parameterization.value))).toEqual({
+        remote: {
+          url: 'registry.opentofu.org/clickhouse/clickhouse',
+          version: entry.version,
+        },
+      });
+    }
+  });
+
+  it.each([
+    [TEAM_ID, 'bad'],
+    ['bad', ID],
+  ])('rejects malformed import IDs (%s/%s)', (teamId, id) => {
+    expect(() =>
+      buildPulumiImportFile({ teamId, resources: [{ type: 'source', id }] }),
+    ).toThrow(/non-ObjectId/);
   });
 });
 

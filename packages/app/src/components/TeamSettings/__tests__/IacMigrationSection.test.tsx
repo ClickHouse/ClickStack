@@ -154,6 +154,65 @@ describe('IacMigrationSection', () => {
     expect(content).not.toContain('6'.repeat(24)); // connections not selected by default
   });
 
+  it('keeps selections across formats and exports only fresh, eligible Pulumi resources', async () => {
+    refetch.mockResolvedValue({
+      isSuccess: true,
+      data: { ...MANIFEST, dashboards: [{ id: '9'.repeat(24) }] },
+    });
+    renderSection();
+    expect(screen.getByText('5 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByText('4 selected')).toBeInTheDocument();
+    expect(
+      screen.getByText(/pulumi import --file clickstack-import.json/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content, filename, mime] = downloadTextFile.mock.calls[0];
+    expect(filename).toBe('clickstack-import.json');
+    expect(mime).toBe('application/json');
+    expect(JSON.parse(content).resources).toEqual([
+      expect.objectContaining({ id: `${mockTeamId}/${'3'.repeat(24)}` }),
+      expect.objectContaining({ id: `${mockTeamId}/${'5'.repeat(24)}` }),
+      expect.objectContaining({ id: `${mockTeamId}/${'9'.repeat(24)}` }),
+    ]);
+    fireEvent.click(screen.getByText('Terraform'));
+    expect(screen.getByLabelText(/Connections/)).toBeChecked();
+    expect(screen.getByLabelText(/Saved searches/)).not.toBeChecked();
+  });
+
+  it('does not offer an empty Pulumi file for reference-only connections', () => {
+    renderSection();
+    for (const label of [
+      /Dashboards/,
+      /Alerts/,
+      /Saved searches/,
+      /Connections/,
+    ]) {
+      fireEvent.click(screen.getByLabelText(label));
+    }
+    expect(screen.getByTestId('iac-download-button')).toBeEnabled();
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByTestId('iac-download-button')).toBeDisabled();
+    expect(screen.getByLabelText(/Connections/)).toBeDisabled();
+  });
+
+  it('does not download if the last selected dashboard disappeared before the refetch', async () => {
+    refetch.mockResolvedValue({
+      isSuccess: true,
+      data: { ...MANIFEST, dashboards: [] },
+    });
+    renderSection();
+    fireEvent.click(screen.getByText('Pulumi'));
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(refetch).toHaveBeenCalled());
+    expect(downloadTextFile).not.toHaveBeenCalled();
+  });
+
   // Every import id is prefixed with the team, so a file built before `me`
   // resolves would carry "undefined/<id>" on every block. The guard is the
   // disabled button; this pins that it also cannot be driven past.
@@ -309,7 +368,7 @@ describe('IacMigrationSection', () => {
     renderSection();
 
     expect(screen.getByText('Not everything is listed')).toBeInTheDocument();
-    expect(screen.getByText(/dashboards/)).toBeInTheDocument();
+    expect(screen.getByText(/each of: dashboards/)).toBeInTheDocument();
   });
 
   // Warning about a capped listing the user did not tick is a false alarm —
