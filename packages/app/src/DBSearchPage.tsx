@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import router from 'next/router';
@@ -8,13 +8,11 @@ import {
   parseAsString,
   parseAsStringEnum,
   useQueryState,
-  useQueryStates,
 } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ClickHouseQueryError,
-  ColumnMeta,
   filterColumnMetaByType,
   JSDataType,
 } from '@hyperdx/common-utils/dist/clickhouse';
@@ -26,24 +24,17 @@ import {
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
   ConditionFilter,
-  Filter,
-  isPersistableUserId,
   isTraceSource,
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
 import { Box, Flex } from '@mantine/core';
-import {
-  useDebouncedCallback,
-  useDisclosure,
-  useDocumentVisibility,
-} from '@mantine/hooks';
+import { useDisclosure, useDocumentVisibility } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconStack2 } from '@tabler/icons-react';
 import { useIsFetching } from '@tanstack/react-query';
 import { SortingState } from '@tanstack/react-table';
 
-import api, { useCompleteOnboardingTask } from '@/api';
 import { usePageTitle } from '@/brand';
 import { ActiveFilterPills } from '@/components/ActiveFilterPills';
 import { ResponsiveSidePanel } from '@/components/CompactViewport/ResponsiveSidePanel';
@@ -61,7 +52,6 @@ import {
   PatternFilterAction,
   withPatternFilter,
 } from '@/components/Patterns/patternFilter';
-import { retainGroupByByColumns } from '@/components/SearchGroupBy/searchGroupBy';
 import { SearchGroupBySelect } from '@/components/SearchGroupBy/SearchGroupBySelect';
 import { getStoredLanguage } from '@/components/SearchInput/SearchWhereInput';
 import { SearchClauseEditors } from '@/components/SearchResultsToolbar/SearchClauseEditors';
@@ -69,14 +59,11 @@ import { useClauseFieldOptions } from '@/components/SearchResultsToolbar/useClau
 import { useSearchClauses } from '@/components/SearchResultsToolbar/useSearchClauses';
 import { IS_LOCAL_MODE } from '@/config';
 import { useAliasMapFromChartConfig } from '@/hooks/useChartConfig';
-import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
 import { withAppNav } from '@/layout';
-import { isNonTrivialSearch } from '@/OnboardingChecklist/onboardingTasks';
 import { QueryAttributionProvider } from '@/queryAttribution';
 import { useSavedSearch, useUpdateSavedSearch } from '@/savedSearch';
 import { useSearchPageFilterState } from '@/searchFilters';
 import { useSources } from '@/source';
-import { parseRelativeTimeQuery } from '@/timeQuery';
 import { TimeZoneOverrideProvider } from '@/timeZoneOverride';
 import {
   orderByAfterSelectChange,
@@ -86,7 +73,6 @@ import {
   withMapKeyAlias,
 } from '@/utils';
 
-import { getSavedSearchLanding } from './components/SavedSearches/savedSearchTimeRange';
 import DirectTraceSidePanel from './components/Search/DirectTraceSidePanel';
 import { GeneratedSqlButton } from './components/Search/GeneratedSqlButton';
 import { SavedSearchHeader } from './components/Search/SavedSearchHeader';
@@ -104,31 +90,28 @@ import { TRACE_CHART_MODES } from './components/Search/TraceRedMetricsChart';
 import { useDefaultOrderBy } from './components/Search/useDefaultOrderBy';
 import { useDirectTraceSearch } from './components/Search/useDirectTraceSearch';
 import { useHeatmapLiveTailGuard } from './components/Search/useHeatmapLiveTailGuard';
+import { useSavedSearchLanding } from './components/Search/useSavedSearchLanding';
 import { useSearchChartConfigs } from './components/Search/useSearchChartConfigs';
 import { useSearchedConfigToChartConfig } from './components/Search/useSearchedConfigToChartConfig';
 import { useSearchLiveTail } from './components/Search/useSearchLiveTail';
+import { useSearchSourceChange } from './components/Search/useSearchSourceChange';
+import { useSearchSubmit } from './components/Search/useSearchSubmit';
 import { useSearchTelemetry } from './components/Search/useSearchTelemetry';
 import { useSearchTimeInput } from './components/Search/useSearchTimeInput';
+import { useSearchUrlConfig } from './components/Search/useSearchUrlConfig';
 import { useTraceChartModeReset } from './components/Search/useTraceChartModeReset';
 import {
   buildSavedSearchNavigationUrl,
   buildSearchUrl,
-  formatDroppedFiltersMessage,
-  formatDroppedGroupByMessage,
   getDefaultSourceId,
   QUERY_KEY_PREFIX,
   RED_QUERY_KEY_PREFIX,
   SEARCH_RESULTS_PANEL_KEEP_OPEN_SELECTOR,
 } from './components/Search/utils';
-import {
-  getRelativeTimeOptionLabel,
-  LIVE_TAIL_DURATION_MS,
-} from './components/TimePicker/utils';
+import { LIVE_TAIL_DURATION_MS } from './components/TimePicker/utils';
 import { useColumns, useResolvedDateTimeColumns } from './hooks/useMetadata';
 import { useSqlSuggestions } from './hooks/useSqlSuggestions';
-import { useStableCallback } from './hooks/useStableCallback';
 import {
-  parseAsJsonEncoded,
   parseAsSortingStateString,
   parseAsStringEncoded,
 } from './utils/queryParsers';
@@ -146,16 +129,6 @@ export {
   SearchNumRows,
   useDefaultOrderBy,
   useSearchTelemetry,
-};
-
-// This is outside as it needs to be a stable reference
-const queryStateMap = {
-  source: parseAsString,
-  where: parseAsStringEncoded,
-  select: parseAsStringEncoded,
-  whereLanguage: parseAsStringEnum<'sql' | 'lucene'>(['sql', 'lucene']),
-  filters: parseAsJsonEncoded<Filter[]>(),
-  orderBy: parseAsStringEncoded,
 };
 
 /**
@@ -197,21 +170,12 @@ function DBSearchPageContent() {
   // query-state hooks without the wrapper, and must see the current path.
   const savedSearchId = getSavedSearchIdFromPath();
 
-  const [rawSearchedConfig, setSearchedConfig] = useQueryStates(queryStateMap);
-
-  // `?source=` accepts a source name as well as a source ID. Resolve it to an ID
-  // here. The param is not changed until the user changes the source in the UI.
-  const { source: searchedSource } = useResolvedSourceParam(
-    rawSearchedConfig.source,
-    {
-      kinds: [SourceKind.Log, SourceKind.Trace],
-    },
-  );
-
-  const searchedConfig = useMemo(
-    () => ({ ...rawSearchedConfig, source: searchedSource?.id }),
-    [rawSearchedConfig, searchedSource?.id],
-  );
+  const {
+    rawSearchedConfig,
+    searchedConfig,
+    searchedSource,
+    setSearchedConfig,
+  } = useSearchUrlConfig();
   const [directTraceId, setDirectTraceId] = useQueryState(
     'traceId',
     parseAsStringEncoded,
@@ -452,85 +416,12 @@ function DBSearchPageContent() {
     }
   }, [searchedConfig, reset, prevSearched]);
 
-  // Populate searched query with saved search if the query params have
-  // been wiped (ex. clicking on the same saved search again)
-  useEffect(() => {
-    const { source, where, select, whereLanguage, filters } = searchedConfig;
-    // Source is "empty" when it's not present in the URL, not when it cannot be resolved
-    // to an existing source.
-    const isSearchConfigEmpty =
-      !rawSearchedConfig.source &&
-      !where &&
-      !select &&
-      !whereLanguage &&
-      !filters?.length;
-
-    // Landed on saved search (if we just landed on a searchId route)
-    if (
-      savedSearch != null && // Make sure saved search data is loaded
-      savedSearch.id === savedSearchId && // Make sure we've loaded the correct saved search
-      isSearchConfigEmpty // Only populate if URL doesn't have explicit config
-    ) {
-      const nowMs = performance.timeOrigin + performance.now();
-      const landing = getSavedSearchLanding(
-        savedSearch.defaultTimeRange,
-        window.location.search,
-        nowMs,
-      );
-      // Replace, not push: a pushed entry would leave the bare URL behind,
-      // and Back would land on it and re-apply the range forever.
-      if (landing?.kind === 'live') {
-        // Same writes as picking a live tail range in the time picker.
-        const [start, end] = parseRelativeTimeQuery(landing.intervalMs, nowMs);
-        setIsLive(true, { history: 'replace' });
-        setInterval(landing.intervalMs, { history: 'replace' });
-        onTimeRangeSelect(start, end, null, { history: 'replace' });
-        const label = getRelativeTimeOptionLabel(landing.intervalMs);
-        if (label) setAppliedTimeInput(label);
-      } else if (landing?.kind === 'window') {
-        const [start, end] = landing.range;
-        setWindowPreset({
-          durationMs: end.getTime() - start.getTime(),
-          endMs: end.getTime(),
-        });
-        setIsLive(false, { history: 'replace' });
-        onTimeRangeSelect(landing.range[0], landing.range[1], undefined, {
-          history: 'replace',
-        });
-      }
-      setSearchedConfig({
-        source: savedSearch.source,
-        where: savedSearch.where,
-        select: savedSearch.select,
-        whereLanguage: savedSearch.whereLanguage as 'sql' | 'lucene',
-        filters: savedSearch.filters ?? [],
-        orderBy: savedSearch.orderBy ?? '',
-      });
-      return;
-    }
-
-    if (savedSearchId == null && directTraceId != null && !source) {
-      return;
-    }
-
-    // Landed on a new search - ensure we have a source selected
-    if (savedSearchId == null && defaultSourceId && isSearchConfigEmpty) {
-      setSearchedConfig({
-        source: defaultSourceId,
-        where: '',
-        select: '',
-        whereLanguage: getStoredLanguage() ?? 'lucene',
-        filters: [],
-        orderBy: '',
-      });
-      return;
-    }
-  }, [
+  useSavedSearchLanding({
     savedSearch,
-    searchedConfig,
-    rawSearchedConfig.source,
-    setSearchedConfig,
     savedSearchId,
+    searchedConfig,
+    rawSearchedConfig,
+    setSearchedConfig,
     defaultSourceId,
     directTraceId,
     sources,
@@ -539,19 +430,25 @@ function DBSearchPageContent() {
     onTimeRangeSelect,
     setAppliedTimeInput,
     setWindowPreset,
-  ]);
+  });
 
   const [_queryErrors, setQueryErrors] = useState<{
     [key: string]: Error | ClickHouseQueryError;
   }>({});
 
-  const completeOnboardingTask = useCompleteOnboardingTask();
-  const { data: me } = api.useMe();
-  // A non-persistable user counts as "already explored" so the POST never fires
-  // (see isPersistableUserId).
-  const hasExploredData =
-    !isPersistableUserId(me?.id) ||
-    (me?.onboardingData?.completedTasks.includes('advancedQuery') ?? false);
+  const clearQueryErrors = useCallback(() => setQueryErrors({}), []);
+
+  const { onSubmit, debouncedCatchUpSubmit, handleSetFilters } =
+    useSearchSubmit({
+      handleSubmit,
+      setValue,
+      setSearchedConfig,
+      onSearch,
+      displayedTimeInputValue,
+      draftPatternColumn,
+      setPatternColumn,
+      clearQueryErrors,
+    });
 
   useEffect(() => {
     if (!isBrowser || !IS_LOCAL_MODE) return;
@@ -566,69 +463,6 @@ function DBSearchPageContent() {
       window.removeEventListener('storage', nullQueryErrors);
     };
   }, []);
-
-  // recordExploration is false for the programmatic catch-up submit (loading a
-  // source / saved search), true for a genuine user search — so only the latter
-  // completes "Explore your data". An explicit arg, not a shared ref, so
-  // concurrent submits can't consume each other's suppression.
-  const onSubmit = useCallback(
-    ({
-      recordExploration = true,
-      resolveTimeRange = true,
-    }: { recordExploration?: boolean; resolveTimeRange?: boolean } = {}) => {
-      if (resolveTimeRange) {
-        onSearch(displayedTimeInputValue);
-      }
-      handleSubmit(
-        ({ select, where, whereLanguage, source, filters, orderBy }) => {
-          setSearchedConfig({
-            select,
-            where,
-            whereLanguage,
-            source,
-            filters,
-            orderBy,
-          });
-          if (
-            recordExploration &&
-            !IS_LOCAL_MODE &&
-            !hasExploredData &&
-            isNonTrivialSearch(where, filters)
-          ) {
-            completeOnboardingTask.mutate('advancedQuery');
-          }
-        },
-      )();
-      setPatternColumn(draftPatternColumn || null);
-      setQueryErrors({});
-    },
-    [
-      handleSubmit,
-      setSearchedConfig,
-      displayedTimeInputValue,
-      onSearch,
-      setQueryErrors,
-      draftPatternColumn,
-      setPatternColumn,
-      completeOnboardingTask,
-      hasExploredData,
-    ],
-  );
-
-  // One debouncer so a catch-up and filter-apply in the same window collapse
-  // into one run; useDebouncedCallback keeps the last call's args.
-  const debouncedSubmit = useDebouncedCallback(onSubmit, 1000);
-  const debouncedCatchUpSubmit = useCallback(
-    () => debouncedSubmit({ recordExploration: false }),
-    [debouncedSubmit],
-  );
-  const handleSetFilters = useCallback(
-    (filters: Filter[]) => {
-      setValue('filters', filters);
-      debouncedSubmit();
-    },
-    [debouncedSubmit, setValue],
-  );
 
   // Top-level column names for the active source, used to quote
   // filter keys that contain special characters.
@@ -667,14 +501,6 @@ function DBSearchPageContent() {
     // Watch will reset when changing saved search, so we need to default to the URL
     defaultValue: searchedConfig.source ?? undefined,
   });
-  const prevSourceRef = useRef(watchedSource);
-  // Set when the user switches sources via the dropdown. The follow-up
-  // effect waits for the new source's columns to load and then drops any
-  // sidebar filters that don't apply to the new schema.
-  const pendingFilterReconcileRef = useRef<string | null>(null);
-  // Same, for the histogram group by. Also set when a saved search switches the
-  // source, since the group by isn't part of the saved search.
-  const pendingGroupByReconcileRef = useRef<string | null>(null);
   // Same, for the trace RED/Heatmap choice (see useTraceChartModeReset).
   const { arm: armTraceChartModeReset, disarm: disarmTraceChartModeReset } =
     useTraceChartModeReset({
@@ -736,121 +562,24 @@ function DBSearchPageContent() {
     [filters, handleSetFilters, setAnalysisMode],
   );
 
-  useEffect(() => {
-    // If the user changes the source dropdown, reset the select and orderby fields
-    // to match the new source selected
-    if (watchedSource !== prevSourceRef.current) {
-      // Whether the form is only catching up to the source the search config
-      // already points at — a source name resolving to its ID, a saved search's
-      // own source arriving, or history navigation — rather than the user
-      // picking a different source. Either way the URL's other params were
-      // chosen deliberately and must not be rewritten.
-      const isCatchingUpToConfig =
-        !!watchedSource && watchedSource === searchedSource?.id;
-
-      // Re-selecting the searched source undoes a pick whose search hasn't run.
-      if (isCatchingUpToConfig) {
-        disarmTraceChartModeReset();
-      }
-
-      if (isCatchingUpToConfig && savedSearchId == null) {
-        prevSourceRef.current = watchedSource;
-        if (rawSearchedConfig.source !== watchedSource) {
-          // Partial update — the other search params are left as they are.
-          setSearchedConfig({ source: watchedSource });
-        }
-        return;
-      }
-
-      prevSourceRef.current = watchedSource;
-      const newInputSourceObj = inputSourceObjs?.find(
-        s => s.id === watchedSource,
-      );
-      if (newInputSourceObj != null) {
-        // Save the selected source ID to localStorage
-        setLastSelectedSourceId(newInputSourceObj.id);
-
-        // Only a real user-initiated source change may reset the query fields. On a saved
-        // search route the form also catches up to the source the URL points at
-        // (the saved-search effect writes it), and resetting there would discard
-        // select/orderBy the link carried — e.g. an unsaved tweak that was
-        // bookmarked or refreshed. The submit below still runs, since that is how
-        // a freshly loaded page pushes its defaults into the search config.
-        if (!isCatchingUpToConfig) {
-          pendingGroupByReconcileRef.current = watchedSource ?? null;
-          armTraceChartModeReset(watchedSource ?? null);
-          // If the user isn't in a saved search (or the source is different from the saved search source), reset fields
-          if (savedSearchId == null || savedSearch?.source !== watchedSource) {
-            setValue('select', '');
-            setValue('orderBy', '');
-            // Defer filter clearing: wait until the new source's columns load,
-            // then keep filters whose root column exists on the new schema.
-            pendingFilterReconcileRef.current = watchedSource ?? null;
-            // If the user is in a saved search, prefer the saved search's select/orderBy if available
-          } else {
-            setValue('select', savedSearch?.select ?? '');
-            setValue('orderBy', savedSearch?.orderBy ?? '');
-            // Don't clear filters - we're loading from saved search
-          }
-        }
-        // Programmatic catch-up (loading a source / saved search), so use the
-        // variant that does NOT credit "Explore your data".
-        debouncedCatchUpSubmit();
-      }
-    }
-  }, [
+  useSearchSourceChange({
     watchedSource,
-    setValue,
+    watchedSourceColumns,
+    searchedSource,
+    rawSearchedConfig,
     savedSearch,
     savedSearchId,
     inputSourceObjs,
+    setValue,
+    setSearchedConfig,
     setLastSelectedSourceId,
     debouncedCatchUpSubmit,
-    searchedSource?.id,
-    rawSearchedConfig.source,
-    setSearchedConfig,
     armTraceChartModeReset,
     disarmTraceChartModeReset,
-  ]);
-
-  const retainCompatibleFiltersAndGroupBy = useStableCallback(
-    (columns: ColumnMeta[]) => {
-      const allowed = new Set(columns.map(c => c.name));
-
-      if (pendingFilterReconcileRef.current === watchedSource) {
-        pendingFilterReconcileRef.current = null;
-        const dropped = searchFilters.retainFiltersByColumns(allowed);
-        if (dropped.length > 0) {
-          notifications.show({
-            color: 'yellow',
-            message: formatDroppedFiltersMessage(dropped.length),
-          });
-        }
-      }
-
-      if (pendingGroupByReconcileRef.current === watchedSource) {
-        pendingGroupByReconcileRef.current = null;
-        const { kept, dropped } = retainGroupByByColumns(groupByParam, allowed);
-        if (dropped.length > 0) {
-          setGroupByParam(kept);
-          notifications.show({
-            color: 'yellow',
-            message: formatDroppedGroupByMessage(dropped),
-          });
-        }
-      }
-    },
-  );
-
-  useEffect(() => {
-    if (
-      watchedSourceColumns &&
-      (pendingFilterReconcileRef.current === watchedSource ||
-        pendingGroupByReconcileRef.current === watchedSource)
-    ) {
-      retainCompatibleFiltersAndGroupBy(watchedSourceColumns);
-    }
-  }, [watchedSource, watchedSourceColumns, retainCompatibleFiltersAndGroupBy]);
+    searchFilters,
+    groupByParam,
+    setGroupByParam,
+  });
 
   // openedAtMs is read in the click handler: the modal compares it with the
   // searched window to decide whether that window reads as "the past N".
