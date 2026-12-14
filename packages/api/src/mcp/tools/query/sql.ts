@@ -7,6 +7,7 @@ import { mcpUserError } from '@/mcp/utils/errors';
 
 import {
   BUILDER_TOOLS_LIST,
+  MATERIALIZED_COLUMN_RULE,
   NOT_REASONS_TO_USE_SQL,
   SQL_FALLBACK_CRITERIA,
 } from './builderCatalog';
@@ -114,7 +115,9 @@ export function registerSql({ context, registerTool }: ToolRegistrar) {
         '\n\n' +
         'Needs connectionId; pass it with sourceId so $__sourceTable resolves to the ' +
         "source's table. Get columns from clickstack_describe_source or " +
-        'clickstack_describe_table (not system.columns / system.tables).\n\n' +
+        'clickstack_describe_table (not system.columns / system.tables). ' +
+        MATERIALIZED_COLUMN_RULE +
+        '\n\n' +
         'Results are table rows. For time-series semantics, include a time column ' +
         'and ORDER BY it.\n\n' +
         'Pass queries (instead of sql) to run independent SQL in parallel under a ' +
