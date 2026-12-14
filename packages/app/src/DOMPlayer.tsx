@@ -109,6 +109,7 @@ export default function DOMPlayer({
   setPlayerState,
   playerSpeed,
   skipInactive,
+  disableVirtualDom = false,
   setPlayerStartTimestamp,
   setPlayerEndTimestamp,
   setPlayerFullWidth,
@@ -131,6 +132,7 @@ export default function DOMPlayer({
   setPlayerStartTimestamp?: (ts: number) => void;
   setPlayerEndTimestamp?: (ts: number) => void;
   skipInactive: boolean;
+  disableVirtualDom?: boolean;
   resizeKey?: string;
   setPlayerFullWidth: (fullWidth: boolean) => void;
   playerFullWidth: boolean;
@@ -444,6 +446,7 @@ export default function DOMPlayer({
       pauseAnimation: false,
       showWarning: debug,
       skipInactive: true,
+      useVirtualDom: !disableVirtualDom,
     });
     setIsReplayerInitialized(true);
 
@@ -498,6 +501,7 @@ export default function DOMPlayer({
     playerState,
     play,
     debug,
+    disableVirtualDom,
   ]);
 
   // Set player to the correct time based on focus

@@ -438,6 +438,16 @@ const mcpSaveSourceSchema = z.object({
         'replays. Get IDs from clickstack_list_sources.',
     ),
 
+  // ── Session ──
+  disableReplayVirtualDom: z
+    .boolean()
+    .optional()
+    .describe(
+      'Session sources. When true, the replay player applies skipped events ' +
+        'directly to the page when seeking forward instead of through ' +
+        "rrweb's virtual DOM. Long jumps may be slower. Defaults to false.",
+    ),
+
   // ── Metric ──
   metricTables: metricTablesSchema.optional(),
   minAutoGranularity: z
