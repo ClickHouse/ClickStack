@@ -26,6 +26,7 @@ import {
 import {
   parseTokenizerFromTextIndex,
   parseToNumber,
+  quoteSqlIdentifier,
   splitAndTrimWithBracket,
 } from '@/core/utils';
 import { UseTextIndex } from '@/types';
@@ -91,6 +92,11 @@ function decodeSpecialTokens(query: string): string {
       decoded.replace(decodePattern, value),
     query.replace(/\\"/g, '"'),
   );
+}
+
+/** The grammar keeps backslash escapes in field names, so strip them here. */
+function decodeLuceneField(field: string): string {
+  return decodeSpecialTokens(field.replace(/\\(.)/gs, '$1'));
 }
 
 /** Lossless inverse of `encodeSpecialTokens`: placeholders back to their original query spelling. */
@@ -1935,7 +1941,11 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
     // TODO: Verify aliases
     return {
       found: true,
-      columnExpression: field,
+      // These characters only reach a field name through an escape, so the
+      // name is data, not an expression.
+      columnExpression: /[\s"():\\]/.test(field)
+        ? quoteSqlIdentifier(field)
+        : field,
       columnType: 'Unknown',
     };
     // throw new Error(`Column not found: ${field}`);
@@ -2156,9 +2166,10 @@ async function nodeTerm(
   serializer: Serializer,
   context: SerializerContext,
 ): Promise<string> {
-  const field = node.field[0] === '-' ? node.field.slice(1) : node.field;
-  let isNegatedField = node.field[0] === '-';
   const isImplicitField = node.field === IMPLICIT_FIELD;
+  const rawField = node.field[0] === '-' ? node.field.slice(1) : node.field;
+  const field = isImplicitField ? rawField : decodeLuceneField(rawField);
+  let isNegatedField = node.field[0] === '-';
 
   // NodeTerm
   if (isNodeTerm(node)) {
@@ -2261,7 +2272,7 @@ function createSerializerContext(
 
     return {
       ...currentContext,
-      implicitColumnExpression: fieldWithoutNegation,
+      implicitColumnExpression: decodeLuceneField(fieldWithoutNegation),
       ...(isNegatedAndParenthesized(ast)
         ? { isNegatedAndParenthesized: true }
         : {}),

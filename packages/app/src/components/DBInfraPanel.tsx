@@ -131,7 +131,7 @@ const InfraCorrelationGroup = ({
   // for a host that has none.
   const hasCorrelateValue = Boolean(correlateValue);
   const where = metricSource
-    ? `${metricSource.resourceAttributesExpression}.${correlation.correlateAttribute}:"${escapeLucenePhrase(correlateValue)}"`
+    ? `${metricSource.resourceAttributesExpression}.${correlation.correlateAttribute}:"${escapeLucenePhrase(String(correlateValue ?? ''))}"`
     : '';
 
   const dateRange = useMemo<[Date, Date]>(() => {

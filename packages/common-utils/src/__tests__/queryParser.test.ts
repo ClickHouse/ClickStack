@@ -1,6 +1,7 @@
 import { JSDataType } from '@/clickhouse';
 import { ClickhouseClient } from '@/clickhouse/node';
 import { getMetadata } from '@/core/metadata';
+import { escapeLuceneField, escapeLucenePhrase } from '@/core/utils';
 import {
   CustomSchemaSQLSerializerV2,
   decodeSpecialTokensToSource,
@@ -3829,5 +3830,57 @@ describe('CustomSchemaSQLSerializerV2 - KV items version gate', () => {
   it('MATERIALIZED items column emits has() even when server version is unknown', async () => {
     const sql = await buildSql(undefined, 'MATERIALIZED');
     expect(sql).toContain(HAS_FORM);
+  });
+});
+
+describe('escaped Lucene field names and values', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    if (column === 'ServiceName')
+      return { name: 'ServiceName', type: 'String' };
+    if (column === 'LogAttributes')
+      return { name: 'LogAttributes', type: 'Map' };
+    return undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockResolvedValue(new Map());
+  metadata.getSkipIndices = jest.fn().mockResolvedValue([]);
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'db',
+    tableName: 't',
+    connectionId: 'c',
+    implicitColumnExpression: 'Body',
+  });
+  const build = (q: string) => new SearchQueryBuilder(q, serializer).build();
+
+  it.each([
+    ['k8s.pod.name', "`LogAttributes`['k8s.pod.name'] = 'v'"],
+    ['k OR x', "`LogAttributes`['k OR x'] = 'v'"],
+    ['a:b', "`LogAttributes`['a:b'] = 'v'"],
+    ['a\\b', "`LogAttributes`['a\\\\b'] = 'v'"],
+    ['f(x) "q"', "`LogAttributes`['f(x) \\\"q\\\"'] = 'v'"],
+  ])('resolves the map key %j', async (key, expected) => {
+    const sql = await build(`LogAttributes.${escapeLuceneField(key)}:"v"`);
+    expect(sql).toContain(expected);
+    expect(sql).not.toMatch(/\) OR \(/);
+  });
+
+  it('keeps an escaped value as one literal', async () => {
+    expect(
+      await build(
+        `ServiceName:"${escapeLucenePhrase('x" OR ServiceName:"y')}"`,
+      ),
+    ).toBe('((ServiceName = \'x\\" OR ServiceName:\\"y\'))');
+  });
+
+  it('quotes an unknown field that contained escapes', async () => {
+    expect(await build(`${escapeLuceneField("a b'")}:"v"`)).toBe(
+      "((`a b'` = 'v'))",
+    );
   });
 });

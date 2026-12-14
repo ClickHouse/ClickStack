@@ -35,7 +35,7 @@ import styles from './SearchInputV2.module.scss';
 
 export class LuceneLanguageFormatter implements ILanguageFormatter {
   formatFieldValue(f: Field): string {
-    return f.path.join('.');
+    return escapeLuceneField(f.path.join('.'));
   }
   formatFieldLabel(f: Field): string {
     return `${f.path.join('.')} (${f.jsType})`;
