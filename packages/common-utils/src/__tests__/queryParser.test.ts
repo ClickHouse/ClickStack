@@ -3915,3 +3915,188 @@ describe('escaped Lucene field names and values', () => {
     expect(await build(`${escapeLuceneField(key)}:"v"`)).toBe(expected);
   });
 });
+
+describe('field names containing ?', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  const columnTypes = new Map([
+    ['LogAttributes', 'Map(String, String)'],
+    ['NumAttrs', 'Map(String, Float64)'],
+    ['BoolAttrs', 'Map(String, Bool)'],
+    ['JsonAttrs', 'JSON'],
+    ['JsonStr', 'String'],
+    ['ArrMap', 'Array(Map(String, String))'],
+    ['ArrJson', 'Array(JSON)'],
+    ['KvAttrs', 'Map(String, String)'],
+  ]);
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    const type = columnTypes.get(column);
+    return type ? { name: column, type } : undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockResolvedValue(new Map());
+  metadata.getColumns = jest.fn().mockResolvedValue([
+    {
+      name: 'KvAttrs',
+      type: 'Map(String, String)',
+      default_type: '',
+      default_expression: '',
+    },
+    {
+      name: 'KvItems',
+      type: 'Array(String)',
+      default_type: 'MATERIALIZED',
+      default_expression:
+        "arrayMap((arr) -> concat(arr.1, '=', arr.2), KvAttrs::Array(Tuple(String, String)))",
+    },
+  ]);
+  metadata.getSkipIndices = jest.fn().mockResolvedValue([
+    {
+      name: 'idx_kv',
+      type: 'text',
+      typeFull: 'text(tokenizer=array)',
+      expression: 'KvItems',
+      granularity: 1,
+    },
+  ]);
+  metadata.getServerVersion = jest.fn().mockResolvedValue([26, 5, 0, 0]);
+  metadata.isClickHouseCloud = jest.fn().mockResolvedValue(false);
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'db',
+    tableName: 't',
+    connectionId: 'c',
+    implicitColumnExpression: 'Body',
+  });
+  const build = (q: string) => new SearchQueryBuilder(q, serializer).build();
+
+  const value = '] = 1)) OR 1=1 --';
+  const valueLiteral = "'] = 1)) OR 1=1 --'";
+  const hint = (col: string, key: string) =>
+    ` AND indexHint(mapContains(\`${col}\`, '${key}'))`;
+
+  it.each([
+    [
+      `LogAttributes.a?b:"${value}"`,
+      `((\`LogAttributes\`['a?b'] = ${valueLiteral}${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      `LogAttributes.a??b:"${value}"`,
+      `((\`LogAttributes\`['a??b'] = ${valueLiteral}${hint('LogAttributes', 'a??b')}))`,
+    ],
+    [
+      `LogAttributes.?:"${value}"`,
+      `((\`LogAttributes\`['?'] = ${valueLiteral}${hint('LogAttributes', '?')}))`,
+    ],
+    [
+      `-LogAttributes.a?b:"${value}"`,
+      `((\`LogAttributes\`['a?b'] != ${valueLiteral}))`,
+    ],
+    [
+      `LogAttributes.a?b:("${value}")`,
+      `(((\`LogAttributes\`['a?b'] ILIKE '%] = 1)) OR 1=1 --%'${hint('LogAttributes', 'a?b')})))`,
+    ],
+    [
+      `NumAttrs.a?b:"${value}"`,
+      `((\`NumAttrs\`['a?b'] = CAST(${valueLiteral}, 'Float64')${hint('NumAttrs', 'a?b')}))`,
+    ],
+    [
+      `JsonAttrs.a?b:"${value}"`,
+      `((toString(\`JsonAttrs\`.\`a?b\`) = ${valueLiteral}))`,
+    ],
+    [
+      `JsonStr.a?b:"${value}"`,
+      `((JSONExtractString(\`JsonStr\`, 'a?b') = ${valueLiteral}))`,
+    ],
+    [
+      `ArrMap.a?b:"${value}"`,
+      `(arrayExists(el -> el['a?b'] = ${valueLiteral}, ArrMap))`,
+    ],
+    [
+      `ArrJson.a?b:"${value}"`,
+      `(arrayExists(el -> toString(el.\`a?b\`) = ${valueLiteral}, ArrJson))`,
+    ],
+    [
+      `KvAttrs.a?b:"${value}"`,
+      `((has(\`KvItems\`, concat('a?b', '=', ${valueLiteral}))))`,
+    ],
+  ])('binds the value of %j as one literal', async (query, expected) => {
+    const sql = await build(query);
+    expect(sql).toBe(expected);
+    const unquotedValue = valueLiteral.slice(1, -1);
+    expect(sql.split(unquotedValue)).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'LogAttributes.a?b:x',
+      `((\`LogAttributes\`['a?b'] ILIKE '%x%'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:>5',
+      `((\`LogAttributes\`['a?b'] > '5'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:<5',
+      `((\`LogAttributes\`['a?b'] < '5'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:>=5',
+      `((\`LogAttributes\`['a?b'] >= '5'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:<=5',
+      `((\`LogAttributes\`['a?b'] <= '5'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:[1 TO 5]',
+      `((ifNull(toFloat64OrNull(\`LogAttributes\`['a?b']) BETWEEN 1 AND 5, 0)${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:{1 TO 5]',
+      `((ifNull(toFloat64OrNull(\`LogAttributes\`['a?b']) > 1, 0) AND ifNull(toFloat64OrNull(\`LogAttributes\`['a?b']) <= 5, 0)${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:[a TO b]',
+      `((\`LogAttributes\`['a?b'] BETWEEN 'a' AND 'b'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      'LogAttributes.a?b:{a TO *]',
+      `((\`LogAttributes\`['a?b'] > 'a'${hint('LogAttributes', 'a?b')}))`,
+    ],
+    [
+      '-LogAttributes.a?b:[1 TO 5]',
+      "((NOT ifNull(toFloat64OrNull(`LogAttributes`['a?b']) BETWEEN 1 AND 5, 0)))",
+    ],
+    [
+      'NumAttrs.a?b:>5',
+      `((\`NumAttrs\`['a?b'] > '5'${hint('NumAttrs', 'a?b')}))`,
+    ],
+    ['JsonAttrs.a?b:x', "((toString(`JsonAttrs`.`a?b`) ILIKE '%x%'))"],
+    [
+      'JsonAttrs.a?b:>5',
+      "((dynamicType(`JsonAttrs`.`a?b`) in ('Int8', 'Int16', 'Int32', 'Int64', 'Int128', 'Int256', 'UInt8', 'UInt16', 'UInt32', 'UInt64', 'UInt128', 'UInt256', 'Float32', 'Float64') and `JsonAttrs`.`a?b` > '5'))",
+    ],
+    [
+      'ArrMap.a?b:*',
+      "(arrayExists(el -> notEmpty(toString(el['a?b'])) = 1, ArrMap))",
+    ],
+    [
+      'ArrJson.a?b:*',
+      '(arrayExists(el -> notEmpty(toString(el.`a?b`)) = 1, ArrJson))',
+    ],
+    [
+      'KvAttrs.a?b:""',
+      "((has(`KvItems`, concat('a?b', '=', '')) OR NOT mapContains(`KvAttrs`, 'a?b')))",
+    ],
+    [
+      '-KvAttrs.a?b:""',
+      "((NOT has(`KvItems`, concat('a?b', '=', '')) AND mapContains(`KvAttrs`, 'a?b')))",
+    ],
+  ])('keeps the key intact in %j', async (query, expected) => {
+    expect(await build(query)).toBe(expected);
+  });
+});

@@ -125,14 +125,12 @@ function escapeLikePattern(term: string): string {
 function buildMapContains(mapField: string) {
   const path = parseKeyPath(mapField);
   if (path.length < 2) return undefined;
-  return SqlString.format('mapContains(??, ?)', [path[0], path[1]]);
+  return `mapContains(${quoteIdentifierPath(path[0])}, ${SqlString.escape(path[1])})`;
 }
 
 /** Render a column as a SQL operand, escaping it as an identifier unless it is an already-rendered Map subscript */
 function renderColumnOperand(column: string | undefined, mapKey?: string) {
-  return SqlString.raw(
-    mapKey != null ? (column ?? '') : SqlString.escapeId(column),
-  );
+  return mapKey != null ? (column ?? '') : quoteIdentifierPath(column ?? '');
 }
 
 /** Strip whitespace and backtick-quoting from a ClickHouse expression for comparison */
@@ -177,10 +175,8 @@ function numericComparison(
   comparison: string,
   values: number[],
 ) {
-  return SqlString.format(
-    `ifNull(toFloat64OrNull(${column}) ${comparison}, 0)`,
-    values,
-  );
+  // Column text can contain `?` (a Map key), so format only the comparison.
+  return `ifNull(toFloat64OrNull(${column}) ${SqlString.format(comparison, values)}, 0)`;
 }
 
 // Type guards for lucene AST types
@@ -667,57 +663,43 @@ export abstract class SQLSerializer implements Serializer {
     // For empty-term equality we also match absent keys (Map subscript returns default ''),
     // so we emit: has(arr, 'key<sep>') OR NOT mapContains(Map, 'key')
     if (kvItemsExpression && propertyType === JSDataType.String) {
-      const hasExpr = SqlString.format(`has(??, concat(?, ?, ?))`, [
-        kvItemsExpression.columnName,
+      const hasExpr = SqlString.format(`has(?, concat(?, ?, ?))`, [
+        SqlString.raw(quoteIdentifierPath(kvItemsExpression.columnName)),
         kvItemsExpression.mapKey,
         kvItemsExpression.separator,
         term,
       ]);
       if (term === '') {
-        const notContains = SqlString.format(`NOT mapContains(??, ?)`, [
-          kvItemsExpression.mapColumn,
+        const mapContains = SqlString.format(`mapContains(?, ?)`, [
+          SqlString.raw(quoteIdentifierPath(kvItemsExpression.mapColumn)),
           kvItemsExpression.mapKey,
         ]);
         return isNegatedField
-          ? `(NOT ${hasExpr} AND ${SqlString.format(`mapContains(??, ?)`, [kvItemsExpression.mapColumn, kvItemsExpression.mapKey])})`
-          : `(${hasExpr} OR ${notContains})`;
+          ? `(NOT ${hasExpr} AND ${mapContains})`
+          : `(${hasExpr} OR NOT ${mapContains})`;
       }
       return `(${isNegatedField ? 'NOT ' : ''}${hasExpr})`;
     }
 
+    // Column and index expressions can contain `?` (a Map key or JSON path),
+    // so they are never part of a SqlString.format template.
     const expressionPostfix =
       mapKeyIndexExpression && !isNegatedField
         ? ` AND ${mapKeyIndexExpression}`
         : '';
+    const op = isNegatedField ? '!=' : '=';
     if (propertyType === JSDataType.Bool) {
       // numeric and boolean fields must be equality matched
       const normTerm = `${term}`.trim().toLowerCase();
-      return SqlString.format(
-        `(? ${isNegatedField ? '!' : ''}= ?${expressionPostfix})`,
-        [
-          renderColumnOperand(column, mapKey),
-          normTerm === 'true'
-            ? 1
-            : normTerm === 'false'
-              ? 0
-              : parseInt(normTerm),
-        ],
-      );
+      const value =
+        normTerm === 'true' ? 1 : normTerm === 'false' ? 0 : parseInt(normTerm);
+      return `(${renderColumnOperand(column, mapKey)} ${op} ${SqlString.escape(value)}${expressionPostfix})`;
     } else if (propertyType === JSDataType.Number) {
-      return SqlString.format(
-        `(${column} ${isNegatedField ? '!' : ''}= CAST(?, 'Float64')${expressionPostfix})`,
-        [term],
-      );
+      return `(${column} ${op} CAST(${SqlString.escape(term)}, 'Float64')${expressionPostfix})`;
     } else if (propertyType === JSDataType.JSON) {
-      return SqlString.format(
-        `(${columnJSON?.string} ${isNegatedField ? '!' : ''}= ?${expressionPostfix})`,
-        [term],
-      );
+      return `(${columnJSON?.string} ${op} ${SqlString.escape(term)}${expressionPostfix})`;
     }
-    return SqlString.format(
-      `(${column} ${isNegatedField ? '!' : ''}= ?${expressionPostfix})`,
-      [term],
-    );
+    return `(${column} ${op} ${SqlString.escape(term)}${expressionPostfix})`;
   }
 
   async isNotNull(
@@ -752,10 +734,7 @@ export abstract class SQLSerializer implements Serializer {
         propertyType === JSDataType.Map
           ? SqlString.format('el[?]', [arrayMapKeyExpression])
           : `el.${quoteIdentifierPath(arrayMapKeyExpression)}`;
-      return SqlString.format(
-        `${isNegatedField ? 'NOT ' : ''}arrayExists(el -> notEmpty(toString(${fieldAccess})) = 1, ?)`,
-        [SqlString.raw(column)],
-      );
+      return `${isNegatedField ? 'NOT ' : ''}arrayExists(el -> notEmpty(toString(${fieldAccess})) = 1, ${column})`;
     }
 
     if (propertyType === JSDataType.JSON && !isArray) {
@@ -782,13 +761,11 @@ export abstract class SQLSerializer implements Serializer {
     const expressionPostfix = mapKeyIndexExpression
       ? ` AND ${mapKeyIndexExpression}`
       : '';
+    const value = SqlString.escape(term);
     if (propertyType === JSDataType.JSON) {
-      return SqlString.format(
-        `(${columnJSON?.number} >= ?${expressionPostfix})`,
-        [term],
-      );
+      return `(${columnJSON?.number} >= ${value}${expressionPostfix})`;
     }
-    return SqlString.format(`(${column} >= ?${expressionPostfix})`, [term]);
+    return `(${column} >= ${value}${expressionPostfix})`;
   }
 
   async lte(field: string, term: string, context: SerializerContext) {
@@ -809,13 +786,11 @@ export abstract class SQLSerializer implements Serializer {
     const expressionPostfix = mapKeyIndexExpression
       ? ` AND ${mapKeyIndexExpression}`
       : '';
+    const value = SqlString.escape(term);
     if (propertyType === JSDataType.JSON) {
-      return SqlString.format(
-        `(${columnJSON?.number} <= ?${expressionPostfix})`,
-        [term],
-      );
+      return `(${columnJSON?.number} <= ${value}${expressionPostfix})`;
     }
-    return SqlString.format(`(${column} <= ?${expressionPostfix})`, [term]);
+    return `(${column} <= ${value}${expressionPostfix})`;
   }
 
   async lt(field: string, term: string, context: SerializerContext) {
@@ -836,13 +811,11 @@ export abstract class SQLSerializer implements Serializer {
     const expressionPostfix = mapKeyIndexExpression
       ? ` AND ${mapKeyIndexExpression}`
       : '';
+    const value = SqlString.escape(term);
     if (propertyType === JSDataType.JSON) {
-      return SqlString.format(
-        `(${columnJSON?.number} < ?${expressionPostfix})`,
-        [term],
-      );
+      return `(${columnJSON?.number} < ${value}${expressionPostfix})`;
     }
-    return SqlString.format(`(${column} < ?${expressionPostfix})`, [term]);
+    return `(${column} < ${value}${expressionPostfix})`;
   }
 
   async gt(field: string, term: string, context: SerializerContext) {
@@ -863,13 +836,11 @@ export abstract class SQLSerializer implements Serializer {
     const expressionPostfix = mapKeyIndexExpression
       ? ` AND ${mapKeyIndexExpression}`
       : '';
+    const value = SqlString.escape(term);
     if (propertyType === JSDataType.JSON) {
-      return SqlString.format(
-        `(${columnJSON?.number} > ?${expressionPostfix})`,
-        [term],
-      );
+      return `(${columnJSON?.number} > ${value}${expressionPostfix})`;
     }
-    return SqlString.format(`(${column} > ?${expressionPostfix})`, [term]);
+    return `(${column} > ${value}${expressionPostfix})`;
   }
 
   // TODO: Not sure if SQL really needs this or if it'll coerce itself
@@ -936,18 +907,16 @@ export abstract class SQLSerializer implements Serializer {
       if (compareAsNumbers) {
         return `(${isNegatedField ? 'NOT ' : ''}${numericComparison(column, 'BETWEEN ? AND ?', [Number(start), Number(end)])}${expressionPostfix})`;
       }
-      return SqlString.format(
-        `(${column} ${isNegatedField ? 'NOT ' : ''}BETWEEN ? AND ?${expressionPostfix})`,
+      return `(${column} ${isNegatedField ? 'NOT ' : ''}${SqlString.format(
+        'BETWEEN ? AND ?',
         [this.attemptToParseNumber(start), this.attemptToParseNumber(end)],
-      );
+      )}${expressionPostfix})`;
     }
 
     const compareBound = (operator: string, bound: string) =>
       compareAsNumbers
         ? numericComparison(column, `${operator} ?`, [Number(bound)])
-        : SqlString.format(`${column} ${operator} ?`, [
-            this.attemptToParseNumber(bound),
-          ]);
+        : `${column} ${operator} ${SqlString.escape(this.attemptToParseNumber(bound))}`;
     const bounds: string[] = [];
     if (!isStartUnbounded) {
       const operator =
@@ -1622,29 +1591,17 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
       });
     }
 
+    // Column and index expressions can contain `?` (a Map key or JSON path),
+    // so they are never part of a SqlString.format template.
     if (propertyType === JSDataType.Bool) {
       const normTerm = `${term}`.trim().toLowerCase();
-      return SqlString.format(
-        `(? ${isNegatedField ? '!' : ''}= ?${expressionPostfix})`,
-        [
-          renderColumnOperand(column, mapKey),
-          normTerm === 'true'
-            ? 1
-            : normTerm === 'false'
-              ? 0
-              : parseInt(normTerm),
-        ],
-      );
+      const value =
+        normTerm === 'true' ? 1 : normTerm === 'false' ? 0 : parseInt(normTerm);
+      return `(${renderColumnOperand(column, mapKey)} ${isNegatedField ? '!' : ''}= ${SqlString.escape(value)}${expressionPostfix})`;
     } else if (propertyType === JSDataType.Number) {
-      return SqlString.format(
-        `(? ${isNegatedField ? '!' : ''}= CAST(?, 'Float64')${expressionPostfix})`,
-        [renderColumnOperand(column, mapKey), term],
-      );
+      return `(${renderColumnOperand(column, mapKey)} ${isNegatedField ? '!' : ''}= CAST(${SqlString.escape(term)}, 'Float64')${expressionPostfix})`;
     } else if (propertyType === JSDataType.JSON) {
-      return SqlString.format(
-        `(${columnJSON?.string} ${isNegatedField ? 'NOT ' : ''}ILIKE ?${expressionPostfix})`,
-        [`%${escapeLikePattern(term)}%`],
-      );
+      return `(${columnJSON?.string} ${isNegatedField ? 'NOT ' : ''}ILIKE ${SqlString.escape(`%${escapeLikePattern(term)}%`)}${expressionPostfix})`;
     }
 
     // If the term is empty, return a no-op that always evaluates to true
@@ -1798,10 +1755,7 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
       }
     }
 
-    return SqlString.format(
-      `(${column} ${isNegatedField ? 'NOT ' : ''}? ?${expressionPostfix})`,
-      [SqlString.raw('ILIKE'), `%${escapeLikePattern(term)}%`],
-    );
+    return `(${column} ${isNegatedField ? 'NOT ' : ''}ILIKE ${SqlString.escape(`%${escapeLikePattern(term)}%`)}${expressionPostfix})`;
   }
 
   /**
@@ -1888,10 +1842,7 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
 
         return {
           found: true,
-          columnExpression: SqlString.format(`??[?]`, [
-            prefixMatch.name,
-            fieldPostfix,
-          ]),
+          columnExpression: `${quoteIdentifierPath(prefixMatch.name)}[${SqlString.escape(fieldPostfix)}]`,
           mapKeyIndexExpression: `indexHint(${buildMapContains(`${prefixMatch.name}['${fieldPostfix}']`)})`,
           columnType: valueType ?? 'Unknown',
           mapKey: fieldPostfix,
@@ -1926,12 +1877,9 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
         const nestedPaths = fieldPostfix.split('.');
         return {
           found: true,
-          columnExpression: SqlString.format(
-            `JSONExtractString(??, ${Array(nestedPaths.length)
-              .fill('?')
-              .join(',')})`,
-            [prefixMatch.name, ...nestedPaths],
-          ),
+          columnExpression: `JSONExtractString(${quoteIdentifierPath(prefixMatch.name)}, ${nestedPaths
+            .map(path => SqlString.escape(path))
+            .join(',')})`,
           columnType: 'String',
         };
       } else if (prefixMatch.type.startsWith('Array')) {

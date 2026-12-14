@@ -1,5 +1,9 @@
 import SqlString from 'sqlstring';
 import {
+  escapeLuceneField,
+  escapeLucenePhrase,
+} from '@hyperdx/common-utils/dist/core/utils';
+import {
   Filter,
   pickSampleWeightExpressionProps,
 } from '@hyperdx/common-utils/dist/types';
@@ -126,6 +130,10 @@ export function buildTrimmedDeltaSelect(
   );
 }
 
+/** Inverse of escapeSqlString, also accepting the `\'` form. */
+const unescapeSqlStringLiteral = (literal: string) =>
+  literal.replace(/\\([\s\S])|''/g, (_m, escaped) => escaped ?? "'");
+
 /**
  * Build a where-clause fragment for a delta-chart filter click. `property`
  * arrives in ClickHouse bracket notation (e.g.
@@ -147,12 +155,11 @@ export function buildDeltaFilterClause(
       value,
     ]);
   }
-  const luceneKey = property.replace(
-    /^([A-Za-z0-9_]+)\['(.+)'\]$/,
-    (_m, col, key) => `${col}.${key}`,
-  );
-  const luceneValue = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-  return `${exclude ? '-' : ''}${luceneKey}:${luceneValue}`;
+  const mapMatch = property.match(/^([A-Za-z0-9_]+)\['([\s\S]+)'\]$/);
+  const luceneKey = mapMatch
+    ? `${mapMatch[1]}.${escapeLuceneField(unescapeSqlStringLiteral(mapMatch[2]))}`
+    : escapeLuceneField(property);
+  return `${exclude ? '-' : ''}${luceneKey}:"${escapeLucenePhrase(value)}"`;
 }
 
 /** Append a clause to an existing where string in the given language. */

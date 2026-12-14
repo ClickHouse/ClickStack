@@ -31,7 +31,10 @@ export {
 // Local binding for use in filter key helpers below (the re-export above
 // only makes it available to consumers, not to this file's own functions).
 import { stripTypeWrappers } from '@hyperdx/common-utils/dist/core/eventDeltas';
-import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  escapeSqlString,
+  quoteSqlIdentifier,
+} from '@hyperdx/common-utils/dist/core/utils';
 
 // ---------------------------------------------------------------------------
 // UI-only helpers
@@ -185,6 +188,17 @@ export function flattenedKeyToSqlExpression(
           return `${col.name}[${chIndex}]['${mapKey}']`;
         }
       }
+    } else if (baseType.startsWith('JSON') && key.startsWith(col.name + '.')) {
+      const path = key
+        .slice(col.name.length + 1)
+        .split('.')
+        .map(part =>
+          /^[A-Za-z_][A-Za-z0-9_]*$/.test(part)
+            ? part
+            : quoteSqlIdentifier(part),
+        )
+        .join('.');
+      return `${col.name}.${path}`;
     }
   }
   return key;

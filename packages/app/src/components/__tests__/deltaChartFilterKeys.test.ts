@@ -112,6 +112,19 @@ describe('flattenedKeyToSqlExpression', () => {
       ),
     ).toBe("Events.Attributes[1]['it''s.key']");
   });
+
+  it('quotes JSON path segments that are not plain identifiers', () => {
+    const meta = [{ name: 'JsonAttrs', type: 'JSON' }];
+    expect(flattenedKeyToSqlExpression('JsonAttrs.http.status', meta)).toBe(
+      'JsonAttrs.http.status',
+    );
+    expect(
+      flattenedKeyToSqlExpression('JsonAttrs.k IS NULL OR 1=1 OR x', meta),
+    ).toBe('JsonAttrs.`k IS NULL OR 1=1 OR x`');
+    expect(flattenedKeyToSqlExpression('JsonAttrs.a`b.c d', meta)).toBe(
+      'JsonAttrs.`a\\`b`.`c d`',
+    );
+  });
 });
 
 describe('flattenedKeyToFilterKey', () => {

@@ -72,6 +72,23 @@ describe('buildDeltaFilterClause', () => {
     );
   });
 
+  it.each([
+    ["SpanAttributes['a''b\\\\c']", "SpanAttributes.a'b\\\\c"],
+    ["SpanAttributes['it\\'s']", "SpanAttributes.it's"],
+    ["SpanAttributes['a b:c(d)']", 'SpanAttributes.a\\ b\\:c\\(d\\)'],
+    ["SpanAttributes['a?b']", 'SpanAttributes.a?b'],
+  ])('converts the SQL map key %j to a lucene field', (property, field) => {
+    expect(buildDeltaFilterClause(property, 'v', 'include', 'lucene')).toBe(
+      `${field}:"v"`,
+    );
+  });
+
+  it('escapes backslashes in lucene values', () => {
+    expect(
+      buildDeltaFilterClause('ServiceName', 'a\\"b', 'include', 'lucene'),
+    ).toBe('ServiceName:"a\\\\\\"b"');
+  });
+
   it('keeps plain columns and quotes lucene values', () => {
     expect(
       buildDeltaFilterClause('ServiceName', 'my "svc"', 'include', 'lucene'),
