@@ -433,12 +433,19 @@ async function updateDashboard({
     setPayload.containers = parsedContainers;
   }
 
+  // Check only what the agent can see: hidden tiles kept above are neither
+  // edited nor removed by this request.
+  const keptHiddenTileIds = new Set(
+    internalTiles.slice(requestTiles.length).map(tile => tile.id),
+  );
   const alertsAtRisk = await findAlertsAtRisk({
     teamId,
     dashboardId,
     tilesLosingAlerts: getTileIdsLosingAlerts({
-      internalTiles,
-      existingTileIds,
+      internalTiles: requestTiles,
+      existingTileIds: new Set(
+        [...existingTileIds].filter(id => !keptHiddenTileIds.has(id)),
+      ),
       filters: setPayload.filters ?? existingDashboard.filters,
     }),
   });

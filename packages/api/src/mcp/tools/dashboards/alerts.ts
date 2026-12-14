@@ -92,11 +92,11 @@ export async function findAlertsAtRisk({
 function describeReason(reason: TileAlertLossReason): string {
   switch (reason) {
     case 'type-cannot-alert':
-      return 'the new tile config cannot carry an alert (e.g. its display type is not line, stacked_line, stacked_bar, or number)';
+      return 'the tile config cannot carry an alert (e.g. its display type is not line, stacked_line, stacked_bar, or number)';
     case 'tile-removed':
       return 'the tile is not in the new tiles list';
     case 'references-variable':
-      return 'the new tile config depends on a data source or connection variable';
+      return 'the tile config depends on a data source or connection variable';
   }
 }
 

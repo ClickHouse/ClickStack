@@ -4353,6 +4353,51 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
       );
     });
 
+    it('ignores alerts on PromQL tiles hidden while PromQL is disabled', async () => {
+      await ctx.reconnect({ promqlEnabled: false });
+      const promqlSource = await Source.create({
+        kind: SourceKind.Promql,
+        team: ctx.team._id,
+        connection: ctx.connection._id,
+        name: 'Metrics',
+        from: { databaseName: 'default', tableName: 'promql_metrics' },
+        timestampValueExpression: 'timestamp',
+      });
+      const dashboard = await new Dashboard({
+        name: 'Hidden PromQL',
+        team: ctx.team._id,
+        tiles: [
+          {
+            id: 'promql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4,
+            config: {
+              configType: 'promql',
+              displayType: 'line',
+              source: promqlSource._id.toString(),
+              promqlExpression: [{ expression: 'up' }],
+              name: 'Up',
+            },
+          },
+        ],
+      }).save();
+      await createTileAlert({
+        teamId: ctx.team._id.toString(),
+        dashboardId: dashboard._id.toString(),
+        tileId: 'promql-tile',
+      });
+
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        id: dashboard._id.toString(),
+        name: 'Renamed',
+        tiles: [],
+      });
+
+      expect(result.isError).toBeFalsy();
+    });
+
     it('refuses a tile change that references a data source variable', async () => {
       const filters = [
         {
