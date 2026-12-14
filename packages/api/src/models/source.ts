@@ -266,6 +266,7 @@ export const SessionSource = Source.discriminator<ISessionSource>(
   new Schema<Extract<ISource, { kind: SourceKind.Session }>>({
     traceSourceId: String,
     resourceAttributesExpression: String,
+    disableReplayVirtualDom: Boolean,
   }),
 );
 

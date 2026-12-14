@@ -818,6 +818,10 @@ function formatExternalSource(source: SourceDocument) {
  *           type: string
  *           description: Expression to extract resource-level attributes.
  *           example: ResourceAttributes
+ *         disableReplayVirtualDom:
+ *           type: boolean
+ *           description: When true, the replay player applies skipped events directly to the page when seeking forward instead of through rrweb's virtual DOM. Long jumps may be slower. Defaults to false.
+ *           example: false
  *     PromqlSource:
  *       type: object
  *       description: A source queried with PromQL. It reads either a ClickHouse TimeSeries table (through a ClickHouse connection) or a Prometheus-compatible endpoint (through a connection with isPrometheusEndpoint set to true). PromQL is a preview feature, so creating or updating a PromQL source is rejected unless it is enabled on the deployment (ENABLE_PROMQL).

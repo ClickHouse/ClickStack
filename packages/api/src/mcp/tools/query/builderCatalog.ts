@@ -23,6 +23,10 @@ export const SQL_FALLBACK_CRITERIA =
   'aggregating an already-aggregated result, unregistered tables, or ' +
   'summary metrics (metricTables.summary)';
 
+/** Builder tools swap map lookups for materialized columns; raw SQL does not. */
+export const MATERIALIZED_COLUMN_RULE =
+  'Raw SQL: prefer MATERIALIZED columns over map keys.';
+
 /** Needs the builder tools already cover, so they never justify raw SQL. */
 export const NOT_REASONS_TO_USE_SQL = [
   '  • HAVING → clickstack_table `having`',
