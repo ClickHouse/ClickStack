@@ -174,9 +174,15 @@ export const escapeSqlString = (value: string) =>
 export const escapeLucenePhrase = (value: string) =>
   value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
-/** Escape the characters that would end a Lucene field name. */
+/**
+ * Escape a string for use as a Lucene field name. The grammar has no escape
+ * for tabs or newlines, so those become escaped spaces.
+ */
 export const escapeLuceneField = (field: string) =>
-  field.replace(/[\\\s"():]/g, '\\$&');
+  field
+    .replace(/[\\ :(){}[\]"^~]/g, '\\$&')
+    .replace(/[\t\r\n\f\v]/g, '\\ ')
+    .replace(/^[-+!]/, '\\$&');
 
 /** Backtick-quote a ClickHouse identifier, escaping `\` and `` ` ``. */
 export const quoteSqlIdentifier = (value: string) =>

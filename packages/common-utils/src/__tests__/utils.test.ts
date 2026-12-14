@@ -79,6 +79,10 @@ describe('utils', () => {
       ['a b', 'a\\ b'],
       ['f(x):"y"', 'f\\(x\\)\\:\\"y\\"'],
       ['a\\ OR b', 'a\\\\\\ OR\\ b'],
+      ['a[0]{b}^~', 'a\\[0\\]\\{b\\}\\^\\~'],
+      ['a\tb\nc', 'a\\ b\\ c'],
+      ['-neg', '\\-neg'],
+      ['!x', '\\!x'],
     ])('escapes %j as %j', (input, expected) => {
       expect(escapeLuceneField(input)).toBe(expected);
     });

@@ -96,8 +96,13 @@ function decodeSpecialTokens(query: string): string {
 
 /** The grammar keeps backslash escapes in field names, so strip them here. */
 function decodeLuceneField(field: string): string {
-  return decodeSpecialTokens(field.replace(/\\(.)/gs, '$1'));
+  return decodeSpecialTokens(
+    field.replace(/\\([+\-!(){}[\]^"?:\\&|'/~* ])/g, '$1'),
+  );
 }
+
+const quoteIdentifierPath = (path: string) =>
+  path.split('.').map(quoteSqlIdentifier).join('.');
 
 /** Lossless inverse of `encodeSpecialTokens`: placeholders back to their original query spelling. */
 export function decodeSpecialTokensToSource(query: string): string {
@@ -746,7 +751,7 @@ export abstract class SQLSerializer implements Serializer {
       const fieldAccess =
         propertyType === JSDataType.Map
           ? SqlString.format('el[?]', [arrayMapKeyExpression])
-          : SqlString.format('el.??', [arrayMapKeyExpression]);
+          : `el.${quoteIdentifierPath(arrayMapKeyExpression)}`;
       return SqlString.format(
         `${isNegatedField ? 'NOT ' : ''}arrayExists(el -> notEmpty(toString(${fieldAccess})) = 1, ?)`,
         [SqlString.raw(column)],
@@ -1055,14 +1060,18 @@ function renderArrayFieldExpression({
       );
     }
     return exactMatch
-      ? SqlString.format(`${prefix}arrayExists(el -> toString(el.??) = ?, ?)`, [
-          mapKey,
+      ? SqlString.format(`${prefix}arrayExists(el -> toString(el.?) = ?, ?)`, [
+          SqlString.raw(quoteIdentifierPath(mapKey)),
           term,
           SqlString.raw(column),
         ])
       : SqlString.format(
-          `${prefix}arrayExists(el -> toString(el.??) ILIKE ?, ?)`,
-          [mapKey, `%${escapeLikePattern(term)}%`, SqlString.raw(column)],
+          `${prefix}arrayExists(el -> toString(el.?) ILIKE ?, ?)`,
+          [
+            SqlString.raw(quoteIdentifierPath(mapKey)),
+            `%${escapeLikePattern(term)}%`,
+            SqlString.raw(column),
+          ],
         );
   }
 
@@ -1903,11 +1912,11 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
           found: true,
           columnExpression: '',
           columnExpressionJSON: {
-            string: SqlString.format(`toString(??)`, [field]),
-            number: SqlString.format(`dynamicType(??) in (?) and ??`, [
-              field,
+            string: `toString(${quoteIdentifierPath(field)})`,
+            number: SqlString.format(`dynamicType(?) in (?) and ?`, [
+              SqlString.raw(quoteIdentifierPath(field)),
               CLICK_HOUSE_JSON_NUMBER_TYPES,
-              field,
+              SqlString.raw(quoteIdentifierPath(field)),
             ]),
           },
           columnType: 'JSON',
@@ -1941,9 +1950,9 @@ export class CustomSchemaSQLSerializerV2 extends SQLSerializer {
     // TODO: Verify aliases
     return {
       found: true,
-      // These characters only reach a field name through an escape, so the
-      // name is data, not an expression.
-      columnExpression: /[\s"():\\]/.test(field)
+      // The grammar only admits these characters in a field name through an
+      // escape, so the name is data, not an expression.
+      columnExpression: /[\s"():\\{}[\]^~]|^[-+!]/.test(field)
         ? quoteSqlIdentifier(field)
         : field,
       columnType: 'Unknown',
