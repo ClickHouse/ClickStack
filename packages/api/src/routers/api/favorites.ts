@@ -8,11 +8,12 @@ import {
   removeFavorite,
 } from '@/controllers/favorite';
 import { getNonNullUserWithTeam } from '@/middleware/auth';
+import { FAVORITE_RESOURCE_TYPES } from '@/models/favorite';
 import { objectIdSchema } from '@/utils/zod';
 
 const router = express.Router();
 
-const resourceTypeSchema = z.enum(['dashboard', 'savedSearch']);
+const resourceTypeSchema = z.enum(FAVORITE_RESOURCE_TYPES);
 
 router.get('/', async (req, res, next) => {
   try {

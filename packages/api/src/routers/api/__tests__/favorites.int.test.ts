@@ -2,6 +2,10 @@ import mongoose from 'mongoose';
 
 import { getLoggedInAgent, getServer } from '@/fixtures';
 
+jest.mock('@/extensions/favorites', () => ({
+  extraFavoriteResourceTypes: ['widget'],
+}));
+
 describe('favorites router', () => {
   const server = getServer();
   let agent: Awaited<ReturnType<typeof getLoggedInAgent>>['agent'];
@@ -93,6 +97,15 @@ describe('favorites router', () => {
   it('removing non-existent favorite returns 204', async () => {
     const resourceId = new mongoose.Types.ObjectId().toString();
     await agent.delete(`/favorites/dashboard/${resourceId}`).expect(204);
+  });
+
+  it('accepts resource types added by extensions', async () => {
+    const resourceId = new mongoose.Types.ObjectId().toString();
+    await agent
+      .put('/favorites')
+      .send({ resourceType: 'widget', resourceId })
+      .expect(200);
+    await agent.delete(`/favorites/widget/${resourceId}`).expect(204);
   });
 
   it('rejects invalid resourceType', async () => {
