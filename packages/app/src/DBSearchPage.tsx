@@ -106,9 +106,9 @@ import SearchWhereInput, {
   getStoredLanguage,
 } from '@/components/SearchInput/SearchWhereInput';
 import SearchPageActionBar from '@/components/SearchPageActionBar';
-import { ColumnsPopover } from '@/components/SearchResultsToolbar/ColumnsPopover';
-import { SortPopover } from '@/components/SearchResultsToolbar/SortPopover';
+import { SearchClauseEditors } from '@/components/SearchResultsToolbar/SearchClauseEditors';
 import { useClauseFieldOptions } from '@/components/SearchResultsToolbar/useClauseFieldOptions';
+import { useSearchClauses } from '@/components/SearchResultsToolbar/useSearchClauses';
 import { SourceSelectControlled } from '@/components/SourceSelect';
 import { Tags } from '@/components/Tags';
 import { TimePicker } from '@/components/TimePicker';
@@ -132,11 +132,9 @@ import {
 } from '@/timeQuery';
 import { TimeZoneOverrideProvider } from '@/timeZoneOverride';
 import {
-  orderByAfterRemovingSelectItem,
-  orderByAfterRemovingSelectItems,
+  orderByAfterSelectChange,
   QUERY_LOCAL_STORAGE,
   selectItemExpression,
-  selectItemsWithRemovedAlias,
   useLocalStorage,
   usePrevious,
   withMapKeyAlias,
@@ -1274,15 +1272,17 @@ function DBSearchPageContent() {
             ...displayedColumns,
             withMapKeyAlias(column, displayedColumns, knownColumns),
           ];
-      setValue('select', newSelectArray.join(', '));
+      const nextSelect = newSelectArray.join(', ');
+      setValue('select', nextSelect);
       if (selected) {
         const orderBy = getValues('orderBy') ?? '';
-        const nextOrderBy = orderByAfterRemovingSelectItem(
-          selected,
+        const nextOrderBy = orderByAfterSelectChange({
+          prevSelect: displayedColumns.join(', '),
+          nextSelect,
           orderBy,
-          defaultSearchConfig.orderBy ?? '',
-          defaultOrderBy ?? '',
-        );
+          fallbackOrderBy: defaultSearchConfig.orderBy ?? '',
+          sourceOrderBy: defaultOrderBy ?? '',
+        });
         if (nextOrderBy !== orderBy) {
           setValue('orderBy', nextOrderBy);
         }
@@ -1817,54 +1817,24 @@ function DBSearchPageContent() {
     inputSourceObj?.kind === SourceKind.Trace
       ? inputSourceObj.defaultTableSelectExpression
       : undefined;
-  // `||`, not `??`: a saved search can store select: "", which means the source
-  // default.
-  const defaultSelect = activeSavedSearch?.select || sourceDefaultSelect || '';
-  const activeSavedSelect = activeSavedSearch?.select;
-  const activeSavedOrderBy = activeSavedSearch?.orderBy;
 
-  // The popovers apply "" for a draft that matches the default, and on a saved
-  // search that default is the saved clause. A stored "" means the source
-  // default, so keep the saved clause itself in the URL. Otherwise Save,
-  // Update, and tag edits would write "" and drop it.
-  const applySelect = useCallback(
-    (select: string, removedItems: string[]) => {
-      const nextSelect = select || activeSavedSelect || '';
-      setValue('select', nextSelect);
-      setValue(
-        'orderBy',
-        orderByAfterRemovingSelectItems(
-          // An empty SELECT means the default, so keep the sorts on aliases
-          // that default still defines.
-          selectItemsWithRemovedAlias(
-            removedItems,
-            nextSelect || defaultSelect,
-          ),
-          getValues('orderBy') ?? '',
-          defaultSearchConfig.orderBy ?? '',
-          defaultOrderBy ?? '',
-        ),
-      );
+  const applyClauses = useCallback(
+    (change: { select?: string; orderBy: string }) => {
+      if (change.select != null) setValue('select', change.select);
+      setValue('orderBy', change.orderBy);
       onSubmit();
     },
-    [
-      activeSavedSelect,
-      setValue,
-      getValues,
-      defaultSearchConfig.orderBy,
-      defaultOrderBy,
-      defaultSelect,
-      onSubmit,
-    ],
+    [setValue, onSubmit],
   );
-
-  const applyOrderBy = useCallback(
-    (orderBy: string) => {
-      setValue('orderBy', orderBy || activeSavedOrderBy || '');
-      onSubmit();
-    },
-    [activeSavedOrderBy, setValue, onSubmit],
-  );
+  const clauses = useSearchClauses({
+    select: inputSelect ?? '',
+    orderBy: inputOrderBy ?? '',
+    savedSelect: activeSavedSearch?.select,
+    savedOrderBy: activeSavedSearch?.orderBy,
+    sourceDefaultSelect,
+    sourceDefaultOrderBy: defaultOrderBy,
+    onChange: applyClauses,
+  });
 
   // SELECT and ORDER BY shape the results table, so they sit on that table
   // and stay hidden on Event Deltas and Event Patterns. Memoized so a where
@@ -1873,41 +1843,23 @@ function DBSearchPageContent() {
   const resultsClauseEditors = useMemo(
     () =>
       analysisMode === 'results' ? (
-        <Group gap="xs" wrap="wrap">
-          <ColumnsPopover
-            value={inputSelect ?? ''}
-            defaultValue={defaultSelect}
-            fieldOptions={clauseFieldOptions}
-            knownColumns={knownColumns}
-            onApply={applySelect}
-            tableConnection={inputSourceTableConnection}
-            sourceId={inputSource}
-            dateRange={searchedTimeRange}
-          />
-          <SortPopover
-            value={inputOrderBy ?? ''}
-            defaultValue={defaultSearchConfig.orderBy ?? ''}
-            fieldOptions={clauseFieldOptions}
-            onApply={applyOrderBy}
-            tableConnection={inputSourceTableConnection}
-            sourceId={inputSource}
-            dateRange={searchedTimeRange}
-          />
-        </Group>
+        <SearchClauseEditors
+          clauses={clauses}
+          fieldOptions={clauseFieldOptions}
+          knownColumns={knownColumns}
+          tableConnection={inputSourceTableConnection}
+          sourceId={inputSource}
+          dateRange={searchedTimeRange}
+        />
       ) : null,
     [
       analysisMode,
-      inputSelect,
-      defaultSelect,
+      clauses,
       clauseFieldOptions,
       knownColumns,
-      applySelect,
       inputSourceTableConnection,
       inputSource,
       searchedTimeRange,
-      inputOrderBy,
-      defaultSearchConfig.orderBy,
-      applyOrderBy,
     ],
   );
 
