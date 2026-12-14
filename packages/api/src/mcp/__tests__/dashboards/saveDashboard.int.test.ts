@@ -4383,7 +4383,7 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
           },
         ],
       }).save();
-      await createTileAlert({
+      const alert = await createTileAlert({
         teamId: ctx.team._id.toString(),
         dashboardId: dashboard._id.toString(),
         tileId: 'promql-tile',
@@ -4396,6 +4396,7 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
       });
 
       expect(result.isError).toBeFalsy();
+      expect(await Alert.findById(alert._id)).not.toBeNull();
     });
 
     it('refuses a tile change that references a data source variable', async () => {
