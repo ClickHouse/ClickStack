@@ -2,7 +2,7 @@ import {
   matchSettingsPage,
   resolveSettingsPage,
   SETTINGS_PAGES,
-} from '../settingsPages';
+} from '@/components/TeamSettings/settingsPages';
 
 const withoutPolicies = SETTINGS_PAGES.filter(p => !p.requiresAuthPolicy);
 

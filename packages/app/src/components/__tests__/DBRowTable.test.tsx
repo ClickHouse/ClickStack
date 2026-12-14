@@ -134,6 +134,53 @@ describe('RawLogTable', () => {
     });
   });
 
+  describe('Toolbar', () => {
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      rows: [{ col1: 'value1', col2: 'value2' }],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    it('keeps the table actions in the last header cell by default', () => {
+      const { container } = renderWithMantine(<RawLogTable {...baseProps} />);
+
+      expect(
+        screen.queryByTestId('results-table-toolbar'),
+      ).not.toBeInTheDocument();
+      const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
+      expect(
+        within(lastHeader).getByRole('button', { name: 'Wrap lines' }),
+      ).toBeInTheDocument();
+    });
+
+    it('moves the table actions into the bar with toolbarLeading', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          toolbarLeading={<button>Columns</button>}
+        />,
+      );
+
+      const toolbar = screen.getByTestId('results-table-toolbar');
+      expect(
+        within(toolbar).getByRole('button', { name: 'Columns' }),
+      ).toBeInTheDocument();
+      expect(
+        within(toolbar).getByRole('button', { name: 'Wrap lines' }),
+      ).toBeInTheDocument();
+      const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
+      expect(
+        within(lastHeader).queryByRole('button', { name: 'Wrap lines' }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   describe('Sorting', () => {
     const baseProps = {
       displayedColumns: ['col1', 'col2'],

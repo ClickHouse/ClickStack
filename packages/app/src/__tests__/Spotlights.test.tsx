@@ -127,6 +127,19 @@ describe('useSpotlightActions', () => {
     await userEvent.click(await screen.findByRole('button', { name }));
   };
 
+  it.each([
+    ['service map', /Service map/, '/service-map'],
+    ['saved searches', /Saved searches/, '/search/list'],
+    ['browse all dashboards', /^Dashboards/, '/dashboards/list'],
+    ['templates', /Dashboard templates/, '/dashboards/templates'],
+    ['import', /Import dashboard/, '/dashboards/import'],
+    ['llm', /^LLM/, '/llm'],
+  ])('opens %s', async (query, name, href) => {
+    await selectSpotlightAction(query, name);
+
+    expect(mockPush).toHaveBeenCalledWith(href);
+  });
+
   it('opens the team settings page', async () => {
     await selectSpotlightAction('mcp', /AI agents/);
 

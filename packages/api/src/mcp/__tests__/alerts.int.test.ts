@@ -1528,6 +1528,97 @@ describe('MCP Alert Tools', () => {
     });
   });
 
+  // ─── clickstack_delete_alert ─────────────────────────────────────────────────
+
+  describe('clickstack_delete_alert', () => {
+    it('deletes a saved-search alert', async () => {
+      const alert = await createTestAlert({ name: 'To Delete' });
+
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: alert._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result))).toEqual({
+        deleted: true,
+        id: alert._id.toString(),
+      });
+      expect(await Alert.findById(alert._id)).toBeNull();
+    });
+
+    it('deletes a dashboard-tile alert and leaves the dashboard', async () => {
+      const dashboard = await createTestDashboardWithTile();
+      const alert = await createTestAlert({
+        source: AlertSource.TILE,
+        savedSearch: undefined,
+        dashboard: dashboard._id,
+        tileId: 'tile-1',
+      });
+
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: alert._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(await Alert.findById(alert._id)).toBeNull();
+      expect(await Dashboard.findById(dashboard._id)).not.toBeNull();
+    });
+
+    it('returns not found for an unknown id', async () => {
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: new mongoose.Types.ObjectId().toString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+    });
+
+    it('returns not found on a second delete of the same id', async () => {
+      const alert = await createTestAlert();
+      const id = alert._id.toString();
+
+      const first = await callTool(client, 'clickstack_delete_alert', { id });
+      expect(first.isError).toBeFalsy();
+
+      const second = await callTool(client, 'clickstack_delete_alert', { id });
+      expect(second.isError).toBe(true);
+      expect(getFirstText(second)).toContain('Alert not found');
+    });
+
+    it("does not delete another team's alert", async () => {
+      const alert = await createTestAlert();
+
+      const otherTeamClient = await createTestClient({
+        teamId: new mongoose.Types.ObjectId().toString(),
+        userId: user._id.toString(),
+      });
+      const result = await callTool(
+        otherTeamClient,
+        'clickstack_delete_alert',
+        {
+          id: alert._id.toString(),
+        },
+      );
+      await otherTeamClient.close();
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+      expect(await Alert.findById(alert._id)).not.toBeNull();
+    });
+
+    it('rejects an invalid ObjectId', async () => {
+      const alert = await createTestAlert();
+
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: 'not-an-id',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Invalid ObjectId');
+      expect(await Alert.findById(alert._id)).not.toBeNull();
+    });
+  });
+
   // ─── clickstack_get_webhook ──────────────────────────────────────────────────
 
   describe('clickstack_get_webhook', () => {

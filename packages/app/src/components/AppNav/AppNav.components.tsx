@@ -1,7 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
 import cx from 'classnames';
-import { Badge } from '@clickhouse/click-ui';
 import {
   setAttributes,
   setUser,
@@ -394,7 +393,6 @@ export const AppNavLink = ({
   href,
   isExpanded,
   onToggle,
-  isBeta,
   isActive,
 }: {
   className?: string;
@@ -403,7 +401,6 @@ export const AppNavLink = ({
   href: string;
   isExpanded?: boolean;
   onToggle?: () => void;
-  isBeta?: boolean;
   isActive?: boolean;
 }) => {
   const { pathname, isCollapsed } = React.use(AppNavContext);
@@ -443,14 +440,6 @@ export const AppNavLink = ({
           <span>{label}</span>
         )}
       </span>
-      {!isCollapsed && isBeta && (
-        <Badge
-          size="sm"
-          text="Beta"
-          state="info"
-          className={styles.navItemBadge}
-        />
-      )}
       {!isCollapsed && onToggle && (
         <Tooltip
           label={isExpanded ? 'Hide favorites' : 'Show favorites'}

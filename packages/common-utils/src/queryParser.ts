@@ -103,7 +103,7 @@ export function decodeSpecialTokensToSource(query: string): string {
 }
 
 export function parse(query: string): lucene.AST {
-  return lucene.parse(encodeSpecialTokens(query));
+  return joinQuotedComparisons(lucene.parse(encodeSpecialTokens(query)));
 }
 
 /** Escape the LIKE/ILIKE metacharacters `\`, `%` and `_` so a term matches literally */
@@ -199,6 +199,61 @@ function isLeftOnlyAST(
   return (
     'left' in ast && ast.left != null && !('right' in ast && ast.right != null)
   );
+}
+
+const COMPARISON_OPERATORS = new Set(['>', '>=', '<', '<=']);
+
+function isQuotedComparisonBound(
+  operator: lucene.NodeTerm,
+  bound: lucene.Node | lucene.AST,
+): bound is lucene.NodeTerm {
+  return (
+    !operator.quoted &&
+    COMPARISON_OPERATORS.has(operator.term) &&
+    isNodeTerm(bound) &&
+    bound.quoted &&
+    // `>` + `"=5"` would read back as `>=`.
+    !(operator.term.length === 1 && bound.term.startsWith('=')) &&
+    // A quoted term starts at its quote, and term ends include trailing
+    // whitespace, so check that the quote starts where the operator ends.
+    // termLocation includes a prefix (`-` in `->"5"`); term does not.
+    operator.termLocation.start.offset +
+      (operator.prefix?.length ?? 0) +
+      operator.term.length ===
+      bound.termLocation.start.offset
+  );
+}
+
+// Lucene parses `field:>"a b"` as the term `>` plus a separate implicit-field
+// phrase, so join them to build the same SQL as `field:>a`.
+function joinQuotedComparisons(ast: lucene.AST): lucene.AST {
+  // Lucene returns `{}` for a blank query.
+  if (ast.left == null) {
+    return ast;
+  }
+  const visit = (node: lucene.AST | lucene.Node) =>
+    isNodeTerm(node) || isNodeRangedTerm(node)
+      ? node
+      : joinQuotedComparisons(node);
+  const left = visit(ast.left);
+  if (!isBinaryAST(ast)) {
+    return { ...ast, left };
+  }
+  const right = visit(ast.right);
+
+  // With more terms after it (`field:>"a" b`), the phrase is the right side's left.
+  const next = isNodeTerm(right) || isNodeRangedTerm(right) ? undefined : right;
+  const bound = next ? next.left : right;
+  if (!isNodeTerm(left) || !isQuotedComparisonBound(left, bound)) {
+    return { ...ast, left, right };
+  }
+
+  const joined = { ...left, term: left.term + bound.term };
+  if (next && isBinaryAST(next)) {
+    return { ...ast, left: joined, operator: next.operator, right: next.right };
+  }
+  const { operator: _operator, right: _right, ...leftOnly } = ast;
+  return { ...leftOnly, left: joined };
 }
 
 const CLICK_HOUSE_JSON_NUMBER_TYPES = [

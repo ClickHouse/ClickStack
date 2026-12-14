@@ -50,6 +50,7 @@ import { useResultColumnFilterKeys } from '@/hooks/useResultColumnFilterKeys';
 import { useChartNumberFormats, useSource } from '@/source';
 import { useTimeZoneLinkParam } from '@/timeZoneOverride';
 import type { TileFilterHandler } from '@/types';
+import { getQueryShape } from '@/utils/chartConfig';
 
 import { ChartTooltipOverlay } from './ChartTooltipOverlay';
 import { useCrossChartPinDismiss } from './crossChartPin';
@@ -236,11 +237,7 @@ function DBTimeChartComponent({
   // them on unrelated re-renders / every live tick. Stripping the time fields
   // yields a value that changes only when the user re-authors the query.
   const queryShapeIdentity = useMemo(() => {
-    // Serialize every top-level field except the sliding time window.
-    const shape: Record<string, unknown> = { ...queriedConfig };
-    delete shape.dateRange;
-    delete shape.granularity;
-    delete shape.dateRangeEndInclusive;
+    const shape = getQueryShape(queriedConfig);
     // Builder configs normalize both `0` and null seriesLimit to `undefined`,
     // which JSON.stringify drops — so a null<->0 edit wouldn't change the shape
     // and the reset effect below wouldn't fire. Fold in the raw value so the

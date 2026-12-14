@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Badge } from '@clickhouse/click-ui';
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import { TMetricSource } from '@hyperdx/common-utils/dist/types';
 import {
   Box,
@@ -146,7 +147,7 @@ function formatWhereClause(
   language: 'sql' | 'lucene',
 ): string {
   if (language === 'sql') {
-    return `${category}['${name}'] = '${value}'`;
+    return `${category}['${escapeSqlString(name)}'] = '${escapeSqlString(value)}'`;
   }
   return `${category}.${name}:"${value}"`;
 }
@@ -157,7 +158,7 @@ function formatGroupByClause(
   language: 'sql' | 'lucene',
 ): string {
   if (language === 'sql') {
-    return `${category}['${name}']`;
+    return `${category}['${escapeSqlString(name)}']`;
   }
   return `${category}.${name}`;
 }

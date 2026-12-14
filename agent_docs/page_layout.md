@@ -73,7 +73,7 @@ Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border
 - Prefer `PageLayout` with `fillViewport` when the main UI should fill remaining height.
 - Put **global** controls in `actions` (time picker, sampling, Run)—not inside the canvas.
 - Put **context** controls in `leading` (source picker, environment).
-- **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. Express location with the **`breadcrumbs` prop** on `PageLayout` / `PageHeader` so the trail stays **inside the sticky header** above the toolbar (see `KubernetesDashboardPage.tsx`). Do **not** repeat the same label as both `title` and the last breadcrumb. Top-level tools (e.g. Service Map) may omit `breadcrumbs` if `<Head><title>` and the sidebar active state are enough.
+- **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. Express location with the **`breadcrumbs` prop** on `PageLayout` / `PageHeader` so the trail stays **inside the sticky header** above the toolbar (see `KubernetesDashboardPage.tsx`). Do **not** repeat the same label as both `title` and the last breadcrumb. Top-level tools may omit `breadcrumbs` if `<Head><title>` and the sidebar active state are enough. A beta tool page is the exception: put the page name and Beta badge in `breadcrumbs`. See [`beta_features.md`](beta_features.md).
 
 ### Search and Chart Explorer (complex query chrome)
 
@@ -103,6 +103,15 @@ Sessions keeps a **single-row** query toolbar (source, where filter, time range,
 // ❌ Title + breadcrumbs repeating the same page name
 <PageLayout title="Kubernetes Dashboard" breadcrumbs={<Breadcrumbs>… Kubernetes</Breadcrumbs>} />
 
+// ❌ Maturity badge on the nav item. See beta_features.md.
+<AppNavLink label="Service map" isBeta />
+
+// ✅ List page: badge in `leading`, immediately after the title
+<PageHeader
+  title="AI notebooks"
+  leading={<Badge size="sm" text="Beta" state="info" />}
+/>
+
 // ❌ Duplicate padding wrapper around the whole page including title
 <Box p="sm">
   <Text size="xl">Alerts</Text>
@@ -127,7 +136,7 @@ Sessions keeps a **single-row** query toolbar (source, where filter, time range,
 
 - Alerts, Dashboards, Saved Searches — `PageHeader` with `title`
 - Team — custom `PageHeader` `children` (editable name)
-- Service Map — `PageLayout` with `fillViewport`, `leading` / `actions` only (no `title`; top-level tool)
+- Service Map — `PageLayout` with `fillViewport`, `breadcrumbs` (page name + Beta badge), `leading` / `actions` (no `title`; top-level tool)
 - Kubernetes Dashboard, Clickhouse Dashboard — `PageLayout` with `breadcrumbs`, `leading`, `actions`, `padded` (no `title`)
 - Client Sessions — `PageLayout` with custom `PageHeader` containing the full single-row query toolbar
 

@@ -10,7 +10,6 @@ import {
   annotateIncreaseTopNHint,
   appendHint,
   buildTile,
-  mergeWhereIntoSelectItems,
   parseTimeRange,
   runConfigTile,
 } from './helpers';
@@ -50,7 +49,7 @@ const timeseriesSchema = z.object({
     'Row filter applied to ALL select items. ' +
       'Scopes the entire query — use to restrict by service, severity, etc. ' +
       'Each select item can also have its own per-metric "where" for cohort comparisons. ' +
-      'When both are set, they are ANDed together.',
+      'When both are set, they are ANDed together, even if their whereLanguage differs.',
   ),
   whereLanguage: whereLanguageSchema,
   groupBy: groupBySchema,
@@ -131,35 +130,20 @@ export function registerTimeseries({ context, registerTool }: ToolRegistrar) {
       // queries.
       const select = applyMetricSelectDefaults(rawSelect);
 
-      // Inject top-level where into each select item (timeseries uses
-      // per-select-item aggCondition, not chart-level where)
-      const { items: selectItems, warnings: mergeWarnings } =
-        mergeWhereIntoSelectItems(select, input.where, input.whereLanguage);
-
       const tile = buildTile('MCP Timeseries', 12, 4, {
         displayType: input.shape,
         sourceId: input.sourceId,
-        select: selectItems,
+        select,
         groupBy: input.groupBy,
-        orderBy: resolveOrderBy(input.orderBy, selectItems),
+        orderBy: resolveOrderBy(input.orderBy, select),
         ...(input.granularity ? { granularity: input.granularity } : {}),
       });
 
       const result = await runConfigTile(context, tile, startDate, endDate, {
+        where: input.where,
+        whereLanguage: input.whereLanguage,
         granularity: input.granularity,
       });
-
-      // Surface language-mismatch warnings so the agent knows the top-level
-      // where was not applied to every select item.
-      if (mergeWarnings.length > 0 && result.content?.[0]?.type === 'text') {
-        try {
-          const parsed = JSON.parse(result.content[0].text);
-          parsed.warnings = mergeWarnings;
-          result.content[0].text = JSON.stringify(parsed, null, 2);
-        } catch {
-          // leave result unmodified
-        }
-      }
 
       // Surface the increase+groupBy top-N cap so the agent knows results
       // may be truncated to 20 groups.

@@ -1927,12 +1927,39 @@ export class DashboardPage {
    * Click a time chart tile until its tooltip pins. Recharts only pins when the
    * click lands on a bucket, so retry.
    */
+  /** The rows of the pinned chart tooltip, one per series. */
+  getPinnedSeriesRows(): Locator {
+    return this.page.locator('[data-testid^="chart-copy-name-"]');
+  }
+
   async pinTimeChart(tile: Locator) {
     const chart = tile.locator('.recharts-responsive-container');
-    const pinnedRow = this.page.locator('[data-testid^="chart-copy-name-"]');
+    const pinnedRow = this.getPinnedSeriesRows();
     await expect(async () => {
       await chart.click();
       await expect(pinnedRow.first()).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30000 });
+  }
+
+  /** Pin the tooltip of a pie slice or bar in a categorical chart tile. */
+  async pinCategoricalChart(tile: Locator) {
+    const entries = tile.locator(
+      '.recharts-pie-sector, .recharts-bar-rectangle',
+    );
+    const pinnedRow = this.getPinnedSeriesRows();
+    // A slice over half the pie covers its own bounding-box center with the
+    // pie's center, which other slices share, so try each until one pins.
+    await expect(async () => {
+      for (const entry of await entries.all()) {
+        try {
+          await entry.click({ timeout: 1000 });
+          await expect(pinnedRow.first()).toBeVisible({ timeout: 1000 });
+          return;
+        } catch {
+          continue;
+        }
+      }
+      throw new Error('No slice or bar pinned a tooltip');
     }).toPass({ timeout: 30000 });
   }
 

@@ -15,18 +15,16 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useBrandDisplayName, usePageTitle } from '@/brand';
 
-interface GreenhouseJob {
-  id: number;
+interface AshbyJob {
+  id: string;
   title: string;
-  absolute_url: string;
-  location: { name: string };
-  updated_at: string;
-  departments: { id: number; name: string }[];
-  content: string;
+  jobUrl: string;
+  location: string;
+  isListed: boolean;
 }
 
-interface GreenhouseResponse {
-  jobs: GreenhouseJob[];
+interface AshbyResponse {
+  jobs: AshbyJob[];
 }
 
 interface GitHubCommit {
@@ -48,8 +46,8 @@ interface GitHubCommit {
 const GITHUB_COMMITS_URL =
   'https://api.github.com/repos/ClickHouse/ClickStack/commits?sha=main&per_page=50';
 
-const GREENHOUSE_API_URL =
-  'https://boards-api.greenhouse.io/v1/boards/clickhouse/jobs';
+const ASHBY_API_URL =
+  'https://api.ashbyhq.com/posting-api/job-board/clickhouse';
 
 const FILTER_PATTERN = /hyperdx|clickstack/i;
 
@@ -67,11 +65,11 @@ function useRecentCommits() {
   });
 }
 
-function useGreenhouseJobs() {
-  return useQuery<GreenhouseResponse>({
-    queryKey: ['greenhouse-jobs'],
+function useAshbyJobs() {
+  return useQuery<AshbyResponse>({
+    queryKey: ['ashby-jobs'],
     queryFn: async () => {
-      const res = await fetch(GREENHOUSE_API_URL);
+      const res = await fetch(ASHBY_API_URL);
       if (!res.ok) {
         throw new Error('Failed to fetch job listings');
       }
@@ -85,11 +83,13 @@ export default function CareersPage() {
   const brandName = useBrandDisplayName();
   const title = usePageTitle('Careers');
   const { data: commitsData, isLoading: commitsLoading } = useRecentCommits();
-  const { data, isLoading, isError } = useGreenhouseJobs();
+  const { data, isLoading, isError } = useAshbyJobs();
 
   const filteredJobs = useMemo(() => {
     if (!data?.jobs) return [];
-    return data.jobs.filter(job => FILTER_PATTERN.test(job.title));
+    return data.jobs.filter(
+      job => job.isListed && FILTER_PATTERN.test(job.title),
+    );
   }, [data]);
 
   return (
@@ -127,7 +127,7 @@ export default function CareersPage() {
         {filteredJobs.map(job => (
           <Anchor
             key={job.id}
-            href={job.absolute_url}
+            href={job.jobUrl}
             target="_blank"
             rel="noopener noreferrer"
             underline="never"
@@ -142,7 +142,7 @@ export default function CareersPage() {
                   {job.title}
                 </Text>
                 <Text c="dimmed" size="sm">
-                  {job.location.name}
+                  {job.location}
                 </Text>
               </div>
             </Card>

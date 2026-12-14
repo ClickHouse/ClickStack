@@ -1,5 +1,6 @@
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import mongoose from 'mongoose';
 
 import * as config from '@/config';
 import {
@@ -9,9 +10,11 @@ import {
   getServer,
 } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
+import Alert, { AlertSource, AlertState } from '@/models/alert';
 import Connection from '@/models/connection';
 import { SavedSearch } from '@/models/savedSearch';
 import { Source } from '@/models/source';
+import Team from '@/models/team';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 
@@ -419,6 +422,102 @@ describe('MCP Saved Search Tools', () => {
         expect(result.isError).toBe(true);
         expect(getFirstText(result)).toContain('Invalid saved search ID');
       });
+    });
+  });
+
+  describe('clickstack_delete_saved_search', () => {
+    function createAlertFor(
+      teamId: mongoose.Types.ObjectId,
+      savedSearchId: mongoose.Types.ObjectId,
+    ) {
+      return Alert.create({
+        team: teamId,
+        source: AlertSource.SAVED_SEARCH,
+        savedSearch: savedSearchId,
+        threshold: 1,
+        thresholdType: 'above',
+        interval: '5m',
+        channel: { type: 'webhook', webhookId: 'fake-webhook-id' },
+        state: AlertState.OK,
+      });
+    }
+
+    it('deletes the saved search and every attached alert', async () => {
+      const savedSearch = await createTestSavedSearch();
+      const otherSavedSearch = await createTestSavedSearch({ name: 'Keep' });
+      const attached = await Promise.all([
+        createAlertFor(team._id, savedSearch._id),
+        createAlertFor(team._id, savedSearch._id),
+      ]);
+      const unrelated = await createAlertFor(team._id, otherSavedSearch._id);
+
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: savedSearch._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result))).toEqual({
+        deleted: true,
+        id: savedSearch._id.toString(),
+        deletedAlertCount: 2,
+      });
+      expect(await SavedSearch.findById(savedSearch._id)).toBeNull();
+      expect(
+        await Alert.countDocuments({ _id: { $in: attached.map(a => a._id) } }),
+      ).toBe(0);
+      expect(await SavedSearch.findById(otherSavedSearch._id)).not.toBeNull();
+      expect(await Alert.findById(unrelated._id)).not.toBeNull();
+    });
+
+    it('reports zero alerts when none are attached', async () => {
+      const savedSearch = await createTestSavedSearch();
+
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: savedSearch._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).deletedAlertCount).toBe(0);
+    });
+
+    it("does not touch another team's saved search or alerts", async () => {
+      const otherTeam = await Team.create({ name: 'Other Team' });
+      const otherSavedSearch = await SavedSearch.create({
+        team: otherTeam._id,
+        name: 'Other Team Search',
+        source: traceSource._id,
+      });
+      const otherAlert = await createAlertFor(
+        otherTeam._id,
+        otherSavedSearch._id,
+      );
+
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: otherSavedSearch._id.toString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Saved search not found');
+      expect(await SavedSearch.findById(otherSavedSearch._id)).not.toBeNull();
+      expect(await Alert.findById(otherAlert._id)).not.toBeNull();
+    });
+
+    it('returns not found for an unknown id', async () => {
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: new mongoose.Types.ObjectId().toString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Saved search not found');
+    });
+
+    it('rejects an invalid ObjectId', async () => {
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: 'not-an-id',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Invalid ObjectId');
     });
   });
 });

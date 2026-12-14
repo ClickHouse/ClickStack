@@ -296,6 +296,94 @@ describe('clickstack_describe_source deadline', () => {
     expect(source.skippedStages).toEqual(['lowCardinalityValues']);
   });
 
+  describe('sampling warnings', () => {
+    it('warns and drops the REAL-values hint when column sampling returns nothing', async () => {
+      mockMetadata.getAllKeyValues.mockResolvedValue([]);
+
+      const { source, usage } = parse(await runWithClock(0));
+
+      expect(source.lowCardinalityValues).toBeUndefined();
+      expect(source.partial).toBeUndefined();
+      expect(source.samplingWarnings).toEqual([
+        'lowCardinalityValues: no values returned for the last 24 hours',
+        'mapAttributeValues: no values returned for the last 24 hours',
+      ]);
+      expect(usage.lowCardinalityValues).not.toContain('REAL values');
+      expect(usage.lowCardinalityValues).toContain('clickstack_table');
+    });
+
+    it('reports the error message when value sampling throws', async () => {
+      mockMetadata.getAllKeyValues
+        .mockRejectedValueOnce(new Error('rollup table missing'))
+        .mockResolvedValue([
+          { key: "SpanAttributes['http.method']", value: ['GET'] },
+        ]);
+
+      const { source } = parse(await runWithClock(0));
+
+      expect(source.samplingWarnings).toEqual([
+        'lowCardinalityValues: no values returned for the last 24 hours (rollup table missing)',
+      ]);
+      expect(source.mapAttributeValues).toEqual({
+        "SpanAttributes['http.method']": ['GET'],
+      });
+    });
+
+    it('reports a timeout as skippedStages, not samplingWarnings', async () => {
+      mockMetadata.getAllKeyValues.mockImplementation(
+        ({ signal }) =>
+          new Promise(resolve =>
+            signal.addEventListener('abort', () => resolve([])),
+          ),
+      );
+
+      const { source } = parse(await runWithClock(DESCRIBE_TIMEOUT_MS));
+
+      expect(source.skippedStages).toContain('lowCardinalityValues');
+      expect(source.samplingWarnings).toBeUndefined();
+    });
+
+    it('passes metadataMVs from a hydrated Mongoose source as a plain object', async () => {
+      const mongoose = jest.requireActual('mongoose');
+      const Model = mongoose.model(
+        'DescribeSourceHydrationTest',
+        new mongoose.Schema({
+          kind: String,
+          name: String,
+          connection: String,
+          timestampValueExpression: String,
+          from: { databaseName: String, tableName: String },
+          metadataMaterializedViews: {
+            type: new mongoose.Schema(
+              { kvRollupTable: String, granularity: String },
+              { _id: false },
+            ),
+          },
+        }),
+      );
+      const hydrated = Model.hydrate({
+        ...traceSource,
+        _id: new mongoose.Types.ObjectId(),
+        metadataMaterializedViews: {
+          kvRollupTable: 'otel_traces_kv_rollup',
+          granularity: '1 hour',
+        },
+      });
+      jest.mocked(getSource).mockResolvedValue(hydrated);
+
+      await runWithClock(0);
+
+      // A Mongoose subdocument here makes common-utils' object-hash cache key
+      // throw, which silently drops every rollup-backed value.
+      const { metadataMVs } = mockMetadata.getAllKeyValues.mock.calls[0][0];
+      expect(Object.getPrototypeOf(metadataMVs)).toBe(Object.prototype);
+      expect(metadataMVs).toEqual({
+        kvRollupTable: 'otel_traces_kv_rollup',
+        granularity: '1 hour',
+      });
+    });
+  });
+
   describe('metric sources', () => {
     beforeEach(() => {
       jest.mocked(getSource).mockResolvedValue(fromAny(metricSource));
