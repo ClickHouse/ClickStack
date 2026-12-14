@@ -41,6 +41,8 @@ export function registerSaveSource({
         'full replace of the source definition: start from the `config` ' +
         'returned by clickstack_describe_source and change only what you need. ' +
         'Omit a field to clear it; the response lists removedFields. ' +
+        'tableFilterExpression can only be kept or cleared, so drop it when ' +
+        'cloning. ' +
         'Required for all kinds: kind, ' +
         'name, connection, databaseName, tableName, timestampValueExpression. ' +
         'Kind-specific requirements: log & trace need ' +
@@ -191,10 +193,18 @@ function checkTableFilterExpression(
   if (typeof next !== 'string' || next.length === 0 || next === stored) {
     return null;
   }
+  const rowPolicy =
+    'Use a ClickHouse row policy to restrict the data a source returns.';
+  if (stored == null || stored === '') {
+    return (
+      'tableFilterExpression is deprecated and cannot be added to a source ' +
+      'that does not already have one. Remove it from the input, including ' +
+      `when cloning a source from clickstack_describe_source config. ${rowPolicy}`
+    );
+  }
   return (
-    'tableFilterExpression is deprecated: keep the existing value or omit it ' +
-    'to clear it. Use a ClickHouse row policy to restrict the data a source ' +
-    'returns.'
+    'tableFilterExpression is deprecated and cannot be changed: keep the ' +
+    `existing value or omit it to clear it. ${rowPolicy}`
   );
 }
 
@@ -209,12 +219,22 @@ function removedFieldsResult({
 }: RemovedSourceFields & { kind: string }) {
   const removedFields = [...omitted, ...droppedByKind];
   if (removedFields.length === 0) return {};
+  // Clearing the deprecated filter is the intended way out of it, so it gets
+  // no "save again" advice.
+  const restorable = omitted.filter(f => f !== 'tableFilterExpression');
   const warnings = [
-    ...(omitted.length > 0
+    ...(restorable.length > 0
       ? [
-          `This update cleared ${omitted.join(', ')} because the input ` +
+          `This update cleared ${restorable.join(', ')} because the input ` +
             'omitted them. If that was unintended, save again including ' +
             'their previous values.',
+        ]
+      : []),
+    ...(omitted.includes('tableFilterExpression')
+      ? [
+          'This update cleared the deprecated tableFilterExpression, so the ' +
+            'source no longer filters its rows. Use a ClickHouse row policy ' +
+            'if they still need restricting.',
         ]
       : []),
     ...(droppedByKind.length > 0

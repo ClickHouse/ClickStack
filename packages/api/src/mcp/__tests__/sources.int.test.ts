@@ -1741,12 +1741,79 @@ describe('MCP Source Tools', () => {
         id,
       });
       expect(clearResult.isError).toBeFalsy();
-      expect(JSON.parse(getFirstText(clearResult)).removedFields).toEqual([
-        'tableFilterExpression',
-      ]);
+      const cleared = JSON.parse(getFirstText(clearResult));
+      expect(cleared.removedFields).toEqual(['tableFilterExpression']);
+      expect(cleared.warning).toContain('deprecated tableFilterExpression');
+      expect(cleared.warning).not.toContain('save again');
       expect(
         (await Source.findById(id))?.get('tableFilterExpression'),
       ).toBeUndefined();
+    });
+
+    it('tells an agent cloning a filtered log source to drop tableFilterExpression', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Log,
+        team: team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'Timestamp, Body',
+        connection: connection._id,
+        name: 'Filtered Logs',
+        tableFilterExpression: "ServiceName = 'billing'",
+      });
+      const described = await callTool(client, 'clickstack_describe_source', {
+        sourceId: created._id.toString(),
+      });
+      const { id: _id, ...config } = JSON.parse(getFirstText(described)).source
+        .config;
+
+      const result = await callTool(client, 'clickstack_save_source', {
+        ...config,
+        name: 'Filtered Logs CLONE',
+      });
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Remove it from the input');
+      expect(await Source.findOne({ name: 'Filtered Logs CLONE' })).toBeNull();
+
+      const { tableFilterExpression: _filter, ...unfiltered } = config;
+      const retry = await callTool(client, 'clickstack_save_source', {
+        ...unfiltered,
+        name: 'Filtered Logs CLONE',
+      });
+      expect(retry.isError).toBeFalsy();
+    });
+
+    it('reports metricTables entries an update drops as sub-paths', async () => {
+      const created = await Source.create({
+        kind: SourceKind.Metric,
+        team: team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: '' },
+        timestampValueExpression: 'TimeUnix',
+        resourceAttributesExpression: 'ResourceAttributes',
+        metricTables: {
+          gauge: 'otel_metrics_gauge',
+          sum: 'otel_metrics_sum',
+          histogram: 'otel_metrics_histogram',
+        },
+        connection: connection._id,
+        name: 'Trimmed Metrics',
+      });
+      const described = await callTool(client, 'clickstack_describe_source', {
+        sourceId: created._id.toString(),
+      });
+      const config = JSON.parse(getFirstText(described)).source.config;
+
+      const result = await callTool(client, 'clickstack_save_source', {
+        ...config,
+        metricTables: { gauge: 'otel_metrics_gauge' },
+      });
+      expect(result.isError).toBeFalsy();
+      const output = JSON.parse(getFirstText(result));
+      expect([...output.removedFields].sort()).toEqual([
+        'metricTables.histogram',
+        'metricTables.sum',
+      ]);
+      expect(output.warning).toContain('metricTables.sum');
     });
 
     it('keeps seriesTable on a metric source through describe -> save', async () => {

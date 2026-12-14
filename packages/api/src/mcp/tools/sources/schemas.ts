@@ -678,6 +678,10 @@ export type RemovedSourceFields = {
  * agent never chose (an omitted durationPrecision of 9 is reset to 3).
  * Everything goes through extractSourceConfig, so unset, null, '' and [] count
  * as absent (except an empty tableName, which metric sources store).
+ *
+ * A kept object field (metricTables, metadataMaterializedViews) reports each
+ * lost subkey as a path such as metricTables.histogram. Array fields
+ * (querySettings, materializedViews) are only tracked as a whole.
  */
 export function findRemovedSourceFields(
   existing: Record<string, unknown>,
@@ -687,19 +691,34 @@ export function findRemovedSourceFields(
   const before = extractSourceConfig(existing);
   const sent = extractSourceConfig(assembled);
   const saved = extractSourceConfig(parsed);
-  const lost = Object.entries(before)
-    .filter(
-      ([key, value]) =>
-        key !== 'id' &&
-        !(key in sent && key in saved) &&
-        value !== SAVE_DEFAULTS[key],
-    )
-    .map(([key]) => key);
+  const lost = Object.entries(before).flatMap(([key, value]) => {
+    if (key === 'id' || value === SAVE_DEFAULTS[key]) return [];
+    if (!(key in sent && key in saved)) return [key];
+    if (!isPlainObject(value)) return [];
+    return Object.keys(value)
+      .filter(
+        sub =>
+          hasValue(value, sub) &&
+          !(hasValue(sent[key], sub) && hasValue(saved[key], sub)),
+      )
+      .map(sub => `${key}.${sub}`);
+  });
   const accepted = acceptedSourceKeys(parsed.kind);
+  const isAccepted = (path: string) => accepted.has(path.split('.')[0]);
   return {
-    omitted: lost.filter(key => accepted.has(key)),
-    droppedByKind: lost.filter(key => !accepted.has(key)),
+    omitted: lost.filter(isAccepted),
+    droppedByKind: lost.filter(path => !isAccepted(path)),
   };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasValue(object: unknown, key: string): boolean {
+  if (!isPlainObject(object)) return false;
+  const value = object[key];
+  return value != null && value !== '';
 }
 
 /** Flat save_source keys the given kind's SourceSchemaNoId option keeps. */

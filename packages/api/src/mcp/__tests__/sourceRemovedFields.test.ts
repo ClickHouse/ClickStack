@@ -70,6 +70,28 @@ describe('findRemovedSourceFields', () => {
     ).toEqual(NONE);
   });
 
+  it('reports subkeys lost from a kept object field as paths', () => {
+    const rollups = {
+      kvRollupTable: 'otel_traces_kv_rollup_15m',
+      granularity: '15 minute',
+    };
+    expect(
+      removed(
+        {
+          ...input,
+          metadataMaterializedViews: {
+            ...rollups,
+            keyRollupTable: 'otel_traces_key_rollup_15m',
+          },
+        },
+        { ...input, metadataMaterializedViews: rollups },
+      ),
+    ).toEqual({
+      omitted: ['metadataMaterializedViews.keyRollupTable'],
+      droppedByKind: [],
+    });
+  });
+
   it('separates fields the new kind drops, sent or not, from omitted ones', () => {
     expect(
       removed(
