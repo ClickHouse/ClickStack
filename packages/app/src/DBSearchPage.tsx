@@ -1,6 +1,5 @@
 import {
   FormEventHandler,
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -9,9 +8,7 @@ import {
 } from 'react';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
-import Link from 'next/link';
 import router from 'next/router';
-import { formatDistanceToNow } from 'date-fns';
 import {
   parseAsBoolean,
   parseAsInteger,
@@ -32,14 +29,11 @@ import {
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   aliasMapToWithClauses,
-  getReferencedWithClauses,
   isBrowser,
   splitAndTrimWithBracket,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
-  BuilderChartConfigWithDateRange,
   ConditionFilter,
-  DisplayType,
   Filter,
   isPersistableUserId,
   isTraceSource,
@@ -47,19 +41,12 @@ import {
   TSource,
 } from '@hyperdx/common-utils/dist/types';
 import {
-  Anchor,
   Box,
-  Breadcrumbs,
   Button,
-  Code,
   Flex,
-  Grid,
   Group,
-  Paper,
   SegmentedControl,
   Select,
-  Stack,
-  Text,
   Tooltip,
 } from '@mantine/core';
 import {
@@ -68,10 +55,9 @@ import {
   useDocumentVisibility,
 } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconStack2, IconTags } from '@tabler/icons-react';
+import { IconStack2 } from '@tabler/icons-react';
 import { useIsFetching } from '@tanstack/react-query';
 import { SortingState } from '@tanstack/react-table';
-import CodeMirror from '@uiw/react-codemirror';
 
 import api, { useCompleteOnboardingTask } from '@/api';
 import { usePageTitle } from '@/brand';
@@ -79,15 +65,11 @@ import { ActiveFilterPills } from '@/components/ActiveFilterPills';
 import { AlertStatusIcon } from '@/components/AlertStatusIcon';
 import { ResponsiveSidePanel } from '@/components/CompactViewport/ResponsiveSidePanel';
 import { useCompactViewport } from '@/components/CompactViewport/useCompactViewport';
-import { ContactSupportText } from '@/components/ContactSupportText';
 import { DBSearchPageFilters } from '@/components/DBSearchPageFilters';
 import { cleanClickHouseExpression } from '@/components/DBSearchPageFilters/utils';
 import { DBTimeChart, type SeriesGroupFilter } from '@/components/DBTimeChart';
 import EmptyState from '@/components/EmptyState';
 import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
-import { FavoriteButton } from '@/components/FavoriteButton';
-import ResourceTerraformPopover from '@/components/Iac/ResourceTerraformPopover';
-import { InlineNameInput } from '@/components/InlineNameInput/InlineNameInput';
 import OnboardingModal from '@/components/OnboardingModal';
 import {
   isPatternFilter,
@@ -96,21 +78,14 @@ import {
   PatternFilterAction,
   withPatternFilter,
 } from '@/components/Patterns/patternFilter';
-import {
-  isCustomSearchGroupBy,
-  resolveSearchGroupBy,
-  retainGroupByByColumns,
-} from '@/components/SearchGroupBy/searchGroupBy';
+import { retainGroupByByColumns } from '@/components/SearchGroupBy/searchGroupBy';
 import { SearchGroupBySelect } from '@/components/SearchGroupBy/SearchGroupBySelect';
 import SearchWhereInput, {
   getStoredLanguage,
 } from '@/components/SearchInput/SearchWhereInput';
-import SearchPageActionBar from '@/components/SearchPageActionBar';
 import { SearchClauseEditors } from '@/components/SearchResultsToolbar/SearchClauseEditors';
 import { useClauseFieldOptions } from '@/components/SearchResultsToolbar/useClauseFieldOptions';
 import { useSearchClauses } from '@/components/SearchResultsToolbar/useSearchClauses';
-import { SourceSelectControlled } from '@/components/SourceSelect';
-import { Tags } from '@/components/Tags';
 import { TimePicker } from '@/components/TimePicker';
 import { IS_LOCAL_MODE } from '@/config';
 import { useAliasMapFromChartConfig } from '@/hooks/useChartConfig';
@@ -118,11 +93,7 @@ import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
 import { withAppNav } from '@/layout';
 import { isNonTrivialSearch } from '@/OnboardingChecklist/onboardingTasks';
 import { QueryAttributionProvider } from '@/queryAttribution';
-import {
-  useDeleteSavedSearch,
-  useSavedSearch,
-  useUpdateSavedSearch,
-} from '@/savedSearch';
+import { useSavedSearch, useUpdateSavedSearch } from '@/savedSearch';
 import { useSearchPageFilterState } from '@/searchFilters';
 import { getEventBody, useSources } from '@/source';
 import {
@@ -140,7 +111,6 @@ import {
   withMapKeyAlias,
 } from '@/utils';
 
-import { SQLPreview } from './components/ChartSQLPreview';
 import DBSqlRowTableWithSideBar from './components/DBSqlRowTableWithSidebar';
 import PatternTable from './components/PatternTable';
 import {
@@ -151,20 +121,19 @@ import {
 import { DBSearchHeatmapChart } from './components/Search/DBSearchHeatmapChart';
 import DirectTraceSidePanel from './components/Search/DirectTraceSidePanel';
 import { GeneratedSqlButton } from './components/Search/GeneratedSqlButton';
+import { SavedSearchHeader } from './components/Search/SavedSearchHeader';
 import { SaveSearchModal } from './components/Search/SaveSearchModal';
 import {
   ResumeLiveTailButton,
   SearchSubmitButton,
 } from './components/Search/SearchFormButtons';
 import { SearchNumRows } from './components/Search/SearchNumRows';
+import { SearchQueryErrorPanel } from './components/Search/SearchQueryErrorPanel';
 import {
   ExpandFiltersButton,
   SearchResultsCountGroup,
 } from './components/Search/SearchResultsCountGroup';
-import {
-  NewSourceModal,
-  SourceEditModal,
-} from './components/Search/SearchSourceModals';
+import { SearchSourceSelect } from './components/Search/SearchSourceSelect';
 import {
   TRACE_CHART_MODES,
   TraceRedMetricsChart,
@@ -172,21 +141,19 @@ import {
 import { useDefaultOrderBy } from './components/Search/useDefaultOrderBy';
 import { useHeatmapLiveTailGuard } from './components/Search/useHeatmapLiveTailGuard';
 import { useLiveUpdate } from './components/Search/useLiveUpdate';
+import { useSearchChartConfigs } from './components/Search/useSearchChartConfigs';
 import { useSearchedConfigToChartConfig } from './components/Search/useSearchedConfigToChartConfig';
 import { useSearchTelemetry } from './components/Search/useSearchTelemetry';
 import { useTraceChartModeReset } from './components/Search/useTraceChartModeReset';
 import {
-  ALLOWED_SOURCE_KINDS,
   buildSavedSearchNavigationUrl,
+  buildSearchUrl,
   formatDroppedFiltersMessage,
   formatDroppedGroupByMessage,
   getDefaultSourceId,
   QUERY_KEY_PREFIX,
   RED_QUERY_KEY_PREFIX,
 } from './components/Search/utils';
-import SourceSchemaPreview, {
-  isSourceSchemaPreviewEnabled,
-} from './components/SourceSchemaPreview';
 import {
   getRelativeTimeOptionLabel,
   LIVE_TAIL_DURATION_MS,
@@ -206,7 +173,6 @@ import {
 import { LOCAL_STORE_CONNECTIONS_KEY } from './connection';
 import { DBSearchPageAlertModal } from './DBSearchPageAlertModal';
 import { SearchConfig } from './types';
-import { FormatTime } from './useFormatTime';
 
 import searchPageStyles from '@styles/SearchPage.module.scss';
 
@@ -984,7 +950,6 @@ function DBSearchPageContent() {
     setIsLive(false);
   }, [setIsLive]);
 
-  const [modelFormExpanded, setModelFormExpanded] = useState(false); // Used in local mode
   // openedAtMs is read in the click handler: the modal compares it with the
   // searched window to decide whether that window reads as "the past N".
   const [saveSearchModalState, setSaveSearchModalState] = useState<
@@ -1043,7 +1008,6 @@ function DBSearchPageContent() {
     chartConfig?.timestampValueExpression;
 
   const updateSavedSearch = useUpdateSavedSearch();
-  const deleteSavedSearch = useDeleteSavedSearch();
   const onSaveSearch = useCallback(() => {
     if (savedSearch == null) {
       openSaveSearchModal('create');
@@ -1070,48 +1034,6 @@ function DBSearchPageContent() {
     handleSubmit,
     openSaveSearchModal,
   ]);
-
-  const handleUpdateTags = useCallback(
-    (newTags: string[]) => {
-      if (savedSearch?.id) {
-        updateSavedSearch.mutate(
-          {
-            id: savedSearch.id,
-            name: savedSearch.name,
-            select: searchedConfig.select ?? '',
-            where: searchedConfig.where ?? '',
-            whereLanguage:
-              searchedConfig.whereLanguage ?? getStoredLanguage() ?? 'lucene',
-            source: searchedConfig.source ?? '',
-            orderBy: searchedConfig.orderBy ?? '',
-            filters: searchedConfig.filters ?? [],
-            tags: newTags,
-          },
-          {
-            onSuccess: () => {
-              notifications.show({
-                color: 'green',
-                message: 'Tags updated successfully',
-              });
-            },
-            onError: () => {
-              notifications.show({
-                color: 'red',
-                message: (
-                  <>
-                    An error occurred. <ContactSupportText />
-                  </>
-                ),
-              });
-            },
-          },
-        );
-      }
-    },
-    [savedSearch, searchedConfig, updateSavedSearch],
-  );
-
-  const [newSourceModalOpened, setNewSourceModalOpened] = useState(false);
 
   const isAnyQueryFetching =
     useIsFetching({
@@ -1315,29 +1237,20 @@ function DBSearchPageContent() {
       where: SearchConfig['where'];
       whereLanguage: SearchConfig['whereLanguage'];
       source?: TSource;
-    }) => {
-      const qParams = new URLSearchParams({
-        whereLanguage: whereLanguage || 'sql',
-        from: searchedTimeRange[0].getTime().toString(),
-        to: searchedTimeRange[1].getTime().toString(),
-        isLive: 'false',
-        liveInterval: interval.toString(),
-      });
-
-      // When generating a search based on a different source,
-      // filters and select for the current source are not preserved.
-      if (source && source.id !== searchedSource?.id) {
-        qParams.append('where', where || '');
-        qParams.append('source', source.id);
-      } else {
-        qParams.append('select', searchedConfig.select || '');
-        qParams.append('where', where || searchedConfig.where || '');
-        qParams.append('filters', JSON.stringify(searchedConfig.filters ?? []));
-        qParams.append('source', searchedSource?.id || '');
-      }
-
-      return `/search?${qParams.toString()}`;
-    },
+    }) =>
+      buildSearchUrl({
+        where,
+        whereLanguage,
+        source,
+        searchedConfig: {
+          select: searchedConfig.select,
+          where: searchedConfig.where,
+          filters: searchedConfig.filters,
+        },
+        searchedSourceId: searchedSource?.id,
+        searchedTimeRange,
+        liveInterval: interval,
+      }),
     [
       interval,
       searchedConfig.filters,
@@ -1435,71 +1348,20 @@ function DBSearchPageContent() {
       ? searchedSource
       : null;
 
-  const histogramTimeChartConfig = useMemo(() => {
-    if (chartConfig == null) {
-      return undefined;
-    }
-
-    const groupBy = resolveSearchGroupBy(groupByParam, searchedSource);
-    return {
-      ...chartConfig,
-      select: [
-        {
-          aggFn: 'count',
-          aggCondition: '',
-          valueExpression: '',
-        },
-      ],
-      orderBy: undefined,
-      granularity: 'auto',
-      dateRange: searchedTimeRange,
-      displayType: DisplayType.StackedBar,
-      // Everything but the table's select and sort can reference an alias,
-      // including the body, timestamp and sample-weight expressions.
-      with: getReferencedWithClauses(aliasWith, [
-        JSON.stringify({ ...chartConfig, select: '', orderBy: '' }),
-        groupBy ?? '',
-      ]),
-      // Preserve the original table select string for "View Events" links.
-      // convertToTimeChartConfig drops it from the query key.
-      eventTableSelect: searchedConfig.select ?? undefined,
-      // Never align to granularity boundaries on the search page: the histogram
-      // and total count must reflect the user's exact selected range so they
-      // match the rows shown in the results table. Aligning to bucket
-      // boundaries (e.g. expanding a 2s selection to a 15s bucket) inflates
-      // the count beyond what the table shows. In live mode this also avoids
-      // stale cached data from an unchanging aligned end date.
-      alignDateRangeToGranularity: false,
-      // Make sure the end date is inclusive so that the histogram and table counts match
-      dateRangeEndInclusive: true,
-      groupBy,
-    } satisfies BuilderChartConfigWithDateRange;
-  }, [
+  const {
+    histogramTimeChartConfig,
+    isCustomGroupBy,
+    totalCountConfig,
+    traceHeatmapChartConfig,
+    filtersChartConfig,
+  } = useSearchChartConfigs({
     chartConfig,
     searchedSource,
-    aliasWith,
+    searchedSelect: searchedConfig.select,
     searchedTimeRange,
-    searchedConfig.select,
     groupByParam,
-  ]);
-
-  // The default severity/status grouping reads without a legend.
-  const isCustomGroupBy = isCustomSearchGroupBy(groupByParam, searchedSource);
-
-  // A high-cardinality custom group by can exceed the count query's row limit
-  // and truncate the summed total, so totals use the default grouping. Without
-  // a custom group by, this is the histogram config itself so the two share one
-  // query.
-  const totalCountConfig = useMemo(
-    () =>
-      isCustomGroupBy && histogramTimeChartConfig != null
-        ? {
-            ...histogramTimeChartConfig,
-            groupBy: resolveSearchGroupBy(null, searchedSource),
-          }
-        : histogramTimeChartConfig,
-    [isCustomGroupBy, histogramTimeChartConfig, searchedSource],
-  );
+    aliasWith,
+  });
 
   // The RED/Heatmap area renders only where it fits: not on a compact viewport,
   // and not with a custom group-by, which the RED tiles' fixed grouping can't
@@ -1509,22 +1371,6 @@ function DBSearchPageContent() {
     traceRedMetricsSource != null && !isCompact && !isCustomGroupBy
       ? traceRedMetricsSource
       : null;
-
-  // Base config for the trace heatmap, like the delta-view heatmap's. The
-  // table's sort is dropped: the chart keys its uPlot instance on the config,
-  // so sorting a column would otherwise rebuild it.
-  const traceHeatmapChartConfig = useMemo(
-    () =>
-      chartConfig == null
-        ? undefined
-        : ({
-            ...chartConfig,
-            orderBy: undefined,
-            dateRange: searchedTimeRange,
-            with: aliasWith,
-          } satisfies BuilderChartConfigWithDateRange),
-    [chartConfig, searchedTimeRange, aliasWith],
-  );
 
   // While the heatmap shows, live tail stays off as in delta and pattern modes:
   // the guard turns it off and the Live option and Resume Live Tail are hidden.
@@ -1603,34 +1449,6 @@ function DBSearchPageContent() {
     [searchFilters],
   );
 
-  const filtersChartConfig = useMemo<BuilderChartConfigWithDateRange>(() => {
-    const overrides = {
-      orderBy: undefined,
-      dateRange: searchedTimeRange,
-      with: aliasWith,
-    } as const;
-    return chartConfig
-      ? {
-          ...chartConfig,
-          ...overrides,
-        }
-      : {
-          timestampValueExpression: '',
-          connection: '',
-          from: {
-            databaseName: '',
-            tableName: '',
-          },
-          where: '',
-          select: '',
-          ...overrides,
-        };
-  }, [chartConfig, searchedTimeRange, aliasWith]);
-
-  const openNewSourceModal = useCallback(() => {
-    setNewSourceModalOpened(true);
-  }, []);
-
   const [isDrawerChildModalOpen, setIsDrawerChildModalOpen] = useState(false);
 
   const rowTableContext = useMemo(
@@ -1668,9 +1486,6 @@ function DBSearchPageContent() {
     dateRange: searchedTimeRange,
     timestampValueExpression: inputSourceObj?.timestampValueExpression,
   });
-
-  const [isSourceSchemaPreviewOpen, setIsSourceSchemaPreviewOpen] =
-    useState(false);
 
   const onTimePickerSearch = useCallback(
     (range: string) => {
@@ -1759,54 +1574,9 @@ function DBSearchPageContent() {
     [setSearchedConfig],
   );
 
-  const onModelFormExpandClose = useCallback(() => {
-    setModelFormExpanded(false);
-  }, [setModelFormExpanded]);
-
-  // `Edit source` (singular): operate on the currently selected source.
-  // Local mode opens the inline edit modal seeded with `inputSource`;
-  // non-local uses a hard navigation so the page's `useQueryStates`
-  // (source/where/select/whereLanguage/filters/orderBy) can't merge
-  // stale /search state into the destination URL, and so
-  // `router.basePath` is correctly prepended for the /clickstack build.
-  const onEditCurrentSource = useCallback(() => {
-    if (IS_LOCAL_MODE) {
-      setModelFormExpanded(true);
-      return;
-    }
-    if (inputSource) {
-      window.location.assign(`${router.basePath}/team#source-${inputSource}`);
-    } else {
-      window.location.assign(`${router.basePath}/team`);
-    }
-  }, [inputSource, setModelFormExpanded]);
-
-  // `Manage sources`: open the all-sources list view. Only wired in
-  // non-local mode; local has no list-view surface so the menu item
-  // hides itself when this prop is undefined. We use `window.location`
-  // for a hard navigation instead of `router.push` so the page's
-  // `useQueryStates` (source/where/select/whereLanguage/filters/orderBy)
-  // can't restore its state into the new URL during the client-side
-  // transition, and so `router.basePath` is correctly prepended for
-  // the /clickstack build.
-  const onManageSources = useMemo(() => {
-    if (IS_LOCAL_MODE) return undefined;
-    return () => {
-      window.location.assign(`${router.basePath}/team`);
-    };
-  }, []);
-
-  const setNewSourceModalClosed = useCallback(
-    () => setNewSourceModalOpened(false),
-    [setNewSourceModalOpened],
-  );
-
-  const onNewSourceCreate = useCallback(
-    (newSource: TSource) => {
-      setValue('source', newSource.id);
-      setNewSourceModalClosed();
-    },
-    [setValue, setNewSourceModalClosed],
+  const onSourceCreated = useCallback(
+    (newSource: TSource) => setValue('source', newSource.id),
+    [setValue],
   );
 
   // The dropdown source can move before the URL source does. An empty SELECT
@@ -1883,122 +1653,11 @@ function DBSearchPageContent() {
       )}
       <OnboardingModal />
       {savedSearch && (
-        <Stack mt="xs" mx="xs" gap="xs">
-          <Group justify="space-between">
-            <Breadcrumbs fz="sm">
-              <Anchor component={Link} href="/search/list" fz="sm" c="dimmed">
-                Saved Searches
-              </Anchor>
-              <Text fz="sm" c="dimmed" maw={400} truncate="end">
-                {savedSearch.name}
-              </Text>
-            </Breadcrumbs>
-            <Text size="xs" c="dimmed">
-              {savedSearch.createdBy && (
-                <span>
-                  Created by{' '}
-                  {savedSearch.createdBy.name || savedSearch.createdBy.email}
-                  .{' '}
-                </span>
-              )}
-              {savedSearch.updatedAt && (
-                <Tooltip
-                  label={
-                    <>
-                      <FormatTime
-                        value={savedSearch.updatedAt}
-                        format="short"
-                      />
-                      {savedSearch.updatedBy
-                        ? ` by ${
-                            savedSearch.updatedBy.name ||
-                            savedSearch.updatedBy.email
-                          }`
-                        : ''}
-                    </>
-                  }
-                >
-                  <span>{`Updated ${formatDistanceToNow(
-                    new Date(savedSearch.updatedAt),
-                    { addSuffix: true },
-                  )}.`}</span>
-                </Tooltip>
-              )}
-            </Text>
-          </Group>
-          <Group justify="space-between" align="flex-end">
-            <InlineNameInput
-              key={savedSearch.id}
-              value={savedSearch.name ?? ''}
-              placeholder="Untitled search"
-              aria-label="Saved search name"
-              size="md"
-              headingLevel={3}
-              data-testid="saved-search-name"
-              onCommit={editedName =>
-                updateSavedSearch
-                  .mutateAsync({
-                    id: savedSearch.id,
-                    name: editedName,
-                  })
-                  .catch(error => {
-                    notifications.show({
-                      color: 'red',
-                      title: 'Unable to save search',
-                      message:
-                        error instanceof Error
-                          ? error.message.slice(0, 100)
-                          : 'An error occurred while renaming your saved search.',
-                    });
-                    throw error;
-                  })
-              }
-            />
-
-            <Group gap="xs">
-              <FavoriteButton
-                resourceType="savedSearch"
-                resourceId={savedSearch.id}
-              />
-              <Tags
-                allowCreate
-                values={savedSearch.tags || []}
-                onChange={handleUpdateTags}
-              >
-                <Button
-                  data-testid="tags-button"
-                  variant="secondary"
-                  size="xs"
-                  style={{ flexShrink: 0 }}
-                >
-                  <IconTags size={14} className="me-1" />
-                  {savedSearch.tags?.length || 0}
-                </Button>
-              </Tags>
-
-              <ResourceTerraformPopover
-                resource={{
-                  type: 'saved_search',
-                  id: savedSearch.id,
-                  name: savedSearch.name,
-                }}
-              />
-
-              <SearchPageActionBar
-                onClickDeleteSavedSearch={() => {
-                  deleteSavedSearch.mutate(savedSearch?.id ?? '', {
-                    onSuccess: () => {
-                      router.push('/search/list');
-                    },
-                  });
-                }}
-                onClickSaveAsNew={() => {
-                  openSaveSearchModal('create');
-                }}
-              />
-            </Group>
-          </Group>
-        </Stack>
+        <SavedSearchHeader
+          savedSearch={savedSearch}
+          searchedConfig={searchedConfig}
+          onSaveAsNew={() => openSaveSearchModal('create')}
+        />
       )}
       <form
         data-testid="search-form"
@@ -2014,23 +1673,14 @@ function DBSearchPageContent() {
           justify="space-between"
           align="center"
         >
-          <SourceSelectControlled
-            key={`${savedSearchId}`}
-            size="xs"
+          <SearchSourceSelect
             control={control}
             name="source"
-            onCreate={openNewSourceModal}
-            onEdit={onEditCurrentSource}
-            onManageSources={onManageSources}
-            onSchemaPreview={() => setIsSourceSchemaPreviewOpen(true)}
-            isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(
-              inputSourceObj,
-            )}
-            allowedSourceKinds={ALLOWED_SOURCE_KINDS}
-            data-testid="source-selector"
-            style={
-              isCompact ? { flex: '1 1 140px', minWidth: 0 } : { minWidth: 150 }
-            }
+            savedSearchId={savedSearchId}
+            sourceId={inputSource}
+            source={inputSourceObj}
+            isCompact={isCompact}
+            onSourceCreated={onSourceCreated}
           />
           <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
             {!savedSearchId ? (
@@ -2137,22 +1787,6 @@ function DBSearchPageContent() {
             <SearchSubmitButton isFormStateDirty={formState.isDirty} />
           </Flex>
         </Flex>
-        <SourceSchemaPreview
-          source={inputSourceObj}
-          controlled
-          open={isSourceSchemaPreviewOpen}
-          onClose={() => setIsSourceSchemaPreviewOpen(false)}
-        />
-        <SourceEditModal
-          opened={modelFormExpanded}
-          onClose={onModelFormExpandClose}
-          inputSource={inputSource}
-        />
-        <NewSourceModal
-          opened={newSourceModalOpened}
-          onClose={setNewSourceModalClosed}
-          onCreate={onNewSourceCreate}
-        />
         <ActiveFilterPills
           searchFilters={searchFilters}
           chartConfig={filtersChartConfig}
@@ -2479,123 +2113,12 @@ function DBSearchPageContent() {
                           {resultsClauseEditors}
                         </Box>
                       )}
-                      <div className="h-100 w-100 px-4 mt-4 align-items-center justify-content-center text-muted overflow-auto">
-                        {whereSuggestions && whereSuggestions.length > 0 && (
-                          <Box mb="xl">
-                            <Text size="lg">
-                              <b>Query Helper</b>
-                            </Text>
-                            <Grid>
-                              {whereSuggestions!.map(s => (
-                                <Fragment key={s.corrected()}>
-                                  <Grid.Col span={10}>
-                                    <Text>{s.userMessage('where')}</Text>
-                                  </Grid.Col>
-                                  <Grid.Col span={2}>
-                                    <Button
-                                      onClick={() =>
-                                        setValue('where', s.corrected())
-                                      }
-                                    >
-                                      Accept
-                                    </Button>
-                                  </Grid.Col>
-                                </Fragment>
-                              ))}
-                            </Grid>
-                          </Box>
-                        )}
-                        <Box mt="sm">
-                          <Text my="sm" size="sm">
-                            Error encountered for query with inputs:
-                          </Text>
-                          <Paper
-                            flex="auto"
-                            p={'sm'}
-                            shadow="none"
-                            radius="sm"
-                            style={{ overflow: 'hidden' }}
-                          >
-                            <Grid>
-                              <Grid.Col span={2}>
-                                <Text>SELECT</Text>
-                              </Grid.Col>
-                              <Grid.Col span={10}>
-                                <SQLPreview
-                                  data={`${chartConfig.select as string}`}
-                                  formatData={false}
-                                />
-                              </Grid.Col>
-                              <Grid.Col span={2}>
-                                <Text>ORDER BY</Text>
-                              </Grid.Col>
-                              <Grid.Col span={10}>
-                                <SQLPreview
-                                  data={`${chartConfig.orderBy}`}
-                                  formatData={false}
-                                />
-                              </Grid.Col>
-                              <Grid.Col span={2}>
-                                <Text>
-                                  {chartConfig.whereLanguage === 'lucene'
-                                    ? 'Searched For'
-                                    : 'WHERE'}
-                                </Text>
-                              </Grid.Col>
-                              <Grid.Col span={10}>
-                                {chartConfig.whereLanguage === 'lucene' ? (
-                                  <CodeMirror
-                                    indentWithTab={false}
-                                    value={chartConfig.where}
-                                    theme="dark"
-                                    basicSetup={{
-                                      lineNumbers: false,
-                                      foldGutter: false,
-                                      highlightActiveLine: false,
-                                      highlightActiveLineGutter: false,
-                                    }}
-                                    editable={false}
-                                  />
-                                ) : (
-                                  <SQLPreview data={`${chartConfig.where}`} />
-                                )}
-                              </Grid.Col>
-                            </Grid>
-                          </Paper>
-                        </Box>
-                        <Box mt="lg">
-                          <Text my="sm" size="sm">
-                            Error Message:
-                          </Text>
-                          <Code
-                            block
-                            style={{
-                              whiteSpace: 'pre-wrap',
-                            }}
-                          >
-                            {queryError.message}
-                          </Code>
-                        </Box>
-                        {queryError instanceof ClickHouseQueryError && (
-                          <Box mt="lg">
-                            <Text my="sm" size="sm">
-                              Original Query:
-                            </Text>
-                            <Code
-                              block
-                              style={{
-                                whiteSpace: 'pre-wrap',
-                              }}
-                            >
-                              <SQLPreview
-                                data={queryError.query}
-                                formatData
-                                enableLineWrapping
-                              />
-                            </Code>
-                          </Box>
-                        )}
-                      </div>
+                      <SearchQueryErrorPanel
+                        chartConfig={chartConfig}
+                        queryError={queryError}
+                        whereSuggestions={whereSuggestions}
+                        onAcceptSuggestion={where => setValue('where', where)}
+                      />
                     </>
                   ) : (
                     <Box

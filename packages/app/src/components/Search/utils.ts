@@ -1,5 +1,7 @@
 import { SourceKind, TSource } from '@hyperdx/common-utils/dist/types';
 
+import { SearchConfig } from '@/types';
+
 export const ALLOWED_SOURCE_KINDS = [SourceKind.Log, SourceKind.Trace];
 
 export const QUERY_KEY_PREFIX = 'search';
@@ -79,4 +81,49 @@ export function buildSavedSearchNavigationUrl(
   return `/search/${savedSearchId}${
     timeRangeSearch ? `?${timeRangeSearch}` : ''
   }`;
+}
+
+/**
+ * A search page URL for a where clause over the searched time range, as the
+ * row side panel's "search for this" links use.
+ */
+export function buildSearchUrl({
+  where,
+  whereLanguage,
+  source,
+  searchedConfig,
+  searchedSourceId,
+  searchedTimeRange,
+  liveInterval,
+}: {
+  where: SearchConfig['where'];
+  whereLanguage: SearchConfig['whereLanguage'];
+  /** The source to search. Defaults to the searched one. */
+  source?: Pick<TSource, 'id'>;
+  searchedConfig: Pick<SearchConfig, 'select' | 'where' | 'filters'>;
+  searchedSourceId: string | undefined;
+  searchedTimeRange: [Date, Date];
+  liveInterval: number;
+}) {
+  const qParams = new URLSearchParams({
+    whereLanguage: whereLanguage || 'sql',
+    from: searchedTimeRange[0].getTime().toString(),
+    to: searchedTimeRange[1].getTime().toString(),
+    isLive: 'false',
+    liveInterval: liveInterval.toString(),
+  });
+
+  // When generating a search based on a different source,
+  // filters and select for the current source are not preserved.
+  if (source && source.id !== searchedSourceId) {
+    qParams.append('where', where || '');
+    qParams.append('source', source.id);
+  } else {
+    qParams.append('select', searchedConfig.select || '');
+    qParams.append('where', where || searchedConfig.where || '');
+    qParams.append('filters', JSON.stringify(searchedConfig.filters ?? []));
+    qParams.append('source', searchedSourceId || '');
+  }
+
+  return `/search?${qParams.toString()}`;
 }
