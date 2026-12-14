@@ -17,7 +17,7 @@ export const chartConfig = fromPartial<SearchChartConfig>({
   connection: 'conn',
 });
 
-export const histogramConfig = buildSearchHistogramConfig({
+const histogramConfig = buildSearchHistogramConfig({
   chartConfig,
   source: undefined,
   groupByParam: null,
