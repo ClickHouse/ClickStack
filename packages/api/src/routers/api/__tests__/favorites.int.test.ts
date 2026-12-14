@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 import { getLoggedInAgent, getServer } from '@/fixtures';
+import Favorite from '@/models/favorite';
 
 jest.mock('@/extensions/favorites', () => ({
   extraFavoriteResourceTypes: ['widget'],
@@ -106,6 +107,20 @@ describe('favorites router', () => {
       .send({ resourceType: 'widget', resourceId })
       .expect(200);
     await agent.delete(`/favorites/widget/${resourceId}`).expect(204);
+  });
+
+  it('validates resource types added by extensions on the model', async () => {
+    const fields = {
+      user: new mongoose.Types.ObjectId(),
+      team: new mongoose.Types.ObjectId(),
+      resourceId: new mongoose.Types.ObjectId().toString(),
+    };
+    await expect(
+      new Favorite({ ...fields, resourceType: 'widget' }).validate(),
+    ).resolves.toBeUndefined();
+    await expect(
+      new Favorite({ ...fields, resourceType: 'invalid' }).validate(),
+    ).rejects.toThrow();
   });
 
   it('rejects invalid resourceType', async () => {

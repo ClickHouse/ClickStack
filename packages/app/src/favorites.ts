@@ -5,7 +5,8 @@ import { IS_LOCAL_MODE } from './config';
 import { createEntityStore } from './localStore';
 
 /** Types that can be favorited. Other builds add one by declaration merging:
- * `declare module '@/favorites' { interface FavoriteResourceTypes { x: true } }`.
+ * `declare module '@/favorites' { interface FavoriteResourceTypes { x: true } }`,
+ * and list it in packages/api/src/extensions/favorites.ts or the API rejects it.
  * @public
  */
 export interface FavoriteResourceTypes {
