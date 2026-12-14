@@ -21,7 +21,7 @@ export type McpTileAlert = ReturnType<typeof toMcpTileAlert>;
 
 export type AlertAtRisk = { alert: McpTileAlert; reason: TileAlertLossReason };
 
-export function toMcpTileAlert(
+function toMcpTileAlert(
   alert: Pick<
     IAlert,
     | 'tileId'
