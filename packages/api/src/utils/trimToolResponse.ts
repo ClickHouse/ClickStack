@@ -26,6 +26,8 @@ export interface TrimOptions {
   reductions?: Reduction[];
 }
 
+export const DEFAULT_MAX_RESPONSE_CHARS = 50000;
+
 /**
  * Trims large data structures to prevent "Request Entity Too Large" errors
  * when multiple tool calls accumulate data in the conversation history.
@@ -35,7 +37,7 @@ export interface TrimOptions {
  */
 export function trimToolResponse<T = any>(
   data: T,
-  maxSize: number = 50000,
+  maxSize: number = DEFAULT_MAX_RESPONSE_CHARS,
   options: TrimOptions = {},
 ): TrimResult<T> {
   const originalSize = JSON.stringify(data).length;
@@ -123,7 +125,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 
 export const SIZE_NOTE_PREFIX = 'Response trimmed from ';
 
-const sizeNote = (from: number, to: number, max: number) =>
+export const sizeNote = (from: number, to: number, max: number) =>
   `${SIZE_NOTE_PREFIX}${fmt(from)} to ${fmt(to)} chars (limit ${fmt(max)}).`;
 
 /**
