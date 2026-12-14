@@ -824,7 +824,9 @@ describe('MCP Source Tools', () => {
             Duration UInt64,
             ServiceName LowCardinality(String),
             StatusCode LowCardinality(String),
-            SpanAttributes Map(LowCardinality(String), String)
+            SpanAttributes Map(LowCardinality(String), String),
+            TimestampTime DateTime DEFAULT toDateTime(Timestamp),
+            HttpMethod String MATERIALIZED SpanAttributes['http.method'] COMMENT 'HTTP request method'
           ) ENGINE = MergeTree ORDER BY Timestamp`,
         );
         await executeSqlCommand(
@@ -923,6 +925,28 @@ describe('MCP Source Tools', () => {
         ]);
         expect(output.source.samplingWarnings).toBeUndefined();
         expect(output.usage.lowCardinalityValues).toContain('REAL values');
+      });
+
+      it('returns column comments and materialized expressions', async () => {
+        const source = await createSamplingSource(false);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(
+          output.source.columns.find(
+            (c: { name: string }) => c.name === 'HttpMethod',
+          ),
+        ).toEqual({
+          name: 'HttpMethod',
+          type: 'String',
+          jsType: 'string',
+          defaultKind: 'MATERIALIZED',
+          defaultExpression: "SpanAttributes['http.method']",
+          comment: 'HTTP request method',
+        });
+        expect(output.usage.materializedColumns).toContain(
+          "HttpMethod instead of SpanAttributes['http.method']",
+        );
       });
 
       it('returns values from the raw table for a source without a rollup', async () => {
