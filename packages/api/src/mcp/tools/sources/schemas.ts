@@ -662,6 +662,7 @@ export const SAVE_DEFAULTS: Readonly<Record<string, unknown>> = {
   disabled: false,
   durationPrecision: 3,
 } satisfies Partial<McpSaveSourceInput>;
+const SAVE_DEFAULT_VALUES = new Map(Object.entries(SAVE_DEFAULTS));
 
 export type RemovedSourceFields = {
   /** Left out of the input, so the save clears them or resets them to defaults. */
@@ -689,18 +690,16 @@ export function findRemovedSourceFields(
   parsed: Record<string, unknown>,
 ): RemovedSourceFields {
   const before = extractSourceConfig(existing);
-  const sent = extractSourceConfig(assembled);
-  const saved = extractSourceConfig(parsed);
+  const sent = new Map(Object.entries(extractSourceConfig(assembled)));
+  const saved = new Map(Object.entries(extractSourceConfig(parsed)));
   const lost = Object.entries(before).flatMap(([key, value]) => {
-    if (key === 'id' || value === SAVE_DEFAULTS[key]) return [];
-    if (!(key in sent && key in saved)) return [key];
+    if (key === 'id' || value === SAVE_DEFAULT_VALUES.get(key)) return [];
+    if (!(sent.has(key) && saved.has(key))) return [key];
     if (!isPlainObject(value)) return [];
-    return Object.keys(value)
-      .filter(
-        sub =>
-          hasValue(value, sub) &&
-          !(hasValue(sent[key], sub) && hasValue(saved[key], sub)),
-      )
+    const sentSubkeys = setSubkeys(sent.get(key));
+    const savedSubkeys = setSubkeys(saved.get(key));
+    return [...setSubkeys(value)]
+      .filter(sub => !(sentSubkeys.has(sub) && savedSubkeys.has(sub)))
       .map(sub => `${key}.${sub}`);
   });
   const accepted = acceptedSourceKeys(parsed.kind);
@@ -715,10 +714,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function hasValue(object: unknown, key: string): boolean {
-  if (!isPlainObject(object)) return false;
-  const value = object[key];
-  return value != null && value !== '';
+/** Keys of an object field that hold a value (not null, undefined or ''). */
+function setSubkeys(object: unknown): Set<string> {
+  if (!isPlainObject(object)) return new Set();
+  return new Set(
+    Object.entries(object)
+      .filter(([, value]) => value != null && value !== '')
+      .map(([key]) => key),
+  );
 }
 
 /** Flat save_source keys the given kind's SourceSchemaNoId option keeps. */
