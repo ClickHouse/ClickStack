@@ -437,7 +437,7 @@ async function updateDashboard({
   // nor removed by this request, so their alerts are neither checked nor
   // cleaned up.
   const keptHiddenTileIds = new Set(
-    internalTiles.slice(requestTiles.length).map(tile => tile.id),
+    internalTiles.map(tile => tile.id).filter(id => !requestTileIds.has(id)),
   );
   const alertLossInput = {
     internalTiles: requestTiles,

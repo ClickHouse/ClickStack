@@ -130,7 +130,9 @@ export function getAlertsAtRiskError(alertsAtRisk: AlertAtRisk[]) {
       '(a) keep the alert: read it with clickstack_get_alert, then detach it with ' +
       'clickstack_save_alert, passing its id, source "inline", the tile\'s `config` ' +
       'from clickstack_get_dashboard_tile as chartConfig, and every other field ' +
-      'you want to keep (updates replace the alert); or\n' +
+      'you want to keep (updates replace the alert). If the tile depends on a ' +
+      'data source or connection variable, give chartConfig a concrete source ' +
+      'instead; or\n' +
       '(b) once the user confirms the alert can go, delete it with ' +
       'clickstack_delete_alert.\n' +
       'Then retry this call.',
