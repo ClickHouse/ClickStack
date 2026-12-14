@@ -6265,6 +6265,11 @@
             "type": "string",
             "description": "Expression to extract resource-level attributes.",
             "example": "ResourceAttributes"
+          },
+          "disableReplayVirtualDom": {
+            "type": "boolean",
+            "description": "When true, the replay player applies skipped events directly to the page when seeking forward instead of through rrweb's virtual DOM. Long jumps may be slower. Defaults to false.",
+            "example": false
           }
         }
       },
