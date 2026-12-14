@@ -28,7 +28,7 @@ export function registerGetDashboard({
       description:
         'Without an ID: list all dashboards (returns IDs, names, tags). ' +
         'With an ID: get full dashboard detail including all tiles and configuration. ' +
-        "Includes alerts attached to tiles; changing a tile's type or removing it can delete them.",
+        "Includes alerts attached to tiles; changing a tile's type or removing it is refused while it has alerts.",
       inputSchema: z.object({
         id: z
           .string()
