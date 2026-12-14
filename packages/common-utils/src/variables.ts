@@ -3,6 +3,7 @@ import { partition } from 'lodash';
 
 import { getPromqlSeries } from './core/promql';
 import {
+  escapeLucenePhrase,
   escapeSqlString,
   findBalancedParens,
   isQuoteEscapedByBackslash,
@@ -81,9 +82,6 @@ const isStringLiteralFormat = (format: string | undefined) =>
 const escapeRegexValue = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const escapeLuceneValue = (value: string) =>
-  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-
 /**
  * Escape `\`, `"` and newlines so a value survives inside a double-quoted
  * PromQL string, which can't span lines.
@@ -136,7 +134,7 @@ export function formatVariableValues(
     case 'lucene':
       return values.length === 0
         ? '("")'
-        : `(${values.map(value => `"${escapeLuceneValue(value)}"`).join(' OR ')})`;
+        : `(${values.map(value => `"${escapeLucenePhrase(value)}"`).join(' OR ')})`;
     case 'markdown':
       return values.map(escapeMarkdownValue).join(', ');
     case 'url':
@@ -847,7 +845,7 @@ function expandVariableOnly(
  **/
 const formatDistributedLuceneValues = (field: string, values: string[]) =>
   `(${values
-    .map(value => `${field}:"${escapeLuceneValue(value)}"`)
+    .map(value => `${field}:"${escapeLucenePhrase(value)}"`)
     .join(' OR ')})`;
 
 /** A non-text token's placeholder term and its span in the sentinel string. */

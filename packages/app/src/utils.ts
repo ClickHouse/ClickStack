@@ -11,6 +11,8 @@ import {
 } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   ensureQuotedSqlIdentifier,
+  escapeLuceneField,
+  escapeLucenePhrase,
   splitAndTrimWithBracket,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
@@ -1435,10 +1437,6 @@ function escapeSqlValueSingleQuoted(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 }
 
-function escapeLuceneDoubleQuoted(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
 export function formatAttributeClause(
   column: string,
   field: string,
@@ -1447,7 +1445,7 @@ export function formatAttributeClause(
 ): string {
   return isSql
     ? `${column}['${escapeSqlValueSingleQuoted(field)}']='${escapeSqlValueSingleQuoted(value)}'`
-    : `${column}.${field}:"${escapeLuceneDoubleQuoted(value)}"`;
+    : `${column}.${escapeLuceneField(field)}:"${escapeLucenePhrase(value)}"`;
 }
 
 export function formatColumnEquals(
@@ -1458,7 +1456,7 @@ export function formatColumnEquals(
   if (isSql) {
     return `${column} = '${escapeSqlValueSingleQuoted(value)}'`;
   }
-  return `${column}:"${escapeLuceneDoubleQuoted(value)}"`;
+  return `${column}:"${escapeLucenePhrase(value)}"`;
 }
 
 /**
