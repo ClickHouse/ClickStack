@@ -27,6 +27,7 @@ function toMcpTileAlert(
     | 'tileId'
     | 'name'
     | 'threshold'
+    | 'thresholdMax'
     | 'thresholdType'
     | 'interval'
     | 'state'
@@ -38,6 +39,7 @@ function toMcpTileAlert(
     tileId: alert.tileId ?? undefined,
     name: alert.name ?? undefined,
     threshold: alert.threshold,
+    thresholdMax: alert.thresholdMax ?? undefined,
     thresholdType: alert.thresholdType,
     interval: alert.interval,
     state: alert.state,
@@ -97,6 +99,8 @@ function describeReason(reason: TileAlertLossReason): string {
       return 'the tile is not in the new tiles list';
     case 'references-variable':
       return 'the tile config depends on a data source or connection variable';
+    default:
+      return reason satisfies never;
   }
 }
 
@@ -114,7 +118,8 @@ export function getAlertsAtRiskError(alertsAtRisk: AlertAtRisk[]) {
   const lines = alertsAtRisk.map(
     ({ alert, reason }) =>
       `- "${alert.name ?? '(unnamed)'}" (id ${alert.id}, tile ${alert.tileId}): ` +
-      `${alert.thresholdType} ${alert.threshold} every ${alert.interval}, ` +
+      `${alert.thresholdType} ${alert.threshold}` +
+      `${alert.thresholdMax != null ? `-${alert.thresholdMax}` : ''} every ${alert.interval}, ` +
       `channel ${JSON.stringify(alert.channel)}. ` +
       `It would be deleted because ${describeReason(reason)}.`,
   );
@@ -122,10 +127,10 @@ export function getAlertsAtRiskError(alertsAtRisk: AlertAtRisk[]) {
     `Nothing was saved: this change would delete ${alertsAtRisk.length} alert(s):\n` +
       `${lines.join('\n')}\n` +
       'Tell the user, then either:\n' +
-      '(a) keep the alert: detach it first with clickstack_save_alert (pass its id, ' +
-      'source "inline", and a chartConfig built from the tile\'s current config ' +
-      'from clickstack_get_dashboard_tile, resending its threshold, interval, ' +
-      'and channels); or\n' +
+      '(a) keep the alert: read it with clickstack_get_alert, then detach it with ' +
+      'clickstack_save_alert, passing its id, source "inline", the tile\'s `config` ' +
+      'from clickstack_get_dashboard_tile as chartConfig, and every other field ' +
+      'you want to keep (updates replace the alert); or\n' +
       '(b) once the user confirms the alert can go, delete it with ' +
       'clickstack_delete_alert.\n' +
       'Then retry this call.',
