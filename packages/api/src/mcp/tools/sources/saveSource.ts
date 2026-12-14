@@ -247,7 +247,7 @@ function removedFieldsResult({
   return {
     removedFields,
     ...(droppedByKind.length > 0 && { droppedByKind }),
-    warning: warnings.join(' '),
+    warnings,
   };
 }
 

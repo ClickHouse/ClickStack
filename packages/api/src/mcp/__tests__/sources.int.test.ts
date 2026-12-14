@@ -1687,7 +1687,7 @@ describe('MCP Source Tools', () => {
       );
       expect(config.tableFilterExpression).toBe("ServiceName = 'billing'");
       expect(output.removedFields).toBeUndefined();
-      expect(output.warning).toBeUndefined();
+      expect(output.warnings).toBeUndefined();
 
       const stored = await Source.findById(created._id);
       expect(stored?.name).toBe('Renamed');
@@ -1743,8 +1743,9 @@ describe('MCP Source Tools', () => {
       expect(clearResult.isError).toBeFalsy();
       const cleared = JSON.parse(getFirstText(clearResult));
       expect(cleared.removedFields).toEqual(['tableFilterExpression']);
-      expect(cleared.warning).toContain('deprecated tableFilterExpression');
-      expect(cleared.warning).not.toContain('save again');
+      expect(cleared.warnings).toEqual([
+        expect.stringContaining('deprecated tableFilterExpression'),
+      ]);
       expect(
         (await Source.findById(id))?.get('tableFilterExpression'),
       ).toBeUndefined();
@@ -1813,7 +1814,9 @@ describe('MCP Source Tools', () => {
         'metricTables.histogram',
         'metricTables.sum',
       ]);
-      expect(output.warning).toContain('metricTables.sum');
+      expect(output.warnings).toEqual([
+        expect.stringContaining('metricTables.sum'),
+      ]);
     });
 
     it('keeps seriesTable on a metric source through describe -> save', async () => {
@@ -1874,7 +1877,9 @@ describe('MCP Source Tools', () => {
       expect(result.isError).toBeFalsy();
       const output = JSON.parse(getFirstText(result));
       expect(output.removedFields).toEqual(['spanLinksValueExpression']);
-      expect(output.warning).toContain('spanLinksValueExpression');
+      expect(output.warnings).toEqual([
+        expect.stringContaining('spanLinksValueExpression'),
+      ]);
 
       const stored = await Source.findById(created._id);
       expect(stored?.get('logSourceId')).toBe(logSource._id.toString());
@@ -2076,12 +2081,14 @@ describe('MCP Source Tools', () => {
         'bodyExpression',
         'severityTextExpression',
       ]);
-      expect(output.warning).toContain(
-        'This update cleared serviceNameExpression because the input omitted',
-      );
-      expect(output.warning).toContain(
-        "trace sources don't support bodyExpression, severityTextExpression",
-      );
+      expect(output.warnings).toEqual([
+        expect.stringContaining(
+          'This update cleared serviceNameExpression because the input omitted',
+        ),
+        expect.stringContaining(
+          "trace sources don't support bodyExpression, severityTextExpression",
+        ),
+      ]);
     });
 
     it('full-replaces optional fields on update (omitted => cleared, present => stored)', async () => {
