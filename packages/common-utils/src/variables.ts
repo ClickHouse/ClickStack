@@ -455,7 +455,8 @@ export function expandTemplate(
 
 export type TemplateLanguage =
   | NonNullable<SearchConditionLanguage>
-  | 'markdown';
+  | 'markdown'
+  | 'regex';
 
 export type VariableContext = {
   variables: ChartVariable[];
@@ -505,6 +506,12 @@ const LANGUAGE_SETTINGS: Record<TemplateLanguage, LanguageSettings> = {
     defaultFormat: 'markdown',
     disableMacros: true,
     // Markdown doesn't have SQL comments, we wouldn't want to skip # ... (a markdown header)
+    skipSqlComments: false,
+  },
+  // A data source or connection variable's option regex
+  regex: {
+    defaultFormat: 'regex',
+    disableMacros: true,
     skipSqlComments: false,
   },
 };

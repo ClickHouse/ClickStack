@@ -9069,6 +9069,42 @@ describe('External API v2 Dashboards - new format', () => {
       },
     };
 
+    it('round-trips option regexes and rejects ones that cannot be used', async () => {
+      const filters = [
+        { ...connectionFilter, regex: '^prod' },
+        { ...dataSourceFilter, regex: '^${conn.name}-' },
+      ];
+      const created = await authRequest('post', BASE_URL)
+        .send({
+          name: 'Regex Dashboard',
+          tiles: [rawSqlTile],
+          tags: [],
+          filters,
+        })
+        .expect(200);
+      const fetched = await authRequest(
+        'get',
+        `${BASE_URL}/${created.body.data.id}`,
+      ).expect(200);
+      expect(fetched.body.data.filters).toEqual(
+        filters.map(filter => expect.objectContaining(filter)),
+      );
+
+      for (const invalid of [
+        [{ ...connectionFilter, regex: '^(a+)+$' }],
+        [{ ...connectionFilter, regex: '${traces.name}' }, dataSourceFilter],
+      ]) {
+        await authRequest('post', BASE_URL)
+          .send({
+            name: 'Regex Dashboard',
+            tiles: [rawSqlTile],
+            tags: [],
+            filters: invalid,
+          })
+          .expect(400);
+      }
+    });
+
     it('round-trips the variables, their values and the tiles that use them', async () => {
       const globalConnectionFilter = {
         ...connectionFilter,

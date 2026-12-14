@@ -1846,6 +1846,189 @@ describe('useDashboardFilters', () => {
       });
     });
 
+    describe('a regex', () => {
+      const envFilter: StaticListDashboardFilter = {
+        id: 'env',
+        type: 'STATIC_LIST',
+        name: 'Env',
+        variableName: 'env',
+        options: ['prod', 'dev'],
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+      const connectionFilter: DashboardFilter = {
+        id: 'conn',
+        type: 'CONNECTION',
+        name: 'Cluster',
+        variableName: 'cluster',
+        minSelections: 1,
+        maxSelections: 1,
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+      const source = (id: string, name: string, connection: string) => ({
+        id,
+        name,
+        kind: SourceKind.Log,
+        connection,
+        from: { databaseName: 'default', tableName: id },
+      });
+      const sources = [
+        source('prod-logs', 'prod logs', 'conn-prod'),
+        source('dev-logs', 'dev logs', 'conn-dev'),
+      ];
+      const connections = [
+        { id: 'conn-prod', name: 'prod cluster' },
+        { id: 'conn-dev', name: 'dev cluster' },
+      ];
+      const render = (
+        filters: DashboardFilter[],
+        selections: Record<string, string>,
+      ) => {
+        mockState = Object.entries(selections).map(([name, value]) => ({
+          type: 'variable' as const,
+          name,
+          values: [value],
+        }));
+        return renderHook(() =>
+          useDashboardFilters(filters, { sources, connections }),
+        ).result.current;
+      };
+
+      it('keeps a source whose name matches with the other variables substituted', () => {
+        const result = render(
+          [envFilter, { ...dataSourceFilter, regex: '^$env ' }],
+          { env: 'prod', logs: 'prod-logs' },
+        );
+        expect(result.referenceVariableValues.get('logs')).toBe('prod-logs');
+        expect(result.optionRegexByFilterId.get('ds')).toEqual({
+          kind: 'ready',
+          regex: /^prod /,
+        });
+      });
+
+      it("drops a source whose name doesn't match", () => {
+        const result = render(
+          [envFilter, { ...dataSourceFilter, regex: '^$env ' }],
+          { env: 'prod', logs: 'dev-logs' },
+        );
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+        expect(result.unsatisfiedRequiredFilters.map(f => f.id)).toEqual([
+          'ds',
+        ]);
+      });
+
+      it('drops a connection, and the sources limited to it, when it stops matching', () => {
+        const result = render(
+          [
+            envFilter,
+            { ...connectionFilter, regex: '^$env ' },
+            { ...dataSourceFilter, connection: '$cluster' },
+          ],
+          { env: 'dev', cluster: 'conn-prod', logs: 'prod-logs' },
+        );
+        expect(result.referenceVariableValues.get('cluster')).toBeUndefined();
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+      });
+
+      it('reads a variable declared after it', () => {
+        const result = render(
+          [
+            { ...dataSourceFilter, regex: '^${cluster.name}' },
+            connectionFilter,
+          ],
+          { cluster: 'conn-prod', logs: 'dev-logs' },
+        );
+        expect(result.optionRegexByFilterId.get('ds')).toEqual({
+          kind: 'ready',
+          regex: /^prod cluster/,
+        });
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+      });
+
+      it('offers nothing while a variable it reads is unselected', () => {
+        const result = render(
+          [
+            connectionFilter,
+            { ...dataSourceFilter, regex: '^${cluster.name}' },
+          ],
+          { logs: 'prod-logs' },
+        );
+        expect(result.optionRegexByFilterId.get('ds')).toEqual({
+          kind: 'pending',
+          variables: ['cluster'],
+        });
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+      });
+
+      it('restores the selection once the variable it reads is selected', () => {
+        const filters = [
+          envFilter,
+          { ...dataSourceFilter, regex: '^${env:csv} ' },
+        ];
+        mockState = [{ type: 'variable', name: 'logs', values: ['dev-logs'] }];
+        const { result, rerender } = renderHook(() =>
+          useDashboardFilters(filters, { sources, connections }),
+        );
+        expect(result.current.referenceVariableValues.get('logs')).toBe(
+          undefined,
+        );
+
+        mockState = [
+          { type: 'variable', name: 'env', values: ['dev'] },
+          { type: 'variable', name: 'logs', values: ['dev-logs'] },
+        ];
+        rerender();
+        expect(result.current.referenceVariableValues.get('logs')).toBe(
+          'dev-logs',
+        );
+      });
+
+      describe('reading "All" on a SQL query variable', () => {
+        const sqlEnvFilter: DashboardFilter = {
+          id: 'env',
+          type: 'SQL_QUERY',
+          name: 'Env',
+          variableName: 'env',
+          connection: 'conn-prod',
+          sqlTemplate: 'SELECT env FROM envs',
+          allowAll: true,
+          isBroadcastEnabled: false,
+          isVariableEnabled: true,
+        };
+        const filters = [
+          sqlEnvFilter,
+          { ...dataSourceFilter, regex: '^$env ' },
+        ];
+        const renderWithAll = (allOptions?: ReadonlyMap<string, string[]>) => {
+          mockState = [
+            { type: 'variable', name: 'env', values: [], all: true },
+            { type: 'variable', name: 'logs', values: ['dev-logs'] },
+          ];
+          return renderHook(() =>
+            useDashboardFilters(filters, { sources, connections, allOptions }),
+          ).result.current;
+        };
+
+        it('waits for the options to load', () => {
+          const result = renderWithAll();
+          expect(result.optionRegexByFilterId.get('ds')).toEqual({
+            kind: 'pending',
+            variables: ['env'],
+          });
+        });
+
+        it('matches only the loaded options', () => {
+          const result = renderWithAll(new Map([['env', ['prod']]]));
+          expect(result.optionRegexByFilterId.get('ds')).toEqual({
+            kind: 'ready',
+            regex: /^prod /,
+          });
+          expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+        });
+      });
+    });
+
     describe('a selection by name', () => {
       const connectionFilter: DashboardFilter = {
         id: 'conn',

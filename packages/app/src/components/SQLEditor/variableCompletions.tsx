@@ -48,6 +48,8 @@ const COMPLETION_FORMATS: Record<
   lucene: {},
   // Markdown has no auto-complete
   markdown: {},
+  // Option regexes are a plain text input
+  regex: {},
 };
 
 /** A completion for each of `formats`, for the given variable. */

@@ -4231,6 +4231,13 @@
             "type": "string",
             "description": "Optional connection the offered sources are limited to: a\nconnection ID, or `$name` of a CONNECTION filter on the dashboard.\n",
             "example": "$conn"
+          },
+          "regex": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Optional JavaScript regex. The dropdown only offers sources whose\nname it matches (partial, case-sensitive match). It may reference\nother variables: `$env` inserts their values regex-escaped,\n`${env:csv}` inserts them raw, and `${src.name}` inserts the name a\ndata source or connection variable selects. Variables must not\ndepend on themselves through regexes or connectionId.\n",
+            "example": "^$env-"
           }
         }
       },
@@ -4268,6 +4275,13 @@
             "default": false,
             "description": "Blocks every tile on the dashboard until a value is selected. False\n(the default) blocks only the tiles that reference the variable.\n",
             "example": true
+          },
+          "regex": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Optional JavaScript regex. The dropdown only offers connections whose\nname it matches (partial, case-sensitive match). It may reference\nother variables: `$env` inserts their values regex-escaped,\n`${env:csv}` inserts them raw, and `${src.name}` inserts the name a\ndata source or connection variable selects. Variables must not\ndepend on themselves through regexes or connectionId.\n",
+            "example": "^$env-"
           },
           "minSelections": {
             "type": "integer",

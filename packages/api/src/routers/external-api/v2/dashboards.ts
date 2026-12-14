@@ -2595,6 +2595,18 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Optional connection the offered sources are limited to: a
  *             connection ID, or `$name` of a CONNECTION filter on the dashboard.
  *           example: "$conn"
+ *         regex:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 1000
+ *           description: |
+ *             Optional JavaScript regex. The dropdown only offers sources whose
+ *             name it matches (partial, case-sensitive match). It may reference
+ *             other variables: `$env` inserts their values regex-escaped,
+ *             `${env:csv}` inserts them raw, and `${src.name}` inserts the name a
+ *             data source or connection variable selects. Variables must not
+ *             depend on themselves through regexes or connectionId.
+ *           example: "^$env-"
  *
  *     ConnectionFilterInput:
  *       type: object
@@ -2630,6 +2642,18 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Blocks every tile on the dashboard until a value is selected. False
  *             (the default) blocks only the tiles that reference the variable.
  *           example: true
+ *         regex:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 1000
+ *           description: |
+ *             Optional JavaScript regex. The dropdown only offers connections whose
+ *             name it matches (partial, case-sensitive match). It may reference
+ *             other variables: `$env` inserts their values regex-escaped,
+ *             `${env:csv}` inserts them raw, and `${src.name}` inserts the name a
+ *             data source or connection variable selects. Variables must not
+ *             depend on themselves through regexes or connectionId.
+ *           example: "^$env-"
  *         minSelections:
  *           type: integer
  *           enum: [1]

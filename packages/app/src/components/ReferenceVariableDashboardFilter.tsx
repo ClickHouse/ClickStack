@@ -1,4 +1,8 @@
 import { useCallback, useMemo } from 'react';
+import {
+  isOfferedByOptionRegex,
+  ResolvedOptionRegex,
+} from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import { isSourceOfferedByVariable } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   ConnectionDashboardFilter as ConnectionFilter,
@@ -36,11 +40,15 @@ import {
 
 import sourceSelectStyles from '@styles/SourceSelectControlled.module.scss';
 
+const NO_PENDING_VARIABLES: string[] = [];
+
 type ReferenceVariableFilterProps = {
   value: string | undefined;
   onChange: (id: string | undefined) => void;
   effect: FilterEffect;
   requiredTooltip: string;
+  /** The variable's regex with the other variables' selections substituted. */
+  optionRegex?: ResolvedOptionRegex;
 };
 
 /**
@@ -54,7 +62,8 @@ function ReferenceVariableSelect({
   onChange,
   effect,
   requiredTooltip,
-  pendingVariables,
+  pendingVariables = NO_PENDING_VARIABLES,
+  optionRegex,
   placeholder,
   renderIcon,
 }: ReferenceVariableFilterProps & {
@@ -71,6 +80,13 @@ function ReferenceVariableSelect({
     [items, value],
   );
   const selected = value && isOffered ? value : null;
+  const allPendingVariables = useMemo(
+    () =>
+      optionRegex?.kind === 'pending'
+        ? [...new Set([...pendingVariables, ...optionRegex.variables])]
+        : pendingVariables,
+    [pendingVariables, optionRegex],
+  );
 
   const renderOption = useCallback(
     ({ option, checked }: { option: ComboboxItem; checked?: boolean }) => (
@@ -97,10 +113,17 @@ function ReferenceVariableSelect({
             testId={`dashboard-filter-required-${name}`}
           />
         )}
-        {!!pendingVariables?.length && (
+        {allPendingVariables.length > 0 && (
           <FilterCaution
-            label={getPendingVariablesTooltip(pendingVariables)}
+            label={getPendingVariablesTooltip(allPendingVariables)}
             testId={`dashboard-filter-pending-variable-${name}`}
+          />
+        )}
+        {optionRegex?.kind === 'invalid' && (
+          <FilterCaution
+            label={`Invalid regex: ${optionRegex.message}`}
+            testId={`dashboard-filter-invalid-regex-${name}`}
+            variant="danger"
           />
         )}
       </DashboardFilterLabel>
@@ -139,8 +162,10 @@ export const DataSourceDashboardFilter = ({
   const { data: sources } = useSources();
   const sourceKindMap = useSourceKindMap(sources);
   const isSourceAllowed = useCallback(
-    (source: TSource) => isSourceOfferedByVariable(source, filter),
-    [filter],
+    (source: TSource) =>
+      isSourceOfferedByVariable(source, filter) &&
+      isOfferedByOptionRegex(source.name, props.optionRegex),
+    [filter, props.optionRegex],
   );
   const items = useFilteredSortedSourceItems({
     sources,
@@ -174,7 +199,14 @@ export const ConnectionDashboardFilter = ({
   filter,
   ...props
 }: ReferenceVariableFilterProps & { filter: ConnectionFilter }) => {
-  const items = useConnectionItems({ sorted: true });
+  const allItems = useConnectionItems({ sorted: true });
+  const items = useMemo(
+    () =>
+      allItems.filter(item =>
+        isOfferedByOptionRegex(item.label, props.optionRegex),
+      ),
+    [allItems, props.optionRegex],
+  );
 
   return (
     <ReferenceVariableSelect

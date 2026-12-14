@@ -11,6 +11,7 @@ import { IS_PROMQL_ENABLED } from '@/config';
 
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
+import { OptionRegexInput } from './OptionRegexInput';
 import { VariableNameInput } from './VariableNameInput';
 
 const SOURCE_KIND_OPTIONS = Object.values(SourceKind)
@@ -93,6 +94,12 @@ export const DataSourceFilterEditForm = ({
           data-testid="filter-data-source-connection-input"
         />
       </CustomInputWrapper>
+
+      <OptionRegexInput
+        control={control}
+        otherFilters={otherFilters}
+        noun="sources"
+      />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>

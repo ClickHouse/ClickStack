@@ -358,6 +358,43 @@ describe('toSavedFilter', () => {
     ).toMatchObject({ connection: '$conn' });
   });
 
+  it('saves a trimmed regex on data source and connection filters', () => {
+    const dataSource = toSavedFilter(
+      formValues({
+        type: 'DATA_SOURCE',
+        name: 'Logs source',
+        allowedSourceKinds: [SourceKind.Log],
+        regex: '  ^$env-  ',
+      }),
+    );
+    const connection = toSavedFilter(
+      formValues({ type: 'CONNECTION', name: 'Cluster', regex: '^prod' }),
+    );
+
+    expect(dataSource).toMatchObject({ regex: '^$env-' });
+    expect(connection).toMatchObject({ regex: '^prod' });
+    expect(toFormValues(dataSource).regex).toBe('^$env-');
+    expect(toFormValues(connection).regex).toBe('^prod');
+  });
+
+  it('saves no regex when it is blank or the type has none', () => {
+    expect(
+      toSavedFilter(
+        formValues({ type: 'CONNECTION', name: 'Cluster', regex: '  ' }),
+      ),
+    ).toMatchObject({ regex: undefined });
+    expect(
+      toSavedFilter(
+        formValues({
+          type: 'STATIC_LIST',
+          name: 'Env',
+          options: ['prod'],
+          regex: '^prod',
+        }),
+      ),
+    ).not.toHaveProperty('regex');
+  });
+
   it('saves a connection filter as single-select and required', () => {
     const saved = toSavedFilter(
       formValues({

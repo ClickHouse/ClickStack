@@ -1,0 +1,339 @@
+import {
+  collectRefinementIssues,
+  validateDashboardVariableReferences,
+} from '@/dashboardValidation';
+import {
+  getCyclicReferenceVariables,
+  getOptionRegexError,
+  getOptionRegexVariables,
+  isOfferedByOptionRegex,
+  resolveOptionRegex,
+  sortReferenceVariableFilters,
+} from '@/referenceVariableRegex';
+import { buildReferenceChartVariables } from '@/referenceVariables';
+import {
+  ChartVariable,
+  ConnectionDashboardFilter,
+  DashboardFilter,
+  DashboardFilterSchema,
+  DataSourceDashboardFilter,
+  SourceKind,
+} from '@/types';
+
+const dataSourceFilter = (
+  overrides: Partial<DataSourceDashboardFilter> = {},
+): DataSourceDashboardFilter => ({
+  id: 'ds',
+  type: 'DATA_SOURCE',
+  name: 'Logs source',
+  variableName: 'logs',
+  allowedSourceKinds: [SourceKind.Log],
+  minSelections: 1,
+  maxSelections: 1,
+  isBroadcastEnabled: false,
+  isVariableEnabled: true,
+  ...overrides,
+});
+
+const connectionFilter = (
+  overrides: Partial<ConnectionDashboardFilter> = {},
+): ConnectionDashboardFilter => ({
+  id: 'conn',
+  type: 'CONNECTION',
+  name: 'Connection',
+  variableName: 'conn',
+  minSelections: 1,
+  maxSelections: 1,
+  isBroadcastEnabled: false,
+  isVariableEnabled: true,
+  ...overrides,
+});
+
+const valueVariable = (
+  name: string,
+  values: string[],
+  extra: Partial<ChartVariable> = {},
+): ChartVariable => ({ name, values, ...extra });
+
+const regexSource = (resolved: ReturnType<typeof resolveOptionRegex>) =>
+  resolved.kind === 'ready' ? resolved.regex.source : undefined;
+
+describe('DashboardFilterSchema regex', () => {
+  it('accepts a regex on data source and connection variables', () => {
+    expect(
+      DashboardFilterSchema.safeParse(dataSourceFilter({ regex: '^prod-' }))
+        .success,
+    ).toBe(true);
+    expect(
+      DashboardFilterSchema.safeParse(connectionFilter({ regex: '^prod-' }))
+        .success,
+    ).toBe(true);
+  });
+
+  it('rejects an empty regex', () => {
+    expect(
+      DashboardFilterSchema.safeParse(dataSourceFilter({ regex: '' })).success,
+    ).toBe(false);
+  });
+});
+
+describe('resolveOptionRegex', () => {
+  it('offers everything without a regex', () => {
+    const resolved = resolveOptionRegex(undefined, []);
+    expect(resolved).toEqual({ kind: 'none' });
+    expect(isOfferedByOptionRegex('anything', resolved)).toBe(true);
+  });
+
+  it('escapes a referenced value by default', () => {
+    const resolved = resolveOptionRegex('^$env-logs$', [
+      valueVariable('env', ['prod.us']),
+    ]);
+    expect(regexSource(resolved)).toBe('^prod\\.us-logs$');
+    expect(isOfferedByOptionRegex('prod.us-logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('prodXus-logs', resolved)).toBe(false);
+  });
+
+  it('inserts the raw value with the csv format', () => {
+    const resolved = resolveOptionRegex('^${env:csv}-logs', [
+      valueVariable('env', ['prod.*']),
+    ]);
+    expect(isOfferedByOptionRegex('prod-eu-logs', resolved)).toBe(true);
+  });
+
+  it('matches any of a multi-select value', () => {
+    const resolved = resolveOptionRegex('^$env-', [
+      valueVariable('env', ['prod', 'staging']),
+    ]);
+    expect(isOfferedByOptionRegex('staging-logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('dev-logs', resolved)).toBe(false);
+  });
+
+  it('matches anything for an empty value variable in the regex format', () => {
+    const resolved = resolveOptionRegex('^$env-logs', [
+      valueVariable('env', []),
+    ]);
+    expect(resolved.kind).toBe('ready');
+    expect(isOfferedByOptionRegex('dev-logs', resolved)).toBe(true);
+  });
+
+  it('waits on an empty value variable rendered raw', () => {
+    const resolved = resolveOptionRegex('^${env:csv}', [
+      valueVariable('env', []),
+    ]);
+    expect(resolved).toEqual({ kind: 'pending', variables: ['env'] });
+    expect(isOfferedByOptionRegex('anything', resolved)).toBe(false);
+  });
+
+  it("reads a connection variable's selected name", () => {
+    const filters = [connectionFilter()];
+    const connections = [{ id: 'c1', name: 'prod (eu)' }];
+    const resolved = resolveOptionRegex(
+      '^${conn.name}/',
+      buildReferenceChartVariables(filters, {
+        values: new Map([['conn', 'c1']]),
+        connections,
+      }),
+    );
+    expect(isOfferedByOptionRegex('prod (eu)/logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('prod eu/logs', resolved)).toBe(false);
+  });
+
+  it('waits on an unselected connection variable', () => {
+    const resolved = resolveOptionRegex(
+      '^${conn.name}',
+      buildReferenceChartVariables([connectionFilter()]),
+    );
+    expect(resolved).toEqual({ kind: 'pending', variables: ['conn'] });
+  });
+
+  it('leaves unknown references and end anchors as written', () => {
+    const resolved = resolveOptionRegex('logs$', []);
+    expect(regexSource(resolved)).toBe('logs$');
+  });
+
+  it('reports a regex that does not compile once substituted', () => {
+    const resolved = resolveOptionRegex('${env:csv}', [
+      valueVariable('env', ['(']),
+    ]);
+    expect(resolved.kind).toBe('invalid');
+    expect(isOfferedByOptionRegex('(', resolved)).toBe(false);
+  });
+
+  it('refuses a raw value that makes the regex backtrack catastrophically', () => {
+    const resolved = resolveOptionRegex('^${env:csv}$', [
+      valueVariable('env', ['(a+)+']),
+    ]);
+    expect(resolved).toEqual({
+      kind: 'invalid',
+      message: expect.stringContaining('Nested quantifiers'),
+    });
+  });
+
+  it('waits on "All" until its options are expanded', () => {
+    const resolved = resolveOptionRegex('^$env-', [
+      valueVariable('env', [], { all: true }),
+    ]);
+    expect(resolved).toEqual({ kind: 'pending', variables: ['env'] });
+  });
+
+  it('matches any of the options "All" expanded to', () => {
+    const resolved = resolveOptionRegex('^$env-', [
+      valueVariable('env', ['prod', 'staging'], { all: true }),
+    ]);
+    expect(isOfferedByOptionRegex('staging-logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('dev-logs', resolved)).toBe(false);
+  });
+});
+
+describe('getOptionRegexVariables', () => {
+  it('lists each referenced variable once', () => {
+    expect(getOptionRegexVariables('^$env-${env}-${conn.name}$')).toEqual([
+      'env',
+      'conn',
+    ]);
+  });
+
+  it("doesn't read # or -- as comments", () => {
+    expect(getOptionRegexVariables('#--$env')).toEqual(['env']);
+  });
+});
+
+describe('getOptionRegexError', () => {
+  it('accepts a valid regex with references', () => {
+    expect(getOptionRegexError('^$env-(logs|traces)$')).toBeUndefined();
+    expect(getOptionRegexError('^$env-\\d+$')).toBeUndefined();
+  });
+
+  it('rejects a quantified reference, which fails once its value is empty', () => {
+    // An empty value renders .*, so these become .** and .*+
+    expect(getOptionRegexError('$env*')).toBeDefined();
+    expect(getOptionRegexError('${env}+')).toBeDefined();
+    // csv renders the value as written, so its emptiness is left to the dashboard
+    expect(getOptionRegexError('${env:csv}*')).toBeUndefined();
+  });
+
+  it('rejects nested quantifiers', () => {
+    expect(getOptionRegexError('^(a+)+$')).toContain('Nested quantifiers');
+    // (.*)+ once $env is empty
+    expect(getOptionRegexError('^($env)+$')).toContain('Nested quantifiers');
+  });
+
+  it('rejects invalid syntax', () => {
+    expect(getOptionRegexError('^(prod')).toBeDefined();
+  });
+
+  it('rejects an unknown format', () => {
+    expect(getOptionRegexError('${env:nope}')).toContain('unknown format');
+  });
+});
+
+describe('sortReferenceVariableFilters', () => {
+  it('puts each variable after those it depends on', () => {
+    const filters: DashboardFilter[] = [
+      dataSourceFilter({ id: 'a', variableName: 'a', regex: '${b.name}' }),
+      dataSourceFilter({ id: 'b', variableName: 'b', connection: '$conn' }),
+      connectionFilter(),
+    ];
+    expect(sortReferenceVariableFilters(filters).map(e => e.name)).toEqual([
+      'conn',
+      'b',
+      'a',
+    ]);
+  });
+
+  it('terminates on a cycle through three variables', () => {
+    const filters: DashboardFilter[] = [
+      dataSourceFilter({ id: 'a', variableName: 'a', regex: '${b.name}' }),
+      dataSourceFilter({ id: 'b', variableName: 'b', regex: '${c.name}' }),
+      dataSourceFilter({ id: 'c', variableName: 'c', regex: '${a.name}' }),
+    ];
+    expect(sortReferenceVariableFilters(filters).map(e => e.name)).toEqual([
+      'c',
+      'b',
+      'a',
+    ]);
+  });
+
+  it('keeps filter order without dependencies', () => {
+    const filters = [
+      dataSourceFilter({ id: 'a', variableName: 'a' }),
+      connectionFilter(),
+    ];
+    expect(sortReferenceVariableFilters(filters).map(e => e.name)).toEqual([
+      'a',
+      'conn',
+    ]);
+  });
+});
+
+describe('getCyclicReferenceVariables', () => {
+  it('finds variables that depend on themselves', () => {
+    const filters = [
+      dataSourceFilter({ id: 'a', variableName: 'a', connection: '$conn' }),
+      connectionFilter({ regex: '${a.name}' }),
+      dataSourceFilter({ id: 'b', variableName: 'b', regex: '$b' }),
+      dataSourceFilter({ id: 'c', variableName: 'c', regex: '$a' }),
+    ];
+    expect(getCyclicReferenceVariables(filters).map(e => e.name)).toEqual([
+      'a',
+      'conn',
+      'b',
+    ]);
+  });
+
+  it('finds a cycle through three variables', () => {
+    const filters = [
+      dataSourceFilter({ id: 'a', variableName: 'a', connection: '$conn' }),
+      dataSourceFilter({ id: 'b', variableName: 'b', regex: '${a.name}' }),
+      connectionFilter({ regex: '${b.name}' }),
+      dataSourceFilter({ id: 'd', variableName: 'd', regex: '${a.name}' }),
+    ];
+    expect(getCyclicReferenceVariables(filters).map(e => e.name)).toEqual([
+      'a',
+      'b',
+      'conn',
+    ]);
+  });
+
+  it('ignores references to value variables', () => {
+    expect(
+      getCyclicReferenceVariables([dataSourceFilter({ regex: '$env' })]),
+    ).toEqual([]);
+  });
+});
+
+describe('validateDashboardVariableReferences regex checks', () => {
+  const collectIssues = (filters: DashboardFilter[]) =>
+    collectRefinementIssues(ctx =>
+      validateDashboardVariableReferences([], filters, ctx),
+    );
+
+  it('accepts a valid regex', () => {
+    expect(
+      collectIssues([
+        connectionFilter(),
+        dataSourceFilter({ regex: '^$conn' }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('rejects an invalid regex', () => {
+    expect(collectIssues([connectionFilter({ regex: '[a-' })])).toEqual([
+      expect.objectContaining({
+        path: ['filters', 0, 'regex'],
+        message: expect.stringContaining('invalid regex'),
+      }),
+    ]);
+  });
+
+  it('rejects a dependency cycle', () => {
+    const issues = collectIssues([
+      dataSourceFilter({ connection: '$conn' }),
+      connectionFilter({ regex: '${logs.name}' }),
+    ]);
+    expect(issues.map(issue => issue.path)).toEqual([
+      ['filters', 0, 'regex'],
+      ['filters', 1, 'regex'],
+    ]);
+  });
+});

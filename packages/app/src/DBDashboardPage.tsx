@@ -217,8 +217,10 @@ import SearchWhereInput, {
 } from './components/SearchInput/SearchWhereInput';
 import { Tags } from './components/Tags';
 import {
+  getLoadedAllOptions,
   getUnavailableVariablesMessage,
   getVariableWarningsMessage,
+  sameOptions,
   UnavailableVariable,
 } from './hooks/allOptionsOutcomes';
 import useDashboardFilters from './hooks/useDashboardFilters';
@@ -2199,6 +2201,11 @@ function DBDashboardPage({
   const [showFiltersModal, setShowFiltersModal] = useState(false);
 
   const filters = useMemo(() => dashboard?.filters ?? [], [dashboard?.filters]);
+  // Fed back from the "All" expansion below, a render later, so data source
+  // and connection variable regexes match an "All" selection's options
+  const [loadedAllOptions, setLoadedAllOptions] = useState<
+    ReadonlyMap<string, string[]>
+  >(() => new Map());
   const {
     selectionByFilterId,
     setFilterValue,
@@ -2213,11 +2220,16 @@ function DBDashboardPage({
     getFilterQueriesForSource,
     variables,
     referenceVariableValues,
+    optionRegexByFilterId,
     resolvedFilters,
     unresolvedReferenceVariablesByFilterId,
     incompatibleReferenceVariablesByFilterId,
     unsatisfiedRequiredFilters,
-  } = useDashboardFilters(filters, { sources, connections });
+  } = useDashboardFilters(filters, {
+    sources,
+    connections,
+    allOptions: loadedAllOptions,
+  });
   // Tiles as they query, by ID: source and connection variable references
   // replaced by the selections. Edits and saves read `dashboard.tiles`, so the
   // stored references survive.
@@ -2389,6 +2401,14 @@ function DBDashboardPage({
     dateRange: searchedTimeRange,
     getDashboardFilters: getFilterQueriesForSource,
   });
+  // Set during render, as useExpandedSqlQueryVariables does with its options
+  const nextLoadedAllOptions = getLoadedAllOptions(
+    expandedVariables,
+    unavailableVariables,
+  );
+  if (!sameOptions(nextLoadedAllOptions, loadedAllOptions)) {
+    setLoadedAllOptions(nextLoadedAllOptions);
+  }
 
   const {
     granularityOverride,
@@ -3759,6 +3779,7 @@ function DBDashboardPage({
           unavailableByFilterId={unavailableByFilterId}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           referenceVariableValues={referenceVariableValues}
+          optionRegexByFilterId={optionRegexByFilterId}
           unresolvedReferenceVariablesByFilterId={
             unresolvedReferenceVariablesByFilterId
           }

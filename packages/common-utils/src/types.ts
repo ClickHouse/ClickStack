@@ -2657,6 +2657,20 @@ export const AdhocDashboardFilterSchema = dashboardFilterBaseSchema
   })
   .strict();
 
+export const DASHBOARD_VARIABLE_REGEX_MAX_LENGTH = 1000;
+
+/**
+ * Narrows a data source or connection variable's options to those whose name
+ * the regex matches (`RegExp.test`, case-sensitive). `$name` references to
+ * other variables are substituted first, escaped as literal text unless a
+ * format such as `${name:csv}` asks for the raw value.
+ */
+const referenceVariableRegexSchema = z
+  .string()
+  .min(1)
+  .max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH)
+  .optional();
+
 /**
  * A variable whose single selected value is a source ID. Tiles and other
  * filters reference it as `$variableName` in place of a source ID. Always
@@ -2672,6 +2686,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
      * `$name` reference to a connection variable.
      */
     connection: z.string().min(1).optional(),
+    regex: referenceVariableRegexSchema,
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -2687,6 +2702,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
 export const ConnectionDashboardFilterSchema = dashboardFilterBaseSchema
   .extend({
     type: z.literal(DashboardFilterType.enum.CONNECTION),
+    regex: referenceVariableRegexSchema,
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),

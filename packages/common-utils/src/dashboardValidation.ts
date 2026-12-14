@@ -10,6 +10,10 @@ import {
   isFilterVariableEnabled,
 } from './filters';
 import {
+  getCyclicReferenceVariables,
+  getOptionRegexError,
+} from './referenceVariableRegex';
+import {
   getConfigReferenceFields,
   getConnectionVariableNames,
   getFilterReferenceFields,
@@ -568,9 +572,15 @@ function getReferenceOccurrences(
  * filters with references it no longer satisfies, which the dashboard shows
  * as errors when it's viewed.
  *
+ * Data source and connection variable regexes are always checked, whatever
+ * `existing` holds.
+ *
  * Issues raised:
  * - An unknown variable, or one of the wrong type (path `<tilesPath>[i].config.<field>` or `<filtersPath>[i].<field>[j]`).
  * - A data source variable offering no kind the field accepts (same paths).
+ * - A regex that can't compile (path `<filtersPath>[i].regex`).
+ * - A data source or connection variable depending on itself through its
+ *   connection or regex (path `<filtersPath>[i].regex`).
  */
 export function validateDashboardVariableReferences(
   tiles: ReferenceTile[],
@@ -642,6 +652,34 @@ export function validateDashboardVariableReferences(
         path,
       });
     }
+  }
+
+  validateReferenceVariableRegexes(filters, ctx, filtersPath);
+}
+
+function validateReferenceVariableRegexes(
+  filters: DashboardFilter[],
+  ctx: z.RefinementCtx,
+  filtersPath: (string | number)[],
+): void {
+  filters.forEach((filter, filterIdx) => {
+    if (filter.type !== 'DATA_SOURCE' && filter.type !== 'CONNECTION') return;
+    if (!filter.regex) return;
+    const error = getOptionRegexError(filter.regex);
+    if (error == null) return;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Filter "${filter.name}" has an invalid regex: ${error}`,
+      path: [...filtersPath, filterIdx, 'regex'],
+    });
+  });
+
+  for (const { filter, name } of getCyclicReferenceVariables(filters)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Variable "$${name}" depends on itself through its connection or regex`,
+      path: [...filtersPath, filters.indexOf(filter), 'regex'],
+    });
   }
 }
 

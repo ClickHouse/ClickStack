@@ -13,6 +13,7 @@ import {
   DASHBOARD_MAX_CONTAINERS,
   DASHBOARD_VARIABLE_NAME_MAX_LENGTH,
   DASHBOARD_VARIABLE_NAME_PATTERN_ANCHORED,
+  DASHBOARD_VARIABLE_REGEX_MAX_LENGTH,
   DashboardContainerSchema,
   DashboardFilterType,
   HeatmapScaleTypeSchema,
@@ -2047,6 +2048,18 @@ const mcpReferenceVariableBaseShape = {
     'Block EVERY tile on the dashboard until a value is selected, not just ' +
       'the ones that reference this variable.',
   ),
+  regex: z
+    .string()
+    .min(1)
+    .max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH)
+    .optional()
+    .describe(
+      'Optional JavaScript regex; the dropdown only offers options whose name it ' +
+        'matches (partial, case-sensitive match). May reference other variables: ' +
+        '`$env` inserts their values regex-escaped, `${env:csv}` raw, and ' +
+        '`${src.name}` the name a DATA_SOURCE or CONNECTION variable selects. ' +
+        'Variables must not depend on themselves through regexes or connectionId.',
+    ),
 };
 
 const mcpDataSourceFilterSchema = z

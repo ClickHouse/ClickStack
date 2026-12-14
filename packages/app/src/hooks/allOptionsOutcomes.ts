@@ -78,6 +78,24 @@ export const sameOptions = (
   a.size === b.size &&
   [...a].every(([name, options]) => sameValues(options, b.get(name)));
 
+/**
+ * The options each loaded "All" selection expanded to, by variable name.
+ * Variables still in `unavailableVariables` are left out, since their empty
+ * values mean "not loaded" rather than "no options".
+ */
+export function getLoadedAllOptions(
+  variables: ChartVariable[] | undefined,
+  unavailableVariables: ReadonlyMap<string, UnavailableVariable>,
+): ReadonlyMap<string, string[]> {
+  return new Map(
+    (variables ?? []).flatMap(variable =>
+      variable.all && !unavailableVariables.has(variable.name)
+        ? [[variable.name, variable.values] as const]
+        : [],
+    ),
+  );
+}
+
 const unavailable = (
   isLoading: boolean,
   message: string,
