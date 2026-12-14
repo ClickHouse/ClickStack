@@ -1,5 +1,4 @@
 import { SourceSchemaNoId } from '@hyperdx/common-utils/dist/types';
-import { trace } from '@opentelemetry/api';
 import mongoose from 'mongoose';
 
 import * as config from '@/config';
@@ -114,12 +113,6 @@ export function registerSaveSource({
           if (!updated) {
             return mcpUserError('Source not found');
           }
-          trace.getActiveSpan()?.setAttributes({
-            'mcp.save_source.removed_fields_count':
-              removed.omitted.length + removed.droppedByKind.length,
-            'mcp.save_source.dropped_by_kind_count':
-              removed.droppedByKind.length,
-          });
           return sourceResult(updated, frontendUrl, {
             ...removed,
             kind: parsed.data.kind,
