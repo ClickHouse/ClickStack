@@ -2,20 +2,11 @@ import {
   providerEndpoint,
   PULUMI_PACKAGE_ADD,
 } from '@hyperdx/common-utils/dist/iac';
-import {
-  Anchor,
-  Code,
-  Group,
-  SegmentedControl,
-  Stack,
-  Text,
-} from '@mantine/core';
-import { IconBrandTerraform, IconExternalLink } from '@tabler/icons-react';
+import { Code, Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import { IconBrandTerraform } from '@tabler/icons-react';
 
 import { CopySnippet } from '@/components/ClickStackOnboarding/CopySnippet';
 import { BASE_PATH } from '@/config';
-
-import { TERRAFORM_DOCS } from './settingsPages';
 
 export const IMPORT_FILES = {
   Terraform: 'hyperdx-import.tf',
@@ -32,68 +23,49 @@ export function IacFormatPicker({
   onChange: (format: ExportFormat) => void;
   disabled: boolean;
 }) {
-  const docs =
-    format === 'Terraform'
-      ? TERRAFORM_DOCS
-      : {
-          label: 'Pulumi provider setup',
-          href: 'https://www.pulumi.com/docs/iac/concepts/providers/any-terraform-provider/',
-        };
   return (
-    <Group justify="space-between">
-      <SegmentedControl<ExportFormat>
-        aria-label="Import format"
-        value={format}
-        onChange={onChange}
-        disabled={disabled}
-        data={[
-          {
-            value: 'Terraform',
-            label: (
-              <Group gap="xs" justify="center" wrap="nowrap">
-                <IconBrandTerraform size={16} aria-hidden />
-                Terraform
-              </Group>
-            ),
-          },
-          {
-            value: 'Pulumi',
-            label: (
-              <Group gap="xs" justify="center" wrap="nowrap">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden
-                >
-                  {[0, 120, 240].map(angle => (
-                    <g key={angle} transform={`rotate(${angle} 12 12)`}>
-                      <ellipse cx="12" cy="1.9" rx="3.2" ry="1.85" />
-                      <ellipse cx="6" cy="5.4" rx="3.2" ry="1.85" />
-                      <ellipse cx="18" cy="5.4" rx="3.2" ry="1.85" />
-                      <ellipse cx="12" cy="8.9" rx="3.2" ry="1.85" />
-                    </g>
-                  ))}
-                </svg>
-                Pulumi
-              </Group>
-            ),
-          },
-        ]}
-      />
-      <Anchor
-        href={docs.href}
-        target="_blank"
-        rel="noopener noreferrer"
-        size="sm"
-      >
-        <Group gap={4} wrap="nowrap">
-          {docs.label}
-          <IconExternalLink size={14} aria-hidden />
-        </Group>
-      </Anchor>
-    </Group>
+    <SegmentedControl<ExportFormat>
+      style={{ alignSelf: 'flex-start' }}
+      aria-label="Import format"
+      value={format}
+      onChange={onChange}
+      disabled={disabled}
+      data={[
+        {
+          value: 'Terraform',
+          label: (
+            <Group gap="xs" justify="center" wrap="nowrap">
+              <IconBrandTerraform size={16} aria-hidden />
+              Terraform
+            </Group>
+          ),
+        },
+        {
+          value: 'Pulumi',
+          label: (
+            <Group gap="xs" justify="center" wrap="nowrap">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden
+              >
+                {[0, 120, 240].map(angle => (
+                  <g key={angle} transform={`rotate(${angle} 12 12)`}>
+                    <ellipse cx="12" cy="1.9" rx="3.2" ry="1.85" />
+                    <ellipse cx="6" cy="5.4" rx="3.2" ry="1.85" />
+                    <ellipse cx="18" cy="5.4" rx="3.2" ry="1.85" />
+                    <ellipse cx="12" cy="8.9" rx="3.2" ry="1.85" />
+                  </g>
+                ))}
+              </svg>
+              Pulumi
+            </Group>
+          ),
+        },
+      ]}
+    />
   );
 }
 

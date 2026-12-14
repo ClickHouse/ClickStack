@@ -165,6 +165,9 @@ describe('IacMigrationSection', () => {
     fireEvent.click(screen.getByLabelText(/Connections/));
     fireEvent.click(screen.getByText('Pulumi'));
     expect(screen.getByText('4 selected')).toBeInTheDocument();
+    expect(screen.getByText('CLICKSTACK_ENDPOINT')).toBeInTheDocument();
+    expect(screen.getByText(/pulumi package add/)).toBeInTheDocument();
+    expect(screen.getByText(/Replace literal dashboard/)).toBeInTheDocument();
     expect(
       screen.getByText(/pulumi import --file clickstack-import.json/),
     ).toBeInTheDocument();
@@ -181,6 +184,36 @@ describe('IacMigrationSection', () => {
     fireEvent.click(screen.getByText('Terraform'));
     expect(screen.getByLabelText(/Connections/)).toBeChecked();
     expect(screen.getByLabelText(/Saved searches/)).not.toBeChecked();
+  });
+
+  it('counts and exports only self-managed connections for Pulumi', async () => {
+    const data = {
+      ...MANIFEST,
+      connections: [
+        ...MANIFEST.connections,
+        { id: '8'.repeat(24), platformProvisioned: true },
+        { id: '9'.repeat(24), platformProvisioned: false },
+      ],
+    };
+    useIacImportManifest.mockReturnValue({ data, refetch });
+    refetch.mockResolvedValue({ data, isSuccess: true });
+    renderSection();
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByText(/1 of 3/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Connections/)).toBeEnabled();
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    expect(screen.getByText('6 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content] = downloadTextFile.mock.calls[0];
+    expect(JSON.parse(content).resources).toContainEqual(
+      expect.objectContaining({
+        type: 'clickhouse:index/clickstackConnection:ClickstackConnection',
+        id: `${mockTeamId}/${'9'.repeat(24)}`,
+      }),
+    );
+    expect(content).not.toContain('8'.repeat(24));
+    expect(content).not.toContain('6'.repeat(24));
   });
 
   it('does not offer an empty Pulumi file for reference-only connections', () => {
@@ -208,9 +241,25 @@ describe('IacMigrationSection', () => {
     fireEvent.click(screen.getByText('Pulumi'));
     fireEvent.click(screen.getByLabelText(/Alerts/));
     fireEvent.click(screen.getByLabelText(/Saved searches/));
+    expect(
+      screen.queryByText(/Replace literal dashboard/),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('iac-download-button'));
-    await waitFor(() => expect(refetch).toHaveBeenCalled());
+    expect(
+      await screen.findByText('No resources left to export'),
+    ).toBeInTheDocument();
     expect(downloadTextFile).not.toHaveBeenCalled();
+  });
+
+  it('downloads only once while the selection is refreshing', async () => {
+    renderSection();
+    const button = screen.getByTestId('iac-download-button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(2));
   });
 
   // Every import id is prefixed with the team, so a file built before `me`

@@ -15,6 +15,7 @@ import {
   isTileAlertUnaddressable,
   isUnexportableTile,
   providerEndpoint,
+  PULUMI_PACKAGE_ADD,
   TERRAFORM_RESOURCE_TYPES,
   terraformResourceLabel,
 } from '@/iac';
@@ -538,10 +539,14 @@ describe('buildPulumiImportFile', () => {
       'clickhouse:index/clickstackSource:ClickstackSource',
       'clickhouse:index/clickstackWebhook:ClickstackWebhook',
     ]);
+    expect(PULUMI_PACKAGE_ADD).toBe(
+      'pulumi package add terraform-provider@1.5.1 clickhouse/clickhouse 3.50.1',
+    );
     for (const [index, ref] of resources.entries()) {
       const entry = entries.at(index);
       expect(entry.name).toBe(`${ref.type}_${ID}`);
       expect(entry.id).toBe(`${TEAM_ID}/${ID}`);
+      expect(entry.version).toBe('3.50.1');
       expect(entry.parameterization).toMatchObject({
         pluginName: 'terraform-provider',
         pluginVersion: '1.5.1',
@@ -549,7 +554,7 @@ describe('buildPulumiImportFile', () => {
       expect(JSON.parse(atob(entry.parameterization.value))).toEqual({
         remote: {
           url: 'registry.opentofu.org/clickhouse/clickhouse',
-          version: entry.version,
+          version: '3.50.1',
         },
       });
     }
@@ -619,7 +624,7 @@ describe('buildImportFile', () => {
 
   // The floor is picked, not compared, so a bump to the base floor past the
   // tile-alert one would make a tile-alert export ask for *less*.
-  it('keeps the tile-alert floor at or above the base floor', () => {
+  it('keeps the Pulumi provider and tile-alert floor high enough for all exports', () => {
     const base = buildImportFile({
       endpoint: 'https://hyperdx.example.com/api',
       teamId: TEAM_ID,
@@ -633,16 +638,21 @@ describe('buildImportFile', () => {
     // Sortable, so this cannot pass on a string comparison of "3.9" vs "3.10".
     // `^\s+` skips `required_version`, which is the Terraform CLI floor and
     // would otherwise match first and make both sides read 1.5.0.
-    const floor = (file: string) => {
-      const [major, minor, patch] = (
-        file.match(/^\s+version = ">= ([\d.]+)"$/m)?.[1] ?? '0.0.0'
-      )
-        .split('.')
-        .map(Number);
+    const version = (value: string) => {
+      const [major, minor, patch] = value.split('.').map(Number);
       return major * 1e6 + minor * 1e3 + patch;
     };
+    const floor = (file: string) =>
+      version(file.match(/^\s+version = ">= ([\d.]+)"$/m)?.[1] ?? '');
+    const pulumi = buildPulumiImportFile({
+      teamId: TEAM_ID,
+      resources: [{ type: 'alert', id: ID, tileAlert: true }],
+    });
 
     expect(floor(withTileAlert)).toBeGreaterThanOrEqual(floor(base));
+    expect(
+      version(JSON.parse(pulumi).resources[0].version),
+    ).toBeGreaterThanOrEqual(floor(withTileAlert));
   });
 
   it('keeps the lower floor and drops the tile-alert notice without one', () => {

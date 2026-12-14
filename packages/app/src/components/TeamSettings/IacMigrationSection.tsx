@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildImportFile,
   buildPulumiImportFile,
@@ -6,6 +6,7 @@ import {
   IAC_MANIFEST_LIMIT,
   type IacImportManifest,
   type IacResourceType,
+  isImportableConnection,
   providerEndpoint,
 } from '@hyperdx/common-utils/dist/iac';
 import {
@@ -31,9 +32,7 @@ import {
   IMPORT_FILES,
 } from './IacExportFormat';
 
-// Keyed by IacResourceType rather than a plain array, so adding a seventh
-// provider resource type fails to compile here instead of shipping a type that
-// is silently unexportable from Team Settings.
+// Require a checkbox for every resource type at compile time.
 export const RESOURCE_TYPE_OPTIONS: Record<
   IacResourceType,
   {
@@ -50,7 +49,8 @@ export const RESOURCE_TYPE_OPTIONS: Record<
   webhook: { label: 'Webhooks', key: 'webhooks' },
 };
 
-// Tests check this order for missing or duplicate types.
+// Missing types can't be exported. Duplicates repeat import addresses and
+// cause Terraform to reject the whole plan, so tests check both cases.
 export const RESOURCE_TYPE_ORDER = [
   'dashboard',
   'alert',
@@ -70,16 +70,9 @@ const truncatedLabels = (
       truncatedTypes.includes(RESOURCE_TYPE_OPTIONS[type].key),
   ).map(type => RESOURCE_TYPE_OPTIONS[type].label.toLowerCase());
 
-type SkipCounts = {
-  skippedAlerts: number;
-  skippedDashboards: number;
-  skippedSources: number;
-};
+type SkipCounts = ReturnType<typeof collectImportableResources>;
 
-// One table, two renderings: the banner says "will be skipped", the header of
-// the generated file does not. The reasons lived in both places and had to be
-// hand-edited in both when tile alerts became eligible, which is how copy that
-// is meant to agree stops agreeing.
+// Keep the reasons in the banner and Terraform file in sync.
 const SKIP_RULES: readonly {
   key: string;
   noun: string;
@@ -108,16 +101,13 @@ const SKIP_RULES: readonly {
   },
 ];
 
-function skippedRules(
-  counts: SkipCounts,
-  { willBeSkipped = false }: { willBeSkipped?: boolean } = {},
-): { key: string; text: string }[] {
+function skippedRules(counts: SkipCounts, target: 'banner' | 'file') {
   return SKIP_RULES.map(rule => ({ rule, count: rule.count(counts) }))
     .filter(({ count }) => count > 0)
     .map(({ rule, count }) => ({
       key: rule.key,
       text: `${count} ${rule.noun}${count === 1 ? '' : 's'}${
-        willBeSkipped ? ' will be skipped' : ''
+        target === 'banner' ? ' will be skipped' : ''
       } — ${rule.reason}.`,
     }));
 }
@@ -156,13 +146,14 @@ export default function IacMigrationSection({
     manifest?.truncatedTypes ?? [],
     selected,
   );
-  const skipNotices = selection
-    ? skippedRules(selection, { willBeSkipped: true })
-    : [];
-  const [downloadError, setDownloadError] = useState(false);
+  const skipNotices = selection ? skippedRules(selection, 'banner') : [];
+  const [downloadError, setDownloadError] = useState<'empty' | 'failed'>();
+  const downloadingRef = useRef(false);
 
   const onDownload = async () => {
-    setDownloadError(false);
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
+    setDownloadError(undefined);
     try {
       // One stale ID can fail the whole import. A failed refetch still has
       // cached data, so check isSuccess before using it.
@@ -170,7 +161,10 @@ export default function IacMigrationSection({
       if (!result.isSuccess || !result.data || !teamId) return;
       const freshSelection = collectImportableResources(result.data, selected);
       const { resources, connectionLocals } = freshSelection;
-      if (!resources.length && (pulumi || !connectionLocals.length)) return;
+      if (!resources.length && (pulumi || !connectionLocals.length)) {
+        setDownloadError('empty');
+        return;
+      }
       if (pulumi) {
         downloadTextFile(
           buildPulumiImportFile({ teamId, resources }),
@@ -187,13 +181,15 @@ export default function IacMigrationSection({
           resources,
           connectionLocals,
           truncatedTypes: truncatedLabels(result.data.truncatedTypes, selected),
-          skipNotices: skippedRules(freshSelection).map(n => n.text),
+          skipNotices: skippedRules(freshSelection, 'file').map(n => n.text),
         }),
         IMPORT_FILES.Terraform,
       );
     } catch (e) {
       console.error(`Failed to build the ${format} import file`, e);
-      setDownloadError(true);
+      setDownloadError('failed');
+    } finally {
+      downloadingRef.current = false;
     }
   };
 
@@ -201,7 +197,10 @@ export default function IacMigrationSection({
     <Stack id="iac_migration" data-testid="iac-migration-section">
       <IacFormatPicker
         format={format}
-        onChange={setFormat}
+        onChange={value => {
+          setDownloadError(undefined);
+          setFormat(value);
+        }}
         disabled={isRefetching}
       />
       <Card>
@@ -217,9 +216,8 @@ export default function IacMigrationSection({
             const total = manifest?.[opt.key].length ?? 0;
             const available =
               pulumi && type === 'connection'
-                ? (manifest?.connections.filter(
-                    c => c.platformProvisioned === false,
-                  ).length ?? 0)
+                ? (manifest?.connections.filter(isImportableConnection)
+                    .length ?? 0)
                 : total;
             return (
               <Checkbox
@@ -235,6 +233,7 @@ export default function IacMigrationSection({
                 disabled={!available || isRefetching}
                 checked={available > 0 && selected.includes(type)}
                 onChange={e => {
+                  setDownloadError(undefined);
                   const checked = e.currentTarget.checked;
                   setSelected(s =>
                     checked ? [...s, type] : s.filter(t => t !== type),
@@ -257,19 +256,20 @@ export default function IacMigrationSection({
             {IAC_MANIFEST_LIMIT.toLocaleString()} of each are in this file.
           </Alert>
         )}
-        {downloadError && (
+        {downloadError === 'empty' && (
+          <Alert variant="info" title="No resources left to export" mb="sm">
+            The selected resources are no longer available. Nothing was
+            downloaded.
+          </Alert>
+        )}
+        {downloadError === 'failed' && (
           <Alert variant="danger" title="Couldn't build the file" mb="sm">
             Something went wrong generating the import file. Nothing was
             downloaded. Reload the page and try again.
           </Alert>
         )}
         {skipNotices.map(({ key, text }) => (
-          <Text
-            key={key}
-            size="xs"
-            style={{ color: 'var(--color-text-muted)' }}
-            mb="sm"
-          >
+          <Text key={key} size="xs" c="var(--color-text-muted)" mb="sm">
             {text}
           </Text>
         ))}

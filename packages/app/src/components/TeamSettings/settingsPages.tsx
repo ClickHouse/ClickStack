@@ -94,9 +94,13 @@ const API_DOCS = {
   label: 'Cloud API reference',
   href: 'https://clickhouse.com/docs/products/cloud/api-reference/organization/get-list-of-available-organizations#tag/ClickStack',
 };
-export const TERRAFORM_DOCS = {
+const TERRAFORM_DOCS = {
   label: 'Terraform provider',
   href: 'https://registry.terraform.io/providers/ClickHouse/clickhouse/latest/docs#clickstack',
+};
+const PULUMI_DOCS = {
+  label: 'Pulumi provider setup',
+  href: 'https://www.pulumi.com/docs/iac/concepts/providers/any-terraform-provider/',
 };
 
 export const SETTINGS_GROUPS: SettingsGroup[] = [
@@ -206,6 +210,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
           icon: <IconFileExport size={16} />,
           keywords: ['terraform', 'pulumi', 'iac', 'export', 'infrastructure'],
           badge: 'Experimental',
+          links: [TERRAFORM_DOCS, PULUMI_DOCS],
         },
       ]
     : []),

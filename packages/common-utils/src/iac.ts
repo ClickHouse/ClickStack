@@ -93,6 +93,11 @@ export type { IacImportManifest };
 // carry an entry without one.
 export type IacConnectionRef = IacImportManifest['connections'][number];
 
+// Cloud connections and those of unknown provenance are reference-only.
+export function isImportableConnection(connection: IacConnectionRef): boolean {
+  return connection.platformProvisioned === false;
+}
+
 /**
  * Terraform addresses are derived from the id, never the name.
  *
@@ -161,10 +166,12 @@ export function buildImportBlock(ref: IacResourceRef, teamId: string): string {
 }`;
 }
 
+// Keep this at or above TERRAFORM_PROVIDER_TILE_ALERT_VERSION_CONSTRAINT.
 // Verify tokens and parameterization with `pulumi package get-schema` when upgrading.
 const PULUMI_CLICKHOUSE_VERSION = '3.50.1';
 const PULUMI_BRIDGE_VERSION = '1.5.1';
-export const PULUMI_PACKAGE_ADD = `pulumi package add terraform-provider@${PULUMI_BRIDGE_VERSION} ${TERRAFORM_PROVIDER_SOURCE} ${PULUMI_CLICKHOUSE_VERSION}`;
+const PULUMI_PROVIDER_SOURCE = TERRAFORM_PROVIDER_SOURCE.toLowerCase();
+export const PULUMI_PACKAGE_ADD = `pulumi package add terraform-provider@${PULUMI_BRIDGE_VERSION} ${PULUMI_PROVIDER_SOURCE} ${PULUMI_CLICKHOUSE_VERSION}`;
 const PULUMI_RESOURCE_TYPES: Record<IacResourceType, string> = {
   dashboard: 'clickhouse:index/clickstackDashboard:ClickstackDashboard',
   alert: 'clickhouse:index/clickstackAlert:ClickstackAlert',
@@ -188,7 +195,7 @@ export function buildPulumiImportFile({
     value: btoa(
       JSON.stringify({
         remote: {
-          url: `registry.opentofu.org/${TERRAFORM_PROVIDER_SOURCE.toLowerCase()}`,
+          url: `registry.opentofu.org/${PULUMI_PROVIDER_SOURCE}`,
           version: PULUMI_CLICKHOUSE_VERSION,
         },
       }),
@@ -488,7 +495,7 @@ export function collectImportableResources(
   const connectionLocals: IacConnectionRef[] = [];
   if (connectionsSelected) {
     for (const c of manifest.connections) {
-      if (c.platformProvisioned === false) {
+      if (isImportableConnection(c)) {
         resources.push({ type: 'connection', id: c.id, name: c.name });
       } else {
         connectionLocals.push(c);
