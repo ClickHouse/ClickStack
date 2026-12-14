@@ -6,6 +6,7 @@ import {
 import { getQueryCost } from '@hyperdx/common-utils/dist/clickhouse/node';
 import {
   getMetadata,
+  quoteIdentifierIfNeeded,
   tcFromSource,
 } from '@hyperdx/common-utils/dist/core/metadata';
 import { type MetricTable, SourceKind } from '@hyperdx/common-utils/dist/types';
@@ -280,7 +281,22 @@ async function describeSourceSchema(
     name: c.name,
     type: c.type,
     jsType: convertCHDataTypeToJSType(c.type),
+    ...(c.default_type && {
+      defaultKind: c.default_type,
+      defaultExpression: c.default_expression,
+    }),
+    ...(c.comment && { comment: c.comment }),
   }));
+  // Only a map lookup makes a useful example; a DEFAULT can be a constant.
+  const storedColumn = columns.find(
+    c =>
+      c.default_type === 'MATERIALIZED' && /^\w+\[/.test(c.default_expression),
+  );
+  const materializedColumnsHint =
+    storedColumn &&
+    'A MATERIALIZED column stores the value of its defaultExpression. In clickstack_sql, read ' +
+      `${quoteIdentifierIfNeeded(storedColumn.name)} instead of ${storedColumn.default_expression}: ` +
+      'the query then skips reading the whole Map. Builder tools make this swap automatically.';
 
   const isMetricSource = source.kind === SourceKind.Metric;
   const mapColumns = filterColumnMetaByType(columns, [JSDataType.Map]) ?? [];
@@ -320,6 +336,7 @@ async function describeSourceSchema(
       ],
       samplingWarnings,
       lcValuesMissing: emptyStages.has('lowCardinalityValues'),
+      materializedColumnsHint,
     });
 
   // ── 2. Map attribute keys ─────────────────────────────────────────────
@@ -545,6 +562,7 @@ async function describeSourceSchema(
     skippedStages,
     samplingWarnings,
     lcValuesMissing: emptyStages.has('lowCardinalityValues'),
+    materializedColumnsHint,
   });
 }
 
@@ -555,6 +573,7 @@ function formatDescribeResult({
   skippedStages,
   samplingWarnings,
   lcValuesMissing,
+  materializedColumnsHint,
 }: {
   sourceId: string;
   meta: Record<string, unknown>;
@@ -562,6 +581,7 @@ function formatDescribeResult({
   skippedStages: string[];
   samplingWarnings: string[];
   lcValuesMissing: boolean;
+  materializedColumnsHint: string | undefined;
 }): ToolResult {
   // Flag partial results so the LLM knows value samples may be incomplete.
   // Copy rather than mutate: the backstop snapshot renders `meta` while
@@ -604,6 +624,9 @@ function formatDescribeResult({
       mapAttributes:
         "Use bracket syntax: SpanAttributes['http.method'], ResourceAttributes['service.name']",
       lowCardinalityValues: lcValuesHint,
+      ...(materializedColumnsHint && {
+        materializedColumns: materializedColumnsHint,
+      }),
       ...(isMetricSource && {
         metricNames:
           'Each entry maps a metric kind (gauge/sum/histogram/exponential histogram/summary) to a sample of metric names ' +
@@ -657,7 +680,8 @@ export function registerDescribeSource({
         'Workflow: call clickstack_list_sources first to get source IDs, then call this tool ' +
         'for each source you plan to query.\n\n' +
         'Returns:\n' +
-        '- columns[]: column name, ClickHouse type, and JS type\n' +
+        '- columns[]: column name, ClickHouse type, JS type, comment, and default kind/expression ' +
+        "(a MATERIALIZED column stores a value such as SpanAttributes['http.method'])\n" +
         '- mapAttributeKeys: discovered keys in Map columns (e.g. SpanAttributes, ResourceAttributes)\n' +
         '- lowCardinalityValues: sampled values for LowCardinality(String) columns ' +
         '(SeverityText, StatusCode, ServiceName, etc.) — use these in filters instead of guessing\n' +
