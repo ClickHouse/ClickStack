@@ -521,6 +521,7 @@ export default function SessionSubpanel({
             }}
             playerSpeed={playerSpeed}
             skipInactive={skipInactive}
+            disableVirtualDom={sessionSource.disableReplayVirtualDom}
             setPlayerStartTimestamp={setPlayerStartTs}
             setPlayerEndTimestamp={setPlayerEndTs}
             setPlayerFullWidth={setPlayerFullWidth}

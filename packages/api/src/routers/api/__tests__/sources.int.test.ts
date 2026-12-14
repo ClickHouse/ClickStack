@@ -59,6 +59,18 @@ const MOCK_PROMQL_SOURCE: Omit<Extract<TSource, { kind: 'promql' }>, 'id'> = {
   timestampValueExpression: 'timestamp',
 };
 
+const MOCK_SESSION_SOURCE: Omit<Extract<TSource, { kind: 'session' }>, 'id'> = {
+  kind: SourceKind.Session,
+  name: 'Test Session Source',
+  connection: MOCK_SOURCE.connection,
+  from: {
+    databaseName: 'test_db',
+    tableName: 'hyperdx_sessions',
+  },
+  timestampValueExpression: 'TimestampTime',
+  traceSourceId: new Types.ObjectId().toString(),
+};
+
 const createTestConnection = (team: Types.ObjectId, id: string) =>
   Connection.create({
     _id: id,
@@ -1008,6 +1020,54 @@ describe('sources router', () => {
 
       const updatedSource = await Source.findById(promqlSource._id).lean();
       expect(updatedSource).not.toHaveProperty('promqlBackend');
+    });
+  });
+
+  describe('disableReplayVirtualDom on a session source', () => {
+    it('POST / - creates a session source with disableReplayVirtualDom and it round-trips', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      const response = await agent
+        .post('/sources')
+        .send({ ...MOCK_SESSION_SOURCE, disableReplayVirtualDom: true })
+        .expect(200);
+
+      expect(response.body.disableReplayVirtualDom).toBe(true);
+      const sources = await Source.find({}).lean();
+      expect(sources).toHaveLength(1);
+      expect(sources[0]).toHaveProperty('disableReplayVirtualDom', true);
+    });
+
+    it('PUT /:id - turns disableReplayVirtualDom off', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const sessionSource = await Source.create({
+        ...MOCK_SESSION_SOURCE,
+        disableReplayVirtualDom: true,
+        team: team._id,
+      });
+
+      await agent
+        .put(`/sources/${sessionSource._id}`)
+        .send({
+          id: sessionSource._id.toString(),
+          ...MOCK_SESSION_SOURCE,
+          disableReplayVirtualDom: false,
+        })
+        .expect(200);
+
+      const updatedSource = await Source.findById(sessionSource._id).lean();
+      expect(updatedSource).toHaveProperty('disableReplayVirtualDom', false);
+    });
+
+    it('POST / - rejects a non-boolean disableReplayVirtualDom', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      await agent
+        .post('/sources')
+        .send({ ...MOCK_SESSION_SOURCE, disableReplayVirtualDom: 'yes' })
+        .expect(400);
+
+      expect(await Source.countDocuments()).toBe(0);
     });
   });
 
