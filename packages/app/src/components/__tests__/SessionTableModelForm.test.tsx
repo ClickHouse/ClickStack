@@ -50,31 +50,31 @@ function Harness({
   );
 }
 
-const virtualDomSwitch = () =>
-  screen.getByRole('switch', { name: 'Disable replay virtual DOM' });
+const compatibilityModeSwitch = () =>
+  screen.getByRole('switch', { name: 'Compatibility mode for seeking' });
 
 describe('SessionTableModelForm', () => {
-  it('leaves the virtual DOM on for a source without the setting', () => {
+  it('leaves compatibility mode off for a source without the setting', () => {
     renderWithMantine(<Harness />);
 
-    expect(virtualDomSwitch()).not.toBeChecked();
+    expect(compatibilityModeSwitch()).not.toBeChecked();
     expect(screen.getByTestId('form-value')).toHaveTextContent('undefined');
   });
 
   it('shows the setting a source has saved', () => {
     renderWithMantine(<Harness disableReplayVirtualDom />);
 
-    expect(virtualDomSwitch()).toBeChecked();
+    expect(compatibilityModeSwitch()).toBeChecked();
   });
 
   it('toggles disableReplayVirtualDom', async () => {
     const user = userEvent.setup();
     renderWithMantine(<Harness />);
 
-    await user.click(virtualDomSwitch());
+    await user.click(compatibilityModeSwitch());
     expect(screen.getByTestId('form-value')).toHaveTextContent('true');
 
-    await user.click(virtualDomSwitch());
+    await user.click(compatibilityModeSwitch());
     expect(screen.getByTestId('form-value')).toHaveTextContent('false');
   });
 });

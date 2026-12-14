@@ -13,8 +13,8 @@ import { DEFAULT_DATABASE } from './constants';
 import { FormRow } from './FormRow';
 import { TableModelProps } from './types';
 
-const DISABLE_REPLAY_VIRTUAL_DOM_HELP_TEXT =
-  "Apply skipped events directly to the page when jumping forward in a replay, instead of through rrweb's virtual DOM. Long jumps may be slower with virtual DOM disabled.";
+const SEEK_COMPATIBILITY_MODE_HELP_TEXT =
+  "Turn this on if replays lose their styling after skipping forward. Skipped events are then applied directly to the page instead of through rrweb's virtual DOM, so long jumps may be slower.";
 
 export function SessionTableModelForm({ control }: TableModelProps) {
   const brandName = useBrandDisplayName();
@@ -94,8 +94,8 @@ export function SessionTableModelForm({ control }: TableModelProps) {
           />
         </FormRow>
         <FormRow
-          label="Disable replay virtual DOM"
-          helpText={DISABLE_REPLAY_VIRTUAL_DOM_HELP_TEXT}
+          label="Compatibility mode for seeking"
+          helpText={SEEK_COMPATIBILITY_MODE_HELP_TEXT}
         >
           <Flex h={36} align="center">
             <Controller
@@ -106,7 +106,7 @@ export function SessionTableModelForm({ control }: TableModelProps) {
                   size="sm"
                   checked={value ?? false}
                   onChange={event => onChange(event.currentTarget.checked)}
-                  aria-label="Disable replay virtual DOM"
+                  aria-label="Compatibility mode for seeking"
                 />
               )}
             />
