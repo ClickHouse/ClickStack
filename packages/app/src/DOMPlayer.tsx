@@ -391,6 +391,12 @@ export default function DOMPlayer({
     }
   }, [playerState, playerSpeed, skipInactive, pause, play]);
 
+  // rrweb reads useVirtualDom on every seek, so a source change applies to an
+  // already-open player without rebuilding it.
+  useEffect(() => {
+    replayerRef.current?.setConfig({ useVirtualDom: !disableVirtualDom });
+  }, [disableVirtualDom]);
+
   const handleResize = useCallback(() => {
     if (wrapperRef.current == null || playerContainerRef.current == null) {
       return;
