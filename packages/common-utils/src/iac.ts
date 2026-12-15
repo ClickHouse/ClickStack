@@ -151,7 +151,7 @@ function assertResourceId(id: string, label = 'id'): string {
 /**
  * Import ids are `<team_id>/<resource_id>`. On ClickHouse Cloud one ClickStack
  * service can back several teams, so a bare resource id does not say which
- * team's resource to read. The team stays out of the resource name (see
+ * team's resource to read. The team stays out of the Terraform address (see
  * terraformResourceLabel) — it belongs to the lookup, not the identity.
  */
 function importId(teamId: string, id: string): string {

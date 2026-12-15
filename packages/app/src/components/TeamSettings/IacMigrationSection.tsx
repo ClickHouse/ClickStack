@@ -32,7 +32,9 @@ import {
   IMPORT_FILES,
 } from './IacExportFormat';
 
-// Require a checkbox for every resource type at compile time.
+// Keyed by IacResourceType rather than a plain array, so adding a seventh
+// provider resource type fails to compile here instead of shipping a type that
+// is silently unexportable from Team Settings.
 export const RESOURCE_TYPE_OPTIONS: Record<
   IacResourceType,
   {
@@ -49,8 +51,12 @@ export const RESOURCE_TYPE_OPTIONS: Record<
   webhook: { label: 'Webhooks', key: 'webhooks' },
 };
 
-// Missing types can't be exported. Duplicates repeat import addresses and
-// cause Terraform to reject the whole plan, so tests check both cases.
+// Display order. `satisfies` rejects an entry that is not a resource type, but
+// nothing in the type system catches the two failures that matter here — a type
+// missing from the list, or one listed twice (which would render duplicate
+// checkboxes). Both are covered by a test that
+// compares this against RESOURCE_TYPE_OPTIONS' keys, which is why both are
+// exported.
 export const RESOURCE_TYPE_ORDER = [
   'dashboard',
   'alert',
@@ -72,7 +78,10 @@ const truncatedLabels = (
 
 type SkipCounts = ReturnType<typeof collectImportableResources>;
 
-// Keep the reasons in the banner and Terraform file in sync.
+// One table, two renderings: the banner says "will be skipped", the header of
+// the generated file does not. The reasons lived in both places and had to be
+// hand-edited in both when tile alerts became eligible, which is how copy that
+// is meant to agree stops agreeing.
 const SKIP_RULES: readonly {
   key: string;
   noun: string;
@@ -112,6 +121,12 @@ function skippedRules(counts: SkipCounts, target: 'banner' | 'file') {
     }));
 }
 
+/**
+ * Renders the "Export resources" section on the Team Settings page.
+ * Downloads a Terraform or Pulumi import file for the selected
+ * resource types, built entirely client-side from the lean id+name manifest
+ * served by `GET /iac/import-manifest`.
+ */
 export default function IacMigrationSection({
   active = true,
 }: {
@@ -195,7 +210,13 @@ export default function IacMigrationSection({
           teamId,
           resources,
           connectionLocals,
+          // From the refetched payload, not the banner's cached one: a listing
+          // that only became truncated on this refetch would otherwise save a
+          // partial file carrying no indication that it is partial.
           truncatedTypes: truncatedLabels(result.data.truncatedTypes, selected),
+          // Recomputed from the refetched payload, like truncatedTypes: the
+          // banner above is cached-manifest state, the file must describe what
+          // was actually written.
           skipNotices: skippedRules(freshSelection, 'file').map(n => n.text),
         }),
         IMPORT_FILES.Terraform,
@@ -258,12 +279,20 @@ export default function IacMigrationSection({
             );
           })}
         </Stack>
+        {/* Without this, a failed fetch is indistinguishable from a team that
+            genuinely has nothing to export — every count reads "(0)". */}
         {isError && (
           <Alert variant="danger" title="Couldn't load resources" mb="sm">
             The list of exportable resources failed to load, so the counts above
             are not accurate. Reload the page to try again.
           </Alert>
         )}
+        {/* The endpoint caps each listing, so a very large team gets a partial
+            file. Only warn about types the user actually ticked — a capped
+            listing they did not select does not affect their download. The
+            copy deliberately does not offer a way to get the rest: the
+            manifest has no paging, so a second export returns the same page.
+            */}
         {truncatedSelected.length > 0 && (
           <Alert variant="warning" title="Not everything is listed" mb="sm">
             This team has more than {IAC_MANIFEST_LIMIT.toLocaleString()} of
@@ -283,6 +312,8 @@ export default function IacMigrationSection({
             downloaded. Reload the page and try again.
           </Alert>
         )}
+        {/* Surfaced rather than silently dropped: a user who expects 12
+            dashboards and gets 10 needs to know why. */}
         {skipNotices.map(({ key, text }) => (
           <Text key={key} size="xs" c="var(--color-text-muted)" mb="sm">
             {text}
