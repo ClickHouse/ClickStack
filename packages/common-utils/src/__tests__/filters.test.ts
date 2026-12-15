@@ -30,6 +30,7 @@ import {
   isRenderablePinnedFilter,
   isSqlQueryFilterValuesCutOff,
   mergeAdhocConditions,
+  parseMapExclusionFilter,
   parseQuery,
   renderSqlQueryFilterValuesQuery,
   resolveFilterValuesWhere,
@@ -1760,6 +1761,93 @@ describe('filters', () => {
       for (const f of emitted) {
         expect(isRenderablePinnedFilter(f)).toBe(true);
       }
+    });
+  });
+
+  describe('parseMapExclusionFilter', () => {
+    const sql = (condition: string): Filter => ({ type: 'sql', condition });
+    const exclude = (key: string, values: string[]): FilterState => ({
+      [key]: { included: new Set(), excluded: new Set(values) },
+    });
+
+    it('reads what filtersToQuery writes for an excluded Map value', () => {
+      const filters = filtersToQuery(
+        exclude("LogAttributes['file']", ['LDSLF4J.java', 'b.java']),
+      );
+      expect(filters).toHaveLength(1);
+      expect(parseMapExclusionFilter(filters[0])).toEqual({
+        column: 'LogAttributes',
+        mapKey: 'file',
+        values: ['LDSLF4J.java', 'b.java'],
+      });
+    });
+
+    it.each([
+      "it's",
+      'C:\\path\\to\\file',
+      'trailing backslash\\',
+      'say "hi"',
+      'a AND b',
+      'a, b',
+      '(grouped)',
+      ' padded ',
+      'line1\nline2',
+      'ünï',
+    ])('reads the value %j back unchanged', value => {
+      const [filter] = filtersToQuery(
+        exclude("ResourceAttributes['service.name']", [value]),
+      );
+      expect(parseMapExclusionFilter(filter)).toEqual({
+        column: 'ResourceAttributes',
+        mapKey: 'service.name',
+        values: [value],
+      });
+    });
+
+    it.each([
+      ['an inclusion', "LogAttributes['file'] IN ('a')"],
+      ['a range', "LogAttributes['n'] BETWEEN 1 AND 2"],
+      ['a plain column', "ServiceName NOT IN ('a')"],
+      ['a quoted column', "`my-col`['k'] NOT IN ('a')"],
+      ['a JSON path', "toString(`m`.`k`) NOT IN ('a')"],
+      ['a key with a quote', "LogAttributes['it\\'s'] NOT IN ('a')"],
+      // An absent key reads as '', which a key=value lookup can't match.
+      ['an empty value', "LogAttributes['k'] NOT IN ('')"],
+      ['an empty value among others', "LogAttributes['k'] NOT IN ('a', '')"],
+      ['a boolean', "LogAttributes['k'] NOT IN (true)"],
+      // Not the text filtersToQuery writes, so it may carry more than it reads.
+      ['a repeated value', "LogAttributes['k'] NOT IN ('a', 'a')"],
+      ['extra spacing', "LogAttributes['k']  NOT IN ('a')"],
+      [
+        'a dropped conjunct',
+        "LogAttributes['k'] NOT IN ('a') AND ServiceName = 'x'",
+      ],
+      [
+        'two exclusions',
+        "LogAttributes['k'] NOT IN ('a') AND LogAttributes['j'] NOT IN ('b')",
+      ],
+      ['an OR', "LogAttributes['k'] NOT IN ('a') OR ServiceName = 'x'"],
+      ['an inequality', "LogAttributes['k'] != 'a'"],
+      ['an empty condition', ''],
+    ])('refuses %s', (_, condition) => {
+      expect(parseMapExclusionFilter(sql(condition))).toBeUndefined();
+    });
+
+    it('refuses filters that are not SQL', () => {
+      expect(
+        parseMapExclusionFilter({
+          type: 'lucene',
+          condition: '-LogAttributes.file:"a"',
+        }),
+      ).toBeUndefined();
+      expect(
+        parseMapExclusionFilter({
+          type: 'sql_ast',
+          operator: '!=',
+          left: "LogAttributes['file']",
+          right: "'a'",
+        }),
+      ).toBeUndefined();
     });
   });
 
