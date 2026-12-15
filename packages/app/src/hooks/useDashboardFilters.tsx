@@ -385,6 +385,11 @@ const useDashboardFilters = (
     // offers given theirs. A selection it doesn't offer counts as none.
     const checkedValues = new Map<string, string | undefined>();
     const optionRegexByFilterId = new Map<string, ResolvedOptionRegex>();
+    const loadingVariables = new Set(
+      variables
+        .filter(variable => variable.all && !allOptions?.has(variable.name))
+        .map(({ name }) => name),
+    );
     for (const { filter, name } of sortReferenceVariableFilters(filters)) {
       const optionRegex = resolveOptionRegex(
         filter.regex,
@@ -396,7 +401,7 @@ const useDashboardFilters = (
             connections,
           }),
         ],
-        { caseSensitive: filter.isRegexCaseSensitive },
+        { caseSensitive: filter.isRegexCaseSensitive, loadingVariables },
       );
       optionRegexByFilterId.set(filter.id, optionRegex);
       const value = selectedId(filter.id);

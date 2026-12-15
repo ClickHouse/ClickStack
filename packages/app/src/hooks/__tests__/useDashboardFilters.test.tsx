@@ -2026,12 +2026,21 @@ describe('useDashboardFilters', () => {
           ).result.current;
         };
 
-        it('waits for the options to load', () => {
+        it('keeps the selection while the options load', () => {
           const result = renderWithAll();
           expect(result.optionRegexByFilterId.get('ds')).toEqual({
-            kind: 'pending',
+            kind: 'loading',
             variables: ['env'],
           });
+          expect(result.referenceVariableValues.get('logs')).toBe('dev-logs');
+        });
+
+        it('applies once the options load, even to none', () => {
+          const result = renderWithAll(new Map([['env', []]]));
+          expect(result.optionRegexByFilterId.get('ds')).toMatchObject({
+            kind: 'ready',
+          });
+          expect(result.referenceVariableValues.get('logs')).toBe('dev-logs');
         });
 
         it('matches only the loaded options', () => {

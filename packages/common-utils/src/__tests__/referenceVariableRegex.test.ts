@@ -75,6 +75,15 @@ describe('DashboardFilterSchema regex', () => {
       DashboardFilterSchema.safeParse(dataSourceFilter({ regex: '' })).success,
     ).toBe(false);
   });
+
+  it('caps the regex at 1000 characters', () => {
+    const parse = (length: number) =>
+      DashboardFilterSchema.safeParse(
+        dataSourceFilter({ regex: 'a'.repeat(length) }),
+      ).success;
+    expect(parse(1000)).toBe(true);
+    expect(parse(1001)).toBe(false);
+  });
 });
 
 describe('resolveOptionRegex', () => {
@@ -177,11 +186,35 @@ describe('resolveOptionRegex', () => {
     });
   });
 
-  it('waits on "All" until its options are expanded', () => {
+  it('waits on "All" while its options load', () => {
+    const resolved = resolveOptionRegex(
+      '^$env-',
+      [valueVariable('env', [], { all: true })],
+      { loadingVariables: new Set(['env']) },
+    );
+    expect(resolved).toEqual({ kind: 'loading', variables: ['env'] });
+    // Not narrowed yet, so a selection survives the load
+    expect(isOfferedByOptionRegex('dev-logs', resolved)).toBe(true);
+  });
+
+  it('applies once "All" has loaded, even to no options', () => {
     const resolved = resolveOptionRegex('^$env-', [
       valueVariable('env', [], { all: true }),
     ]);
-    expect(resolved).toEqual({ kind: 'pending', variables: ['env'] });
+    expect(resolved.kind).toBe('ready');
+    expect(isOfferedByOptionRegex('prod-logs', resolved)).toBe(true);
+  });
+
+  it('reports an unselected variable as pending even while another loads', () => {
+    const resolved = resolveOptionRegex(
+      '^${conn.name}-$env',
+      [
+        valueVariable('env', [], { all: true }),
+        ...buildReferenceChartVariables([connectionFilter()]),
+      ],
+      { loadingVariables: new Set(['env']) },
+    );
+    expect(resolved).toEqual({ kind: 'pending', variables: ['conn'] });
   });
 
   it('matches any of the options "All" expanded to', () => {
@@ -303,6 +336,30 @@ describe('getCyclicReferenceVariables', () => {
     ]);
   });
 
+  it('finds a cycle through a SQL query variable', () => {
+    const env: DashboardFilter = {
+      id: 'env',
+      type: 'SQL_QUERY',
+      name: 'Env',
+      variableName: 'env',
+      connection: 'c1',
+      sqlTemplate: 'SELECT env FROM $logs',
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const viaTemplate = [env, dataSourceFilter({ regex: '^$env' })];
+    const viaConnection = [
+      { ...env, sqlTemplate: 'SELECT env', connection: '$conn' },
+      connectionFilter({ regex: '^$env' }),
+    ];
+    expect(getCyclicReferenceVariables(viaTemplate).map(e => e.name)).toEqual([
+      'logs',
+    ]);
+    expect(getCyclicReferenceVariables(viaConnection).map(e => e.name)).toEqual(
+      ['conn'],
+    );
+  });
+
   it('ignores references to value variables', () => {
     expect(
       getCyclicReferenceVariables([dataSourceFilter({ regex: '$env' })]),
@@ -331,6 +388,20 @@ describe('validateDashboardVariableReferences regex checks', () => {
         path: ['filters', 0, 'regex'],
         message: expect.stringContaining('invalid regex'),
       }),
+    ]);
+  });
+
+  it('rejects references to unknown variables and fields', () => {
+    const messages = (regex: string) =>
+      collectIssues([connectionFilter(), dataSourceFilter({ regex })]).map(
+        issue => issue.message,
+      );
+    expect(messages('^$evn-')).toEqual([
+      expect.stringContaining('unknown variable'),
+    ]);
+    expect(messages('${conn.foo}')).toHaveLength(1);
+    expect(messages('^${conn.name}-$env')).toEqual([
+      expect.stringContaining('unknown variable'),
     ]);
   });
 

@@ -2,6 +2,15 @@ import { uniq } from 'lodash';
 import isSafeRegex from 'safe-regex';
 
 import {
+  getFilterValuesTemplate,
+  getFilterVariableName,
+  isAdhocFilter,
+  isFilterVariableEnabled,
+  isReferenceVariableFilter,
+} from '@/filters';
+import {
+  getFilterReferenceFields,
+  getReferenceFieldValues,
   getReferenceVariableFilters,
   parseVariableReference,
 } from '@/referenceVariables';
@@ -12,6 +21,7 @@ import {
   DataSourceDashboardFilter,
 } from '@/types';
 import {
+  getReferencedVariableNames,
   getVariableReferences,
   hasSelection,
   scanTemplateTokens,
@@ -28,11 +38,14 @@ export type ResolvedOptionRegex =
   /** No regex: the variable offers every option its other settings allow. */
   | { kind: 'none' }
   | { kind: 'ready'; regex: RegExp }
-  /**
-   * Variables the regex reads have no selection yet, or "All" whose options
-   * haven't loaded, so nothing is offered.
-   */
+  /** Variables the regex reads have no selection yet, so nothing is offered. */
   | { kind: 'pending'; variables: string[] }
+  /**
+   * Variables the regex reads are on "All" and their options haven't loaded.
+   * Options aren't narrowed until they do, so a selection isn't dropped while
+   * they load. Unlike `pending`, no one needs to act.
+   */
+  | { kind: 'loading'; variables: string[] }
   /** The substituted regex doesn't compile or isn't safe to run, so nothing is offered. */
   | { kind: 'invalid'; message: string };
 
@@ -77,44 +90,63 @@ export function getOptionRegexVariables(pattern: string | undefined): string[] {
 }
 
 /**
- * The variables a regex needs a selection from before it can apply. A value
- * variable in the default `regex` format renders `.*` while empty, so it never
- * waits. A data source or connection variable renders nothing until selected,
- * and "All" stands for its options, so it waits for them to load.
+ * The variables a regex waits on before it can apply. A value variable in the
+ * default `regex` format renders `.*` while empty, so it never waits. A data
+ * source or connection variable renders nothing until selected. "All" stands
+ * for its options, so it waits while they load; once loaded, even to none, it
+ * renders like any other selection.
  */
-function getPendingVariables(
+function getWaitingVariables(
   pattern: string,
   variables: ChartVariable[],
-): string[] {
+  loadingVariables: ReadonlySet<string>,
+): { pending: string[]; loading: string[] } {
   const byName = new Map(variables.map(variable => [variable.name, variable]));
-  return uniq(
-    getRegexReferences(pattern)
-      .filter(reference => {
-        const variable = byName.get(reference.name);
-        if (variable == null || hasSelection(variable)) return false;
-        return (
-          variable.all === true ||
-          variable.reference != null ||
-          (reference.format ?? 'regex') !== 'regex'
-        );
-      })
-      .map(reference => reference.name),
-  );
+  const pending: string[] = [];
+  const loading: string[] = [];
+  for (const reference of getRegexReferences(pattern)) {
+    const variable = byName.get(reference.name);
+    if (variable == null || hasSelection(variable)) continue;
+    if (variable.all) {
+      if (loadingVariables.has(variable.name)) loading.push(variable.name);
+    } else if (
+      variable.reference != null ||
+      (reference.format ?? 'regex') !== 'regex'
+    ) {
+      pending.push(variable.name);
+    }
+  }
+  return { pending: uniq(pending), loading: uniq(loading) };
 }
+
+const NO_LOADING_VARIABLES: ReadonlySet<string> = new Set();
 
 /**
  * Substitute `variables` into a variable's regex and compile it. "All" must
- * already be expanded to its options (`expandAllSelections`); until then it
- * leaves the regex pending. Matching ignores case unless `caseSensitive`.
+ * already be expanded to its options (`expandAllSelections`); those still
+ * loading are named in `loadingVariables`. Matching ignores case unless
+ * `caseSensitive`.
  */
 export function resolveOptionRegex(
   pattern: string | undefined,
   variables: ChartVariable[],
-  { caseSensitive = false }: { caseSensitive?: boolean } = {},
+  {
+    caseSensitive = false,
+    loadingVariables = NO_LOADING_VARIABLES,
+  }: {
+    caseSensitive?: boolean;
+    /** Variables on "All" whose options haven't loaded. */
+    loadingVariables?: ReadonlySet<string>;
+  } = {},
 ): ResolvedOptionRegex {
   if (!pattern) return NO_OPTION_REGEX;
-  const pending = getPendingVariables(pattern, variables);
+  const { pending, loading } = getWaitingVariables(
+    pattern,
+    variables,
+    loadingVariables,
+  );
   if (pending.length > 0) return { kind: 'pending', variables: pending };
+  if (loading.length > 0) return { kind: 'loading', variables: loading };
   let substituted: string;
   try {
     substituted = substituteVariables(pattern, {
@@ -135,8 +167,16 @@ export function isOfferedByOptionRegex(
   name: string,
   optionRegex: ResolvedOptionRegex | undefined,
 ): boolean {
-  if (optionRegex == null || optionRegex.kind === 'none') return true;
-  return optionRegex.kind === 'ready' && optionRegex.regex.test(name);
+  if (optionRegex == null) return true;
+  switch (optionRegex.kind) {
+    case 'none':
+    case 'loading':
+      return true;
+    case 'ready':
+      return optionRegex.regex.test(name);
+    default:
+      return false;
+  }
 }
 
 /**
@@ -239,22 +279,64 @@ export function sortReferenceVariableFilters(
   return sorted;
 }
 
-/** The data source and connection variables that depend on themselves, directly or not. */
+/**
+ * The variables a filter's options depend on: for a data source or connection
+ * variable, its connection and the variables its regex reads; for any other
+ * filter, the variables its source and connection fields and its options query
+ * reference.
+ */
+function getFilterVariableReads(filter: DashboardFilter): string[] {
+  if (isReferenceVariableFilter(filter)) {
+    const connection =
+      filter.type === 'DATA_SOURCE'
+        ? parseVariableReference(filter.connection)
+        : undefined;
+    return uniq([
+      ...(connection != null ? [connection] : []),
+      ...getOptionRegexVariables(filter.regex),
+    ]);
+  }
+  const fieldReads = getFilterReferenceFields(filter)
+    .flatMap(({ key }) => getReferenceFieldValues(filter, key))
+    .map(parseVariableReference)
+    .filter((name): name is string => name != null);
+  const values = getFilterValuesTemplate(filter);
+  const templateReads = values
+    ? getReferencedVariableNames(values.template, values.language)
+    : [];
+  return uniq([...fieldReads, ...templateReads]);
+}
+
+/**
+ * The data source and connection variables that depend on their own
+ * selection, directly or through other variables, such as a regex reading a
+ * SQL query variable whose query reads the data source variable back.
+ */
 export function getCyclicReferenceVariables(
   filters: DashboardFilter[] | undefined,
 ): ReferenceVariableEntry[] {
-  const { entries, dependencies } = getDependencyGraph(filters);
-  const reachesSelf = (start: ReferenceVariableEntry) => {
-    const seen = new Set<ReferenceVariableEntry>();
+  const byName = new Map<string, DashboardFilter>();
+  for (const filter of filters ?? []) {
+    if (isAdhocFilter(filter) || !isFilterVariableEnabled(filter)) continue;
+    const name = getFilterVariableName(filter);
+    // The first definition of a name wins, as in the filter bar
+    if (name && !byName.has(name)) byName.set(name, filter);
+  }
+  const dependencies = (filter: DashboardFilter) =>
+    getFilterVariableReads(filter).flatMap(name => byName.get(name) ?? []);
+  const reachesSelf = (start: DashboardFilter) => {
+    const seen = new Set<DashboardFilter>();
     const stack = dependencies(start);
     while (stack.length > 0) {
-      const entry = stack.pop();
-      if (entry == null || seen.has(entry)) continue;
-      if (entry === start) return true;
-      seen.add(entry);
-      stack.push(...dependencies(entry));
+      const filter = stack.pop();
+      if (filter == null || seen.has(filter)) continue;
+      if (filter === start) return true;
+      seen.add(filter);
+      stack.push(...dependencies(filter));
     }
     return false;
   };
-  return entries.filter(reachesSelf);
+  return getReferenceVariableFilters(filters).filter(({ filter }) =>
+    reachesSelf(filter),
+  );
 }

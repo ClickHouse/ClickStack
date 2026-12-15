@@ -82,7 +82,7 @@ function ReferenceVariableSelect({
   const selected = value && isOffered ? value : null;
   const allPendingVariables = useMemo(
     () =>
-      optionRegex?.kind === 'pending'
+      optionRegex?.kind === 'pending' || optionRegex?.kind === 'loading'
         ? [...new Set([...pendingVariables, ...optionRegex.variables])]
         : pendingVariables,
     [pendingVariables, optionRegex],

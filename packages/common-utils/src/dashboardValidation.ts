@@ -16,6 +16,7 @@ import {
 import {
   getConfigReferenceFields,
   getConnectionVariableNames,
+  getEmptyDashboardVariables,
   getFilterReferenceFields,
   getReferenceFieldValues,
   getSourceVariableFilters,
@@ -29,7 +30,10 @@ import {
   DashboardFilter,
   DisplayType,
 } from './types';
-import { isFilterSingleSelect } from './variables';
+import {
+  isFilterSingleSelect,
+  validateVariableReferencesInTemplate,
+} from './variables';
 
 // Inputs shared by the internal `DashboardSchema` refinement and the
 // external API body schema: the validation only depends on the
@@ -662,22 +666,35 @@ function validateReferenceVariableRegexes(
   ctx: z.RefinementCtx,
   filtersPath: (string | number)[],
 ): void {
+  const variables = getEmptyDashboardVariables(filters);
   filters.forEach((filter, filterIdx) => {
     if (filter.type !== 'DATA_SOURCE' && filter.type !== 'CONNECTION') return;
     if (!filter.regex) return;
+    const path = [...filtersPath, filterIdx, 'regex'];
     const error = getOptionRegexError(filter.regex);
-    if (error == null) return;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `Filter "${filter.name}" has an invalid regex: ${error}`,
-      path: [...filtersPath, filterIdx, 'regex'],
-    });
+    if (error != null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Filter "${filter.name}" has an invalid regex: ${error}`,
+        path,
+      });
+      return;
+    }
+    // An unknown name would be matched as literal text, so nothing would match
+    const { errors, warnings } = validateVariableReferencesInTemplate(
+      filter.regex,
+      variables,
+      { subject: `The regex of filter "${filter.name}"`, language: 'regex' },
+    );
+    for (const message of [...errors, ...warnings]) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
+    }
   });
 
   for (const { filter, name } of getCyclicReferenceVariables(filters)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: `Variable "$${name}" depends on itself through its connection or regex`,
+      message: `Variable "$${name}" depends on its own selection through its connection or regex, or the variables they read`,
       path: [...filtersPath, filters.indexOf(filter), 'regex'],
     });
   }

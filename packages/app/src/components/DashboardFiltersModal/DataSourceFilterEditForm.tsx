@@ -16,6 +16,7 @@ import { IS_PROMQL_ENABLED } from '@/config';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
 import { OptionRegexInput } from './OptionRegexInput';
+import { CYCLE_MESSAGE, getCycleField } from './optionRegexValidation';
 import { VariableNameInput } from './VariableNameInput';
 
 const SOURCE_KIND_OPTIONS = Object.values(SourceKind)
@@ -28,6 +29,8 @@ interface DataSourceFilterEditFormProps {
   otherFilters: DashboardFilter[];
   /** The dashboard's other variables, with their current selections. */
   variables?: ChartVariable[];
+  /** Variables on "All" whose options haven't loaded. */
+  loadingVariables?: ReadonlySet<string>;
 }
 
 /** Form for editing a variable whose value is a source. */
@@ -35,6 +38,7 @@ export const DataSourceFilterEditForm = ({
   control,
   otherFilters,
   variables,
+  loadingVariables,
 }: DataSourceFilterEditFormProps) => {
   const { errors } = useFormState({ control });
   const allowedSourceKinds = useWatch({ control, name: 'allowedSourceKinds' });
@@ -95,6 +99,12 @@ export const DataSourceFilterEditForm = ({
         <ConnectionSelectControlled
           control={control}
           name="connection"
+          rules={{
+            validate: (_value, values) =>
+              getCycleField(values, otherFilters) === 'connection'
+                ? CYCLE_MESSAGE
+                : true,
+          }}
           allowConnectionVariables
           clearable
           placeholder="Any connection"
@@ -107,6 +117,7 @@ export const DataSourceFilterEditForm = ({
         otherFilters={otherFilters}
         target="sources"
         variables={variables}
+        loadingVariables={loadingVariables}
       />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />

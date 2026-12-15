@@ -44,10 +44,12 @@ function Harness({
   otherFilters = NO_FILTERS,
   connection = '',
   variables,
+  loadingVariables,
 }: {
   otherFilters?: DashboardFilter[];
   connection?: string;
   variables?: ChartVariable[];
+  loadingVariables?: ReadonlySet<string>;
 }) {
   const { control, trigger } = useForm<FilterFormValues>({
     defaultValues: {
@@ -66,6 +68,7 @@ function Harness({
         otherFilters={otherFilters}
         target="sources"
         variables={variables}
+        loadingVariables={loadingVariables}
       />
       <button type="button" onClick={() => trigger('regex')}>
         Validate
@@ -102,16 +105,43 @@ describe('OptionRegexInput', () => {
   });
 
   it('rejects a regex that makes the variable depend on itself', async () => {
-    renderWithMantine(
-      <Harness otherFilters={[connectionFilter]} connection="$cluster" />,
-    );
-    await typeAndValidate('^prod');
+    renderWithMantine(<Harness otherFilters={[connectionFilter]} />);
+    // user-event reads `{{` as a literal brace
+    await typeAndValidate('^${{cluster.name}');
 
     expect(
       await screen.findByText(
         'This variable would depend on its own selection',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('rejects a reference to an unknown variable', async () => {
+    renderWithMantine(
+      <Harness variables={[{ name: 'env', values: ['dev'] }]} />,
+    );
+    await typeAndValidate('^$evn');
+
+    expect(await screen.findByText(/unknown variable/)).toBeInTheDocument();
+  });
+
+  it('says when it waits for "All" options to load', async () => {
+    renderWithMantine(
+      <Harness
+        variables={[{ name: 'env', values: [], all: true }]}
+        loadingVariables={new Set(['env'])}
+      />,
+    );
+    await typeRegex('^$env');
+
+    expect(preview()).toHaveTextContent('Loading the options of $env');
+  });
+
+  it('says when no options fit the other settings', async () => {
+    renderWithMantine(<Harness connection="c-none" />);
+    await typeRegex('^prod');
+
+    expect(preview()).toHaveTextContent('No sources fit the settings above');
   });
 
   it('shows examples, and no preview until a regex is entered', () => {

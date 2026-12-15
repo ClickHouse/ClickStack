@@ -35,6 +35,7 @@ function getSelectedId(
 
 type Preview =
   | { kind: 'pending'; variables: string[] }
+  | { kind: 'loading'; variables: string[] }
   | { kind: 'invalid'; message: string }
   | { kind: 'ready'; matched: string[]; total: number };
 
@@ -42,11 +43,15 @@ type Preview =
  * Which of `names` the regex offers given the dashboard's current
  * selections, or why that can't be told yet.
  */
-export function getOptionRegexPreview(
+function getOptionRegexPreview(
   names: string[],
   optionRegex: ResolvedOptionRegex,
 ): Preview {
-  if (optionRegex.kind === 'pending' || optionRegex.kind === 'invalid') {
+  if (
+    optionRegex.kind === 'pending' ||
+    optionRegex.kind === 'loading' ||
+    optionRegex.kind === 'invalid'
+  ) {
     return optionRegex;
   }
   return {
@@ -77,6 +82,15 @@ function PreviewText({
       <Text size="xs" c="dimmed" data-testid={testId}>
         Select {preview.variables.map(toVariableReference).join(', ')} on the
         dashboard to preview which {target} match.
+      </Text>
+    );
+  }
+  if (preview.kind === 'loading') {
+    return (
+      <Text size="xs" c="dimmed" data-testid={testId}>
+        Loading the options of{' '}
+        {preview.variables.map(toVariableReference).join(', ')} to preview which{' '}
+        {target} match.
       </Text>
     );
   }
@@ -153,11 +167,14 @@ export function OptionRegexMatches({
   control,
   target,
   variables,
+  loadingVariables,
 }: {
   control: FilterFormControl;
   target: OptionRegexTarget;
   /** The dashboard's other variables, with their current selections. */
   variables: ChartVariable[] | undefined;
+  /** Variables on "All" whose options haven't loaded. */
+  loadingVariables?: ReadonlySet<string>;
 }) {
   const [regex, isRegexCaseSensitive] = useWatch({
     control,
@@ -174,9 +191,10 @@ export function OptionRegexMatches({
       offered,
       resolveOptionRegex(pattern, variables ?? [], {
         caseSensitive: isRegexCaseSensitive,
+        loadingVariables,
       }),
     );
-  }, [regex, isRegexCaseSensitive, offered, variables]);
+  }, [regex, isRegexCaseSensitive, offered, variables, loadingVariables]);
 
   return preview ? <PreviewText preview={preview} target={target} /> : null;
 }

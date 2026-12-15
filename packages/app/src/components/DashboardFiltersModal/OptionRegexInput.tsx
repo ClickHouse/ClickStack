@@ -1,21 +1,14 @@
 import { useFormState } from 'react-hook-form';
 import {
-  getCyclicReferenceVariables,
-  getOptionRegexError,
-} from '@hyperdx/common-utils/dist/referenceVariableRegex';
-import {
   ChartVariable,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
 import { Checkbox, Code, Group, Stack, Text, TextInput } from '@mantine/core';
 
 import { CustomInputWrapper } from './CustomInputWrapper';
-import {
-  FilterFormControl,
-  FilterFormValues,
-  toSavedFilter,
-} from './filterFormState';
+import { FilterFormControl } from './filterFormState';
 import { OptionRegexMatches, OptionRegexTarget } from './OptionRegexMatches';
+import { validateOptionRegex } from './optionRegexValidation';
 
 interface OptionRegexInputProps {
   control: FilterFormControl;
@@ -25,6 +18,8 @@ interface OptionRegexInputProps {
   target: OptionRegexTarget;
   /** The dashboard's other variables, with their current selections, for the preview. */
   variables?: ChartVariable[];
+  /** Variables on "All" whose options haven't loaded. */
+  loadingVariables?: ReadonlySet<string>;
 }
 
 const EXAMPLES = [
@@ -33,15 +28,6 @@ const EXAMPLES = [
   { regex: 'prod|staging', meaning: 'contains "prod" or "staging"' },
   { regex: '^$env-', meaning: 'starts with the value selected in $env' },
 ];
-
-const toCandidateFilter = (values: FilterFormValues) => {
-  try {
-    return toSavedFilter(values);
-  } catch {
-    // The rest of the form is mid-edit; its own fields report why
-    return undefined;
-  }
-};
 
 function OptionRegexExamples() {
   return (
@@ -64,6 +50,7 @@ export const OptionRegexInput = ({
   otherFilters,
   target,
   variables,
+  loadingVariables,
 }: OptionRegexInputProps) => {
   const { errors } = useFormState({ control });
 
@@ -80,22 +67,8 @@ export const OptionRegexInput = ({
             placeholder="Leave empty to offer them all"
             data-testid="filter-option-regex-input"
             {...control.register('regex', {
-              validate: (value, values) => {
-                const regex = value?.trim();
-                if (!regex) return true;
-                const error = getOptionRegexError(regex);
-                if (error != null) return `Invalid regex: ${error}`;
-                const candidate = toCandidateFilter(values);
-                const isCyclic =
-                  candidate != null &&
-                  getCyclicReferenceVariables([
-                    ...otherFilters,
-                    candidate,
-                  ]).some(({ filter }) => filter.id === candidate.id);
-                return isCyclic
-                  ? 'This variable would depend on its own selection'
-                  : true;
-              },
+              validate: (value, values) =>
+                validateOptionRegex(value, values, { otherFilters, variables }),
             })}
           />
           <Checkbox
@@ -109,6 +82,7 @@ export const OptionRegexInput = ({
           control={control}
           target={target}
           variables={variables}
+          loadingVariables={loadingVariables}
         />
         <OptionRegexExamples />
       </Stack>
