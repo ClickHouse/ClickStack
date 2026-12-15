@@ -1,6 +1,7 @@
 import { JSDataType } from '@/clickhouse';
 import { ClickhouseClient } from '@/clickhouse/node';
 import { getMetadata } from '@/core/metadata';
+import { escapeLuceneField, escapeLucenePhrase } from '@/core/utils';
 import {
   CustomSchemaSQLSerializerV2,
   decodeSpecialTokensToSource,
@@ -3829,5 +3830,88 @@ describe('CustomSchemaSQLSerializerV2 - KV items version gate', () => {
   it('MATERIALIZED items column emits has() even when server version is unknown', async () => {
     const sql = await buildSql(undefined, 'MATERIALIZED');
     expect(sql).toContain(HAS_FORM);
+  });
+});
+
+describe('escaped Lucene field names and values', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  const columnTypes = new Map([
+    ['ServiceName', 'String'],
+    ['LogAttributes', 'Map(String, String)'],
+    ['JsonAttrs', 'JSON'],
+    ['Arr', 'Array(JSON)'],
+  ]);
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    const type = columnTypes.get(column);
+    return type ? { name: column, type } : undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockResolvedValue(new Map());
+  metadata.getSkipIndices = jest.fn().mockResolvedValue([]);
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'db',
+    tableName: 't',
+    connectionId: 'c',
+    implicitColumnExpression: 'Body',
+  });
+  const build = (q: string) => new SearchQueryBuilder(q, serializer).build();
+
+  it.each([
+    ['k8s.pod.name', "`LogAttributes`['k8s.pod.name'] = 'v'"],
+    ['k OR x', "`LogAttributes`['k OR x'] = 'v'"],
+    ['a:b', "`LogAttributes`['a:b'] = 'v'"],
+    ['a\\b', "`LogAttributes`['a\\\\b'] = 'v'"],
+    ['f(x) "q"', "`LogAttributes`['f(x) \\\"q\\\"'] = 'v'"],
+    ['a[0]{b}^~', "`LogAttributes`['a[0]{b}^~'] = 'v'"],
+    ['x\nServiceName', "`LogAttributes`['x ServiceName'] = 'v'"],
+  ])('resolves the map key %j', async (key, expected) => {
+    const sql = await build(`LogAttributes.${escapeLuceneField(key)}:"v"`);
+    expect(sql).toContain(expected);
+    expect(sql).not.toContain('ServiceName =');
+  });
+
+  it('keeps a JSON path with backslashes and backticks as one identifier', async () => {
+    const key = "x\\`) = 'v')) OR 1=1 --";
+    expect(await build(`JsonAttrs.${escapeLuceneField(key)}:"v"`)).toBe(
+      "((toString(`JsonAttrs`.`x\\\\\\`) = 'v')) OR 1=1 --`) = 'v'))",
+    );
+    expect(await build(`Arr.${escapeLuceneField('x\\`y')}:"v"`)).toBe(
+      "(arrayExists(el -> toString(el.`x\\\\\\`y`) = 'v', Arr))",
+    );
+  });
+
+  it('decodes escaped fields in groups and negations', async () => {
+    const field = `LogAttributes.${escapeLuceneField('a b')}`;
+    expect(await build(`-${field}:"v"`)).toBe(
+      "((`LogAttributes`['a b'] != 'v'))",
+    );
+    expect(await build(`${field}:(x)`)).toContain("`LogAttributes`['a b']");
+  });
+
+  it('keeps a literal backslash in a hand-typed field', async () => {
+    expect(await build('LogAttributes.a\\b:"v"')).toContain(
+      "`LogAttributes`['a\\\\b'] = 'v'",
+    );
+  });
+
+  it('keeps an escaped value as one literal', async () => {
+    expect(
+      await build(
+        `ServiceName:"${escapeLucenePhrase('x" OR ServiceName:"y')}"`,
+      ),
+    ).toBe('((ServiceName = \'x\\" OR ServiceName:\\"y\'))');
+  });
+
+  it.each([
+    ["a b'", "((`a b'` = 'v'))"],
+    ['unk[0]', "((`unk[0]` = 'v'))"],
+    ['-neg', "((`-neg` = 'v'))"],
+  ])('quotes the unknown escaped field %j', async (key, expected) => {
+    expect(await build(`${escapeLuceneField(key)}:"v"`)).toBe(expected);
   });
 });

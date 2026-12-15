@@ -1,3 +1,4 @@
+import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import { SourceKind, TSource } from '@hyperdx/common-utils/dist/types';
 import { useQuery } from '@tanstack/react-query';
 
@@ -49,8 +50,8 @@ export function useExemplarTraceMeta(
       }
       const s = traceSource;
       const from = s.from.databaseName
-        ? `\`${s.from.databaseName}\`.\`${s.from.tableName}\``
-        : `\`${s.from.tableName}\``;
+        ? `${quoteSqlIdentifier(s.from.databaseName)}.${quoteSqlIdentifier(s.from.tableName)}`
+        : quoteSqlIdentifier(s.from.tableName);
       const [fromMs, toMs] = exemplarTraceWindow(timestampMs);
       const traceIdExpr = s.traceIdExpression || 'TraceId';
       const parentExpr = s.parentSpanIdExpression || 'ParentSpanId';

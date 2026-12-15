@@ -7,6 +7,9 @@ import {
   convertToDashboardDocument,
   convertToDashboardTemplate,
   convertToNumberChartConfig,
+  ensureQuotedSqlIdentifier,
+  escapeLuceneField,
+  escapeLucenePhrase,
   extractSettingsClauseFromEnd,
   findJsonExpressions,
   formatDate,
@@ -28,6 +31,7 @@ import {
   parseToNumber,
   parseToStartOfFunction,
   pickBucketTimestampColumn,
+  quoteSqlIdentifier,
   replaceJsonExpressions,
   resolvePercentileAggFn,
   splitAndTrimCSV,
@@ -55,6 +59,60 @@ describe('utils', () => {
   });
   afterAll(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('escapeLucenePhrase', () => {
+    it.each([
+      ['plain', 'plain'],
+      ['a"b', 'a\\"b'],
+      ['a\\', 'a\\\\'],
+      ['x" OR y:"z', 'x\\" OR y:\\"z'],
+    ])('escapes %j as %j', (input, expected) => {
+      expect(escapeLucenePhrase(input)).toBe(expected);
+    });
+  });
+
+  describe('escapeLuceneField', () => {
+    it.each([
+      ['k8s.pod.name', 'k8s.pod.name'],
+      ['user-id', 'user-id'],
+      ['a b', 'a\\ b'],
+      ['f(x):"y"', 'f\\(x\\)\\:\\"y\\"'],
+      ['a\\ OR b', 'a\\\\\\ OR\\ b'],
+      ['a[0]{b}^~', 'a\\[0\\]\\{b\\}\\^\\~'],
+      ['a\tb\nc', 'a\\ b\\ c'],
+      ['-neg', '\\-neg'],
+      ['!x', '\\!x'],
+    ])('escapes %j as %j', (input, expected) => {
+      expect(escapeLuceneField(input)).toBe(expected);
+    });
+  });
+
+  describe('quoteSqlIdentifier', () => {
+    it.each([
+      ['otel_logs', '`otel_logs`'],
+      ['my.table', '`my.table`'],
+      ['a`b', '`a\\`b`'],
+      ['a\\b', '`a\\\\b`'],
+      ['a\\`b', '`a\\\\\\`b`'],
+      ['spans` WHERE 1=1 --', '`spans\\` WHERE 1=1 --`'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(quoteSqlIdentifier(input)).toBe(expected);
+    });
+  });
+
+  describe('ensureQuotedSqlIdentifier', () => {
+    it.each([
+      ['name', '`name`'],
+      ['`name`', '`name`'],
+      ['`a``b`', '`a``b`'],
+      ['`a\\`b`', '`a\\`b`'],
+      ['`', '`\\``'],
+      ['`a` OR 1=1 OR `b`', '`\\`a\\` OR 1=1 OR \\`b\\``'],
+      ['`a\\`', '`\\`a\\\\\\``'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(ensureQuotedSqlIdentifier(input)).toBe(expected);
+    });
   });
 
   describe('formatDate', () => {

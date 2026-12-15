@@ -20,6 +20,15 @@ const traceColumnMeta = [
 ];
 
 describe('flattenedKeyToSqlExpression', () => {
+  it('escapes quotes and backslashes in Map keys', () => {
+    expect(
+      flattenedKeyToSqlExpression(
+        "ResourceAttributes.a\\' OR 1=1 --",
+        traceColumnMeta,
+      ),
+    ).toBe("ResourceAttributes['a\\\\'' OR 1=1 --']");
+  });
+
   it('converts Map column dot-notation to bracket notation', () => {
     expect(
       flattenedKeyToSqlExpression(

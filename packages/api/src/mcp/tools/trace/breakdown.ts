@@ -17,6 +17,7 @@
  */
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 
 import type { ClickhouseClient } from '@/clickhouse';
@@ -143,8 +144,7 @@ export function registerTraceBreakdown({
       const serviceNameExpr = source.serviceNameExpression ?? "''";
       const durationExpr = source.durationExpression;
       const divisor = durationDivisor(source.durationPrecision);
-      const dbName = source.from.databaseName;
-      const tableName = source.from.tableName;
+      const fromTable = `${quoteSqlIdentifier(source.from.databaseName)}.${quoteSqlIdentifier(source.from.tableName)}`;
 
       // Build the SQL. parentFilter is SQL only (documented); time bounds
       // and topN/maxParentTraces are parameterized.
@@ -159,7 +159,7 @@ export function registerTraceBreakdown({
       const sql = `
 WITH parent_traces AS (
   SELECT DISTINCT ${traceIdExpr} AS _trace_id
-  FROM \`${dbName}\`.\`${tableName}\`
+  FROM ${fromTable}
   WHERE ${parentTimeFilter.sql}
     AND (${input.parentFilter})
     ${minDurationClause}
@@ -173,7 +173,7 @@ SELECT
   uniqExact(${traceIdExpr}) AS in_parents,
   quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
   quantile(0.99)(${durationExpr}) / {divisor:Float64} AS p99_ms
-FROM \`${dbName}\`.\`${tableName}\`
+FROM ${fromTable}
 WHERE ${traceIdExpr} IN (SELECT _trace_id FROM parent_traces)
   AND ${childTimeFilter.sql}
   AND NOT (${input.parentFilter})

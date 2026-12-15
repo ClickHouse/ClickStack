@@ -1,7 +1,10 @@
 import * as React from 'react';
 import { parseAsString, useQueryState } from 'nuqs';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
-import { convertDateRangeToGranularityString } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  convertDateRangeToGranularityString,
+  escapeLucenePhrase,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { TLogSource, TMetricSource } from '@hyperdx/common-utils/dist/types';
 import {
   Box,
@@ -65,7 +68,7 @@ const PodDetails = ({
     'k8s.namespace.name': string;
     'k8s.deployment.name': string;
   }>({
-    where: `${logSource.resourceAttributesExpression}.k8s.pod.name:"${podName}"`,
+    where: `${logSource.resourceAttributesExpression}.k8s.pod.name:"${escapeLucenePhrase(podName)}"`,
     whereLanguage: 'lucene',
     limit: 1,
     dateRange,
@@ -239,7 +242,7 @@ function PodDetailsSidePanelInner({
   const drawerZIndex = contextZIndex + 10 + (isNested ? 100 : 0);
 
   const metricsWhere = React.useMemo(() => {
-    return `${metricSource?.resourceAttributesExpression}.k8s.pod.name:"${podName}"`;
+    return `${metricSource?.resourceAttributesExpression}.k8s.pod.name:"${escapeLucenePhrase(podName)}"`;
   }, [podName, metricSource]);
 
   const { data: logsTableMetadata } = useTableMetadata(tcFromSource(logSource));
@@ -268,7 +271,7 @@ function PodDetailsSidePanelInner({
       chartConfig: {
         source: logSource.id,
         from: logSource.from,
-        where: `${logSource?.resourceAttributesExpression}.k8s.pod.name:"${podName}"`,
+        where: `${logSource?.resourceAttributesExpression}.k8s.pod.name:"${escapeLucenePhrase(podName)}"`,
         whereLanguage: 'lucene',
         select: '',
         timestampValueExpression: logSource.timestampValueExpression ?? '',
@@ -289,7 +292,7 @@ function PodDetailsSidePanelInner({
 
   // HACK: craft where clause for logs given the ServiceName is part of the primary key
   const logsWhere = React.useMemo(() => {
-    const _where = `${logSource?.resourceAttributesExpression}.k8s.pod.name:"${podName}"`;
+    const _where = `${logSource?.resourceAttributesExpression}.k8s.pod.name:"${escapeLucenePhrase(podName)}"`;
     if (
       logServiceNames &&
       logServiceNames[0].value.length > 0 &&
@@ -298,7 +301,7 @@ function PodDetailsSidePanelInner({
       const _svs: string[] = logServiceNames[0].value;
       const _key = logServiceNames[0].key;
       return `(${_svs
-        .map(sv => `${_key}:"${sv}"`)
+        .map(sv => `${_key}:"${escapeLucenePhrase(sv)}"`)
         .join(' OR ')}) AND ${_where}`;
     }
     return _where;
@@ -428,7 +431,7 @@ function PodDetailsSidePanelInner({
                         <Box p="md" py="sm">
                           <KubeTimeline
                             logSource={logSource}
-                            q={`\`k8s.pod.name\`:"${podName}"`}
+                            q={`\`k8s.pod.name\`:"${escapeLucenePhrase(podName)}"`}
                             dateRange={dateRange}
                           />
                         </Box>

@@ -18,7 +18,6 @@ import {
   clauseDirty,
   ClausePopover,
   clauseResetDisabled,
-  storedClause,
 } from './ClausePopover';
 import {
   newSortRow,
@@ -38,52 +37,53 @@ const DIRECTION_OPTIONS = [
 export function SortPopover({
   value,
   defaultValue,
+  dimmed,
   fieldOptions,
   onApply,
   tableConnection,
   sourceId,
   dateRange,
 }: {
-  /** The ORDER BY expression in the search form. */
+  /** The ORDER BY in effect. */
   value: string;
-  /** The source's ORDER BY, used while `value` is empty. */
+  /** The ORDER BY that "Reset to default" restores. */
   defaultValue: string;
+  /** Mute the button: the search has no ORDER BY of its own. */
+  dimmed?: boolean;
   fieldOptions: string[];
+  /** Called with the ORDER BY the user applied. */
   onApply: (orderBy: string) => void;
   tableConnection: TableConnection | undefined;
   sourceId?: string;
   dateRange?: [Date, Date];
 }) {
-  const shown = value || defaultValue;
-  const [draft, setDraft] = useState(shown);
+  const [draft, setDraft] = useState(value);
   const [keys, setKeys] = useState<SortRow[] | null>(() =>
-    toRows(parseSortKeys(shown)),
+    toRows(parseSortKeys(value)),
   );
   const [search, setSearch] = useState('');
   // Autocomplete writes the chosen option back into the input after
   // onOptionSubmit. Ignore that write so the field clears.
   const ignoreNextChangeRef = useRef(false);
 
-  const baseline = value || defaultValue;
-  const shownSort = sortSummary(baseline);
+  const shownSort = sortSummary(value);
   const used = new Set((keys ?? []).map(key => key.id));
   const addOptions = fieldOptions.filter(option => !used.has(option));
 
   const reset = () => {
-    const next = value || defaultValue;
-    setDraft(next);
-    setKeys(toRows(parseSortKeys(next)));
+    setDraft(value);
+    setKeys(toRows(parseSortKeys(value)));
     setSearch('');
   };
 
   const commitKeys = (next: SortRow[]) => {
     setKeys(next);
-    const originalKeys = parseSortKeys(baseline);
+    const originalKeys = parseSortKeys(value);
     // Keep `(a, b) DESC` until a field actually changes, so Apply doesn't
     // rewrite the source default into separate keys.
     setDraft(
       originalKeys != null && sameKeys(next, originalKeys)
-        ? baseline
+        ? value
         : serializeSortKeys(next),
     );
   };
@@ -102,9 +102,9 @@ export function SortPopover({
       name="Sort"
       summary={shownSort.summary}
       count={shownSort.count}
-      dimmed={value.trim() === ''}
-      title={baseline}
-      initialMode={parseSortKeys(baseline) != null ? 'pick' : 'sql'}
+      dimmed={dimmed}
+      title={value}
+      initialMode={parseSortKeys(value) != null ? 'pick' : 'sql'}
       onOpen={reset}
       onReset={() => {
         setDraft(defaultValue);
@@ -113,8 +113,8 @@ export function SortPopover({
       }}
       resetDisabled={clauseResetDisabled(draft, defaultValue)}
       applyDisabled={clauseApplyDisabled(draft)}
-      dirty={clauseDirty(draft, value, defaultValue)}
-      onApply={() => onApply(storedClause(draft, value, defaultValue))}
+      dirty={clauseDirty(draft, value)}
+      onApply={() => onApply(draft)}
       data-testid="search-sort-button"
       renderPick={() => (
         <Stack gap="xs">

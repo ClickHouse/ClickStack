@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import SqlString from 'sqlstring';
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
 import { SearchConditionLanguage } from '@hyperdx/common-utils/dist/types';
 import { Button, Group, Popover, Stack, Text, Tooltip } from '@mantine/core';
 import { IconCirclePlus, IconLink, IconSearch } from '@tabler/icons-react';
@@ -51,7 +52,7 @@ export default function EventTag({
   const searchCondition =
     nameLanguage === 'sql'
       ? SqlString.format('? = ?', [SqlString.raw(name), value])
-      : `${name}:${typeof value === 'string' ? `"${value}"` : value}`;
+      : `${name}:${typeof value === 'string' ? `"${escapeLucenePhrase(value)}"` : value}`;
 
   return (
     <Popover
