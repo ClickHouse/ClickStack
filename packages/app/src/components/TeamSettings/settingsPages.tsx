@@ -206,7 +206,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
           id: 'terraform' as const,
           group: 'Developer' as const,
           label: 'Export resources',
-          description: "Choose an import format for this team's resources.",
+          description: "Choose an export format for this team's resources.",
           icon: <IconFileExport size={16} />,
           keywords: ['terraform', 'pulumi', 'iac', 'export', 'infrastructure'],
           badge: 'Experimental',
