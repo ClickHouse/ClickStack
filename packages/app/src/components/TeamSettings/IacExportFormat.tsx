@@ -4,7 +4,15 @@ import {
   providerEndpoint,
   PULUMI_PACKAGE_ADD,
 } from '@hyperdx/common-utils/dist/iac';
-import { Code, Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import {
+  Code,
+  Group,
+  List,
+  SegmentedControl,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
 import { IconBrandTerraform } from '@tabler/icons-react';
 
 import { CopySnippet } from '@/components/ClickStackOnboarding/CopySnippet';
@@ -108,13 +116,7 @@ export function IacFormatPicker({
   );
 }
 
-export function IacImportInstructions({
-  format,
-  tileAlerts,
-}: {
-  format: ExportFormat;
-  tileAlerts: boolean;
-}) {
+export function IacImportInstructions({ format }: { format: ExportFormat }) {
   if (format === 'Terraform') {
     return (
       <CopySnippet
@@ -133,18 +135,50 @@ export function IacImportInstructions({
       <Text size="sm">
         Save the file in your Pulumi project. Set{' '}
         <Code>CLICKSTACK_ENDPOINT</Code> to <Code>{endpoint}</Code> and{' '}
-        <Code>CLICKSTACK_API_KEY</Code> to your personal API access key, then
-        run with Pulumi 3.251 or later:
+        <Code>CLICKSTACK_API_KEY</Code> to your personal API access key. Use
+        Pulumi 3.251 or later.
       </Text>
+      <Title order={3} size="sm" fw={600}>
+        Before you run <Code>pulumi import</Code>
+      </Title>
+      <List size="sm" spacing={4} withPadding>
+        <List.Item>
+          Check that Pulumi can reach the ClickStack endpoint and that you’ve
+          selected the correct stack.
+        </List.Item>
+        <List.Item>
+          Team-scoped IDs require <Code>CLICKSTACK_ENDPOINT</Code>. They are
+          incompatible with <Code>CLICKSTACK_SERVICE_ID</Code>.
+        </List.Item>
+        <List.Item>
+          Remove resources already managed by your stack from the import file.
+          Duplicates cause the import to fail.
+        </List.Item>
+      </List>
       <CopySnippet
         snippet={`${PULUMI_PACKAGE_ADD}\npulumi import --file ${IMPORT_FILES.Pulumi}`}
       />
-      <Text size="xs" c="var(--color-text-muted)">
-        Import adds resources to the selected stack. Review the generated code
-        and add it to your project before running Pulumi again.
-        {tileAlerts &&
-          ' Replace literal dashboard and tile IDs in alerts with references to the dashboard and its tile IDs before applying changes.'}
-      </Text>
+      <Title order={3} size="sm" fw={600}>
+        Before you run <Code>pulumi up</Code>
+      </Title>
+      <List size="sm" spacing={4} withPadding>
+        <List.Item>
+          Review <Code>pulumi preview</Code> for unexpected deletions or
+          replacements.
+        </List.Item>
+        <List.Item>
+          Dashboard updates overwrite the entire dashboard. Omitted tiles are
+          deleted.
+        </List.Item>
+        <List.Item>
+          Keep each resource’s <Code>team</Code> value. Changing or removing it
+          forces replacement.
+        </List.Item>
+        <List.Item>
+          For tile alerts, use dashboard and tile references instead of
+          hard-coded IDs. Changing a tile ID can delete its alerts.
+        </List.Item>
+      </List>
     </Stack>
   );
 }

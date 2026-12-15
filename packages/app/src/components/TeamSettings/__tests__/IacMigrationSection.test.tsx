@@ -165,12 +165,23 @@ describe('IacMigrationSection', () => {
     fireEvent.click(screen.getByLabelText(/Connections/));
     fireEvent.click(screen.getByText('Pulumi'));
     expect(screen.getByText('4 selected')).toBeInTheDocument();
-    expect(screen.getByText('CLICKSTACK_ENDPOINT')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Save the file in your Pulumi project/),
+    ).toHaveTextContent('CLICKSTACK_ENDPOINT');
+    expect(
+      screen.getByRole('heading', { name: 'Before you run pulumi import' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('CLICKSTACK_SERVICE_ID')).toBeInTheDocument();
     expect(screen.getByText(/pulumi package add/)).toBeInTheDocument();
-    expect(screen.getByText(/Replace literal dashboard/)).toBeInTheDocument();
     expect(
       screen.getByText(/pulumi import --file clickstack-import.json/),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Before you run pulumi up' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/omitted tiles are deleted/i)).toBeInTheDocument();
+    expect(screen.getByText(/forces replacement/i)).toBeInTheDocument();
+    expect(screen.getByText(/For tile alerts/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('iac-download-button'));
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
     const [content, filename, mime] = downloadTextFile.mock.calls[0];
@@ -244,9 +255,7 @@ describe('IacMigrationSection', () => {
     fireEvent.click(screen.getByText('Pulumi'));
     fireEvent.click(screen.getByLabelText(/Alerts/));
     fireEvent.click(screen.getByLabelText(/Saved searches/));
-    expect(
-      screen.queryByText(/Replace literal dashboard/),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText(/For tile alerts/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('iac-download-button'));
     expect(
       await screen.findByText('No resources left to export'),

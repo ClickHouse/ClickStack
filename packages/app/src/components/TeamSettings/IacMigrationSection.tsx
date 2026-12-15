@@ -328,10 +328,7 @@ export default function IacMigrationSection({
             : 'Select resources to download'}
         </Button>
       </Card>
-      <IacImportInstructions
-        format={format}
-        tileAlerts={selection?.resources.some(r => r.tileAlert) ?? false}
-      />
+      <IacImportInstructions format={format} />
     </Stack>
   );
 }
