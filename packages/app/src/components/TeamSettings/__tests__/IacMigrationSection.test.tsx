@@ -230,6 +230,9 @@ describe('IacMigrationSection', () => {
     fireEvent.click(screen.getByText('Pulumi'));
     expect(screen.getByTestId('iac-download-button')).toBeDisabled();
     expect(screen.getByLabelText(/Connections/)).toBeDisabled();
+    expect(screen.getByLabelText(/Connections/)).toHaveAccessibleDescription(
+      /hasn’t marked any connections for export.*sources still reference them by ID/i,
+    );
   });
 
   it('does not download if the last selected dashboard disappeared before the refetch', async () => {

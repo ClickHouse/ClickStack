@@ -1,4 +1,6 @@
 import {
+  type IacImportManifest,
+  isImportableConnection,
   providerEndpoint,
   PULUMI_PACKAGE_ADD,
 } from '@hyperdx/common-utils/dist/iac';
@@ -13,6 +15,43 @@ export const IMPORT_FILES = {
   Pulumi: 'clickstack-import.json',
 };
 export type ExportFormat = keyof typeof IMPORT_FILES;
+
+function connectionDescription(
+  format: ExportFormat,
+  available: number,
+  total: number,
+) {
+  if (format === 'Terraform') {
+    return 'Connections not marked as self-managed are exported as references only.';
+  }
+  if (!available) {
+    return 'This deployment hasn’t marked any connections for export. Exported sources still reference them by ID.';
+  }
+  if (available < total) {
+    return `You can export ${available} of ${total} connections. Exported sources still reference the others by ID. Passwords are not included.`;
+  }
+  return 'Connection passwords are not included in the export.';
+}
+
+export function connectionOptions(
+  format: ExportFormat,
+  connections: IacImportManifest['connections'] = [],
+) {
+  if (!connections.length) return;
+  const total = connections.length;
+  const available =
+    format === 'Pulumi'
+      ? connections.filter(isImportableConnection).length
+      : total;
+  return {
+    available,
+    description: (
+      <span id="iac-connections">
+        {connectionDescription(format, available, total)}
+      </span>
+    ),
+  };
+}
 
 export function IacFormatPicker({
   format,

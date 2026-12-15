@@ -6,7 +6,6 @@ import {
   IAC_MANIFEST_LIMIT,
   type IacImportManifest,
   type IacResourceType,
-  isImportableConnection,
   providerEndpoint,
 } from '@hyperdx/common-utils/dist/iac';
 import {
@@ -26,6 +25,7 @@ import { BASE_PATH } from '@/config';
 import { downloadTextFile } from '@/utils/downloadFile';
 
 import {
+  connectionOptions,
   type ExportFormat,
   IacFormatPicker,
   IacImportInstructions,
@@ -251,22 +251,17 @@ export default function IacMigrationSection({
           {RESOURCE_TYPE_ORDER.map(type => {
             const opt = RESOURCE_TYPE_OPTIONS[type];
             const total = manifest?.[opt.key].length ?? 0;
-            const available =
-              pulumi && type === 'connection'
-                ? (manifest?.connections.filter(isImportableConnection)
-                    .length ?? 0)
-                : total;
+            const connection =
+              type === 'connection'
+                ? connectionOptions(format, manifest?.connections)
+                : undefined;
+            const available = connection?.available ?? total;
             return (
               <Checkbox
                 key={type}
                 label={`${opt.label} (${total})`}
-                description={
-                  type === 'connection'
-                    ? pulumi
-                      ? `Only self-managed connections can be imported (${available} of ${total}). Passwords are not included.`
-                      : 'Connections not marked as self-managed are exported as references only.'
-                    : undefined
-                }
+                aria-describedby={connection && 'iac-connections'}
+                description={connection?.description}
                 disabled={!available || isRefetching}
                 checked={available > 0 && selected.includes(type)}
                 onChange={e => {
