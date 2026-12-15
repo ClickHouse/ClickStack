@@ -61,7 +61,9 @@ export function registerSaveAlert({
         'values. Omitting both ' +
         'scheduleStartAt and scheduleOffsetMinutes keeps the stored schedule; ' +
         'clearing scheduleStartAt without an offset resets the offset to 0. Read the alert with ' +
-        'clickstack_get_alert first and resend every field you want to keep.',
+        'clickstack_get_alert first and resend every field you want to keep. ' +
+        'Silencing is not changed here; use clickstack_silence_alert and ' +
+        'clickstack_unsilence_alert.',
       inputSchema: mcpSaveAlertSchema,
     },
     async input => {

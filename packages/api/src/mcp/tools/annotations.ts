@@ -43,6 +43,17 @@ export const OPEN_WORLD_UPSERT_TOOL: ToolBehaviorAnnotations = {
 };
 
 /**
+ * Updates an existing object by ID without destroying data: the change is
+ * reversible and repeating the call leaves the same end state.
+ */
+export const IDEMPOTENT_TOOL: ToolBehaviorAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
+/**
  * Updates or deletes an existing object by ID. Repeating the call with the
  * same arguments leaves the same end state.
  */

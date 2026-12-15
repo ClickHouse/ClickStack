@@ -33,7 +33,11 @@ export function registerGetAlert({
         'filter by state ' +
         '(e.g. state="ALERT" for firing alerts). ' +
         'With an ID: get full alert detail including configuration, ' +
-        'displayName, tags, and recent evaluation history.',
+        'displayName, tags, silenced status, and recent evaluation history. ' +
+        'An alert is silenced only while silenced.until is in the future; ' +
+        'the field may remain after the silence expires. Use ' +
+        'clickstack_silence_alert / clickstack_unsilence_alert to mute or ' +
+        'unmute an alert.',
       inputSchema: z.object({
         id: z
           .string()
