@@ -51,8 +51,8 @@ const mockSources = [
   },
 ];
 const mockConnections = [
-  { id: 'conn-default', name: 'Default' },
   { id: 'conn-other', name: 'Other' },
+  { id: 'conn-default', name: 'Default' },
 ];
 const mockMutateAsync = jest.fn().mockResolvedValue({ id: 'dash-new' });
 
@@ -591,6 +591,35 @@ describe('Dashboard import - SQL query filter connection', () => {
       ).toBeInTheDocument(),
     );
     expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dashboard import - mapping option order', () => {
+  const optionNames = async () =>
+    (await screen.findAllByRole('option')).map(option => option.textContent);
+
+  it('sorts source options by name', async () => {
+    renderWithMantine(<Mapping input={unresolvedConnectionTemplate} />);
+
+    await screen.findByRole('button', { name: /finish import/i });
+    fireEvent.click(screen.getByDisplayValue('Traces'));
+
+    expect(await optionNames()).toEqual([
+      'Logs',
+      'Metrics',
+      'Other logs',
+      'Prom',
+      'Traces',
+    ]);
+  });
+
+  it('sorts connection options by name', async () => {
+    renderWithMantine(<Mapping input={unresolvedConnectionTemplate} />);
+
+    await screen.findByRole('button', { name: /finish import/i });
+    fireEvent.click(screen.getByPlaceholderText('Select a connection'));
+
+    expect(await optionNames()).toEqual(['Default', 'Other']);
   });
 });
 

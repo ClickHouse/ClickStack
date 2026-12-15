@@ -12,7 +12,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { uniq } from 'lodash';
 import { parseAsString, useQueryState } from 'nuqs';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import {
+  Controller,
+  UseControllerProps,
+  useForm,
+  useWatch,
+} from 'react-hook-form';
 import { z } from 'zod/v3';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { convertToDashboardDocument } from '@hyperdx/common-utils/dist/core/utils';
@@ -45,10 +50,8 @@ import {
   type DashboardFilter,
   type DashboardTemplate,
   DashboardTemplateSchema,
-  isLogSource,
   isOnClickDashboardById,
   isOnClickSearchById,
-  isTraceSource,
   type PromqlLabelDashboardFilter,
   type QueryExpressionDashboardFilter,
   SavedChartConfig,
@@ -83,6 +86,7 @@ import {
 
 import SelectControlled from './components/SelectControlled';
 import { SourceMultiSelectControlled } from './components/SourceMultiSelect';
+import { useFilteredSortedSourceItems } from './components/sourceSelectUtils';
 import { useConnectionItems } from './hooks/useConnectionItems';
 import api from './api';
 import { usePageTitle } from './brand';
@@ -707,11 +711,34 @@ export function buildMappingFormSchema(
 
 type MappingFormState = z.infer<ReturnType<typeof buildMappingFormSchema>>;
 
+const ON_CLICK_SEARCH_SOURCE_KINDS = [SourceKind.Log, SourceKind.Trace];
+
+/** A source mapping select, ordered the same way as the search source picker. */
+function SourceMappingSelect({
+  allowedSourceKinds,
+  connectionId,
+  ...props
+}: {
+  allowedSourceKinds?: SourceKind[];
+  connectionId?: string;
+} & UseControllerProps<any>) {
+  const { data: sources } = useSources();
+  const items = useFilteredSortedSourceItems({
+    sources,
+    allowedSourceKinds,
+    connectionId,
+    groupBySection: true,
+  });
+  return (
+    <SelectControlled {...props} data={items} placeholder="Select a source" />
+  );
+}
+
 export function Mapping({ input }: { input: DashboardTemplate }) {
   const router = useRouter();
   const { data: sources } = useSources();
   const { data: connections } = useConnections();
-  const connectionItems = useConnectionItems();
+  const connectionItems = useConnectionItems({ sorted: true });
   const { data: dashboards } = useDashboards();
   const { data: existingTags } = api.useTags();
   const [dashboardId] = useQueryState('dashboardId', parseAsString);
@@ -1364,14 +1391,9 @@ export function Mapping({ input }: { input: DashboardTemplate }) {
                       <Table.Td>Data source</Table.Td>
                       <Table.Td>{config.source ?? ''}</Table.Td>
                       <Table.Td>
-                        <SelectControlled
+                        <SourceMappingSelect
                           control={control}
                           name={`tileSourceMappings.${i}`}
-                          data={sources?.map(source => ({
-                            value: source.id,
-                            label: source.name,
-                          }))}
-                          placeholder="Select a source"
                         />
                       </Table.Td>
                     </Table.Tr>
@@ -1399,16 +1421,10 @@ export function Mapping({ input }: { input: DashboardTemplate }) {
                       <Table.Td>On click - search source</Table.Td>
                       <Table.Td>{tile.config.onClick.target.id}</Table.Td>
                       <Table.Td>
-                        <SelectControlled
+                        <SourceMappingSelect
                           control={control}
                           name={`onClickSourceMappings.${i}`}
-                          data={sources
-                            ?.filter(s => isLogSource(s) || isTraceSource(s))
-                            .map(source => ({
-                              value: source.id,
-                              label: source.name,
-                            }))}
-                          placeholder="Select a source"
+                          allowedSourceKinds={ON_CLICK_SEARCH_SOURCE_KINDS}
                         />
                       </Table.Td>
                     </Table.Tr>
@@ -1476,23 +1492,11 @@ export function Mapping({ input }: { input: DashboardTemplate }) {
                       <Table.Td>Data source</Table.Td>
                       <Table.Td>{filter.source}</Table.Td>
                       <Table.Td>
-                        <SelectControlled
+                        <SourceMappingSelect
                           control={control}
                           name={`filterSourceMappings.${i}`}
-                          data={sources
-                            ?.filter(
-                              source =>
-                                filterSourceKinds(filter)?.includes(
-                                  source.kind,
-                                ) &&
-                                (!sourceConnectionId ||
-                                  source.connection === sourceConnectionId),
-                            )
-                            .map(source => ({
-                              value: source.id,
-                              label: source.name,
-                            }))}
-                          placeholder="Select a source"
+                          allowedSourceKinds={filterSourceKinds(filter)}
+                          connectionId={sourceConnectionId || undefined}
                         />
                       </Table.Td>
                       <Table.Td />
