@@ -19,22 +19,6 @@ export type ClauseMode = 'pick' | 'sql';
 const matchesDefault = (draft: string, defaultValue: string) =>
   draft.trim() === defaultValue.trim();
 
-/**
- * What Apply writes. An empty form value means "use the source default", so a
- * draft that matches the default is stored as "" rather than a copy of it.
- */
-export function storedClause(
-  draft: string,
-  value: string,
-  defaultValue: string,
-) {
-  return matchesDefault(draft, defaultValue)
-    ? ''
-    : draft === (value || defaultValue)
-      ? value
-      : draft;
-}
-
 export const clauseResetDisabled = matchesDefault;
 
 export const clauseApplyDisabled = (draft: string) => draft.trim() === '';
@@ -44,16 +28,9 @@ export const clauseApplyDisabled = (draft: string) => draft.trim() === '';
 // off the right edge and clips Apply.
 const POPOVER_MAX_WIDTH = 440;
 
-/**
- * The draft differs from the clause the editor opened with. Apply stores a
- * matching default as "", so comparing against that form treats an untouched
- * saved search, whose stored clause already equals the default, as dirty.
- */
-export const clauseDirty = (
-  draft: string,
-  value: string,
-  defaultValue: string,
-) => draft.trim() !== (value || defaultValue).trim();
+/** The draft differs from the clause the editor opened with. */
+export const clauseDirty = (draft: string, value: string) =>
+  draft.trim() !== value.trim();
 
 const MODE_OPTIONS = [
   { label: 'Fields', value: 'pick' },

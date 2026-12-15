@@ -11,6 +11,8 @@ import {
 } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   ensureQuotedSqlIdentifier,
+  escapeLuceneField,
+  escapeLucenePhrase,
   splitAndTrimWithBracket,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
@@ -1364,6 +1366,39 @@ export const orderByAfterRemovingSelectItems = (
   return sourceOrderBy;
 };
 
+/**
+ * The sort to keep after the SELECT list changes from one clause to another.
+ * Items that left the list take the sorts on their aliases with them, unless
+ * the new list still defines that alias. See orderByAfterRemovingSelectItems
+ * for what replaces a sort that is dropped.
+ */
+export const orderByAfterSelectChange = ({
+  prevSelect,
+  nextSelect,
+  orderBy,
+  fallbackOrderBy,
+  sourceOrderBy = '',
+}: {
+  prevSelect: string;
+  nextSelect: string;
+  /** The sort in the search form. "" means the fallback is in use. */
+  orderBy: string;
+  /** The saved search's sort when one is loaded, else the source's. */
+  fallbackOrderBy: string;
+  sourceOrderBy?: string;
+}): string => {
+  const kept = splitAndTrimWithBracket(nextSelect);
+  const removed = splitAndTrimWithBracket(prevSelect).filter(
+    item => !kept.includes(item),
+  );
+  return orderByAfterRemovingSelectItems(
+    selectItemsWithRemovedAlias(removed, nextSelect),
+    orderBy,
+    fallbackOrderBy,
+    sourceOrderBy,
+  );
+};
+
 export const orderByAfterRemovingSelectItem = (
   item: string,
   orderBy: string,
@@ -1402,10 +1437,6 @@ function escapeSqlValueSingleQuoted(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 }
 
-function escapeLuceneDoubleQuoted(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
 export function formatAttributeClause(
   column: string,
   field: string,
@@ -1414,7 +1445,7 @@ export function formatAttributeClause(
 ): string {
   return isSql
     ? `${column}['${escapeSqlValueSingleQuoted(field)}']='${escapeSqlValueSingleQuoted(value)}'`
-    : `${column}.${field}:"${escapeLuceneDoubleQuoted(value)}"`;
+    : `${column}.${escapeLuceneField(field)}:"${escapeLucenePhrase(value)}"`;
 }
 
 export function formatColumnEquals(
@@ -1425,7 +1456,7 @@ export function formatColumnEquals(
   if (isSql) {
     return `${column} = '${escapeSqlValueSingleQuoted(value)}'`;
   }
-  return `${column}:"${escapeLuceneDoubleQuoted(value)}"`;
+  return `${column}:"${escapeLucenePhrase(value)}"`;
 }
 
 /**

@@ -6,6 +6,97 @@ PR — keep the `hyperdx-release-notes` comment marker intact when editing so yo
 edits survive regeneration. Per-package detail lives in each
 `packages/*/CHANGELOG.md`.
 
+## v2.49.0 — 2026-12-14
+
+<!-- hyperdx-release-notes version=2.49.0 inputs=451a0d1e6710 -->
+
+**Search column edits and replay seeking mode**
+
+The Columns and Sort popovers on the search results table now edit the search
+itself: pick the columns you want and the order you want them in, and the
+search's `SELECT` and `ORDER BY` change with them, so you can reshape a result
+set without dropping into the query editor. Session sources also take a new
+compatibility mode for seeking, which keeps pages built with CSS-in-JS libraries
+from losing their styles when you jump forward through a replay. Agents talking
+to the MCP server can now delete alerts and saved searches as well as create
+them. Generated queries also quote table and field identifiers and escape filter
+values, so a table, column or filter value whose text needs quoting no longer
+produces broken SQL.
+
+### ✨ New Features
+
+- **Edit a search's `SELECT` and `ORDER BY` from the results table**: the Columns
+  and Sort popovers on the results table now change the search's selected
+  columns and sort order directly, so adding a column or re-sorting is a couple
+  of clicks rather than a trip to the query editor. The table controls row has
+  been tidied up alongside it.
+- **A compatibility mode for seeking in session replay**: session sources take a
+  new "Compatibility mode for seeking" setting, and with it on the replay player
+  seeks without rrweb's virtual DOM — so a page styled with a CSS-in-JS library
+  such as Emotion no longer loses its styles after you jump forward.
+- **Delete alerts and saved searches over MCP**: new `clickstack_delete_alert`
+  and `clickstack_delete_saved_search` tools let an agent clean up alerts and
+  saved searches directly, without having to fall back to the REST API.
+
+### 🔧 Improvements
+
+- **More of the app reachable from Cmd+K**: the command menu now includes Service
+  map, Saved searches, Dashboards, Dashboard templates, Import dashboard and the
+  LLM preset dashboard, so you can jump to them without going via the sidebar.
+  Alerts is hidden from the menu in local mode, where it isn't available.
+- **The Service map Beta badge sits on the page**: the badge marking Service map
+  as beta now appears on the page itself rather than next to the sidebar entry,
+  so it is visible while you are using the feature.
+- **`clickstack_describe_source` explains columns better**: describing a source
+  now returns each column's comment and, where a column is materialised, the
+  expression behind it, and raw SQL guidance steers agents towards materialised
+  columns rather than digging into map keys — so a query an agent writes against
+  your schema is both better informed and cheaper to run.
+
+### 🐛 Bug Fixes
+
+- **Generated queries quote identifiers and escape filter values**: table and
+  field names are now quoted, and filter values escaped, in the SQL HyperDX
+  generates in the app, the API and the CLI — so a table or column whose name
+  needs quoting, or a filter value containing a quote, no longer produces SQL
+  that fails or matches the wrong rows. Generated Lucene filters escape their
+  values and field names the same way, so filtering on a value or a field whose
+  text carries Lucene syntax now searches for what you clicked on.
+- **`clickstack_describe_source` samples values from rollup sources, and says
+  when it can't**: describing a source that has a KV rollup table now returns
+  column value samples (`lowCardinalityValues`), which were missing for those
+  sources, and where sampling comes back with nothing the response carries
+  `samplingWarnings` instead of presenting an empty list as the column's real
+  values — so an agent writing a filter knows whether it has actually seen the
+  values.
+- **A top-level `where` now filters every select item**: in `clickstack_table`
+  and `clickstack_timeseries`, the top-level `where` applies to each select item
+  even when that item has its own `where` written in a different language —
+  previously such an item silently counted rows from every service. The
+  `warnings` array that reported the mismatch is no longer returned.
+- **PromQL results with thousands of series stay within the response size
+  limit**: `clickstack_promql`, and `clickstack_query_tile` on a PromQL tile,
+  kept the labels of every series after trimming the rows, so a query matching a
+  few thousand series came back several megabytes long instead of around 50,000
+  characters. The result now carries the rows that fit together with the labels
+  of just those series, notes when the last series is cut partway, and suggests
+  aggregating with `sum by ()` and ranking with `topk()` to see the series that
+  matter.
+- **Careers page job listings load from the Ashby board**: the careers page
+  reads open roles from the ClickHouse Ashby job board instead of Greenhouse.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.48.0 → 2.49.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2490)
+- `@hyperdx/app` 2.48.0 → 2.49.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2490)
+- `@hyperdx/cli` 0.9.2 → 0.9.3 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/cli/CHANGELOG.md#093)
+- `@hyperdx/common-utils` 0.37.0 → 0.38.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0380)
+- `@hyperdx/otel-collector` 2.48.0 → 2.49.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2490)
+
+<!-- /hyperdx-package-list -->
+
 ## v2.48.0 — 2026-12-09
 
 <!-- hyperdx-release-notes version=2.48.0 inputs=3524c838815c -->

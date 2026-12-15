@@ -1,5 +1,17 @@
 # @hyperdx/common-utils
 
+## 0.38.0
+
+### Minor Changes
+
+- c0e00548f: feat: add a "Compatibility mode for seeking" setting to session sources. When on, the replay player seeks without rrweb's virtual DOM, which keeps pages styled with CSS-in-JS libraries such as Emotion from losing their styles after a forward jump.
+
+### Patch Changes
+
+- b61b04f05: fix: clickstack_describe_source returns column value samples (`lowCardinalityValues`) for sources with a KV rollup table, and reports `samplingWarnings` when sampling returns nothing instead of claiming the values are real. `tcFromSource` now rejects hydrated Mongoose documents at compile time.
+- 15efc0595: Escape values and field names in generated Lucene filters
+- 934b0b62a: Quote table and field identifiers and escape filter values in generated queries
+
 ## 0.37.0
 
 ### Minor Changes
