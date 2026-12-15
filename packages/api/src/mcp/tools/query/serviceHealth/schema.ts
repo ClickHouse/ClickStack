@@ -84,7 +84,8 @@ export const serviceHealthSchema = z.object({
     .describe(
       'Comma-separated SQL expressions that define an error group. Defaults to the ' +
         "source's span name and status message. Example: " +
-        '"SpanName, SpanAttributes[\'exception.type\']".',
+        "\"SpanName, Events.Attributes[indexOf(Events.Name, 'exception')]['exception.type']\" " +
+        '(exceptions are span events, not span attributes).',
     ),
   minRequests: z
     .number()

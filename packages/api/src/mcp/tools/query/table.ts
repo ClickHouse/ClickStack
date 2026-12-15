@@ -273,7 +273,7 @@ export function registerTable({ context, registerTool }: ToolRegistrar) {
         '\n\n' +
         'Requires sourceId — call clickstack_list_sources then clickstack_describe_source first.\n\n' +
         'Columns: top-level columns are PascalCase (Duration, StatusCode). ' +
-        "Map attributes use brackets, SpanAttributes['http.method'], and work in groupBy " +
+        "Map attributes use brackets, SpanAttributes['http.request.method'], and work in groupBy " +
         "and valueExpression, e.g. toFloat64OrZero(SpanAttributes['key']).\n\n" +
         'METRIC SOURCES: every select item MUST set metricType and metricName; ' +
         'valueExpression defaults to "Value". Discover metrics with clickstack_describe_source ' +
