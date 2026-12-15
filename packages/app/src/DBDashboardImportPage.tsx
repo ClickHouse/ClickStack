@@ -780,10 +780,13 @@ export function Mapping({ input }: { input: DashboardTemplate }) {
     if (autoMappedInputRef.current === input) return;
     autoMappedInputRef.current = input;
 
+    // The source selects don't offer disabled sources, so don't map to one
+    const selectableSources = sources.filter(source => !source.disabled);
+
     const tileSourceMappings = input.tiles.map(tile => {
       const config = tile.config as SavedChartConfig;
       if (!config.source || isVariableRef(config.source)) return '';
-      const match = sources.find(
+      const match = selectableSources.find(
         source => source.name.toLowerCase() === config.source!.toLowerCase(),
       );
       return match?.id || '';
@@ -808,7 +811,7 @@ export function Mapping({ input }: { input: DashboardTemplate }) {
     const filterSourceMappings = input.filters?.map(filter => {
       const sourceName = sourceBackedTemplateFilter(filter)?.source;
       if (sourceName == null) return '';
-      const match = sources.find(
+      const match = selectableSources.find(
         source => source.name.toLowerCase() === sourceName.toLowerCase(),
       );
       return match?.id || '';
@@ -845,7 +848,7 @@ export function Mapping({ input }: { input: DashboardTemplate }) {
       const onClick = config.onClick;
       if (!isOnClickSearchById(onClick)) return '';
       const targetName = onClick.target.id.toLowerCase();
-      const match = sources.find(
+      const match = selectableSources.find(
         source => source.name.toLowerCase() === targetName,
       );
       return match?.id || '';

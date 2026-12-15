@@ -49,6 +49,13 @@ const mockSources = [
     kind: SourceKind.Log,
     connection: 'conn-other',
   },
+  {
+    id: 'src-retired',
+    name: 'Retired',
+    kind: SourceKind.Log,
+    connection: 'conn-default',
+    disabled: true,
+  },
 ];
 const mockConnections = [
   { id: 'conn-other', name: 'Other' },
@@ -611,6 +618,31 @@ describe('Dashboard import - mapping option order', () => {
       'Prom',
       'Traces',
     ]);
+  });
+
+  it('does not auto-map a disabled source the select does not offer', async () => {
+    renderWithMantine(
+      <Mapping
+        input={DashboardTemplateSchema.parse({
+          version: '0.1.0',
+          name: 'Disabled Source',
+          tiles: [builderTile('tile-number', DisplayType.Number, 'Retired', 0)],
+        })}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole('button', { name: /finish import/i }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Select a source for this tile'),
+      ).toBeInTheDocument(),
+    );
+    expect(mockMutateAsync).not.toHaveBeenCalled();
   });
 
   it('sorts connection options by name', async () => {
