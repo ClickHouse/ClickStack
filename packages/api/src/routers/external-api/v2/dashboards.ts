@@ -2601,18 +2601,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           maxLength: 1000
  *           description: |
  *             Optional JavaScript regex. The dropdown only offers sources whose
- *             name it matches (partial match, ignoring case unless
- *             isRegexCaseSensitive is true). It may reference
+ *             name it matches (partial match, ignoring case; write it as
+ *             `/regex/` to match case). It may reference
  *             other variables: `$env` inserts their values regex-escaped,
  *             `${env:csv}` inserts them raw, and `${src.name}` inserts the name a
  *             data source or connection variable selects. Variables must not
  *             depend on themselves through regexes or connectionId.
  *           example: "^$env-"
- *         isRegexCaseSensitive:
- *           type: boolean
- *           default: false
- *           description: Whether regex matches case-sensitively.
- *           example: false
  *
  *     ConnectionFilterInput:
  *       type: object
@@ -2654,18 +2649,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           maxLength: 1000
  *           description: |
  *             Optional JavaScript regex. The dropdown only offers connections whose
- *             name it matches (partial match, ignoring case unless
- *             isRegexCaseSensitive is true). It may reference
+ *             name it matches (partial match, ignoring case; write it as
+ *             `/regex/` to match case). It may reference
  *             other variables: `$env` inserts their values regex-escaped,
  *             `${env:csv}` inserts them raw, and `${src.name}` inserts the name a
  *             data source or connection variable selects. Variables must not
  *             depend on themselves through regexes or connectionId.
  *           example: "^$env-"
- *         isRegexCaseSensitive:
- *           type: boolean
- *           default: false
- *           description: Whether regex matches case-sensitively.
- *           example: false
  *         minSelections:
  *           type: integer
  *           enum: [1]

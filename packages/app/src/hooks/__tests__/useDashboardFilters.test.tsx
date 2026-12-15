@@ -1919,9 +1919,9 @@ describe('useDashboardFilters', () => {
       });
 
       it('matches case only when the variable asks to', () => {
-        const filters = (isRegexCaseSensitive: boolean) => [
+        const filters = (matchCase: boolean) => [
           envFilter,
-          { ...dataSourceFilter, regex: '^PROD ', isRegexCaseSensitive },
+          { ...dataSourceFilter, regex: matchCase ? '/^PROD /' : '^PROD ' },
         ];
         const selections = { env: 'prod', logs: 'prod-logs' };
         expect(

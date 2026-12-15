@@ -3,7 +3,7 @@ import {
   ChartVariable,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import { Checkbox, Code, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Code, Stack, Text, TextInput } from '@mantine/core';
 
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
@@ -23,15 +23,19 @@ interface OptionRegexInputProps {
 }
 
 const EXAMPLES = [
-  { regex: '^prod', meaning: 'starts with "prod"' },
+  { regex: '^prod', meaning: 'starts with "prod", "Prod" or "PROD"' },
   { regex: 'logs$', meaning: 'ends with "logs"' },
   { regex: 'prod|staging', meaning: 'contains "prod" or "staging"' },
   { regex: '^$env-', meaning: 'starts with the value selected in $env' },
+  { regex: '/^Prod/', meaning: 'starts with "Prod", matching case' },
 ];
 
 function OptionRegexExamples() {
   return (
     <Stack gap={2} data-testid="filter-option-regex-examples">
+      <Text size="xs" c="dimmed">
+        Matching ignores case. Wrap the regex in slashes to match case.
+      </Text>
       <Text size="xs" c="dimmed">
         Examples, matching names that:
       </Text>
@@ -57,27 +61,18 @@ export const OptionRegexInput = ({
   return (
     <CustomInputWrapper
       label="Name regex"
-      tooltipText={`Only offers ${target} whose name matches. Reference other variables as $name or \${name.field}. Values are matched literally; use \${name:csv} to insert one as regex.`}
+      tooltipText={`Only offers ${target} whose name matches, ignoring case; write it as /regex/ to match case. Reference other variables as $name or \${name.field}. Values are matched literally; use \${name:csv} to insert one as regex.`}
       error={errors.regex}
     >
       <Stack gap="xs">
-        <Group gap="sm" wrap="nowrap">
-          <TextInput
-            flex={1}
-            placeholder="Leave empty to offer them all"
-            data-testid="filter-option-regex-input"
-            {...control.register('regex', {
-              validate: (value, values) =>
-                validateOptionRegex(value, values, { otherFilters, variables }),
-            })}
-          />
-          <Checkbox
-            size="xs"
-            label="Match case"
-            data-testid="filter-option-regex-case-input"
-            {...control.register('isRegexCaseSensitive')}
-          />
-        </Group>
+        <TextInput
+          placeholder="Leave empty to offer them all"
+          data-testid="filter-option-regex-input"
+          {...control.register('regex', {
+            validate: (value, values) =>
+              validateOptionRegex(value, values, { otherFilters, variables }),
+          })}
+        />
         <OptionRegexMatches
           control={control}
           target={target}

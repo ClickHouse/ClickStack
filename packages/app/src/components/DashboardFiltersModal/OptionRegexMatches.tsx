@@ -176,10 +176,7 @@ export function OptionRegexMatches({
   /** Variables on "All" whose options haven't loaded. */
   loadingVariables?: ReadonlySet<string>;
 }) {
-  const [regex, isRegexCaseSensitive] = useWatch({
-    control,
-    name: ['regex', 'isRegexCaseSensitive'],
-  });
+  const regex = useWatch({ control, name: 'regex' });
   const offered = useOfferedNames(control, target, variables);
   const preview = useMemo((): Preview | undefined => {
     const pattern = regex?.trim();
@@ -190,11 +187,10 @@ export function OptionRegexMatches({
     return getOptionRegexPreview(
       offered,
       resolveOptionRegex(pattern, variables ?? [], {
-        caseSensitive: isRegexCaseSensitive,
         loadingVariables,
       }),
     );
-  }, [regex, isRegexCaseSensitive, offered, variables, loadingVariables]);
+  }, [regex, offered, variables, loadingVariables]);
 
   return preview ? <PreviewText preview={preview} target={target} /> : null;
 }

@@ -121,27 +121,45 @@ function getWaitingVariables(
 
 const NO_LOADING_VARIABLES: ReadonlySet<string> = new Set();
 
+// `/source/flags`, as written in JavaScript
+const DELIMITED_REGEX = /^\/(.+)\/([a-z]*)$/s;
+
+/**
+ * A regex's source and flags. A plain regex ignores case. Wrapping it in
+ * slashes, as in `/^Prod/`, matches case, unless followed by `i`.
+ */
+export function parseOptionRegex(
+  pattern: string,
+): { source: string; flags: string } | { error: string } {
+  const delimited = DELIMITED_REGEX.exec(pattern);
+  if (delimited == null) return { source: pattern, flags: 'i' };
+  const [, source, flags] = delimited;
+  if (!/^i?$/.test(flags)) {
+    return { error: `Only the i flag can follow /regex/, not "${flags}".` };
+  }
+  return { source, flags };
+}
+
 /**
  * Substitute `variables` into a variable's regex and compile it. "All" must
  * already be expanded to its options (`expandAllSelections`); those still
- * loading are named in `loadingVariables`. Matching ignores case unless
- * `caseSensitive`.
+ * loading are named in `loadingVariables`.
  */
 export function resolveOptionRegex(
   pattern: string | undefined,
   variables: ChartVariable[],
   {
-    caseSensitive = false,
     loadingVariables = NO_LOADING_VARIABLES,
   }: {
-    caseSensitive?: boolean;
     /** Variables on "All" whose options haven't loaded. */
     loadingVariables?: ReadonlySet<string>;
   } = {},
 ): ResolvedOptionRegex {
   if (!pattern) return NO_OPTION_REGEX;
+  const parsed = parseOptionRegex(pattern);
+  if ('error' in parsed) return { kind: 'invalid', message: parsed.error };
   const { pending, loading } = getWaitingVariables(
-    pattern,
+    parsed.source,
     variables,
     loadingVariables,
   );
@@ -149,14 +167,14 @@ export function resolveOptionRegex(
   if (loading.length > 0) return { kind: 'loading', variables: loading };
   let substituted: string;
   try {
-    substituted = substituteVariables(pattern, {
+    substituted = substituteVariables(parsed.source, {
       variables,
       inputLanguage: 'regex',
     });
   } catch (error) {
     return { kind: 'invalid', message: getErrorMessage(error) };
   }
-  const compiled = compileOptionRegex(substituted, caseSensitive ? '' : 'i');
+  const compiled = compileOptionRegex(substituted, parsed.flags);
   return 'regex' in compiled
     ? { kind: 'ready', regex: compiled.regex }
     : { kind: 'invalid', message: compiled.error };
@@ -187,7 +205,9 @@ export function isOfferedByOptionRegex(
  * formats insert values unescaped, so only the dashboard can check those.
  */
 export function getOptionRegexError(pattern: string): string | undefined {
-  const tokens = scanTemplateTokens(pattern, VARIABLE_MACRO_NAMES, {
+  const parsed = parseOptionRegex(pattern);
+  if ('error' in parsed) return parsed.error;
+  const tokens = scanTemplateTokens(parsed.source, VARIABLE_MACRO_NAMES, {
     onMalformed: 'skip',
     skipSqlComments: false,
   });

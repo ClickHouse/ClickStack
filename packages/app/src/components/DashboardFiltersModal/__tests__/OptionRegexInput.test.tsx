@@ -155,7 +155,7 @@ describe('OptionRegexInput', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('previews matches, ignoring case unless asked not to', async () => {
+  it('previews matches, ignoring case unless written as /regex/', async () => {
     renderWithMantine(<Harness />);
     await typeRegex('^prod');
 
@@ -163,7 +163,8 @@ describe('OptionRegexInput', () => {
       'Matches 2 of 3 sources: prod logs, Prod traces',
     );
 
-    await userEvent.click(screen.getByTestId('filter-option-regex-case-input'));
+    await userEvent.clear(screen.getByTestId('filter-option-regex-input'));
+    await typeRegex('/^prod/');
     expect(preview()).toHaveTextContent('Matches 1 of 3 sources: prod logs');
   });
 

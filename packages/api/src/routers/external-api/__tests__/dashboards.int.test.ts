@@ -9071,7 +9071,7 @@ describe('External API v2 Dashboards - new format', () => {
 
     it('round-trips option regexes and rejects ones that cannot be used', async () => {
       const filters = [
-        { ...connectionFilter, regex: '^Prod', isRegexCaseSensitive: true },
+        { ...connectionFilter, regex: '/^Prod/' },
         { ...dataSourceFilter, regex: '^${conn.name}-' },
       ];
       const created = await authRequest('post', BASE_URL)

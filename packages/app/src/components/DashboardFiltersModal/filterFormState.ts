@@ -59,7 +59,7 @@ export type FilterFormValues = {
   Pick<AdhocDashboardFilter, 'sourceType' | 'sources'> &
   Pick<
     DataSourceDashboardFilter,
-    'allowedSourceKinds' | 'connection' | 'regex' | 'isRegexCaseSensitive'
+    'allowedSourceKinds' | 'connection' | 'regex'
   > &
   Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
 
@@ -128,10 +128,6 @@ export const toFormValues = (
 
     // DATA_SOURCE and CONNECTION fields
     regex: dataSource?.regex ?? connection?.regex ?? '',
-    isRegexCaseSensitive:
-      dataSource?.isRegexCaseSensitive ??
-      connection?.isRegexCaseSensitive ??
-      false,
 
     // SQL_QUERY fields
     sqlTemplate: sqlQuery?.sqlTemplate ?? '',
@@ -207,10 +203,6 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
           }
         : {}),
       regex: values.regex?.trim() || undefined,
-      // Only stored when it changes how a regex matches
-      ...(values.regex?.trim() && values.isRegexCaseSensitive
-        ? { isRegexCaseSensitive: true }
-        : {}),
       minSelections: 1,
       maxSelections: 1,
       ...(isGlobalRequirement ? { isGlobalRequirement: true } : {}),

@@ -401,7 +401,7 @@ const useDashboardFilters = (
             connections,
           }),
         ],
-        { caseSensitive: filter.isRegexCaseSensitive, loadingVariables },
+        { loadingVariables },
       );
       optionRegexByFilterId.set(filter.id, optionRegex);
       const value = selectedId(filter.id);

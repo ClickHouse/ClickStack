@@ -93,12 +93,28 @@ describe('resolveOptionRegex', () => {
     expect(isOfferedByOptionRegex('anything', resolved)).toBe(true);
   });
 
-  it('ignores case unless asked to match it', () => {
+  it('ignores case unless written as /regex/', () => {
     const insensitive = resolveOptionRegex('^prod', []);
-    const sensitive = resolveOptionRegex('^prod', [], { caseSensitive: true });
+    const sensitive = resolveOptionRegex('/^prod/', []);
     expect(isOfferedByOptionRegex('Prod logs', insensitive)).toBe(true);
     expect(isOfferedByOptionRegex('Prod logs', sensitive)).toBe(false);
     expect(isOfferedByOptionRegex('prod logs', sensitive)).toBe(true);
+    expect(
+      isOfferedByOptionRegex('Prod logs', resolveOptionRegex('/^prod/i', [])),
+    ).toBe(true);
+  });
+
+  it('substitutes references inside /regex/', () => {
+    const resolved = resolveOptionRegex('/^$env-/', [
+      valueVariable('env', ['Prod']),
+    ]);
+    expect(isOfferedByOptionRegex('Prod-logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('prod-logs', resolved)).toBe(false);
+  });
+
+  it('matches a name with slashes in it when they are escaped', () => {
+    const resolved = resolveOptionRegex('\\/var\\/', []);
+    expect(isOfferedByOptionRegex('/var/log', resolved)).toBe(true);
   });
 
   it('escapes a referenced value by default', () => {
@@ -265,6 +281,13 @@ describe('getOptionRegexError', () => {
 
   it('rejects an unknown format', () => {
     expect(getOptionRegexError('${env:nope}')).toContain('unknown format');
+  });
+
+  it('accepts only the i flag after /regex/', () => {
+    expect(getOptionRegexError('/^Prod/')).toBeUndefined();
+    expect(getOptionRegexError('/^prod/i')).toBeUndefined();
+    expect(getOptionRegexError('/^prod/g')).toContain('Only the i flag');
+    expect(getOptionRegexError('/(prod/')).toBeDefined();
   });
 });
 
