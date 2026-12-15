@@ -3,9 +3,11 @@ import { partition } from 'lodash';
 
 import { getPromqlSeries } from './core/promql';
 import {
+  escapeLucenePhrase,
   escapeSqlString,
   findBalancedParens,
   isQuoteEscapedByBackslash,
+  quoteSqlIdentifier,
   splitAndTrimWithBracket,
 } from './core/utils';
 import {
@@ -77,14 +79,8 @@ const isStringLiteralFormat = (format: string | undefined) =>
  * reads a backslash as an escape inside backticks, so it is escaped along with
  * the backtick; otherwise a value ending in `\` could close the identifier early.
  */
-const quoteSqlIdentifier = (value: string) =>
-  `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
-
 const escapeRegexValue = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const escapeLuceneValue = (value: string) =>
-  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
 /**
  * Escape `\`, `"` and newlines so a value survives inside a double-quoted
@@ -138,7 +134,7 @@ export function formatVariableValues(
     case 'lucene':
       return values.length === 0
         ? '("")'
-        : `(${values.map(value => `"${escapeLuceneValue(value)}"`).join(' OR ')})`;
+        : `(${values.map(value => `"${escapeLucenePhrase(value)}"`).join(' OR ')})`;
     case 'markdown':
       return values.map(escapeMarkdownValue).join(', ');
     case 'url':
@@ -849,7 +845,7 @@ function expandVariableOnly(
  **/
 const formatDistributedLuceneValues = (field: string, values: string[]) =>
   `(${values
-    .map(value => `${field}:"${escapeLuceneValue(value)}"`)
+    .map(value => `${field}:"${escapeLucenePhrase(value)}"`)
     .join(' OR ')})`;
 
 /** A non-text token's placeholder term and its span in the sentinel string. */

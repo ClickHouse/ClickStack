@@ -1,3 +1,4 @@
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
 import type { TTraceSource } from '@hyperdx/common-utils/dist/types';
 
 import type { FieldExpressionGenerator } from '@/hooks/useFieldExpressionGenerator';
@@ -55,8 +56,8 @@ export function sessionIdFilter(
   key: SessionIdKey = 'rum.sessionId',
 ): string {
   return key === 'session.id'
-    ? `${cols.attrs}.session.id:"${sessionId}"`
-    : `${cols.resource}.rum.sessionId:"${sessionId}"`;
+    ? `${cols.attrs}.session.id:"${escapeLucenePhrase(sessionId)}"`
+    : `${cols.resource}.rum.sessionId:"${escapeLucenePhrase(sessionId)}"`;
 }
 
 export function rumSessionIdPresence(cols: SessionIdColumns): string {

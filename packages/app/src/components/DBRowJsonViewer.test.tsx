@@ -412,6 +412,15 @@ describe('DBRowJsonViewer', () => {
       expect(buildJSONExtractQuery([], ['LogAttributes'])).toBeNull();
     });
 
+    it('escapes quotes in nested keys', () => {
+      expect(
+        buildJSONExtractQuery(
+          ['LogAttributes', "k') OR 1=1 --"],
+          ['LogAttributes'],
+        ),
+      ).toBe("JSONExtractString(LogAttributes, 'k'') OR 1=1 --')");
+    });
+
     it('builds query for single-level path with default JSONExtractString', () => {
       expect(
         buildJSONExtractQuery(['LogAttributes', 'field1'], ['LogAttributes']),

@@ -1,3 +1,4 @@
+import { sessionIdFilter } from '@/utils/sessionId';
 import { buildSessionEventFilters } from '@/utils/sessions';
 
 const traceSource = { spanNameExpression: 'SpanName' };
@@ -31,5 +32,16 @@ describe('buildSessionEventFilters', () => {
       'SpanAttributes.http.status_code:*',
     );
     expect(filters.all[1].condition).toContain('SpanAttributes.url.full:*');
+  });
+});
+
+describe('sessionIdFilter', () => {
+  it('escapes the session id', () => {
+    expect(
+      sessionIdFilter(
+        { attrs: 'LogAttributes', resource: 'ResourceAttributes' },
+        'a" OR b:"c',
+      ),
+    ).toBe('ResourceAttributes.rum.sessionId:"a\\" OR b:\\"c"');
   });
 });

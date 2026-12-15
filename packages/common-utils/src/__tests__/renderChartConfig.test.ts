@@ -788,8 +788,7 @@ describe('renderChartConfig', () => {
     expect(sql).not.toContain('$__');
     expect(sql).toContain('fromUnixTimestamp64Milli(');
     expect(sql).toContain('INTERVAL 5 minute');
-    // parameterizedQueryToSql inlines Identifier params without backticks
-    expect(sql).toContain('FROM default.logs');
+    expect(sql).toContain('FROM `default`.`logs`');
   });
 
   describe('seriesLimit (group-by series cap)', () => {
@@ -1895,7 +1894,7 @@ describe('renderChartConfig', () => {
       const sql = parameterizedQueryToSql(generatedSql);
 
       // Alias is defined in the rebuilt pattern query...
-      expect(sql).toContain('(ServiceName) AS service');
+      expect(sql).toContain('(ServiceName) AS `service`');
       // ...and the filter still references it.
       expect(sql).toContain("service = 'api'");
     });
@@ -5106,7 +5105,7 @@ describe('renderChartConfig', () => {
       // substitution runs before the metric translation builds that CTE —
       // afterwards the CTE body is already rendered SQL text.
       expect(sql).toMatch(
-        /FROM default\.otel_metrics_gauge[\s\S]*ServiceName IN \('api', 'web'\)[\s\S]*FROM Bucketed/,
+        /FROM `default`\.`otel_metrics_gauge`[\s\S]*ServiceName IN \('api', 'web'\)[\s\S]*FROM `Bucketed`/,
       );
       expect(sql).not.toContain('$service');
       expect(sql).not.toContain('$__filter');
@@ -5137,7 +5136,7 @@ describe('renderChartConfig', () => {
       // its own CTE scaffolding), each carrying both expansions.
       expect(sql.match(/UNION ALL/g)).toHaveLength(2);
       expect(sql.match(/ServiceName IN \('api', 'web'\)/g)).toHaveLength(6);
-      expect(sql).toContain('FROM default.otel_metrics_sum');
+      expect(sql).toContain('FROM `default`.`otel_metrics_sum`');
       expect(sql).not.toContain('$service');
       expect(sql).not.toContain('$__filter');
     });

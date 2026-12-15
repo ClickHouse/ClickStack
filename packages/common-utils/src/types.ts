@@ -3085,6 +3085,11 @@ export const SessionSourceSchema = BaseSourceSchema.extend({
 
   // Optional fields for sessions
   resourceAttributesExpression: z.string().optional(),
+  /**
+   * Seek the replay player without rrweb's virtual DOM. Off by
+   * default because long jumps can be slower without it.
+   */
+  disableReplayVirtualDom: z.boolean().optional(),
 });
 
 /**

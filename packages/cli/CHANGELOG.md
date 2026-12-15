@@ -1,5 +1,11 @@
 # @hyperdx/cli
 
+## 0.9.3
+
+### Patch Changes
+
+- 934b0b62a: Quote table and field identifiers and escape filter values in generated queries
+
 ## 0.9.2
 
 ### Patch Changes

@@ -30,6 +30,7 @@ import {
   mergePath,
   orderByAfterRemovingSelectItem,
   orderByAfterRemovingSelectItems,
+  orderByAfterSelectChange,
   parseTimestampToMs,
   resolveConditionalColor,
   selectItemsWithRemovedAlias,
@@ -55,6 +56,10 @@ describe('formatAttributeClause', () => {
     expect(formatAttributeClause('data', 'user-id', "O'Brien", true)).toBe(
       "data['user-id']='O''Brien'",
     );
+
+    expect(formatAttributeClause('data', "k' OR 1=1 --\\", 'v', true)).toBe(
+      "data['k'' OR 1=1 --\\\\']='v'",
+    );
   });
 
   it('should format lucene attribute clause correctly', () => {
@@ -72,6 +77,10 @@ describe('formatAttributeClause', () => {
 
     expect(formatAttributeClause('data', 'user-id', 'say "hello"', false)).toBe(
       'data.user-id:"say \\"hello\\""',
+    );
+
+    expect(formatAttributeClause('data', 'k OR x', 'v\\', false)).toBe(
+      'data.k\\ OR\\ x:"v\\\\"',
     );
   });
 
@@ -1328,6 +1337,15 @@ describe('mergePath', () => {
       );
     });
 
+    it('escapes backticks and backslashes in keys', () => {
+      expect(mergePath(['BodyJson', 'a`b', 'c\\'], ['BodyJson'])).toBe(
+        'BodyJson.`a\\`b`.`c\\\\`',
+      );
+      expect(mergePath(['BodyJson', '`a` OR 1=1 OR `b`'], ['BodyJson'])).toBe(
+        'BodyJson.`\\`a\\` OR 1=1 OR \\`b\\``',
+      );
+    });
+
     // Without array positions a numeric segment is a JSON object key, as
     // before: facet keys come from the JSON schema, where `1` is a real key.
     it('keeps a numeric segment as a quoted key when no array positions are given', () => {
@@ -1721,6 +1739,64 @@ describe('orderByAfterRemovingSelectItem', () => {
         'Timestamp DESC',
       ),
     ).toBe('message_id DESC');
+  });
+});
+
+describe('orderByAfterSelectChange', () => {
+  const change = (
+    prevSelect: string,
+    nextSelect: string,
+    orderBy: string,
+    fallbackOrderBy = 'Timestamp DESC',
+  ) =>
+    orderByAfterSelectChange({
+      prevSelect,
+      nextSelect,
+      orderBy,
+      fallbackOrderBy,
+      sourceOrderBy: 'Timestamp DESC',
+    });
+
+  it('leaves the sort alone when no column left the list', () => {
+    expect(change('Timestamp', 'Timestamp, Body', 'Body ASC')).toBe('Body ASC');
+    expect(change('Timestamp, Body', 'Body, Timestamp', '')).toBe('');
+  });
+
+  it('drops the sort on the alias of a column that left', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp',
+        'message DESC, Timestamp ASC',
+      ),
+    ).toBe('Timestamp ASC');
+  });
+
+  it('keeps the sort when the alias is still defined, even on a new expression', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp, lower(Body) AS message',
+        'message DESC',
+      ),
+    ).toBe('message DESC');
+  });
+
+  it('falls back when every sort key went with its column', () => {
+    expect(
+      change('Timestamp, upper(Body) AS message', 'Timestamp', 'message DESC'),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('strips the alias from the fallback sort when the form sort is empty', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp',
+        '',
+        'message DESC, ServiceName ASC',
+      ),
+    ).toBe('ServiceName ASC');
   });
 });
 

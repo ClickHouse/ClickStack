@@ -170,6 +170,30 @@ export function splitAndTrimCSV(input: string): string[] {
 export const escapeSqlString = (value: string) =>
   value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 
+/** Escape a value for embedding in a double-quoted Lucene phrase. */
+export const escapeLucenePhrase = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/**
+ * Escape a string for use as a Lucene field name. The grammar has no escape
+ * for tabs or newlines, so those become escaped spaces.
+ */
+export const escapeLuceneField = (field: string) =>
+  field
+    .replace(/[\\ :(){}[\]"^~]/g, '\\$&')
+    .replace(/[\t\r\n\f\v]/g, '\\ ')
+    .replace(/^[-+!]/, '\\$&');
+
+/** Backtick-quote a ClickHouse identifier, escaping `\` and `` ` ``. */
+export const quoteSqlIdentifier = (value: string) =>
+  `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
+
+const QUOTED_SQL_IDENTIFIER = /^`(?:[^`\\]|\\.|``)*`$/;
+
+/** Keep a well-formed backtick-quoted identifier as is, otherwise quote it. */
+export const ensureQuotedSqlIdentifier = (value: string) =>
+  QUOTED_SQL_IDENTIFIER.test(value) ? value : quoteSqlIdentifier(value);
+
 export function isQuoteEscapedByBackslash(
   input: string,
   index: number,
@@ -1801,8 +1825,17 @@ const stripQuotes = (s: string) => s.replace(/^["'`]|["'`]$/g, '');
 export function getDistributedTableArgs(
   tableMetadata: TableMetadata,
 ): { cluster: string; database: string; table: string } | undefined {
-  const args = tableMetadata.engine_full.match(/Distributed\((.+)\)$/)?.[1];
-  const splitArgs = splitAndTrimWithBracket(args ?? '');
+  const engineFull = tableMetadata.engine_full;
+  // engine_full can continue past the closing paren (e.g. a SETTINGS clause),
+  // so find the matching paren instead of assuming it is the last character.
+  const engineStart = engineFull.indexOf('Distributed(');
+  const openParen =
+    engineStart === -1 ? -1 : engineStart + 'Distributed'.length;
+  const closeParen =
+    openParen === -1 ? -1 : findBalancedParens(engineFull, openParen);
+  const args =
+    closeParen === -1 ? '' : engineFull.slice(openParen + 1, closeParen);
+  const splitArgs = splitAndTrimWithBracket(args);
 
   if (splitArgs.length < 3) {
     console.error(

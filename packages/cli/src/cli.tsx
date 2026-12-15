@@ -18,6 +18,7 @@ import {
   TemplateMinerConfig,
 } from '@hyperdx/common-utils/dist/drain';
 
+import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import { DashboardWithoutIdSchema } from '@hyperdx/common-utils/dist/types';
 import type { SavedChartConfig } from '@hyperdx/common-utils/dist/types';
 
@@ -893,7 +894,7 @@ Examples:
         if (s.kind === 'metric') return [s.id, null];
         try {
           const resultSet = await chClient.query({
-            query: `SHOW CREATE TABLE ${s.from.databaseName}.${s.from.tableName}`,
+            query: `SHOW CREATE TABLE ${quoteSqlIdentifier(s.from.databaseName)}.${quoteSqlIdentifier(s.from.tableName)}`,
             format: 'JSON',
             connectionId: s.connection,
           });
