@@ -137,6 +137,31 @@ describe('expandSqlQueryAllVariables', () => {
     expect(queryFor('zones')).toBeUndefined();
   });
 
+  it('marks a chain of dependents unavailable whatever their order', async () => {
+    respondByTable({ regions: [], zones: ['z1'], racks: ['r1'] });
+    const rackFilter = sqlFilter(
+      'Rack',
+      'SELECT rack FROM racks WHERE $__filter(zone, $zone)',
+    );
+    const zoneFilter = sqlFilter(
+      'Zone',
+      'SELECT zone FROM zones WHERE $__filter(region, $region)',
+    );
+
+    const result = await expand([rackFilter, zoneFilter, regionFilter]);
+
+    const message =
+      '"All" on Region has no options: its query returned no rows.';
+    expect(result).toMatchObject({
+      unavailable: new Map([
+        ['region', message],
+        ['zone', message],
+        ['rack', message],
+      ]),
+    });
+    expect(queryFor('racks')).toBeUndefined();
+  });
+
   it('says when a query with no options was cut off', async () => {
     respondWith([], 30_200);
 

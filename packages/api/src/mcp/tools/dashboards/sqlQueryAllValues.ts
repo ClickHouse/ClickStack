@@ -125,11 +125,21 @@ export async function expandSqlQueryAllVariables(
   // rejected above, so every round runs or blocks at least one.
   let pending = [...allFilters];
   while (pending.length > 0) {
-    for (const [name] of pending) {
-      const message = (dependencies.get(name) ?? [])
-        .map(dependency => unavailable.get(dependency))
-        .find(message => message != null);
-      if (message) unavailable.set(name, message);
+    // Repeated so the mark reaches the end of a chain whatever order the
+    // filters are declared in
+    let blocked = true;
+    while (blocked) {
+      blocked = false;
+      for (const [name] of pending) {
+        if (unavailable.has(name)) continue;
+        const message = (dependencies.get(name) ?? [])
+          .map(dependency => unavailable.get(dependency))
+          .find(message => message != null);
+        if (message) {
+          unavailable.set(name, message);
+          blocked = true;
+        }
+      }
     }
     pending = pending.filter(([name]) => !unavailable.has(name));
 
