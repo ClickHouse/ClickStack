@@ -112,13 +112,10 @@ export function registerGetAlert({
           startTime: rangeClamped ? new Date(minStartMs) : parsed.startDate,
           endTime: parsed.endDate,
         };
-        span?.setAttributes({
-          'mcp.get_alert.range.start': range.startTime.toISOString(),
-          'mcp.get_alert.range.end': range.endTime.toISOString(),
-          'mcp.get_alert.range.duration_ms':
-            range.endTime.getTime() - range.startTime.getTime(),
-          'mcp.get_alert.range.clamped': rangeClamped,
-        });
+        span?.setAttribute(
+          'mcp.get_alert.range.duration_ms',
+          range.endTime.getTime() - range.startTime.getTime(),
+        );
       }
       const rangeEcho = range && {
         startTime: range.startTime.toISOString(),
@@ -170,14 +167,6 @@ export function registerGetAlert({
           };
         });
 
-        span?.setAttribute('mcp.get_alert.alert_count', alerts.length);
-        if (summaries) {
-          span?.setAttribute(
-            'mcp.get_alert.alerts_fired_count',
-            [...summaries.values()].filter(s => s.firedInRange).length,
-          );
-        }
-
         return jsonResult(
           rangeEcho ? { range: rangeEcho, alerts: output } : output,
         );
@@ -215,15 +204,11 @@ export function registerGetAlert({
         return jsonResult({ ...external, history, ...url });
       }
 
-      const { output, stats } = await getAlertRangeHistory(target, range);
-      span?.setAttributes({
-        'mcp.get_alert.firing_count': stats.firingCount,
-        'mcp.get_alert.evaluation_pages': stats.pages,
-        'mcp.get_alert.evaluations_scanned': stats.evaluationsScanned,
-        'mcp.get_alert.evaluations_truncated': stats.evaluationsTruncated,
-        'mcp.get_alert.notification_error_count': stats.notificationErrorCount,
-        'mcp.get_alert.evaluation_error_count': stats.evaluationErrorCount,
-      });
+      const output = await getAlertRangeHistory(target, range);
+      span?.setAttribute(
+        'mcp.get_alert.evaluations_truncated',
+        output.evaluationsTruncated === true,
+      );
 
       return jsonResult({ ...external, range: rangeEcho, ...output, ...url });
     },

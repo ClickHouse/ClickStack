@@ -54,7 +54,7 @@ async function collectEvaluations(
     }
     before = page.nextBefore;
   }
-  return { windows, pages, coveredFrom };
+  return { windows, coveredFrom };
 }
 
 /** The condition's state, ignoring notification failures. ERROR only when the evaluation failed. */
@@ -176,7 +176,7 @@ export async function getAlertRangeHistory(
   target: AlertHistoryTarget,
   range: AlertHistoryRange,
 ) {
-  const [firings, { windows, pages, coveredFrom }] = await Promise.all([
+  const [firings, { windows, coveredFrom }] = await Promise.all([
     getFirings(target, range),
     collectEvaluations(target, range),
   ]);
@@ -193,7 +193,7 @@ export async function getAlertRangeHistory(
     w => splitErrors(w.errors).evaluation.length > 0,
   ).length;
 
-  const output = {
+  return {
     ...summarizeFirings(firings),
     firings: firings.slice(0, MAX_FIRINGS),
     ...(firings.length > MAX_FIRINGS && {
@@ -211,17 +211,5 @@ export async function getAlertRangeHistory(
     }),
     ...(evaluationErrorCount > 0 && { evaluationErrorCount }),
     history: windows.slice(0, MAX_HISTORY_ENTRIES).map(compactEvaluation),
-  };
-
-  return {
-    output,
-    stats: {
-      pages,
-      evaluationsScanned: windows.length,
-      evaluationsTruncated: coveredFrom != null,
-      firingCount: firings.length,
-      notificationErrorCount: notificationErrors.length,
-      evaluationErrorCount,
-    },
   };
 }
