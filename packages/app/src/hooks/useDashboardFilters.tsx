@@ -386,14 +386,18 @@ const useDashboardFilters = (
     const checkedValues = new Map<string, string | undefined>();
     const optionRegexByFilterId = new Map<string, ResolvedOptionRegex>();
     for (const { filter, name } of sortReferenceVariableFilters(filters)) {
-      const optionRegex = resolveOptionRegex(filter.regex, [
-        ...expandAllSelections(variables, allOptions ?? NO_ALL_OPTIONS),
-        ...buildReferenceChartVariables(filters, {
-          values: checkedValues,
-          sources,
-          connections,
-        }),
-      ]);
+      const optionRegex = resolveOptionRegex(
+        filter.regex,
+        [
+          ...expandAllSelections(variables, allOptions ?? NO_ALL_OPTIONS),
+          ...buildReferenceChartVariables(filters, {
+            values: checkedValues,
+            sources,
+            connections,
+          }),
+        ],
+        { caseSensitive: filter.isRegexCaseSensitive },
+      );
       optionRegexByFilterId.set(filter.id, optionRegex);
       const value = selectedId(filter.id);
       if (value != null && filter.type === 'DATA_SOURCE' && sources) {

@@ -84,6 +84,14 @@ describe('resolveOptionRegex', () => {
     expect(isOfferedByOptionRegex('anything', resolved)).toBe(true);
   });
 
+  it('ignores case unless asked to match it', () => {
+    const insensitive = resolveOptionRegex('^prod', []);
+    const sensitive = resolveOptionRegex('^prod', [], { caseSensitive: true });
+    expect(isOfferedByOptionRegex('Prod logs', insensitive)).toBe(true);
+    expect(isOfferedByOptionRegex('Prod logs', sensitive)).toBe(false);
+    expect(isOfferedByOptionRegex('prod logs', sensitive)).toBe(true);
+  });
+
   it('escapes a referenced value by default', () => {
     const resolved = resolveOptionRegex('^$env-logs$', [
       valueVariable('env', ['prod.us']),

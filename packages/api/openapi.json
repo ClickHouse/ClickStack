@@ -4236,8 +4236,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1000,
-            "description": "Optional JavaScript regex. The dropdown only offers sources whose\nname it matches (partial, case-sensitive match). It may reference\nother variables: `$env` inserts their values regex-escaped,\n`${env:csv}` inserts them raw, and `${src.name}` inserts the name a\ndata source or connection variable selects. Variables must not\ndepend on themselves through regexes or connectionId.\n",
+            "description": "Optional JavaScript regex. The dropdown only offers sources whose\nname it matches (partial match, ignoring case unless\nisRegexCaseSensitive is true). It may reference\nother variables: `$env` inserts their values regex-escaped,\n`${env:csv}` inserts them raw, and `${src.name}` inserts the name a\ndata source or connection variable selects. Variables must not\ndepend on themselves through regexes or connectionId.\n",
             "example": "^$env-"
+          },
+          "isRegexCaseSensitive": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether regex matches case-sensitively.",
+            "example": false
           }
         }
       },
@@ -4280,8 +4286,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1000,
-            "description": "Optional JavaScript regex. The dropdown only offers connections whose\nname it matches (partial, case-sensitive match). It may reference\nother variables: `$env` inserts their values regex-escaped,\n`${env:csv}` inserts them raw, and `${src.name}` inserts the name a\ndata source or connection variable selects. Variables must not\ndepend on themselves through regexes or connectionId.\n",
+            "description": "Optional JavaScript regex. The dropdown only offers connections whose\nname it matches (partial match, ignoring case unless\nisRegexCaseSensitive is true). It may reference\nother variables: `$env` inserts their values regex-escaped,\n`${env:csv}` inserts them raw, and `${src.name}` inserts the name a\ndata source or connection variable selects. Variables must not\ndepend on themselves through regexes or connectionId.\n",
             "example": "^$env-"
+          },
+          "isRegexCaseSensitive": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether regex matches case-sensitively.",
+            "example": false
           },
           "minSelections": {
             "type": "integer",

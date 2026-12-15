@@ -2055,11 +2055,15 @@ const mcpReferenceVariableBaseShape = {
     .optional()
     .describe(
       'Optional JavaScript regex; the dropdown only offers options whose name it ' +
-        'matches (partial, case-sensitive match). May reference other variables: ' +
+        'matches (partial match, ignoring case unless isRegexCaseSensitive). May reference other variables: ' +
         '`$env` inserts their values regex-escaped, `${env:csv}` raw, and ' +
         '`${src.name}` the name a DATA_SOURCE or CONNECTION variable selects. ' +
         'Variables must not depend on themselves through regexes or connectionId.',
     ),
+  isRegexCaseSensitive: z
+    .boolean()
+    .optional()
+    .describe('Match regex case-sensitively. Defaults to false (ignore case).'),
 };
 
 const mcpDataSourceFilterSchema = z

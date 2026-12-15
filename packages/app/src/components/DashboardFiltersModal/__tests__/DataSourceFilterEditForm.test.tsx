@@ -10,6 +10,7 @@ import {
   toSavedFilter,
 } from '@/components/DashboardFiltersModal/filterFormState';
 
+jest.mock('@/source', () => ({ useSources: () => ({ data: [] }) }));
 jest.mock('@/connection', () => ({
   useConnections: () => ({ data: [{ id: 'conn-1', name: 'Primary' }] }),
 }));

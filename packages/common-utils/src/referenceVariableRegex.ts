@@ -56,12 +56,13 @@ const getErrorMessage = (error: unknown) =>
  */
 function compileOptionRegex(
   pattern: string,
+  flags = '',
 ): { regex: RegExp } | { error: string } {
   let regex: RegExp;
   try {
     // Only run once safe-regex has passed it, against source and connection names
     // eslint-disable-next-line security/detect-non-literal-regexp
-    regex = new RegExp(pattern);
+    regex = new RegExp(pattern, flags);
   } catch (error) {
     return { error: getErrorMessage(error) };
   }
@@ -104,11 +105,12 @@ function getPendingVariables(
 /**
  * Substitute `variables` into a variable's regex and compile it. "All" must
  * already be expanded to its options (`expandAllSelections`); until then it
- * leaves the regex pending.
+ * leaves the regex pending. Matching ignores case unless `caseSensitive`.
  */
 export function resolveOptionRegex(
   pattern: string | undefined,
   variables: ChartVariable[],
+  { caseSensitive = false }: { caseSensitive?: boolean } = {},
 ): ResolvedOptionRegex {
   if (!pattern) return NO_OPTION_REGEX;
   const pending = getPendingVariables(pattern, variables);
@@ -122,7 +124,7 @@ export function resolveOptionRegex(
   } catch (error) {
     return { kind: 'invalid', message: getErrorMessage(error) };
   }
-  const compiled = compileOptionRegex(substituted);
+  const compiled = compileOptionRegex(substituted, caseSensitive ? '' : 'i');
   return 'regex' in compiled
     ? { kind: 'ready', regex: compiled.regex }
     : { kind: 'invalid', message: compiled.error };

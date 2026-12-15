@@ -1,5 +1,9 @@
 import { Controller, useFormState, useWatch } from 'react-hook-form';
-import { DashboardFilter, SourceKind } from '@hyperdx/common-utils/dist/types';
+import {
+  ChartVariable,
+  DashboardFilter,
+  SourceKind,
+} from '@hyperdx/common-utils/dist/types';
 import { Alert, Group, MultiSelect } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 
@@ -22,12 +26,15 @@ interface DataSourceFilterEditFormProps {
   control: FilterFormControl;
   /** Filters other than the one being edited, used to keep variable names unique. */
   otherFilters: DashboardFilter[];
+  /** The dashboard's other variables, with their current selections. */
+  variables?: ChartVariable[];
 }
 
 /** Form for editing a variable whose value is a source. */
 export const DataSourceFilterEditForm = ({
   control,
   otherFilters,
+  variables,
 }: DataSourceFilterEditFormProps) => {
   const { errors } = useFormState({ control });
   const allowedSourceKinds = useWatch({ control, name: 'allowedSourceKinds' });
@@ -98,7 +105,8 @@ export const DataSourceFilterEditForm = ({
       <OptionRegexInput
         control={control}
         otherFilters={otherFilters}
-        noun="sources"
+        target="sources"
+        variables={variables}
       />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />

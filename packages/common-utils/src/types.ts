@@ -2661,7 +2661,7 @@ export const DASHBOARD_VARIABLE_REGEX_MAX_LENGTH = 1000;
 
 /**
  * Narrows a data source or connection variable's options to those whose name
- * the regex matches (`RegExp.test`, case-sensitive). `$name` references to
+ * the regex matches (`RegExp.test`, ignoring case unless `isRegexCaseSensitive`). `$name` references to
  * other variables are substituted first, escaped as literal text unless a
  * format such as `${name:csv}` asks for the raw value.
  */
@@ -2670,6 +2670,9 @@ const referenceVariableRegexSchema = z
   .min(1)
   .max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH)
   .optional();
+
+/** Whether `regex` matches case-sensitively. Undefined / false means it ignores case. */
+const referenceVariableRegexCaseSchema = z.boolean().optional();
 
 /**
  * A variable whose single selected value is a source ID. Tiles and other
@@ -2687,6 +2690,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
      */
     connection: z.string().min(1).optional(),
     regex: referenceVariableRegexSchema,
+    isRegexCaseSensitive: referenceVariableRegexCaseSchema,
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -2703,6 +2707,7 @@ export const ConnectionDashboardFilterSchema = dashboardFilterBaseSchema
   .extend({
     type: z.literal(DashboardFilterType.enum.CONNECTION),
     regex: referenceVariableRegexSchema,
+    isRegexCaseSensitive: referenceVariableRegexCaseSchema,
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),

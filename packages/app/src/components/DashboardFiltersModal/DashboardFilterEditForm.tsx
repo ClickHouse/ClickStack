@@ -304,7 +304,8 @@ export const DashboardFilterEditForm = ({
                 <OptionRegexInput
                   control={control}
                   otherFilters={otherFilters}
-                  noun="connections"
+                  target="connections"
+                  variables={otherVariables}
                 />
                 <VariableNameInput
                   control={control}
@@ -315,6 +316,7 @@ export const DashboardFilterEditForm = ({
               <DataSourceFilterEditForm
                 control={control}
                 otherFilters={otherFilters}
+                variables={otherVariables}
               />
             ) : formFilterType === 'STATIC_LIST' ? (
               <StaticListFilterEditForm

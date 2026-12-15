@@ -1,5 +1,9 @@
 import { useForm } from 'react-hook-form';
-import { DashboardFilter, SourceKind } from '@hyperdx/common-utils/dist/types';
+import {
+  ChartVariable,
+  DashboardFilter,
+  SourceKind,
+} from '@hyperdx/common-utils/dist/types';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -8,6 +12,19 @@ import {
   toFormValues,
 } from '@/components/DashboardFiltersModal/filterFormState';
 import { OptionRegexInput } from '@/components/DashboardFiltersModal/OptionRegexInput';
+
+jest.mock('@/source', () => ({
+  useSources: () => ({
+    data: [
+      { id: 's1', name: 'prod logs', kind: 'log', connection: 'c1' },
+      { id: 's2', name: 'Prod traces', kind: 'trace', connection: 'c1' },
+      { id: 's3', name: 'dev logs', kind: 'log', connection: 'c2' },
+    ],
+  }),
+}));
+jest.mock('@/connection', () => ({
+  useConnections: () => ({ data: [{ id: 'c1', name: 'Primary' }] }),
+}));
 
 const connectionFilter: DashboardFilter = {
   id: 'conn',
@@ -25,8 +42,12 @@ const NO_FILTERS: DashboardFilter[] = [];
 
 function Harness({
   otherFilters = NO_FILTERS,
+  connection = '',
+  variables,
 }: {
   otherFilters?: DashboardFilter[];
+  connection?: string;
+  variables?: ChartVariable[];
 }) {
   const { control, trigger } = useForm<FilterFormValues>({
     defaultValues: {
@@ -34,8 +55,8 @@ function Harness({
       type: 'DATA_SOURCE',
       name: 'Logs source',
       variableName: 'logs',
-      allowedSourceKinds: [SourceKind.Log],
-      connection: '$cluster',
+      allowedSourceKinds: [SourceKind.Log, SourceKind.Trace],
+      connection,
     },
   });
   return (
@@ -43,7 +64,8 @@ function Harness({
       <OptionRegexInput
         control={control}
         otherFilters={otherFilters}
-        noun="sources"
+        target="sources"
+        variables={variables}
       />
       <button type="button" onClick={() => trigger('regex')}>
         Validate
@@ -52,10 +74,15 @@ function Harness({
   );
 }
 
+const typeRegex = (regex: string) =>
+  userEvent.type(screen.getByTestId('filter-option-regex-input'), regex);
+
 const typeAndValidate = async (regex: string) => {
-  await userEvent.type(screen.getByTestId('filter-option-regex-input'), regex);
+  await typeRegex(regex);
   await userEvent.click(screen.getByRole('button', { name: 'Validate' }));
 };
+
+const preview = () => screen.getByTestId('filter-option-regex-preview');
 
 describe('OptionRegexInput', () => {
   it('accepts a regex referencing other variables', async () => {
@@ -69,11 +96,15 @@ describe('OptionRegexInput', () => {
     renderWithMantine(<Harness />);
     await typeAndValidate('^(prod');
 
-    expect(await screen.findByText(/Invalid regex/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Invalid regex/)).length,
+    ).toBeGreaterThan(0);
   });
 
   it('rejects a regex that makes the variable depend on itself', async () => {
-    renderWithMantine(<Harness otherFilters={[connectionFilter]} />);
+    renderWithMantine(
+      <Harness otherFilters={[connectionFilter]} connection="$cluster" />,
+    );
     await typeAndValidate('^prod');
 
     expect(
@@ -81,5 +112,53 @@ describe('OptionRegexInput', () => {
         'This variable would depend on its own selection',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('shows examples, and no preview until a regex is entered', () => {
+    renderWithMantine(<Harness />);
+
+    expect(
+      screen.getByTestId('filter-option-regex-examples'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('filter-option-regex-preview'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('previews matches, ignoring case unless asked not to', async () => {
+    renderWithMantine(<Harness />);
+    await typeRegex('^prod');
+
+    expect(preview()).toHaveTextContent(
+      'Matches 2 of 3 sources: prod logs, Prod traces',
+    );
+
+    await userEvent.click(screen.getByTestId('filter-option-regex-case-input'));
+    expect(preview()).toHaveTextContent('Matches 1 of 3 sources: prod logs');
+  });
+
+  it("previews with the other variables' current selections", async () => {
+    renderWithMantine(
+      <Harness variables={[{ name: 'env', values: ['dev'] }]} />,
+    );
+    await typeRegex('^$env ');
+
+    expect(preview()).toHaveTextContent('Matches 1 of 3 sources: dev logs');
+  });
+
+  it('says when nothing matches', async () => {
+    renderWithMantine(<Harness />);
+    await typeRegex('^staging');
+
+    expect(preview()).toHaveTextContent('None of the 3 sources match.');
+  });
+
+  it('asks for a selection on a connection variable it is limited to', async () => {
+    renderWithMantine(<Harness connection="$cluster" />);
+    await typeRegex('^prod');
+
+    expect(preview()).toHaveTextContent(
+      'Select $cluster on the dashboard to preview which sources match.',
+    );
   });
 });

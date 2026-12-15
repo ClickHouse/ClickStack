@@ -377,6 +377,29 @@ describe('toSavedFilter', () => {
     expect(toFormValues(connection).regex).toBe('^prod');
   });
 
+  it('stores case sensitivity only when it applies to a regex', () => {
+    const sensitive = toSavedFilter(
+      formValues({
+        type: 'CONNECTION',
+        name: 'Cluster',
+        regex: '^Prod',
+        isRegexCaseSensitive: true,
+      }),
+    );
+    expect(sensitive).toMatchObject({ isRegexCaseSensitive: true });
+    expect(toFormValues(sensitive).isRegexCaseSensitive).toBe(true);
+    expect(
+      toSavedFilter(
+        formValues({
+          type: 'CONNECTION',
+          name: 'Cluster',
+          regex: '',
+          isRegexCaseSensitive: true,
+        }),
+      ),
+    ).not.toHaveProperty('isRegexCaseSensitive');
+  });
+
   it('saves no regex when it is blank or the type has none', () => {
     expect(
       toSavedFilter(

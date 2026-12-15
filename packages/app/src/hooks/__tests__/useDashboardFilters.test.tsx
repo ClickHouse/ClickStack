@@ -1903,7 +1903,7 @@ describe('useDashboardFilters', () => {
         expect(result.referenceVariableValues.get('logs')).toBe('prod-logs');
         expect(result.optionRegexByFilterId.get('ds')).toEqual({
           kind: 'ready',
-          regex: /^prod /,
+          regex: /^prod /i,
         });
       });
 
@@ -1916,6 +1916,22 @@ describe('useDashboardFilters', () => {
         expect(result.unsatisfiedRequiredFilters.map(f => f.id)).toEqual([
           'ds',
         ]);
+      });
+
+      it('matches case only when the variable asks to', () => {
+        const filters = (isRegexCaseSensitive: boolean) => [
+          envFilter,
+          { ...dataSourceFilter, regex: '^PROD ', isRegexCaseSensitive },
+        ];
+        const selections = { env: 'prod', logs: 'prod-logs' };
+        expect(
+          render(filters(false), selections).referenceVariableValues.get(
+            'logs',
+          ),
+        ).toBe('prod-logs');
+        expect(
+          render(filters(true), selections).referenceVariableValues.get('logs'),
+        ).toBeUndefined();
       });
 
       it('drops a connection, and the sources limited to it, when it stops matching', () => {
@@ -1941,7 +1957,7 @@ describe('useDashboardFilters', () => {
         );
         expect(result.optionRegexByFilterId.get('ds')).toEqual({
           kind: 'ready',
-          regex: /^prod cluster/,
+          regex: /^prod cluster/i,
         });
         expect(result.referenceVariableValues.get('logs')).toBeUndefined();
       });
@@ -2022,7 +2038,7 @@ describe('useDashboardFilters', () => {
           const result = renderWithAll(new Map([['env', ['prod']]]));
           expect(result.optionRegexByFilterId.get('ds')).toEqual({
             kind: 'ready',
-            regex: /^prod /,
+            regex: /^prod /i,
           });
           expect(result.referenceVariableValues.get('logs')).toBeUndefined();
         });
