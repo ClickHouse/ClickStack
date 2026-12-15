@@ -125,6 +125,8 @@ export default function IacMigrationSection({
     isRefetching,
     refetch,
   } = useIacImportManifest({ enabled: active });
+  // Prefixes every import id — see buildImportBlock. Same team the manifest is
+  // scoped to; both come from the session.
   const teamId = api.useMe().data?.team.id;
   const [format, setFormat] = useState<ExportFormat>('Terraform');
   const pulumi = format === 'Pulumi';
@@ -142,6 +144,8 @@ export default function IacMigrationSection({
     ? selection.resources.length +
       (pulumi ? 0 : selection.connectionLocals.length)
     : 0;
+  // Banner copy, from the cached manifest. The downloaded file gets its own
+  // check off the refetched payload — see onDownload.
   const truncatedSelected = truncatedLabels(
     manifest?.truncatedTypes ?? [],
     selected,
@@ -153,10 +157,21 @@ export default function IacMigrationSection({
   const onDownload = async () => {
     if (downloadingRef.current) return;
     downloadingRef.current = true;
+    // The whole body is guarded: this is an async click handler, so anything
+    // that throws past it becomes an unhandled rejection the user never sees —
+    // they click Download and nothing happens. buildImportFile in particular
+    // throws by design on a non-ObjectId id.
     setDownloadError(undefined);
     try {
-      // One stale ID can fail the whole import. A failed refetch still has
-      // cached data, so check isSuccess before using it.
+      // Built from a refetch, not from the 60s-stale cache. A resource deleted
+      // inside that window would be written out as a dangling id, and
+      // `terraform plan -generate-config-out` then fails for every block in the
+      // file, not just the stale one.
+      //
+      // Branches on isSuccess, not on `data`: once the query has succeeded once,
+      // a failed refetch resolves with the PREVIOUS payload still in `data`, so
+      // a truthiness check would write exactly the stale file this refetch
+      // exists to avoid. The failure surfaces through the isError banner below.
       const result = await refetch();
       if (!result.isSuccess || !result.data || !teamId) return;
       const freshSelection = collectImportableResources(result.data, selected);
