@@ -266,7 +266,7 @@ const mcpTileSelectItemSchema = z
       .describe(
         'Column or expression to aggregate. Required for all aggFn except "count". ' +
           'Use PascalCase for top-level columns (e.g. "Duration", "StatusCode"). ' +
-          "For span attributes use: SpanAttributes['key'] (e.g. SpanAttributes['http.method']). " +
+          "For span attributes use: SpanAttributes['key'] (e.g. SpanAttributes['http.request.method']). " +
           "For resource attributes use: ResourceAttributes['key'] (e.g. ResourceAttributes['service.name']).\n\n" +
           'METRIC SOURCES: optional — defaults to "Value" (the metric value column) when ' +
           'metricType/metricName are set.',
@@ -282,7 +282,7 @@ const mcpTileSelectItemSchema = z
           'whole tile to a subset of rows, put the same `where` on every select ' +
           'item; use different filters per item for cohort comparisons (errors ' +
           'vs total). There is no tile-level `where` for these tile types. ' +
-          'Lucene syntax by default. Example: "level:error"\n\n' +
+          'Lucene syntax by default. Example: "SeverityText:error"\n\n' +
           variableMacroDescription,
       ),
     whereLanguage: SearchConditionTrimmedLanguageSchema.optional()
@@ -721,7 +721,7 @@ const mcpRowListSourceFields = {
     .optional()
     .default('')
     .describe(
-      'Row filter, in the language set by whereLanguage (Lucene by default). Example: "level:error"\n\n' +
+      'Row filter, in the language set by whereLanguage (Lucene by default). Example: "SeverityText:error"\n\n' +
         variableMacroDescription,
     ),
   whereLanguage: SearchConditionTrimmedLanguageSchema.optional()
@@ -815,7 +815,7 @@ export const mcpLineTileSchema = mcpTileLayoutSchema.extend({
         .describe(
           'Column to split/group by. ' +
             'Top-level columns use PascalCase (e.g. "SpanName", "StatusCode"). ' +
-            "Span attributes: SpanAttributes['key'] (e.g. SpanAttributes['http.method']). " +
+            "Span attributes: SpanAttributes['key'] (e.g. SpanAttributes['http.request.method']). " +
             "Resource attributes: ResourceAttributes['key'] (e.g. ResourceAttributes['service.name']).",
         ),
       ...mcpTimeChartDisplayFields,
@@ -1175,7 +1175,7 @@ const mcpHeatmapTileSchema = mcpTileLayoutSchema.extend({
         .optional()
         .default('')
         .describe(
-          'Row-level filter applied before bucketing. Example: "level:error"\n\n' +
+          'Row-level filter applied before bucketing. Example: "SeverityText:error"\n\n' +
             variableMacroDescription,
         ),
       whereLanguage: SearchConditionTrimmedLanguageSchema.optional()
@@ -1263,7 +1263,7 @@ const mcpEventPatternsTileSchema = mcpTileLayoutSchema.extend({
         .describe(
           'Pattern expression — column or expression to mine patterns from. ' +
             'Leave empty to use the source default (Body for logs, SpanName for traces). ' +
-            'Example: "Body", "SpanName", "SpanAttributes[\'http.url\']"',
+            'Example: "Body", "SpanName", "SpanAttributes[\'url.path\']"',
         ),
     })
     .describe('Event pattern mining query settings.'),
@@ -1664,7 +1664,7 @@ const mcpTilesParam = z
       'The config block varies by displayType – use clickstack_list_sources for sourceId and connectionId values.\n\n' +
       'Example tiles:\n' +
       '1. Line chart: { "name": "Error Rate", "config": { "displayType": "line", "sourceId": "<from list_sources>", ' +
-      '"groupBy": "ResourceAttributes[\'service.name\']", "select": [{ "aggFn": "count", "where": "StatusCode:STATUS_CODE_ERROR", "alias": "Errors" }] } }\n' +
+      '"groupBy": "ResourceAttributes[\'service.name\']", "select": [{ "aggFn": "count", "where": "StatusCode:Error", "alias": "Errors" }] } }\n' +
       '2. Table: { "name": "Top Endpoints", "config": { "displayType": "table", "sourceId": "<from list_sources>", ' +
       '"groupBy": "SpanAttributes[\'http.route\']", "select": [{ "aggFn": "count", "alias": "Requests" }, ' +
       '{ "aggFn": "avg", "valueExpression": "Duration", "alias": "Avg Duration", "numberFormat": { "output": "duration", "factor": 0.000000001 } }] } }\n' +
@@ -1775,7 +1775,7 @@ const mcpQueryExpressionFilterSchema = z
       .min(1)
       .describe(
         'Column or SQL expression this filter binds to. Example: "ServiceName" ' +
-          'or "SpanAttributes[\'http.method\']". ' +
+          'or "SpanAttributes[\'http.request.method\']". ' +
           'IMPORTANT: This is the key that table-tile onClick filters match against ' +
           'when a row click navigates here. An onClick filter whose `expression` is ' +
           "not declared in any of this dashboard's filters is silently dropped at click time. " +
@@ -1797,7 +1797,7 @@ const mcpQueryExpressionFilterSchema = z
       .string()
       .optional()
       .describe(
-        'Optional WHERE clause scoping the dropdown values (e.g. "level:error" in Lucene). ' +
+        'Optional WHERE clause scoping the dropdown values (e.g. "SeverityText:error" in Lucene). ' +
           "DEPENDENT FILTERS: this clause may reference ANOTHER filter's variable, which " +
           "chains one dropdown off another (pick a service, and this filter's dropdown only " +
           "offers that service's endpoints). The upstream filter must set isVariableEnabled: true; " +
@@ -2181,7 +2181,7 @@ const mcpFiltersParam = z
       '  { "type": "STATIC_LIST", "name": "Environment",\n' +
       '    "options": ["prod", "staging", "dev"], "variableName": "env" }\n' +
       ']\n' +
-      "A tile references it as $__filter(ResourceAttributes['deployment.environment'], $env). " +
+      "A tile references it as $__filter(ResourceAttributes['deployment.environment.name'], $env). " +
       'Always pass the column explicitly: the one-argument $__filter($env) form reuses the ' +
       "filter's own expression, which a static filter does not have. Prefer STATIC_LIST when " +
       'the values are a fixed business list or a curated subset rather than derivable from the data.\n\n' +
@@ -2294,7 +2294,7 @@ const mcpAdhocSavedFilterValueSchema =
         AdhocFilterConditionSchema.extend({
           key: AdhocFilterConditionSchema.shape.key.describe(
             'A SQL expression (column or map access, e.g. "ServiceName" or ' +
-              '"SpanAttributes[\'http.method\']") for a sql filter, or a label ' +
+              '"SpanAttributes[\'http.request.method\']") for a sql filter, or a label ' +
               'name for a promql filter.',
           ),
           operator: AdhocFilterConditionSchema.shape.operator.describe(

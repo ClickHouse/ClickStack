@@ -41,13 +41,13 @@ const highlightedAttributeExpressionsSchema = () =>
       sqlExpression: z
         .string()
         .describe(
-          "ClickHouse SQL expression for the attribute, e.g. ResourceAttributes['http.host'].",
+          "ClickHouse SQL expression for the attribute, e.g. SpanAttributes['server.address'].",
         ),
       luceneExpression: z
         .string()
         .optional()
         .describe(
-          'Lucene version of sqlExpression, e.g. ResourceAttributes.http.host. ' +
+          'Lucene version of sqlExpression, e.g. SpanAttributes.server.address. ' +
             'When set, it is used when searching for this attribute value.',
         ),
       alias: z
