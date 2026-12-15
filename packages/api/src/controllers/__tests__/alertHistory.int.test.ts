@@ -508,6 +508,42 @@ describe('alertHistory controller', () => {
         lastValues: [{ startTime: createdAt, count: 0 }],
       });
 
+    it('reports the condition state of a window whose notification failed', async () => {
+      const alert = await createAlert();
+      const now = Date.now();
+      const notifyFailed = new Date(now - 5 * 60_000);
+      const queryFailed = new Date(now - 10 * 60_000);
+      const errorRow = (createdAt: Date, type: string) =>
+        AlertHistory.create({
+          alert: alert._id,
+          createdAt,
+          state: AlertState.ERROR,
+          counts: 0,
+          lastValues: [],
+          errors: [{ timestamp: createdAt, type, message: 'failed' }],
+        });
+
+      await createOkWindow(alert._id, notifyFailed);
+      await errorRow(notifyFailed, 'WEBHOOK_ERROR');
+      await errorRow(queryFailed, 'QUERY_ERROR');
+
+      const page = await getAlertEvaluations({
+        alertId: new ObjectId(alert._id),
+        interval: '5m',
+        limit: 10,
+        startTime: new Date(now - 60 * 60_000),
+        endTime: new Date(now),
+      });
+
+      expect(page.data).toHaveLength(2);
+      expect(page.data[0]).toMatchObject({
+        state: AlertState.ERROR,
+        conditionState: AlertState.OK,
+      });
+      expect(page.data[1].state).toBe(AlertState.ERROR);
+      expect(page.data[1].conditionState).toBeUndefined();
+    });
+
     it('only returns windows within [startTime, endTime]', async () => {
       const alert = await createAlert();
       const now = Date.now();

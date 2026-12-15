@@ -15,6 +15,7 @@ import {
 } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
 import Alert, { AlertSource, AlertState } from '@/models/alert';
+import AlertHistory from '@/models/alertHistory';
 import Connection from '@/models/connection';
 import Dashboard from '@/models/dashboard';
 import { SavedSearch } from '@/models/savedSearch';
@@ -319,6 +320,324 @@ describe('MCP Alert Tools', () => {
         expect(getFirstText(getResult)).toContain('not found');
 
         await client2.close();
+      });
+    });
+
+    describe('history over a time range', () => {
+      const MINUTE = 60_000;
+      // Minute-aligned so createdAt values match the tool's ISO output.
+      const base = new Date(
+        Math.floor((Date.now() - 3 * 60 * MINUTE) / MINUTE) * MINUTE,
+      );
+      const at = (minute: number) => new Date(base.getTime() + minute * MINUTE);
+      const iso = (minute: number) => at(minute).toISOString();
+
+      async function writeWindow(
+        alertId: mongoose.Types.ObjectId,
+        minute: number,
+        state: AlertState,
+        count: number,
+      ) {
+        await AlertHistory.create({
+          alert: alertId,
+          createdAt: at(minute),
+          state,
+          counts: state === AlertState.ALERT ? 1 : 0,
+          lastValues: [{ startTime: at(minute - 1), count }],
+        });
+      }
+
+      async function writeErrorRow(
+        alertId: mongoose.Types.ObjectId,
+        minute: number,
+        type: string,
+        message: string,
+      ) {
+        await AlertHistory.create({
+          alert: alertId,
+          createdAt: at(minute),
+          state: AlertState.ERROR,
+          counts: 0,
+          lastValues: [],
+          errors: [{ timestamp: at(minute), type, message }],
+        });
+      }
+
+      /** One window per minute in [from, to); firing minutes get their value. */
+      async function writeWindows(
+        alertId: mongoose.Types.ObjectId,
+        from: number,
+        to: number,
+        firing: Record<number, number>,
+      ) {
+        for (let m = from; m < to; m++) {
+          const value = firing[m];
+          await writeWindow(
+            alertId,
+            m,
+            value != null ? AlertState.ALERT : AlertState.OK,
+            value ?? 0,
+          );
+        }
+      }
+
+      it('returns firings older than the newest 20 evaluations', async () => {
+        const alert = await createTestAlert({ interval: '1m', threshold: 5 });
+        // Firings at minutes 5-9 and 40-41, then quiet minutes up to now.
+        await writeWindows(alert._id, 0, 179, {
+          5: 10,
+          6: 30,
+          7: 20,
+          8: 12,
+          9: 6,
+          40: 7,
+          41: 8,
+        });
+
+        const withoutRange = JSON.parse(
+          getFirstText(
+            await callTool(client, 'clickstack_get_alert', {
+              id: alert._id.toString(),
+            }),
+          ),
+        );
+        expect(withoutRange.firings).toBeUndefined();
+        expect(withoutRange.history.length).toBeGreaterThan(0);
+        expect(
+          withoutRange.history.every(
+            (h: { state: string }) => h.state === 'OK',
+          ),
+        ).toBe(true);
+
+        const result = await callTool(client, 'clickstack_get_alert', {
+          id: alert._id.toString(),
+          startTime: iso(0),
+          endTime: iso(60),
+        });
+
+        expect(result.isError).toBeFalsy();
+        const output = JSON.parse(getFirstText(result));
+        expect(output.range).toEqual({ startTime: iso(0), endTime: iso(60) });
+        expect(output).toMatchObject({
+          firedInRange: true,
+          firingCount: 2,
+          firstFiredAt: iso(5),
+          lastClearedAt: iso(42),
+        });
+        expect(output.firingAtEnd).toBeUndefined();
+        expect(output.firings).toEqual([
+          { firedAt: iso(5), clearedAt: iso(10), peakValue: 30 },
+          { firedAt: iso(40), clearedAt: iso(42), peakValue: 8 },
+        ]);
+        expect(output.evaluationsScanned).toBe(61);
+        expect(output.history).toHaveLength(20);
+        expect(output.history[0]).toMatchObject({
+          createdAt: iso(60),
+          state: 'OK',
+          value: 0,
+        });
+        expect(output.threshold).toBe(5);
+      });
+
+      it('reports a failed notification separately from the condition state', async () => {
+        const alert = await createTestAlert({ interval: '1m' });
+        await writeWindows(alert._id, 0, 20, { 5: 200, 6: 300 });
+        // The resolve webhook at minute 7 failed.
+        await writeErrorRow(
+          alert._id,
+          7,
+          'WEBHOOK_ERROR',
+          'Failed to send webhook notification.',
+        );
+        // The query at minute 12 failed: no condition state for that window.
+        await AlertHistory.deleteMany({ alert: alert._id, createdAt: at(12) });
+        await writeErrorRow(alert._id, 12, 'QUERY_TIMEOUT', 'timed out');
+
+        const output = JSON.parse(
+          getFirstText(
+            await callTool(client, 'clickstack_get_alert', {
+              id: alert._id.toString(),
+              startTime: iso(0),
+              endTime: iso(19),
+            }),
+          ),
+        );
+
+        expect(output.firings).toEqual([
+          { firedAt: iso(5), clearedAt: iso(7), peakValue: 300 },
+        ]);
+        expect(output.notificationErrorCount).toBe(1);
+        expect(output.notificationErrors).toEqual([
+          {
+            evaluationAt: iso(7),
+            state: 'OK',
+            message: 'Failed to send webhook notification.',
+          },
+        ]);
+        expect(output.evaluationErrorCount).toBe(1);
+
+        const byTime = new Map(
+          output.history.map((h: { createdAt: string }) => [h.createdAt, h]),
+        );
+        expect(byTime.get(iso(7))).toEqual({
+          createdAt: iso(7),
+          state: 'OK',
+          value: 0,
+          notificationError: 'Failed to send webhook notification.',
+        });
+        expect(byTime.get(iso(12))).toEqual({
+          createdAt: iso(12),
+          state: 'ERROR',
+          evaluationError: 'QUERY_TIMEOUT: timed out',
+        });
+      });
+
+      it('uses the lowest value as the peak for below-threshold alerts', async () => {
+        const alert = await createTestAlert({
+          interval: '1m',
+          threshold: 10,
+          thresholdType: 'below',
+        });
+        await writeWindows(alert._id, 0, 10, { 3: 4, 4: 1, 5: 6 });
+
+        const output = JSON.parse(
+          getFirstText(
+            await callTool(client, 'clickstack_get_alert', {
+              id: alert._id.toString(),
+              startTime: iso(0),
+              endTime: iso(9),
+            }),
+          ),
+        );
+        expect(output.firings).toEqual([
+          { firedAt: iso(3), clearedAt: iso(6), peakValue: 1 },
+        ]);
+      });
+
+      it('marks a firing carried in from before the range and one still open at the end', async () => {
+        const alert = await createTestAlert({ interval: '1m' });
+        await writeWindows(alert._id, 0, 30, {
+          8: 150,
+          9: 150,
+          10: 150,
+          11: 120,
+          25: 400,
+          26: 500,
+          27: 500,
+          28: 500,
+          29: 500,
+        });
+
+        const output = JSON.parse(
+          getFirstText(
+            await callTool(client, 'clickstack_get_alert', {
+              id: alert._id.toString(),
+              startTime: iso(10),
+              endTime: iso(29),
+            }),
+          ),
+        );
+        expect(output).toMatchObject({
+          firingCount: 2,
+          firstFiredAt: iso(10),
+          lastClearedAt: iso(12),
+          firingAtStart: true,
+          firingAtEnd: true,
+        });
+        expect(output.firings).toEqual([
+          {
+            firedAt: iso(10),
+            clearedAt: iso(12),
+            alreadyFiringAtStart: true,
+            peakValue: 150,
+          },
+          { firedAt: iso(25), clearedAt: null, peakValue: 500 },
+        ]);
+      });
+
+      it('lists which alerts fired in the range, scoped to the team', async () => {
+        const fired = await createTestAlert({
+          name: 'Checkout errors',
+          interval: '1m',
+        });
+        const quiet = await createTestAlert({
+          name: 'Cart errors',
+          interval: '1m',
+        });
+        await writeWindows(fired._id, 0, 30, { 3: 120, 4: 130, 20: 110 });
+        await writeWindows(quiet._id, 0, 30, {});
+
+        const otherTeam = await Alert.create({
+          team: new mongoose.Types.ObjectId(),
+          source: 'saved_search',
+          savedSearch: new mongoose.Types.ObjectId(),
+          threshold: 1,
+          thresholdType: 'above',
+          interval: '1m',
+          channel: { type: null },
+          name: 'Other team',
+        });
+        await writeWindows(otherTeam._id, 0, 30, { 3: 5 });
+
+        const result = await callTool(client, 'clickstack_get_alert', {
+          startTime: iso(0),
+          endTime: iso(29),
+        });
+
+        expect(result.isError).toBeFalsy();
+        const output = JSON.parse(getFirstText(result));
+        expect(output.range).toEqual({ startTime: iso(0), endTime: iso(29) });
+        expect(output.alerts).toHaveLength(2);
+        const byName = new Map(
+          output.alerts.map((a: { name: string }) => [a.name, a]),
+        );
+        expect(byName.get('Checkout errors')).toMatchObject({
+          firedInRange: true,
+          firingCount: 2,
+          firstFiredAt: iso(3),
+          lastClearedAt: iso(21),
+        });
+        expect(byName.get('Cart errors')).toMatchObject({
+          firedInRange: false,
+          firingCount: 0,
+          firstFiredAt: null,
+          lastClearedAt: null,
+        });
+        expect(byName.has('Other team')).toBe(false);
+      });
+
+      it('clamps a start older than the retention span', async () => {
+        const alert = await createTestAlert({ interval: '1m' });
+        const endTime = new Date();
+        const result = await callTool(client, 'clickstack_get_alert', {
+          id: alert._id.toString(),
+          startTime: new Date(
+            endTime.getTime() - 90 * 24 * 60 * MINUTE,
+          ).toISOString(),
+          endTime: endTime.toISOString(),
+        });
+
+        expect(result.isError).toBeFalsy();
+        const output = JSON.parse(getFirstText(result));
+        expect(output.range.clamped).toBe(true);
+        expect(
+          endTime.getTime() - new Date(output.range.startTime).getTime(),
+        ).toBe(31 * 24 * 60 * MINUTE);
+      });
+
+      it('rejects an invalid or inverted range', async () => {
+        const invalid = await callTool(client, 'clickstack_get_alert', {
+          startTime: 'yesterday',
+        });
+        expect(invalid.isError).toBe(true);
+        expect(getFirstText(invalid)).toContain('ISO 8601');
+
+        const inverted = await callTool(client, 'clickstack_get_alert', {
+          startTime: iso(10),
+          endTime: iso(5),
+        });
+        expect(inverted.isError).toBe(true);
+        expect(getFirstText(inverted)).toContain('greater than startTime');
       });
     });
   });

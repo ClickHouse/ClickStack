@@ -20,6 +20,10 @@ export { ALERT_EVALUATION_GROUPS_LIMIT };
 // Max parallel per-alert queries to avoid overwhelming the DB connection pool
 export const ALERT_HISTORY_QUERY_CONCURRENCY = 20;
 
+// Alert history has a ~30-day TTL, so callers cap queried spans to bound the
+// aggregations regardless of how small a startTime they receive.
+export const ALERT_HISTORY_MAX_SPAN_MS = 31 * 24 * 60 * 60 * 1000;
+
 /** Alert evaluation interval in milliseconds. */
 const intervalToMs = (interval: AlertInterval): number =>
   ALERT_INTERVAL_TO_MINUTES[interval] * 60 * 1000;
@@ -169,7 +173,14 @@ type AlertEvaluationGroupEntry = {
   fired?: boolean;
 };
 
-type AlertEvaluationEntry = Omit<IAlertHistory, 'alert'> & {
+export type AlertEvaluationEntry = Omit<IAlertHistory, 'alert'> & {
+  /**
+   * The alert condition's state when `state` is ERROR only because a
+   * notification failed alongside a successful evaluation (e.g. an OK window
+   * whose resolve webhook failed). Absent when `state` already reflects the
+   * condition, or when the evaluation itself failed.
+   */
+  conditionState?: AlertState;
   /**
    * Per-group breakdown for group-by alerts, firing-first, capped at
    * ALERT_EVALUATION_GROUPS_LIMIT. Absent for non-grouped alerts.
@@ -286,9 +297,18 @@ function mapStructuredWindow(window: StructuredWindow): AlertEvaluationEntry {
         a.group.localeCompare(b.group),
     );
 
+  const state = groupStateToOverallState(rows.map(r => r.state));
+  const evaluatedStates = rows
+    .map(r => r.state)
+    .filter(s => s !== AlertState.ERROR);
+
   return {
     createdAt: window._id,
-    state: groupStateToOverallState(rows.map(r => r.state)),
+    state,
+    ...(state === AlertState.ERROR &&
+      evaluatedStates.length > 0 && {
+        conditionState: groupStateToOverallState(evaluatedStates),
+      }),
     counts: rows.reduce((sum, r) => sum + (r.counts ?? 0), 0),
     lastValues,
     ...(errors.length > 0 && { errors }),
@@ -498,7 +518,7 @@ export async function getAlertTransitionsInRange({
     // and derive the newest in JS — the file's DocumentDB-safe pattern (see
     // mapGroupedHistories) avoids expression operators inside accumulators,
     // and pushing dates instead of whole lastValues rows keeps the buffered
-    // payload small. The router caps the scanned span (MAX_HISTORY_SPAN_MS).
+    // payload small. Callers cap the scanned span (ALERT_HISTORY_MAX_SPAN_MS).
     bucketStarts: Date[][];
   }>([
     {
