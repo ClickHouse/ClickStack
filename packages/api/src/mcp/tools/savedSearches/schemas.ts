@@ -13,7 +13,8 @@ const mcpFilterSchema = mcpUnion([
     condition: z
       .string()
       .describe(
-        "Filter condition in the chosen language, e.g. level:error or StatusCode = 'Error'.",
+        'Filter condition in the chosen language, e.g. SeverityText:error or ' +
+          "lower(StatusCode) IN ('error', 'status_code_error').",
       ),
   }),
   z.object({
@@ -64,7 +65,8 @@ export const mcpSaveSavedSearchSchema = z.object({
     .optional()
     .describe(
       'Filter condition string in the language specified by whereLanguage. ' +
-        'Example (lucene): "level:error", Example (sql): "StatusCode = \'Error\'"',
+        'Example (lucene): "SeverityText:error", ' +
+        "Example (sql): \"lower(StatusCode) IN ('error', 'status_code_error')\"",
     ),
   whereLanguage: z
     .enum(['sql', 'lucene'])

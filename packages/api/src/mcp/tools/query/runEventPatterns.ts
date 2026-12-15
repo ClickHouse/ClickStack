@@ -157,7 +157,7 @@ export async function fetchWindowSample(
       return {
         error: mcpUserError(
           'bodyExpression must be a single column or map reference ' +
-            '(e.g. "Body", "SpanName", "SpanAttributes[\'http.url\']"), or ' +
+            '(e.g. "Body", "SpanName", "SpanAttributes[\'url.path\']"), or ' +
             'JSONExtractString over one with string-literal keys ' +
             "(e.g. \"JSONExtractString(Body, 'error', 'message')\"). " +
             'Other function calls, multiple expressions, or sub-queries are not allowed.',
