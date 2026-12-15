@@ -54,7 +54,8 @@ export const RESOURCE_TYPE_OPTIONS: Record<
 // Display order. `satisfies` rejects an entry that is not a resource type, but
 // nothing in the type system catches the two failures that matter here — a type
 // missing from the list, or one listed twice (which would render duplicate
-// checkboxes). Both are covered by a test that
+// checkboxes and emit the same import address twice, and Terraform rejects a
+// duplicate address for the whole plan). Both are covered by a test that
 // compares this against RESOURCE_TYPE_OPTIONS' keys, which is why both are
 // exported.
 export const RESOURCE_TYPE_ORDER = [
