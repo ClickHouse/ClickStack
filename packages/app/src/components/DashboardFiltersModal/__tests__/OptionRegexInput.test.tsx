@@ -149,15 +149,22 @@ describe('OptionRegexInput', () => {
     expect(preview()).toHaveTextContent('No sources fit the settings above');
   });
 
-  it('shows examples, and no preview until a regex is entered', () => {
+  it('shows only the input until a regex is entered or help is opened', async () => {
     renderWithMantine(<Harness />);
 
     expect(
-      screen.getByTestId('filter-option-regex-examples'),
-    ).toBeInTheDocument();
-    expect(
       screen.queryByTestId('filter-option-regex-preview'),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('filter-option-regex-examples'),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByTestId('filter-option-regex-examples-button'),
+    );
+    expect(
+      await screen.findByTestId('filter-option-regex-examples'),
+    ).toHaveTextContent('Wrap the regex in slashes to match case');
   });
 
   it('previews matches, ignoring case unless written as /regex/', async () => {

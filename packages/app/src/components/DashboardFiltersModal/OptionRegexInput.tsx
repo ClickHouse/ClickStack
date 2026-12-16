@@ -4,7 +4,15 @@ import {
   ChartVariable,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import { Code, Stack, Text, TextInput } from '@mantine/core';
+import {
+  ActionIcon,
+  Code,
+  Popover,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { IconHelpCircle } from '@tabler/icons-react';
 
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
@@ -31,21 +39,33 @@ const EXAMPLES = [
   { regex: '/^Prod/', meaning: 'starts with "Prod", matching case' },
 ];
 
+/** The case note and examples, behind a help button inside the input. */
 function OptionRegexExamples() {
   return (
-    <Stack gap={2} data-testid="filter-option-regex-examples">
-      <Text size="xs" c="dimmed">
-        Matching ignores case. Wrap the regex in slashes to match case.
-      </Text>
-      <Text size="xs" c="dimmed">
-        Regex examples, matching names that:
-      </Text>
-      {EXAMPLES.map(({ regex, meaning }) => (
-        <Text key={regex} size="xs" c="dimmed">
-          <Code>{regex}</Code> {meaning}
-        </Text>
-      ))}
-    </Stack>
+    <Popover position="bottom-end" shadow="md" withArrow>
+      <Popover.Target>
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          aria-label="Regex examples"
+          data-testid="filter-option-regex-examples-button"
+        >
+          <IconHelpCircle size={16} />
+        </ActionIcon>
+      </Popover.Target>
+      <Popover.Dropdown maw={360}>
+        <Stack gap={4} data-testid="filter-option-regex-examples">
+          <Text size="xs">
+            Matching ignores case. Wrap the regex in slashes to match case.
+          </Text>
+          {EXAMPLES.map(({ regex, meaning }) => (
+            <Text key={regex} size="xs">
+              <Code>{regex}</Code> {meaning}
+            </Text>
+          ))}
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
   );
 }
 
@@ -65,8 +85,9 @@ export const OptionRegexInput = ({
       tooltipText={`Optional regex. The dropdown only offers ${target} whose name matches. May reference the dashboard's other variables as $name or \${name.field}; their values are matched literally, or as regex with \${name:csv}.`}
       error={errors.regex}
     >
-      <Stack gap="xs">
+      <Stack gap={4}>
         <TextInput
+          rightSection={<OptionRegexExamples />}
           placeholder={`Regex on ${target === 'sources' ? 'source' : 'connection'} names, e.g. ^prod`}
           data-testid="filter-option-regex-input"
           {...control.register('regex', {
@@ -80,7 +101,6 @@ export const OptionRegexInput = ({
           variables={variables}
           unavailableVariables={unavailableVariables}
         />
-        <OptionRegexExamples />
       </Stack>
     </CustomInputWrapper>
   );
