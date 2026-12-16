@@ -4,10 +4,6 @@ ClickStack is the open source observability stack for SREs and their agents:
 OpenTelemetry for collection, ClickHouse for storage, and the ClickStack UI for
 investigation.
 
-The full guidelines are in the
-[ClickStack Brand Guidelines](https://www.figma.com/design/g0mIFJZdNe1IwWDD8dvw6X/ClickStack-Brand?node-id=112-531)
-in Figma.
-
 ## Logos
 
 ### On dark
@@ -100,6 +96,5 @@ Both are open source and match the ClickHouse design system.
 
 ## Assets
 
-- Figma source: [ClickStack Brand](https://www.figma.com/design/g0mIFJZdNe1IwWDD8dvw6X/ClickStack-Brand)
 - Preview sheets: [`previews/on-dark.png`](./previews/on-dark.png) and
   [`previews/on-light.png`](./previews/on-light.png)
