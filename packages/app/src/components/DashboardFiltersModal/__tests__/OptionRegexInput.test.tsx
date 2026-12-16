@@ -190,6 +190,28 @@ describe('OptionRegexInput', () => {
     await typeRegex('^$env ');
 
     expect(preview()).toHaveTextContent('Matches 1 of 3 sources: dev logs');
+    expect(
+      screen.getByTestId('filter-option-regex-values-used'),
+    ).toHaveTextContent('Using the dashboard\'s current values: $env = "dev".');
+  });
+
+  it('says when a variable it reads has no value, and so matches anything', async () => {
+    renderWithMantine(<Harness variables={[{ name: 'env', values: [] }]} />);
+    await typeRegex('^$env');
+
+    expect(preview()).toHaveTextContent('Matches 3 of 3 sources');
+    expect(
+      screen.getByTestId('filter-option-regex-values-used'),
+    ).toHaveTextContent('$env has no value, so it matches any name');
+  });
+
+  it('names no values for a regex that reads no variables', async () => {
+    renderWithMantine(<Harness />);
+    await typeRegex('^prod');
+
+    expect(
+      screen.queryByTestId('filter-option-regex-values-used'),
+    ).not.toBeInTheDocument();
   });
 
   it('says when nothing matches', async () => {

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useWatch } from 'react-hook-form';
 import {
+  getOptionRegexVariables,
   isOfferedByOptionRegex,
   OptionRegexUnavailableVariable,
   ResolvedOptionRegex,
@@ -12,7 +13,7 @@ import {
   toVariableReference,
 } from '@hyperdx/common-utils/dist/referenceVariables';
 import { ChartVariable } from '@hyperdx/common-utils/dist/types';
-import { Text } from '@mantine/core';
+import { Stack, Text } from '@mantine/core';
 
 import { useConnections } from '@/connection';
 import { useSources } from '@/source';
@@ -23,6 +24,52 @@ import { FilterFormControl } from './filterFormState';
 export type OptionRegexTarget = 'sources' | 'connections';
 
 const MAX_LISTED_NAMES = 5;
+const MAX_LISTED_VALUES = 3;
+
+const formatValues = (values: string[]) => {
+  const listed = values
+    .slice(0, MAX_LISTED_VALUES)
+    .map(value => `"${value}"`)
+    .join(', ');
+  const rest = values.length - MAX_LISTED_VALUES;
+  return rest > 0 ? `${listed} and ${rest} more` : listed;
+};
+
+/** How one variable's current value fills in the regex, for the preview. */
+function describeVariableValue(variable: ChartVariable): string {
+  const reference = toVariableReference(variable.name);
+  if (variable.reference) {
+    const name = variable.reference.fields.name;
+    return name?.type === 'text' && name.text
+      ? `${reference} = "${name.text}"`
+      : `${reference} has no selection`;
+  }
+  if (variable.values.length === 0) {
+    return `${reference} has no value, so it matches any name`;
+  }
+  const values = formatValues(variable.values);
+  return variable.all
+    ? `${reference} = All (${values})`
+    : `${reference} = ${values}`;
+}
+
+/**
+ * The current values of the variables a regex reads, which the preview
+ * matches with. Undefined when it reads none.
+ */
+function describeVariableValues(
+  pattern: string,
+  variables: ChartVariable[] | undefined,
+): string | undefined {
+  const byName = new Map(variables?.map(variable => [variable.name, variable]));
+  const described = getOptionRegexVariables(pattern).flatMap(name => {
+    const variable = byName.get(name);
+    return variable ? [describeVariableValue(variable)] : [];
+  });
+  return described.length > 0
+    ? `Using the dashboard's current values: ${described.join('; ')}.`
+    : undefined;
+}
 
 /** The ID a data source or connection variable currently selects. */
 function getSelectedId(
@@ -75,9 +122,12 @@ function formatNames(names: string[]): string {
 function PreviewText({
   preview,
   target,
+  valuesUsed,
 }: {
   preview: Preview;
   target: string;
+  /** The variable values the preview matched with, if the regex reads any. */
+  valuesUsed?: string;
 }) {
   const testId = 'filter-option-regex-preview';
   if (preview.kind === 'pending') {
@@ -118,18 +168,28 @@ function PreviewText({
       </Text>
     );
   }
-  if (preview.matched.length === 0) {
-    return (
-      <Text size="xs" variant="warning" data-testid={testId}>
-        None of the {preview.total} {target} match.
-      </Text>
-    );
-  }
   return (
-    <Text size="xs" c="dimmed" data-testid={testId}>
-      Matches {preview.matched.length} of {preview.total} {target}:{' '}
-      {formatNames(preview.matched)}
-    </Text>
+    <Stack gap={0} data-testid={testId}>
+      {preview.matched.length === 0 ? (
+        <Text size="xs" variant="warning">
+          None of the {preview.total} {target} match.
+        </Text>
+      ) : (
+        <Text size="xs" c="dimmed">
+          Matches {preview.matched.length} of {preview.total} {target}:{' '}
+          {formatNames(preview.matched)}
+        </Text>
+      )}
+      {valuesUsed && (
+        <Text
+          size="xs"
+          c="dimmed"
+          data-testid="filter-option-regex-values-used"
+        >
+          {valuesUsed}
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -201,5 +261,13 @@ export function OptionRegexMatches({
     );
   }, [regex, offered, variables, unavailableVariables]);
 
-  return preview ? <PreviewText preview={preview} target={target} /> : null;
+  const valuesUsed = useMemo(
+    () =>
+      regex?.trim() ? describeVariableValues(regex, variables) : undefined,
+    [regex, variables],
+  );
+
+  return preview ? (
+    <PreviewText preview={preview} target={target} valuesUsed={valuesUsed} />
+  ) : null;
 }
