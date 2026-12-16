@@ -54,7 +54,6 @@ import {
   IconCode,
   IconDownload,
   IconLetterCase,
-  IconPalette,
   IconRefresh,
   IconRotateClockwise,
   IconSettings,
@@ -155,7 +154,7 @@ import {
   ExpandedLogRow,
   useExpandableRows,
 } from './ExpandableRowTable';
-import LogLevel, { LogLevelBar } from './LogLevel';
+import LogLevel, { LogLevelBar, SeverityBarsIcon } from './LogLevel';
 
 import styles from '@styles/LogTable.module.scss';
 
@@ -1174,7 +1173,7 @@ export const RawLogTable = memo(
               {showSeverityBar ? (
                 <IconLetterCase size={16} />
               ) : (
-                <IconPalette size={16} />
+                <SeverityBarsIcon size={16} />
               )}
             </ActionIcon>
           </MantineTooltip>

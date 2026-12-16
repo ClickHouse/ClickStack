@@ -39,6 +39,37 @@ function getLogLevelBarColor(level: string) {
   return 'var(--color-chart-gray)';
 }
 
+const SEVERITY_ICON_COLORS = [
+  'var(--color-chart-error)',
+  'var(--color-chart-warning)',
+  'var(--color-chart-success)',
+];
+
+/** Three level-colored bars, for the control that turns the bars on. */
+export function SeverityBarsIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      data-testid="severity-bars-icon"
+    >
+      {SEVERITY_ICON_COLORS.map((color, i) => (
+        <rect
+          key={color}
+          x={3.5 + i * 3.5}
+          y={3}
+          width={2.5}
+          height={10}
+          rx={1.25}
+          fill={color}
+        />
+      ))}
+    </svg>
+  );
+}
+
 /** A level shown as a colored pill instead of text. */
 export function LogLevelBar({ level }: { level: string }) {
   return (

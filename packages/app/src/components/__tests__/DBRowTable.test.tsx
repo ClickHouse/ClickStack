@@ -650,9 +650,13 @@ describe('RawLogTable', () => {
       renderTable();
       await screen.findByText('error');
 
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Show severity as color bar' }),
-      );
+      const showBarButton = screen.getByRole('button', {
+        name: 'Show severity as color bar',
+      });
+      expect(
+        within(showBarButton).getByTestId('severity-bars-icon'),
+      ).toBeInTheDocument();
+      await userEvent.click(showBarButton);
 
       expect(
         await screen.findByRole('img', { name: 'error' }),
