@@ -15,6 +15,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import SqlString from 'sqlstring';
 import { Badge } from '@clickhouse/click-ui';
 import {
+  AggregateFunction,
   isLogSource,
   isTraceSource,
   SourceKind,
@@ -106,9 +107,10 @@ export type RowSidePanelContextProps = {
     source?: TSource;
   }) => string;
   generateChartUrl?: (config: {
-    aggFn: string;
+    aggFn: AggregateFunction;
     field: string;
     groupBy: string[];
+    source?: TSource;
   }) => string;
   displayedColumns?: string[];
   toggleColumn?: (column: string) => void;
@@ -134,13 +136,16 @@ export function deriveRowSidePanelContextForSource(
   parentContext: RowSidePanelContextProps,
   source: TSource,
 ): RowSidePanelContextProps {
-  const { generateSearchUrl } = parentContext;
+  const { generateSearchUrl, generateChartUrl } = parentContext;
   const sameSource =
     parentContext.source == null || parentContext.source.id === source.id;
   return {
     ...parentContext,
     generateSearchUrl: generateSearchUrl
       ? args => generateSearchUrl({ ...args, source: args.source ?? source })
+      : undefined,
+    generateChartUrl: generateChartUrl
+      ? args => generateChartUrl({ ...args, source: args.source ?? source })
       : undefined,
     onPropertyAddClick: sameSource
       ? parentContext.onPropertyAddClick

@@ -17,6 +17,7 @@ import {
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
+  IconChartBar,
   IconChartLine,
   IconCheck,
   IconCopy,
@@ -571,57 +572,50 @@ export function DBRowJsonViewer({
       const isJsonColumn =
         keyPath.length > 0 && jsonColumns?.includes(keyPath[0]);
 
-      // Add to Filters action
-      // FIXME: TOTAL HACK To disallow adding timestamp to filters
-      if (
-        onPropertyAddClick != null &&
+      // The field as an expression a filter can compare to the value and a
+      // chart can group by. A JSON column subpath is Dynamic, so it is read as
+      // a string; parsed JSON is extracted as the value's own type.
+      const getTypedFieldPath = () => {
+        if (isInParsedJson && parsedJsonRootPath) {
+          let jsonExtractFn: JSONExtractFn = 'JSONExtractString';
+          if (typeof value === 'number') {
+            jsonExtractFn = 'JSONExtractFloat';
+          } else if (typeof value === 'boolean') {
+            jsonExtractFn = 'JSONExtractBool';
+          }
+
+          const jsonQuery = buildJSONExtractQuery(
+            keyPath,
+            parsedJsonRootPath,
+            jsonColumns,
+            jsonExtractFn,
+            mapColumns,
+            arrayIndexes,
+          );
+          if (jsonQuery) {
+            return jsonQuery;
+          }
+        }
+        return isJsonColumn ? `toString(${fieldPath})` : fieldPath;
+      };
+
+      // FIXME: TOTAL HACK To disallow filtering and grouping on the timestamp
+      const isGroupableValue =
         (typeof value === 'string' ||
           typeof value === 'number' ||
           typeof value === 'boolean') &&
         value !== '' &&
         value != null &&
         fieldPath != 'Timestamp' &&
-        fieldPath != 'TimestampTime'
-      ) {
+        fieldPath != 'TimestampTime';
+
+      if (onPropertyAddClick != null && isGroupableValue) {
         actions.push({
           key: 'add-to-search',
           label: <IconFilter size={14} />,
           title: 'Add to Filters',
           onClick: () => {
-            let filterFieldPath = fieldPath;
-
-            // Handle parsed JSON from string columns using JSONExtractString
-            if (isInParsedJson && parsedJsonRootPath) {
-              let jsonExtractFn: JSONExtractFn = 'JSONExtractString';
-
-              if (typeof value === 'number') {
-                jsonExtractFn = 'JSONExtractFloat';
-              } else if (typeof value === 'boolean') {
-                jsonExtractFn = 'JSONExtractBool';
-              }
-
-              const jsonQuery = buildJSONExtractQuery(
-                keyPath,
-                parsedJsonRootPath,
-                jsonColumns,
-                jsonExtractFn,
-                mapColumns,
-                arrayIndexes,
-              );
-              if (jsonQuery) {
-                filterFieldPath = jsonQuery;
-              } else {
-                // We're at the root of the parsed JSON, treat as string
-                filterFieldPath = isJsonColumn
-                  ? `toString(${fieldPath})`
-                  : fieldPath;
-              }
-            } else {
-              // Regular JSON column or non-JSON field
-              filterFieldPath = isJsonColumn
-                ? `toString(${fieldPath})`
-                : fieldPath;
-            }
+            const filterFieldPath = getTypedFieldPath();
 
             onPropertyAddClick(
               filterFieldPath,
@@ -691,34 +685,34 @@ export function DBRowJsonViewer({
         });
       }
 
+      if (generateChartUrl && isGroupableValue) {
+        actions.push({
+          key: 'chart-group-by',
+          label: <IconChartBar size={14} />,
+          title: `Chart count grouped by ${fieldPath}`,
+          onClick: () => {
+            router.push(
+              generateChartUrl({
+                aggFn: 'count',
+                field: '',
+                groupBy: [getTypedFieldPath()],
+              }),
+            );
+          },
+        });
+      }
+
       /* TODO: Handle bools properly (they show up as number...) */
       if (generateChartUrl && typeof value === 'number') {
         actions.push({
           key: 'chart',
           label: <IconChartLine size={14} />,
-          title: 'Chart',
+          title: `Chart average of ${fieldPath}`,
           onClick: () => {
-            let chartFieldPath = fieldPath;
-
-            // Handle parsed JSON from string columns using JSONExtractString
-            if (isInParsedJson && parsedJsonRootPath) {
-              const jsonQuery = buildJSONExtractQuery(
-                keyPath,
-                parsedJsonRootPath,
-                jsonColumns,
-                'JSONExtractString',
-                mapColumns,
-                arrayIndexes,
-              );
-              if (jsonQuery) {
-                chartFieldPath = jsonQuery;
-              }
-            }
-
             router.push(
               generateChartUrl({
                 aggFn: 'avg',
-                field: chartFieldPath,
+                field: getTypedFieldPath(),
                 groupBy: [],
               }),
             );

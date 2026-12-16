@@ -23,6 +23,7 @@ import {
   splitAndTrimWithBracket,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
+  AggregateFunction,
   ConditionFilter,
   isTraceSource,
   SourceKind,
@@ -101,6 +102,7 @@ import { useSearchTimeInput } from './components/Search/useSearchTimeInput';
 import { useSearchUrlConfig } from './components/Search/useSearchUrlConfig';
 import { useTraceChartModeReset } from './components/Search/useTraceChartModeReset';
 import {
+  buildChartUrl,
   buildSavedSearchNavigationUrl,
   buildSearchUrl,
   getDefaultSourceId,
@@ -834,6 +836,40 @@ function DBSearchPageContent() {
     ],
   );
 
+  const generateChartUrl = useCallback(
+    ({
+      aggFn,
+      field,
+      groupBy,
+      source,
+    }: {
+      aggFn: AggregateFunction;
+      field: string;
+      groupBy: string[];
+      source?: TSource;
+    }) =>
+      buildChartUrl({
+        aggFn,
+        valueExpression: field,
+        groupBy,
+        source,
+        searchedConfig: {
+          where: searchedConfig.where,
+          whereLanguage: searchedConfig.whereLanguage,
+          filters: searchedConfig.filters,
+        },
+        searchedSourceId: searchedSource?.id,
+        searchedTimeRange,
+      }),
+    [
+      searchedConfig.filters,
+      searchedConfig.where,
+      searchedConfig.whereLanguage,
+      searchedSource?.id,
+      searchedTimeRange,
+    ],
+  );
+
   const handleTableError = useCallback(
     (error: Error | ClickHouseQueryError) => {
       setIsLive(false);
@@ -981,6 +1017,7 @@ function DBSearchPageContent() {
       displayedColumns,
       toggleColumn,
       generateSearchUrl,
+      generateChartUrl,
       dbSqlRowTableConfig,
       isChildModalOpen: isDrawerChildModalOpen,
       setChildModalOpen: setIsDrawerChildModalOpen,
@@ -993,6 +1030,7 @@ function DBSearchPageContent() {
       displayedColumns,
       toggleColumn,
       generateSearchUrl,
+      generateChartUrl,
       isDrawerChildModalOpen,
     ],
   );

@@ -1,4 +1,5 @@
 import React from 'react';
+import router from 'next/router';
 import { Provider as JotaiProvider } from 'jotai';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
@@ -30,13 +31,14 @@ describe('DBRowJsonViewer', () => {
   const mockGenerateSearchUrl = jest.fn();
   const mockOnPropertyAddClick = jest.fn();
   const mockToggleColumn = jest.fn();
+  const mockGenerateChartUrl = jest.fn();
 
   const defaultContext = {
     generateSearchUrl: mockGenerateSearchUrl,
     onPropertyAddClick: mockOnPropertyAddClick,
     toggleColumn: mockToggleColumn,
     displayedColumns: [],
-    generateChartUrl: jest.fn(),
+    generateChartUrl: mockGenerateChartUrl,
   };
 
   // Test data with consistent structure
@@ -88,6 +90,8 @@ describe('DBRowJsonViewer', () => {
     Search: 'search for this value only',
     'Add to Filters': 'add to filters',
     Column: 'column to results table',
+    'Group By': 'chart count grouped by',
+    Average: 'chart average of',
     'Copy Object': 'copy object',
     'Copy Value': 'copy value',
   };
@@ -191,6 +195,94 @@ describe('DBRowJsonViewer', () => {
     clickLineButton('field1', 'Column');
 
     expect(mockToggleColumn).toHaveBeenCalledWith("LogAttributes['field1']");
+  });
+
+  describe('chart actions', () => {
+    const queryActionButton = (fieldText: string, buttonText: string) => {
+      const line = screen.getByText(fieldText).closest('.line')! as HTMLElement;
+      fireEvent.mouseEnter(line);
+      return within(line).queryByTitle((content: string) =>
+        (content ?? '')
+          .toLowerCase()
+          .includes(ACTION_TITLE[buttonText].toLowerCase()),
+      );
+    };
+
+    it('opens a chart of the event count grouped by the property', () => {
+      mockGenerateChartUrl.mockReturnValue('/chart?config=mock');
+      renderComponent(logData);
+      clickLineButton('field1', 'Group By');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'count',
+        field: '',
+        groupBy: ["LogAttributes['field1']"],
+      });
+      expect(router.push).toHaveBeenCalledWith('/chart?config=mock');
+    });
+
+    it('groups by a JSON column subpath as a string', () => {
+      renderWithMantine(
+        <RowSidePanelContext value={defaultContext}>
+          <DBRowJsonViewer
+            data={{ message: { status: 'ok' } }}
+            jsonColumns={['message']}
+          />
+        </RowSidePanelContext>,
+      );
+      clickLineButton('status', 'Group By');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({ groupBy: ['toString(message.`status`)'] }),
+      );
+    });
+
+    it('groups by a value inside a parsed-JSON string column with its own type', () => {
+      renderComponent({ Body: JSON.stringify({ code: 404 }) });
+      expandAndClickButton('Body', 'code', 'Group By');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          groupBy: ["JSONExtractFloat(Body, 'code')"],
+        }),
+      );
+    });
+
+    it('opens a chart of the average of a numeric property', () => {
+      renderComponent({ Body: JSON.stringify({ latency: 12.5 }) });
+      expandAndClickButton('Body', 'latency', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'avg',
+        field: "JSONExtractFloat(Body, 'latency')",
+        groupBy: [],
+      });
+    });
+
+    it('offers an average only for numeric values', () => {
+      renderComponent(logData);
+
+      expect(queryActionButton('field1', 'Group By')).not.toBeNull();
+      expect(queryActionButton('field1', 'Average')).toBeNull();
+    });
+
+    it('does not offer to group by the timestamp', () => {
+      renderComponent(logData);
+
+      expect(queryActionButton('Timestamp', 'Group By')).toBeNull();
+    });
+
+    it('hides chart actions without a chart URL generator', () => {
+      renderWithMantine(
+        <RowSidePanelContext
+          value={{ ...defaultContext, generateChartUrl: undefined }}
+        >
+          <DBRowJsonViewer data={logData} />
+        </RowSidePanelContext>,
+      );
+
+      expect(queryActionButton('field1', 'Group By')).toBeNull();
+    });
   });
 
   it('turns the materialized and alias columns option on and off from the menu', async () => {

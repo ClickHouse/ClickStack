@@ -1,4 +1,5 @@
 import {
+  buildChartUrl,
   buildSearchUrl,
   formatDroppedFiltersMessage,
   formatDroppedGroupByMessage,
@@ -91,5 +92,115 @@ describe('buildSearchUrl', () => {
     const url = buildSearchUrl({ ...base, where: '', whereLanguage: null });
 
     expect(params(url).get('whereLanguage')).toBe('sql');
+  });
+});
+
+describe('buildChartUrl', () => {
+  const base = {
+    searchedConfig: {
+      where: 'level:error',
+      whereLanguage: 'lucene' as const,
+      filters: [{ type: 'sql' as const, condition: "ServiceName = 'api'" }],
+    },
+    searchedSourceId: 'logs',
+    searchedTimeRange: [new Date(1000), new Date(2000)] as [Date, Date],
+  };
+  const params = (url: string) => new URLSearchParams(url.split('?')[1]);
+  // URLSearchParams decodes the query string's layer; the parser decodes its own.
+  const chartConfig = (url: string) =>
+    JSON.parse(decodeURIComponent(params(url).get('config')!));
+
+  it('charts a count grouped by the property over the searched range', () => {
+    const url = buildChartUrl({
+      ...base,
+      aggFn: 'count',
+      valueExpression: '',
+      groupBy: ["LogAttributes['http.method']"],
+    });
+
+    expect(url.startsWith('/chart?')).toBe(true);
+    expect(params(url).get('from')).toBe('1000');
+    expect(params(url).get('to')).toBe('2000');
+    expect(chartConfig(url)).toEqual({
+      name: '',
+      source: 'logs',
+      select: [
+        {
+          aggFn: 'count',
+          aggCondition: '',
+          aggConditionLanguage: 'lucene',
+          valueExpression: '',
+        },
+      ],
+      where: 'level:error',
+      whereLanguage: 'lucene',
+      filters: base.searchedConfig.filters,
+      groupBy: "LogAttributes['http.method']",
+      displayType: 'line',
+      granularity: 'auto',
+      alignDateRangeToGranularity: true,
+    });
+  });
+
+  it('charts an aggregate of the property without grouping', () => {
+    const config = chartConfig(
+      buildChartUrl({
+        ...base,
+        aggFn: 'avg',
+        valueExpression: 'Duration',
+        groupBy: [],
+      }),
+    );
+
+    expect(config.select[0]).toMatchObject({
+      aggFn: 'avg',
+      valueExpression: 'Duration',
+    });
+    expect(config.groupBy).toBe('');
+  });
+
+  it('encodes the config the way the chart explorer writes it', () => {
+    const url = buildChartUrl({
+      ...base,
+      aggFn: 'count',
+      valueExpression: '',
+      groupBy: ['ServiceName'],
+    });
+
+    // Only %XX sequences reach the URL, so chat clients keep the link whole.
+    expect(params(url).get('config')).toMatch(/^%7B/);
+    expect(url).not.toMatch(/[{}[\]"+ ]/);
+  });
+
+  it('drops the where clause and filters when charting another source', () => {
+    const config = chartConfig(
+      buildChartUrl({
+        ...base,
+        aggFn: 'count',
+        valueExpression: '',
+        groupBy: ['ServiceName'],
+        source: { id: 'traces' },
+      }),
+    );
+
+    expect(config.source).toBe('traces');
+    expect(config.where).toBe('');
+    expect(config.whereLanguage).toBe('lucene');
+    expect(config.filters).toBeUndefined();
+  });
+
+  it('keeps the where clause and filters for the searched source', () => {
+    const config = chartConfig(
+      buildChartUrl({
+        ...base,
+        aggFn: 'count',
+        valueExpression: '',
+        groupBy: ['ServiceName'],
+        source: { id: 'logs' },
+      }),
+    );
+
+    expect(config.where).toBe('level:error');
+    expect(config.filters).toEqual(base.searchedConfig.filters);
   });
 });

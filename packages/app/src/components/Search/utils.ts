@@ -1,6 +1,13 @@
-import { SourceKind, TSource } from '@hyperdx/common-utils/dist/types';
+import {
+  AggregateFunction,
+  BuilderSavedChartConfig,
+  SourceKind,
+  TSource,
+} from '@hyperdx/common-utils/dist/types';
 
+import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
 import { SearchConfig } from '@/types';
+import { encodeJsonUrlParamValue } from '@/utils/urlParamEncoding';
 
 export const ALLOWED_SOURCE_KINDS = [SourceKind.Log, SourceKind.Trace];
 
@@ -132,4 +139,62 @@ export function buildSearchUrl({
   }
 
   return `/search?${qParams.toString()}`;
+}
+
+/**
+ * A chart explorer URL for `aggFn(valueExpression)` grouped by `groupBy` over
+ * the searched time range, as the row side panel's chart actions use.
+ *
+ * Returned without `router.basePath` — `router.push` prepends it.
+ */
+export function buildChartUrl({
+  aggFn,
+  valueExpression,
+  groupBy,
+  source,
+  searchedConfig,
+  searchedSourceId,
+  searchedTimeRange,
+}: {
+  aggFn: AggregateFunction;
+  valueExpression: string;
+  groupBy: string[];
+  /** The source to chart. Defaults to the searched one. */
+  source?: Pick<TSource, 'id'>;
+  searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage' | 'filters'>;
+  searchedSourceId: string | undefined;
+  searchedTimeRange: [Date, Date];
+}) {
+  const config: BuilderSavedChartConfig = {
+    ...DEFAULT_CHART_CONFIG,
+    source: source?.id ?? searchedSourceId ?? '',
+    select: [
+      {
+        aggFn,
+        aggCondition: '',
+        aggConditionLanguage: 'lucene',
+        valueExpression,
+      },
+    ],
+    groupBy: groupBy.join(', '),
+  };
+
+  // As in buildSearchUrl, the where clause and filters only carry over to a
+  // chart on the searched source.
+  if (source == null || source.id === searchedSourceId) {
+    config.where = searchedConfig.where ?? '';
+    config.whereLanguage = searchedConfig.whereLanguage ?? 'lucene';
+    config.filters = searchedConfig.filters ?? [];
+  }
+
+  // `config` carries its parser's own encoding layer under the query
+  // string's, matching what the chart explorer writes back (see
+  // parseAsJsonEncoded).
+  const qParams = new URLSearchParams({
+    config: encodeJsonUrlParamValue(config),
+    from: searchedTimeRange[0].getTime().toString(),
+    to: searchedTimeRange[1].getTime().toString(),
+  });
+
+  return `/chart?${qParams.toString()}`;
 }
