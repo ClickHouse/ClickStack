@@ -201,7 +201,7 @@ describe('RawLogTable', () => {
         within(menu).getByRole('switch', { name: 'Wrap lines', hidden: true }),
       ).not.toBeChecked();
       expect(
-        within(menu).getByRole('menuitem', {
+        within(menu).getByRole('button', {
           name: /Download as CSV/,
           hidden: true,
         }),
@@ -214,13 +214,13 @@ describe('RawLogTable', () => {
         }),
       ).not.toBeInTheDocument();
       expect(
-        within(menu).queryByRole('menuitem', {
+        within(menu).queryByRole('button', {
           name: 'Show generated SQL',
           hidden: true,
         }),
       ).not.toBeInTheDocument();
       expect(
-        within(menu).queryByRole('menuitem', {
+        within(menu).queryByRole('button', {
           name: 'Reset column widths',
           hidden: true,
         }),

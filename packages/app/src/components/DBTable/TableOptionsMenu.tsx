@@ -1,5 +1,13 @@
-import React from 'react';
-import { Button, Group, Menu, Switch, Text } from '@mantine/core';
+import React, { useState } from 'react';
+import {
+  Button,
+  Divider,
+  Group,
+  Popover,
+  Switch,
+  Text,
+  UnstyledButton,
+} from '@mantine/core';
 import {
   IconAdjustmentsHorizontal,
   IconChevronDown,
@@ -12,11 +20,17 @@ import {
 
 import { SeverityBarsIcon } from '@/components/LogLevel';
 
+import classes from './TableOptionsMenu.module.scss';
+
 type Toggle = { checked: boolean; onChange: (checked: boolean) => void };
 
-// A switch rather than a Menu.Item: Menu.Item forces role="menuitem", which
-// can't carry a checked state, and clicking it would close the menu.
-const ToggleItem = ({
+const SectionLabel = ({ children }: { children: React.ReactNode }) => (
+  <Text size="xs" fw={500} className={classes.sectionLabel}>
+    {children}
+  </Text>
+);
+
+const ToggleRow = ({
   label,
   icon,
   toggle,
@@ -39,21 +53,45 @@ const ToggleItem = ({
     checked={toggle.checked}
     onChange={e => toggle.onChange(e.currentTarget.checked)}
     data-testid={testId}
-    px={12}
-    py={6}
+    className={classes.row}
     styles={{
       body: { justifyContent: 'space-between', alignItems: 'center' },
       labelWrapper: { flex: 1 },
-      label: {
-        paddingInlineStart: 0,
-        fontSize: 'var(--mantine-font-size-sm)',
-        cursor: 'pointer',
-      },
+      label: { paddingInlineStart: 0, fontSize: 'inherit', cursor: 'pointer' },
     }}
   />
 );
 
-/** Display toggles and actions for a results table, behind one button. */
+const ActionRow = ({
+  label,
+  icon,
+  hint,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  hint?: string;
+  disabled?: boolean;
+  onClick?: () => void;
+}) => (
+  <UnstyledButton className={classes.row} disabled={disabled} onClick={onClick}>
+    {icon}
+    <span className={classes.rowLabel}>{label}</span>
+    {hint && (
+      <Text size="xs" c="var(--color-text-muted)">
+        {hint}
+      </Text>
+    )}
+  </UnstyledButton>
+);
+
+/**
+ * Display toggles and actions for a results table, behind one button.
+ *
+ * A popover rather than a Menu: Menu forces role="menuitem" on its items, so
+ * the switches would be skipped by arrow keys and hidden from screen readers.
+ */
 export function TableOptionsMenu({
   compact = false,
   severityBar,
@@ -74,73 +112,86 @@ export function TableOptionsMenu({
   onResetColumnWidths?: () => void;
   onSettingsClick?: () => void;
 }) {
+  const [opened, setOpened] = useState(false);
+  const runAndClose = (action?: () => void) =>
+    action &&
+    (() => {
+      setOpened(false);
+      action();
+    });
+  const rows = csv.maxRows.toLocaleString();
+
   return (
-    <Menu position="bottom-end" width={280} withinPortal>
-      <Menu.Target>
+    <Popover
+      opened={opened}
+      onChange={setOpened}
+      position="bottom-end"
+      width={280}
+      trapFocus
+      withinPortal
+      shadow="md"
+    >
+      <Popover.Target>
         <Button
           size={compact ? 'compact-xs' : 'xs'}
           variant="secondary"
           leftSection={<IconAdjustmentsHorizontal size={14} />}
           rightSection={<IconChevronDown size={14} />}
+          onClick={() => setOpened(o => !o)}
+          aria-haspopup="dialog"
+          aria-expanded={opened}
           data-testid="table-options-button"
         >
           Options
         </Button>
-      </Menu.Target>
-      <Menu.Dropdown data-testid="table-options-menu">
-        <Menu.Label>Display</Menu.Label>
+      </Popover.Target>
+      <Popover.Dropdown p={4} data-testid="table-options-menu">
+        <SectionLabel>Display</SectionLabel>
         {severityBar && (
-          <ToggleItem
+          <ToggleRow
             label="Show severity as color bar"
             icon={<SeverityBarsIcon size={14} />}
             toggle={severityBar}
             testId="severity-display-toggle"
           />
         )}
-        <ToggleItem
+        <ToggleRow
           label="Wrap lines"
           icon={<IconTextWrap size={14} />}
           toggle={wrapLines}
           testId="wrap-lines-toggle"
         />
-        <Menu.Divider />
-        <Menu.Label>Actions</Menu.Label>
+        <Divider my={4} />
+        <SectionLabel>Actions</SectionLabel>
         {onShowSql && (
-          <Menu.Item leftSection={<IconCode size={14} />} onClick={onShowSql}>
-            Show generated SQL
-          </Menu.Item>
+          <ActionRow
+            label="Show generated SQL"
+            icon={<IconCode size={14} />}
+            onClick={runAndClose(onShowSql)}
+          />
         )}
-        <Menu.Item
-          leftSection={<IconDownload size={14} />}
-          rightSection={
-            <Text size="xs" c="var(--color-text-muted)">
-              {csv.isLimited
-                ? `first ${csv.maxRows.toLocaleString()} rows only`
-                : `max ${csv.maxRows.toLocaleString()} rows`}
-            </Text>
-          }
+        <ActionRow
+          label="Download as CSV"
+          icon={<IconDownload size={14} />}
+          hint={csv.isLimited ? `first ${rows} rows only` : `max ${rows} rows`}
           disabled={csv.onDownload == null}
-          onClick={csv.onDownload}
-        >
-          Download as CSV
-        </Menu.Item>
+          onClick={runAndClose(csv.onDownload)}
+        />
         {onResetColumnWidths && (
-          <Menu.Item
-            leftSection={<IconRotateClockwise size={14} />}
-            onClick={onResetColumnWidths}
-          >
-            Reset column widths
-          </Menu.Item>
+          <ActionRow
+            label="Reset column widths"
+            icon={<IconRotateClockwise size={14} />}
+            onClick={runAndClose(onResetColumnWidths)}
+          />
         )}
         {onSettingsClick && (
-          <Menu.Item
-            leftSection={<IconSettings size={14} />}
-            onClick={onSettingsClick}
-          >
-            Settings
-          </Menu.Item>
+          <ActionRow
+            label="Settings"
+            icon={<IconSettings size={14} />}
+            onClick={runAndClose(onSettingsClick)}
+          />
         )}
-      </Menu.Dropdown>
-    </Menu>
+      </Popover.Dropdown>
+    </Popover>
   );
 }
