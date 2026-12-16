@@ -1716,15 +1716,16 @@ describe('MCP Alert Tools', () => {
         tileId: 'tile-1',
       });
 
+      const mutedUntil = hours(1).toISOString();
       const result = await callTool(client, 'clickstack_silence_alert', {
         id: alert._id.toString(),
-        mutedUntil: hours(1).toISOString(),
+        mutedUntil,
       });
 
       expect(result.isError).toBeFalsy();
       const body = JSON.parse(getFirstText(result));
       expect(body.source).toBe('tile');
-      expect(body.silenced.until).toBeDefined();
+      expect(new Date(body.silenced.until).toISOString()).toBe(mutedUntil);
     });
 
     it('rejects an invalid ObjectId', async () => {
