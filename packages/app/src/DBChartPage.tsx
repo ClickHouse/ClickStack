@@ -2,10 +2,10 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
-import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
+import { parseAsString, useQueryState } from 'nuqs';
 import { useForm } from 'react-hook-form';
 import { useHotkeys } from 'react-hotkeys-hook';
-import { Badge } from '@clickhouse/click-ui';
+import { Badge, Separator } from '@clickhouse/click-ui';
 import { SavedChartConfig, SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
   Alert,
@@ -34,7 +34,6 @@ import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
 import { InputControlled } from '@/components/InputControlled';
 import { SourceSelectControlled } from '@/components/SourceSelect';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import { useChartAssistant } from '@/hooks/ai';
 import { useAlertSeededChartConfig } from '@/hooks/useAlertSeededChartConfig';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
@@ -44,6 +43,7 @@ import { useDefaultTimeRange, useNewTimeQuery } from '@/timeQuery';
 import { useLocalStorage } from '@/utils';
 import { buildInlineAlertPayload } from '@/utils/alerts';
 import { getApiErrorMessage } from '@/utils/apiErrors';
+import { parseAsJsonEncoded } from '@/utils/queryParsers';
 
 import OnboardingModal from './components/OnboardingModal';
 
@@ -202,7 +202,7 @@ function AIAssistant({
           </form>
         )}
       </Collapse>
-      <Divider />
+      <Separator size="xs" />
     </Box>
   );
 }
@@ -232,7 +232,7 @@ function DBChartExplorerPage() {
 
   const [rawChartConfig, setChartConfig] = useQueryState(
     'config',
-    parseAsJson<SavedChartConfig>().withDefault({
+    parseAsJsonEncoded<SavedChartConfig>().withDefault({
       ...DEFAULT_CHART_CONFIG,
       source: sources?.[0]?.id ?? '',
       connection: sources?.[0]?.connection,
@@ -283,11 +283,7 @@ function DBChartExplorerPage() {
               Alert created.{' '}
               <Anchor
                 component={Link}
-                href={
-                  IS_ALERT_DETAILS_ENABLED && created?.id
-                    ? `/alerts/${created.id}`
-                    : '/alerts'
-                }
+                href={created?.id ? `/alerts/${created.id}` : '/alerts'}
                 inherit
                 underline="always"
               >

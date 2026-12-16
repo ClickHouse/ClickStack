@@ -1,8 +1,13 @@
+import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import * as config from '@/config';
-import { PROMETHEUS_MAX_RESPONSE_BYTES } from '@/controllers/promql';
+import {
+  clearBackendProbeCache,
+  CLICKHOUSE_PROMETHEUS_API_PREFIX,
+  PROMETHEUS_MAX_RESPONSE_BYTES,
+} from '@/controllers/promql';
 import {
   DEFAULT_DATABASE,
   dropTimeSeriesTable,
@@ -74,6 +79,13 @@ describe('MCP PromQL sources', () => {
           startSec: nowSec - 600,
           endSec: nowSec - 60,
         },
+        // Two days old: outside the old 24-hour catalog window.
+        {
+          metricName: 'stale_metric',
+          tags: { job: 'batch', region: 'eu' },
+          startSec: nowSec - 3 * 86400,
+          endSec: nowSec - 2 * 86400,
+        },
       ],
       withSamples: true,
     });
@@ -88,6 +100,8 @@ describe('MCP PromQL sources', () => {
       username: config.CLICKHOUSE_USER,
       password: config.CLICKHOUSE_PASSWORD,
     });
+    // Pinned so these tests read labels with SQL on any server version; the
+    // HTTP API path is covered on its own below.
     promqlSource = await Source.create({
       kind: SourceKind.Promql,
       team: team._id,
@@ -95,12 +109,15 @@ describe('MCP PromQL sources', () => {
       name: 'TimeSeries metrics',
       from: { databaseName: DEFAULT_DATABASE, tableName: TABLE },
       timestampValueExpression: 'timestamp',
+      promqlBackend: 'table-function',
     });
   });
 
   afterEach(async () => {
     await client?.close();
     await server.clearDBs();
+    clearBackendProbeCache();
+    mockFetch.mockReset();
   });
 
   afterAll(async () => {
@@ -156,7 +173,7 @@ describe('MCP PromQL sources', () => {
       expect(text).toContain('up');
     });
 
-    it('describes a TimeSeries table by its label names and metric names', async () => {
+    it('describes a TimeSeries table by its metric names, with no time window', async () => {
       const result = await callTool(client, 'clickstack_describe_source', {
         sourceId: promqlSource._id.toString(),
       });
@@ -169,12 +186,78 @@ describe('MCP PromQL sources', () => {
         backend: 'clickhouse',
         table: `${DEFAULT_DATABASE}.${TABLE}`,
       });
-      expect(output.labelNames).toEqual(['__name__', 'instance', 'job']);
-      expect(output.metricNames).toEqual(['http_requests_total', 'up']);
+      expect(output.labelNames).toBeUndefined();
+      expect(output.metricNames).toEqual([
+        'http_requests_total',
+        'stale_metric',
+        'up',
+      ]);
+      expect(output.note).toContain('metricName');
       expect(output.columns).toBeUndefined();
       expect(output.nextSteps.sql).toContain(
         `timeSeriesData(${DEFAULT_DATABASE}.${TABLE})`,
       );
+    });
+
+    it("lists one metric's label names with metricName", async () => {
+      const result = await callTool(client, 'clickstack_describe_source', {
+        sourceId: promqlSource._id.toString(),
+        metricName: 'stale_metric',
+      });
+
+      const output = JSON.parse(getFirstText(result));
+      expect(output.labelNames).toEqual(['__name__', 'job', 'region']);
+      expect(output.metricNames).toContain('stale_metric');
+    });
+
+    it('says so when no series has the metricName', async () => {
+      const result = await callTool(client, 'clickstack_describe_source', {
+        sourceId: promqlSource._id.toString(),
+        metricName: 'no_such_metric',
+      });
+
+      const output = JSON.parse(getFirstText(result));
+      expect(output.labelNames).toEqual([]);
+      expect(output.note).toContain(
+        'No series has the metric name "no_such_metric".',
+      );
+    });
+
+    it('says a metric had no recent samples when an endpoint has no labels for it', async () => {
+      const source = await createPrometheusSource();
+      mockFetch.mockImplementation(async () => prometheusResponse([]));
+
+      const result = await callTool(client, 'clickstack_describe_source', {
+        sourceId: source._id.toString(),
+        metricName: 'idle_metric',
+      });
+
+      const output = JSON.parse(getFirstText(result));
+      expect(output.labelNames).toEqual([]);
+      expect(output.note).toContain(
+        'No series with the metric name "idle_metric" had samples in the last 24 hours.',
+      );
+    });
+
+    it('passes metricName to a Prometheus endpoint as a match[] selector', async () => {
+      const source = await createPrometheusSource();
+      mockFetch.mockImplementation(async () => prometheusResponse(['up']));
+
+      await callTool(client, 'clickstack_describe_source', {
+        sourceId: source._id.toString(),
+        metricName: 'http.server.duration',
+      });
+
+      const urls = mockFetch.mock.calls.map(
+        ([input]) => new URL(String(input)),
+      );
+      const byPath = (path: string) => urls.find(u => u.pathname === path);
+      expect(byPath('/api/v1/labels')?.searchParams.get('match[]')).toBe(
+        '{__name__="http.server.duration"}',
+      );
+      expect(
+        byPath('/api/v1/label/__name__/values')?.searchParams.has('match[]'),
+      ).toBe(false);
     });
 
     it('describes a Prometheus endpoint source through its label API', async () => {
@@ -214,6 +297,19 @@ describe('MCP PromQL sources', () => {
       }
     });
 
+    it('adds no metric-name note when an endpoint has no labels in the window', async () => {
+      const source = await createPrometheusSource();
+      mockFetch.mockImplementation(async () => prometheusResponse([]));
+
+      const result = await callTool(client, 'clickstack_describe_source', {
+        sourceId: source._id.toString(),
+      });
+
+      const output = JSON.parse(getFirstText(result));
+      expect(output.labelNames).toEqual([]);
+      expect(output.note).toBeUndefined();
+    });
+
     it('still returns the source config when the label lookup fails', async () => {
       const source = await createPrometheusSource();
       mockFetch.mockRejectedValue(new Error('fetch failed'));
@@ -248,6 +344,129 @@ describe('MCP PromQL sources', () => {
       const output = JSON.parse(getFirstText(result));
       expect(output.partial).toBe(true);
       expect(output.error).toContain('returned more than 8 MB');
+    });
+
+    describe("through ClickHouse's prometheus_api_v1 handler", () => {
+      let autoSource: any;
+      let versionSpy: jest.SpyInstance | undefined;
+
+      const stubServerVersion = (version: [number, number, number, number]) => {
+        versionSpy = jest
+          .spyOn(Metadata.prototype, 'getServerVersion')
+          .mockResolvedValue(version);
+      };
+
+      const describeAutoSource = async () => {
+        const result = await callTool(client, 'clickstack_describe_source', {
+          sourceId: autoSource._id.toString(),
+        });
+        expect(result.isError).toBeFalsy();
+        return JSON.parse(getFirstText(result));
+      };
+
+      const labelLookupUrls = () =>
+        mockFetch.mock.calls
+          .map(([input]) => new URL(String(input)))
+          .filter(
+            url =>
+              url.pathname !==
+              `${CLICKHOUSE_PROMETHEUS_API_PREFIX}/format_query`,
+          );
+
+      beforeEach(async () => {
+        autoSource = await Source.create({
+          kind: SourceKind.Promql,
+          team: team._id,
+          connection: promqlSource.connection,
+          name: 'TimeSeries metrics (auto)',
+          from: { databaseName: DEFAULT_DATABASE, tableName: TABLE },
+          timestampValueExpression: 'timestamp',
+        });
+      });
+
+      afterEach(() => {
+        versionSpy?.mockRestore();
+        versionSpy = undefined;
+      });
+
+      // The handler's label lookups join every series as well (#3648).
+      it('reads names with SQL even where the handler serves label lookups', async () => {
+        stubServerVersion([26, 10, 0, 0]);
+        mockFetch.mockImplementation(async () => prometheusResponse('up'));
+
+        const output = await describeAutoSource();
+
+        expect(output.source).toMatchObject({
+          backend: 'clickhouse',
+          table: `${DEFAULT_DATABASE}.${TABLE}`,
+        });
+        expect(output.metricNames).toEqual([
+          'http_requests_total',
+          'stale_metric',
+          'up',
+        ]);
+        expect(labelLookupUrls()).toEqual([]);
+      });
+    });
+
+    it('keeps promqlBackend through a describe -> rename -> save round trip', async () => {
+      const pinned = await Source.create({
+        kind: SourceKind.Promql,
+        team: team._id,
+        connection: promqlSource.connection,
+        name: 'Rename Me',
+        from: { databaseName: DEFAULT_DATABASE, tableName: TABLE },
+        timestampValueExpression: 'timestamp',
+        promqlBackend: 'clickhouse-http',
+      });
+
+      const described = await callTool(client, 'clickstack_describe_source', {
+        sourceId: pinned._id.toString(),
+      });
+      const sourceConfig = JSON.parse(getFirstText(described)).source.config;
+      expect(sourceConfig.promqlBackend).toBe('clickhouse-http');
+
+      const result = await callTool(client, 'clickstack_save_source', {
+        ...sourceConfig,
+        id: pinned._id.toString(),
+        name: 'Renamed',
+      });
+      expect(result.isError).toBeFalsy();
+
+      const stored = await Source.findById(pinned._id);
+      expect(stored?.name).toBe('Renamed');
+      expect(stored?.get('promqlBackend')).toBe('clickhouse-http');
+    });
+
+    it('sets promqlBackend when saving a new PromQL source', async () => {
+      const result = await callTool(client, 'clickstack_save_source', {
+        kind: 'promql',
+        name: 'Pinned PromQL',
+        connection: promqlSource.connection.toString(),
+        databaseName: DEFAULT_DATABASE,
+        tableName: TABLE,
+        timestampValueExpression: 'timestamp',
+        promqlBackend: 'table-function',
+      });
+
+      expect(result.isError).toBeFalsy();
+      const stored = await Source.findOne({ name: 'Pinned PromQL' });
+      expect(stored?.get('promqlBackend')).toBe('table-function');
+    });
+
+    it('rejects a promqlBackend that is not one of the known backends', async () => {
+      const result = await callTool(client, 'clickstack_save_source', {
+        kind: 'promql',
+        name: 'Bad PromQL',
+        connection: promqlSource.connection.toString(),
+        databaseName: DEFAULT_DATABASE,
+        tableName: TABLE,
+        timestampValueExpression: 'timestamp',
+        promqlBackend: 'http',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(await Source.findOne({ name: 'Bad PromQL' })).toBeNull();
     });
   });
 

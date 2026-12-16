@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
   aliasMapToWithClauses,
@@ -7,6 +7,9 @@ import {
   convertToDashboardDocument,
   convertToDashboardTemplate,
   convertToNumberChartConfig,
+  ensureQuotedSqlIdentifier,
+  escapeLuceneField,
+  escapeLucenePhrase,
   extractSettingsClauseFromEnd,
   findJsonExpressions,
   formatDate,
@@ -15,7 +18,9 @@ import {
   getDistributedTableArgs,
   getFirstOrderingItem,
   getPercentileAggFnLevel,
+  getReferencedWithClauses,
   getSourceQuerySettings,
+  getTextIndexDictionaryBlockSize,
   hasNonEmptyOrderBy,
   hasPositiveSeriesLimit,
   isFirstOrderByAscending,
@@ -27,6 +32,7 @@ import {
   parseToNumber,
   parseToStartOfFunction,
   pickBucketTimestampColumn,
+  quoteSqlIdentifier,
   replaceJsonExpressions,
   resolvePercentileAggFn,
   splitAndTrimCSV,
@@ -54,6 +60,60 @@ describe('utils', () => {
   });
   afterAll(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('escapeLucenePhrase', () => {
+    it.each([
+      ['plain', 'plain'],
+      ['a"b', 'a\\"b'],
+      ['a\\', 'a\\\\'],
+      ['x" OR y:"z', 'x\\" OR y:\\"z'],
+    ])('escapes %j as %j', (input, expected) => {
+      expect(escapeLucenePhrase(input)).toBe(expected);
+    });
+  });
+
+  describe('escapeLuceneField', () => {
+    it.each([
+      ['k8s.pod.name', 'k8s.pod.name'],
+      ['user-id', 'user-id'],
+      ['a b', 'a\\ b'],
+      ['f(x):"y"', 'f\\(x\\)\\:\\"y\\"'],
+      ['a\\ OR b', 'a\\\\\\ OR\\ b'],
+      ['a[0]{b}^~', 'a\\[0\\]\\{b\\}\\^\\~'],
+      ['a\tb\nc', 'a\\ b\\ c'],
+      ['-neg', '\\-neg'],
+      ['!x', '\\!x'],
+    ])('escapes %j as %j', (input, expected) => {
+      expect(escapeLuceneField(input)).toBe(expected);
+    });
+  });
+
+  describe('quoteSqlIdentifier', () => {
+    it.each([
+      ['otel_logs', '`otel_logs`'],
+      ['my.table', '`my.table`'],
+      ['a`b', '`a\\`b`'],
+      ['a\\b', '`a\\\\b`'],
+      ['a\\`b', '`a\\\\\\`b`'],
+      ['spans` WHERE 1=1 --', '`spans\\` WHERE 1=1 --`'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(quoteSqlIdentifier(input)).toBe(expected);
+    });
+  });
+
+  describe('ensureQuotedSqlIdentifier', () => {
+    it.each([
+      ['name', '`name`'],
+      ['`name`', '`name`'],
+      ['`a``b`', '`a``b`'],
+      ['`a\\`b`', '`a\\`b`'],
+      ['`', '`\\``'],
+      ['`a` OR 1=1 OR `b`', '`\\`a\\` OR 1=1 OR \\`b\\``'],
+      ['`a\\`', '`\\`a\\\\\\``'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(ensureQuotedSqlIdentifier(input)).toBe(expected);
+    });
   });
 
   describe('formatDate', () => {
@@ -102,6 +162,17 @@ describe('utils', () => {
       expect(
         formatDate(date, { clock: '24h', timeZone: 'Asia/Tokyo' }),
       ).toEqual('Jan 1 21:00:00');
+    });
+
+    it('formats only the date, in the given time zone', () => {
+      const date = new Date('2021-01-01T20:00:00Z');
+      expect(
+        formatDate(date, {
+          clock: '12h',
+          timeZone: 'Asia/Tokyo',
+          format: 'date',
+        }),
+      ).toEqual('Jan 2');
     });
   });
 
@@ -754,6 +825,83 @@ describe('utils', () => {
       expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
     });
 
+    it('should return false if a multi-key sort is collapsed into one valueExpression with a non-timestamp leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: 'Duration DESC, Timestamp', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false if only a later key in a tuple is the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Duration, Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a multi-key string whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Duration DESC, Timestamp DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a tuple valueExpression whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: '(Duration, Timestamp)', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true when the timestamp leads a multi-key sort', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Timestamp ASC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should not split on commas inside the leading key function', () => {
+      const config = {
+        timestampValueExpression:
+          'toStartOfInterval(Timestamp, INTERVAL 1 DAY)',
+        orderBy: 'toStartOfInterval(Timestamp, INTERVAL 1 DAY) DESC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should ignore parentheses inside quoted strings when unwrapping the leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: "(concat(')', Duration), Timestamp) DESC",
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true for a parenthesized single timestamp key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
     it('should return true if the first ordering column is the timestampValueExpression', () => {
       const config = {
         timestampValueExpression: 'Timestamp',
@@ -1391,6 +1539,7 @@ describe('utils', () => {
           {
             id: 'filter-scoped',
             type: 'ADHOC',
+            isBroadcastEnabled: true,
             name: 'Scoped',
             sourceType: 'sql',
             sources: ['source1', 'source2'],
@@ -1401,6 +1550,7 @@ describe('utils', () => {
           {
             id: 'filter-unresolved',
             type: 'ADHOC',
+            isBroadcastEnabled: true,
             name: 'Unresolved',
             sourceType: 'sql',
             sources: ['source1'],
@@ -1417,6 +1567,7 @@ describe('utils', () => {
         {
           id: 'filter-scoped',
           type: 'ADHOC',
+          isBroadcastEnabled: true,
           name: 'Scoped',
           sourceType: 'sql',
           sources: ['Logs', 'Traces'],
@@ -1427,6 +1578,7 @@ describe('utils', () => {
         {
           id: 'filter-unresolved',
           type: 'ADHOC',
+          isBroadcastEnabled: true,
           name: 'Unresolved',
           sourceType: 'sql',
           sources: ['Logs'],
@@ -1605,6 +1757,98 @@ describe('utils', () => {
         convertToDashboardDocument({ ...template, filters: template.filters })
           .filters?.[0],
       ).toEqual(staticFilter);
+    });
+
+    it('should export a SQL query filter with its connection id remapped to a name', () => {
+      const sqlFilter = {
+        id: 'filter-sql',
+        type: 'SQL_QUERY' as const,
+        name: 'Environment',
+        connection: 'conn1',
+        sqlTemplate: 'SELECT DISTINCT env FROM envs',
+        isBroadcastEnabled: false as const,
+        isVariableEnabled: true as const,
+      };
+      const dashboard: z.infer<typeof DashboardSchema> = {
+        id: 'dashboard1',
+        name: 'SQL Filter Dashboard',
+        tags: [],
+        tiles: [],
+        filters: [sqlFilter],
+      };
+      const connections: Connection[] = [
+        {
+          id: 'conn1',
+          name: 'Production DB',
+          host: 'http://localhost:8123',
+          username: 'default',
+        },
+      ];
+
+      const template = convertToDashboardTemplate(dashboard, [], connections);
+
+      expect(template.filters).toEqual([
+        { ...sqlFilter, connection: 'Production DB' },
+      ]);
+    });
+
+    it('should remap a SQL query filter source id to a name, dropping one that no longer exists', () => {
+      const sqlFilter = {
+        id: 'filter-sql',
+        type: 'SQL_QUERY' as const,
+        name: 'Service',
+        connection: 'conn1',
+        source: 'source1',
+        sqlTemplate: 'SELECT DISTINCT ServiceName FROM $__sourceTable',
+        isBroadcastEnabled: false as const,
+        isVariableEnabled: true as const,
+      };
+      const dashboard: z.infer<typeof DashboardSchema> = {
+        id: 'dashboard1',
+        name: 'SQL Filter Dashboard',
+        tags: [],
+        tiles: [],
+        filters: [sqlFilter, { ...sqlFilter, id: 'gone', source: 'deleted' }],
+      };
+      const sources: TSource[] = [
+        {
+          id: 'source1',
+          name: 'Logs',
+          connection: 'conn1',
+          kind: SourceKind.Log,
+          from: { databaseName: 'db1', tableName: 'logs_table' },
+          timestampValueExpression: 'Timestamp',
+          defaultTableSelectExpression: '',
+        },
+      ];
+      const connections: Connection[] = [
+        {
+          id: 'conn1',
+          name: 'Production DB',
+          host: 'http://localhost:8123',
+          username: 'default',
+        },
+      ];
+
+      const template = convertToDashboardTemplate(
+        dashboard,
+        sources,
+        connections,
+      );
+
+      expect(template.filters?.[0]).toEqual({
+        ...sqlFilter,
+        connection: 'Production DB',
+        source: 'Logs',
+      });
+      // An empty name would fail the template schema's min(1) on import.
+      expect(template.filters?.[1]).toEqual({
+        ...sqlFilter,
+        id: 'gone',
+        connection: 'Production DB',
+        source: undefined,
+      });
+      expect(() => DashboardTemplateSchema.parse(template)).not.toThrow();
     });
 
     it('should convert a dashboard without filters to a dashboard template', () => {
@@ -3340,6 +3584,45 @@ describe('utils', () => {
     });
   });
 
+  describe('getReferencedWithClauses', () => {
+    const clause = (name: string, sql: string) => ({
+      name,
+      sql: { sql, params: {} },
+      isSubquery: false,
+    });
+    const withClauses = [
+      clause('service', 'ServiceName'),
+      clause('body', 'toString(Body)'),
+      clause('shout', 'upper(body)'),
+    ];
+
+    it('returns undefined when nothing is referenced', () => {
+      expect(
+        getReferencedWithClauses(withClauses, ['level:error', '[]']),
+      ).toBeUndefined();
+    });
+
+    it('keeps clauses the texts reference', () => {
+      expect(
+        getReferencedWithClauses(withClauses, ["service = 'api'", '[]'])?.map(
+          c => c.name,
+        ),
+      ).toEqual(['service']);
+    });
+
+    it('keeps clauses that a referenced clause depends on', () => {
+      expect(
+        getReferencedWithClauses(withClauses, ['shout:ERROR'])?.map(
+          c => c.name,
+        ),
+      ).toEqual(['body', 'shout']);
+    });
+
+    it('handles missing clauses', () => {
+      expect(getReferencedWithClauses(undefined, ['service'])).toBeUndefined();
+    });
+  });
+
   describe('getLocalTableFromDistributedTable', () => {
     const makeMetadata = (engineFull: string) =>
       ({ engine_full: engineFull }) as any;
@@ -3411,6 +3694,19 @@ describe('utils', () => {
         makeMetadata('MergeTree() ORDER BY id'),
       );
       expect(result).toBeUndefined();
+    });
+
+    it('parses an engine_full that ends with a SETTINGS clause', () => {
+      const result = getDistributedTableArgs(
+        makeMetadata(
+          "Distributed('cluster', 'db', 'tbl', rand()) SETTINGS fsync_after_insert = 0, bytes_to_delay_insert = 100000",
+        ),
+      );
+      expect(result).toEqual({
+        cluster: 'cluster',
+        database: 'db',
+        table: 'tbl',
+      });
     });
 
     it('handles a complex sharding expression with nested parentheses', () => {
@@ -3670,6 +3966,55 @@ describe('utils', () => {
     it('returns other select items unchanged', () => {
       const select = { aggFn: 'quantile', level: 0.5, valueExpression: 'x' };
       expect(resolvePercentileAggFn(select)).toBe(select);
+    });
+  });
+
+  describe('getTextIndexDictionaryBlockSize', () => {
+    const engineFull =
+      'MergeTree ORDER BY Timestamp SETTINGS index_granularity = 8192, text_index_dictionary_block_size = 4096';
+
+    it.each([
+      [
+        'the index argument first',
+        {
+          typeFull: "text(tokenizer = 'array', dictionary_block_size = 8192)",
+          engineFull,
+          serverMergeTreeSettings: new Map([
+            ['text_index_dictionary_block_size', '1024'],
+          ]),
+        },
+        8192,
+      ],
+      [
+        'the table setting next',
+        {
+          typeFull: "text(tokenizer = 'array')",
+          engineFull,
+          serverMergeTreeSettings: new Map([
+            ['text_index_dictionary_block_size', '1024'],
+          ]),
+        },
+        4096,
+      ],
+      [
+        'the server setting next',
+        {
+          typeFull: "text(tokenizer = 'array')",
+          engineFull: 'MergeTree ORDER BY Timestamp',
+          serverMergeTreeSettings: new Map([
+            ['text_index_dictionary_block_size', '1024'],
+          ]),
+        },
+        1024,
+      ],
+      ['512 when nothing is known', {}, 512],
+      [
+        '512 for a value that is not a positive integer',
+        { typeFull: "text(tokenizer = 'array', dictionary_block_size = 0)" },
+        512,
+      ],
+    ])('uses %s', (_, input, expected) => {
+      expect(getTextIndexDictionaryBlockSize(input)).toBe(expected);
     });
   });
 });

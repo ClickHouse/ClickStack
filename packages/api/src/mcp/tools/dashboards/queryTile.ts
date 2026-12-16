@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import { parseTimeRange, runConfigTile } from '@/mcp/tools/query/helpers';
@@ -10,10 +10,19 @@ import { convertToExternalDashboard } from '@/routers/external-api/v2/utils/dash
 import { objectIdSchema } from '@/utils/zod';
 
 import {
+  expandSqlQueryAllVariables,
+  getTileAllWarnings,
+} from './sqlQueryAllValues';
+import {
   getRawSqlTileMacroWarnings,
   getTileVariableWarnings,
 } from './validation';
-import { mcpVariableValuesParam, resolveDashboardVariables } from './variables';
+import {
+  getReferenceTargets,
+  mcpVariableValuesParam,
+  resolveDashboardVariables,
+  resolveTileVariableReferences,
+} from './variables';
 
 export function registerQueryTile({
   context,
@@ -79,28 +88,50 @@ export function registerQueryTile({
       const externalDashboard = convertToExternalDashboard(dashboard, {
         hidePromql: !isPromqlEnabled(context),
       });
-      const tile = externalDashboard.tiles.find(t => t.id === tileId);
-      if (!tile) {
+      const storedTile = externalDashboard.tiles.find(t => t.id === tileId);
+      if (!storedTile) {
         return mcpUserError(
           `Tile not found: ${tileId}. Available tile IDs: ${externalDashboard.tiles.map(t => t.id).join(', ')}`,
         );
       }
 
+      const referenceTargets = await getReferenceTargets(context);
       const resolvedVariables = resolveDashboardVariables(
-        externalDashboard.filters,
+        externalDashboard,
         variableValues,
+        referenceTargets,
       );
       if ('error' in resolvedVariables) {
         return mcpUserError(resolvedVariables.error);
       }
-
-      const result = await runConfigTile(
-        teamId.toString(),
-        tile,
-        startDate,
-        endDate,
-        { variables: resolvedVariables.variables },
+      const expandedVariables = await expandSqlQueryAllVariables(
+        context,
+        externalDashboard,
+        {
+          variables: resolvedVariables.variables,
+          variableValues,
+          dateRange: [startDate, endDate],
+        },
       );
+      if ('error' in expandedVariables) {
+        return mcpUserError(expandedVariables.error);
+      }
+
+      const resolvedTile = resolveTileVariableReferences(
+        storedTile,
+        externalDashboard.filters,
+        variableValues,
+        externalDashboard.savedFilterValues,
+        referenceTargets,
+      );
+      if ('error' in resolvedTile) {
+        return mcpUserError(resolvedTile.error);
+      }
+      const { tile } = resolvedTile;
+
+      const result = await runConfigTile(context, tile, startDate, endDate, {
+        variables: expandedVariables.variables,
+      });
 
       // Surface non-blocking missing macro and variable warnings alongside
       // the successful result so the agent can spot a tile that runs but
@@ -108,6 +139,11 @@ export function registerQueryTile({
       const warnings = [
         ...getRawSqlTileMacroWarnings([tile]),
         ...getTileVariableWarnings([tile], externalDashboard.filters),
+        ...getTileAllWarnings(
+          tile,
+          expandedVariables.variables,
+          expandedVariables.warnings,
+        ),
       ];
       if (
         warnings.length > 0 &&

@@ -467,7 +467,7 @@ interface MeResponse {
   email: string;
   id: string;
   name: string;
-  team: MeTeam & { apiKey: string };
+  team: MeTeam;
   /**
    * All teams the user belongs to. Present on multi-team deployments
    * (HyperDX Cloud / EE). Absent on OSS, where the user always belongs

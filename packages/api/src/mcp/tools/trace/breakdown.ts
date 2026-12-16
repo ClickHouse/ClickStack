@@ -1,5 +1,5 @@
 /**
- * clickstack_trace_top_time_consuming_operations
+ * clickstack_trace_top_time_consuming_ops
  *
  * Aggregate counterpart to clickstack_trace_waterfall. Given a parent-span
  * filter (a service + operation, optionally constrained to slow durations),
@@ -17,14 +17,16 @@
  */
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 
-import { getSource } from '@/controllers/sources';
+import type { ClickhouseClient } from '@/clickhouse';
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import {
   clickHouseErrorResult,
   isQueryOutOfTime,
   isServerError,
+  MCP_REQUEST_TIMEOUT,
   parseTimeRange,
 } from '@/mcp/tools/query/helpers';
 import {
@@ -34,12 +36,16 @@ import {
 } from '@/mcp/tools/trace/breakdownSchema';
 import {
   durationDivisor,
-  getMcpClickhouseClient,
   inclusiveTimeFilter,
   mcpQuerySettings,
 } from '@/mcp/tools/trace/shared';
 import type { ToolRegistrar } from '@/mcp/tools/types';
+import {
+  getMcpClickhouseClient,
+  McpConnectionNotFoundError,
+} from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
+import { getMcpSource } from '@/mcp/utils/sources';
 
 // The child stage looks spans up by TraceId, which is not in the sort key, so
 // it reads every span in the window regardless of how few parents matched.
@@ -59,10 +65,8 @@ export function registerTraceBreakdown({
   context,
   registerTool,
 }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
-    'clickstack_trace_top_time_consuming_operations',
+    'clickstack_trace_top_time_consuming_ops',
     {
       title: 'Top Time-Consuming Operations Across Matching Traces',
       annotations: READ_ONLY_TOOL,
@@ -78,7 +82,7 @@ export function registerTraceBreakdown({
       }
       const { startDate, endDate } = timeRange;
 
-      const source = await getSource(teamId.toString(), input.sourceId);
+      const source = await getMcpSource(context, input.sourceId);
       if (!source) {
         return mcpUserError(
           `Source not found: ${input.sourceId}. Call clickstack_list_sources to find available source IDs.`,
@@ -86,15 +90,19 @@ export function registerTraceBreakdown({
       }
       if (source.kind !== SourceKind.Trace) {
         return mcpUserError(
-          `Source ${input.sourceId} is kind="${source.kind}". clickstack_trace_top_time_consuming_operations requires a source of kind="trace".`,
+          `Source ${input.sourceId} is kind="${source.kind}". clickstack_trace_top_time_consuming_ops requires a source of kind="trace".`,
         );
       }
 
-      const clickhouseClient = await getMcpClickhouseClient(
-        teamId.toString(),
-        source.connection.toString(),
-      );
-      if (!clickhouseClient) {
+      let clickhouseClient: ClickhouseClient;
+      try {
+        clickhouseClient = await getMcpClickhouseClient(
+          context,
+          source.connection.toString(),
+          { requestTimeout: MCP_REQUEST_TIMEOUT },
+        );
+      } catch (e) {
+        if (!(e instanceof McpConnectionNotFoundError)) throw e;
         return mcpUserError(
           `Connection not found for source: ${input.sourceId}`,
         );
@@ -136,8 +144,7 @@ export function registerTraceBreakdown({
       const serviceNameExpr = source.serviceNameExpression ?? "''";
       const durationExpr = source.durationExpression;
       const divisor = durationDivisor(source.durationPrecision);
-      const dbName = source.from.databaseName;
-      const tableName = source.from.tableName;
+      const fromTable = `${quoteSqlIdentifier(source.from.databaseName)}.${quoteSqlIdentifier(source.from.tableName)}`;
 
       // Build the SQL. parentFilter is SQL only (documented); time bounds
       // and topN/maxParentTraces are parameterized.
@@ -152,7 +159,7 @@ export function registerTraceBreakdown({
       const sql = `
 WITH parent_traces AS (
   SELECT DISTINCT ${traceIdExpr} AS _trace_id
-  FROM \`${dbName}\`.\`${tableName}\`
+  FROM ${fromTable}
   WHERE ${parentTimeFilter.sql}
     AND (${input.parentFilter})
     ${minDurationClause}
@@ -166,7 +173,7 @@ SELECT
   uniqExact(${traceIdExpr}) AS in_parents,
   quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
   quantile(0.99)(${durationExpr}) / {divisor:Float64} AS p99_ms
-FROM \`${dbName}\`.\`${tableName}\`
+FROM ${fromTable}
 WHERE ${traceIdExpr} IN (SELECT _trace_id FROM parent_traces)
   AND ${childTimeFilter.sql}
   AND NOT (${input.parentFilter})

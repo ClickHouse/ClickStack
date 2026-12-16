@@ -1,12 +1,20 @@
 import mongoose, { Schema } from 'mongoose';
 
+import { extraFavoriteResourceTypes } from '@/extensions/favorites';
+
 import type { ObjectId } from '.';
+
+export const FAVORITE_RESOURCE_TYPES: [string, ...string[]] = [
+  'dashboard',
+  'savedSearch',
+  ...extraFavoriteResourceTypes,
+];
 
 export interface IFavorite {
   _id: ObjectId;
   user: ObjectId;
   team: ObjectId;
-  resourceType: 'dashboard' | 'savedSearch';
+  resourceType: string;
   resourceId: string;
   createdAt: Date;
   updatedAt: Date;
@@ -27,7 +35,7 @@ const favoriteSchema = new Schema<IFavorite>(
     resourceType: {
       type: String,
       required: true,
-      enum: ['dashboard', 'savedSearch'],
+      enum: FAVORITE_RESOURCE_TYPES,
     },
     resourceId: {
       type: String,

@@ -1,6 +1,7 @@
 import { JSDataType } from '@/clickhouse';
 import { ClickhouseClient } from '@/clickhouse/node';
 import { getMetadata } from '@/core/metadata';
+import { escapeLuceneField, escapeLucenePhrase } from '@/core/utils';
 import {
   CustomSchemaSQLSerializerV2,
   decodeSpecialTokensToSource,
@@ -91,6 +92,7 @@ describe('CustomSchemaSQLSerializerV2 - json', () => {
       },
       found: true,
       propertyType: 'json',
+      columnType: 'JSON',
       isArray: false,
     });
     const field2 = 'ResourceAttributesJSON.test.nest';
@@ -104,6 +106,7 @@ describe('CustomSchemaSQLSerializerV2 - json', () => {
       },
       found: true,
       propertyType: 'json',
+      columnType: 'JSON',
       isArray: false,
     });
   });
@@ -170,6 +173,103 @@ describe('CustomSchemaSQLSerializerV2 - json', () => {
   });
 
   const testCases = [
+    {
+      lucene: '(ServiceName:"a" AND ServiceName:"b") OR ServiceName:"c"',
+      sql: "(((ServiceName = 'a') AND (ServiceName = 'b')) OR (ServiceName = 'c'))",
+      english:
+        "('ServiceName' is a AND 'ServiceName' is b) OR 'ServiceName' is c",
+    },
+    {
+      lucene: '-ServiceName:"a" AND ServiceName:"b" OR ServiceName:"c"',
+      sql: "((ServiceName != 'a') AND (ServiceName = 'b') OR (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is not a AND 'ServiceName' is b OR 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" NOT ServiceName:"b" OR ServiceName:"c"',
+      sql: "((ServiceName = 'a') AND NOT (ServiceName = 'b') OR (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a AND NOT 'ServiceName' is b OR 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" OR NOT (ServiceName:"b" AND ServiceName:"c")',
+      sql: "((ServiceName = 'a') OR NOT ((ServiceName = 'b') AND (ServiceName = 'c')))",
+      english:
+        "'ServiceName' is a OR NOT ('ServiceName' is b AND 'ServiceName' is c)",
+    },
+    {
+      lucene: 'ServiceName:"a" AND ServiceName:"b" OR ServiceName:"c"',
+      sql: "((ServiceName = 'a') AND (ServiceName = 'b') OR (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a AND 'ServiceName' is b OR 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" OR ServiceName:"b" AND ServiceName:"c"',
+      sql: "((ServiceName = 'a') OR (ServiceName = 'b') AND (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a OR 'ServiceName' is b AND 'ServiceName' is c",
+    },
+    {
+      lucene:
+        'ServiceName:"a" AND ServiceName:"b" OR ServiceName:"c" AND ServiceName:"d"',
+      sql: "((ServiceName = 'a') AND (ServiceName = 'b') OR (ServiceName = 'c') AND (ServiceName = 'd'))",
+      english:
+        "'ServiceName' is a AND 'ServiceName' is b OR 'ServiceName' is c AND 'ServiceName' is d",
+    },
+    {
+      lucene: '(ServiceName:"a" OR ServiceName:"b") AND ServiceName:"c"',
+      sql: "(((ServiceName = 'a') OR (ServiceName = 'b')) AND (ServiceName = 'c'))",
+      english:
+        "('ServiceName' is a OR 'ServiceName' is b) AND 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" AND (ServiceName:"b" OR ServiceName:"c")',
+      sql: "((ServiceName = 'a') AND ((ServiceName = 'b') OR (ServiceName = 'c')))",
+      english:
+        "'ServiceName' is a AND ('ServiceName' is b OR 'ServiceName' is c)",
+    },
+    {
+      lucene: 'ServiceName:"a" && ServiceName:"b" || ServiceName:"c"',
+      sql: "((ServiceName = 'a') AND (ServiceName = 'b') OR (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a AND 'ServiceName' is b OR 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" || ServiceName:"b" && ServiceName:"c"',
+      sql: "((ServiceName = 'a') OR (ServiceName = 'b') AND (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a OR 'ServiceName' is b AND 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" ServiceName:"b" OR ServiceName:"c"',
+      sql: "((ServiceName = 'a') AND (ServiceName = 'b') OR (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a AND 'ServiceName' is b OR 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" AND NOT ServiceName:"b" OR ServiceName:"c"',
+      sql: "((ServiceName = 'a') AND NOT (ServiceName = 'b') OR (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a AND NOT 'ServiceName' is b OR 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" OR NOT ServiceName:"b" AND ServiceName:"c"',
+      sql: "((ServiceName = 'a') OR NOT (ServiceName = 'b') AND (ServiceName = 'c'))",
+      english:
+        "'ServiceName' is a OR NOT 'ServiceName' is b AND 'ServiceName' is c",
+    },
+    {
+      lucene: 'ServiceName:"a" AND NOT (ServiceName:"b" OR ServiceName:"c")',
+      sql: "((ServiceName = 'a') AND NOT ((ServiceName = 'b') OR (ServiceName = 'c')))",
+      english:
+        "'ServiceName' is a AND NOT ('ServiceName' is b OR 'ServiceName' is c)",
+    },
+    {
+      lucene: 'NOT ServiceName:"a" OR ServiceName:"b" AND ServiceName:"c"',
+      sql: "(NOT (ServiceName = 'a') OR (ServiceName = 'b') AND (ServiceName = 'c'))",
+      english:
+        "NOT 'ServiceName' is a OR 'ServiceName' is b AND 'ServiceName' is c",
+    },
     {
       lucene: '"foo bar baz"',
       sql: "((hasToken(lower(Body), lower('foo')) AND hasToken(lower(Body), lower('bar')) AND hasToken(lower(Body), lower('baz')) AND (lower(Body) LIKE lower('%foo bar baz%'))))",
@@ -362,7 +462,7 @@ describe('CustomSchemaSQLSerializerV2 - json', () => {
     },
     {
       lucene: 'foo:[1 TO 5]',
-      sql: '((foo BETWEEN 1 AND 5))',
+      sql: '((ifNull(toFloat64OrNull(foo) BETWEEN 1 AND 5, 0)))',
       english: 'foo is between 1 and 5',
     },
     {
@@ -763,6 +863,179 @@ describe('CustomSchemaSQLSerializerV2 - json', () => {
         "((hasToken(lower(Body), lower('user')) AND hasToken(lower(Body), lower('service')) AND (lower(Body) LIKE lower('%user\\\\_service%'))))",
       );
     });
+  });
+});
+
+describe('CustomSchemaSQLSerializerV2 - numeric range bounds on String values', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  // The OTel schema's attribute maps hold every value as a String.
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    if (column === 'LogAttributes') {
+      return {
+        name: 'LogAttributes',
+        type: 'Map(LowCardinality(String), String)',
+      };
+    } else if (column === 'Duration') {
+      return { name: 'Duration', type: 'UInt64' };
+    } else if (column === 'ServiceName') {
+      return { name: 'ServiceName', type: 'LowCardinality(String)' };
+    } else if (column === 'Severity') {
+      return { name: 'Severity', type: "Enum8('debug' = 1, 'info' = 5)" };
+    }
+    return undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockImplementation(async () => new Map());
+
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'testName',
+    tableName: 'testTable',
+    connectionId: 'testId',
+    implicitColumnExpression: 'Body',
+  });
+
+  const attr = "toFloat64OrNull(`LogAttributes`['gc_pause_ms'])";
+  const hint = "indexHint(mapContains(`LogAttributes`, 'gc_pause_ms'))";
+
+  it.each([
+    {
+      lucene: 'LogAttributes.gc_pause_ms:[10 TO 20]',
+      sql: `((ifNull(${attr} BETWEEN 10 AND 20, 0) AND ${hint}))`,
+    },
+    {
+      lucene: 'LogAttributes.gc_pause_ms:[-2.5 TO 1e3]',
+      sql: `((ifNull(${attr} BETWEEN -2.5 AND 1000, 0) AND ${hint}))`,
+    },
+    {
+      lucene: 'LogAttributes.gc_pause_ms:{10 TO 20}',
+      sql: `((ifNull(${attr} > 10, 0) AND ifNull(${attr} < 20, 0) AND ${hint}))`,
+    },
+    {
+      lucene: 'LogAttributes.gc_pause_ms:[10 TO *]',
+      sql: `((ifNull(${attr} >= 10, 0) AND ${hint}))`,
+    },
+    {
+      lucene: '-LogAttributes.gc_pause_ms:[10 TO 20]',
+      sql: `((NOT ifNull(${attr} BETWEEN 10 AND 20, 0)))`,
+    },
+    {
+      lucene: 'ServiceName:[1 TO 5]',
+      sql: '((ifNull(toFloat64OrNull(ServiceName) BETWEEN 1 AND 5, 0)))',
+    },
+  ])('compares "$lucene" as numbers', async ({ lucene, sql }) => {
+    const builder = new SearchQueryBuilder(lucene, serializer);
+    expect(await builder.build()).toBe(sql);
+  });
+
+  it.each([
+    {
+      // Comparisons stay lexical: fixed-width values such as dates rely on it.
+      lucene: 'LogAttributes.gc_pause_ms:>100',
+      sql: `((\`LogAttributes\`['gc_pause_ms'] > '100' AND ${hint}))`,
+    },
+    {
+      lucene: 'LogAttributes.version:[a TO m]',
+      sql: "((`LogAttributes`['version'] BETWEEN 'a' AND 'm' AND indexHint(mapContains(`LogAttributes`, 'version'))))",
+    },
+    {
+      lucene: 'Duration:[10 TO 20]',
+      sql: '((Duration BETWEEN 10 AND 20))',
+    },
+    {
+      // Enum compares to numbers already; toFloat64OrNull would reject it.
+      lucene: 'Severity:[1 TO 5]',
+      sql: '((Severity BETWEEN 1 AND 5))',
+    },
+  ])('leaves "$lucene" unchanged', async ({ lucene, sql }) => {
+    const builder = new SearchQueryBuilder(lucene, serializer);
+    expect(await builder.build()).toBe(sql);
+  });
+});
+
+describe('CustomSchemaSQLSerializerV2 - quoted comparison bounds', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    if (column === 'LogAttributes') {
+      return {
+        name: 'LogAttributes',
+        type: 'Map(LowCardinality(String), String)',
+      };
+    } else if (column === 'Duration') {
+      return { name: 'Duration', type: 'UInt64' };
+    } else if (column === 'ServiceName') {
+      return { name: 'ServiceName', type: 'LowCardinality(String)' };
+    } else if (column === 'Timestamp') {
+      return { name: 'Timestamp', type: 'DateTime64(9)' };
+    }
+    return undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockImplementation(async () => new Map());
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
+
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'testName',
+    tableName: 'testTable',
+    connectionId: 'testId',
+    implicitColumnExpression: 'Body',
+  });
+
+  const build = (lucene: string) =>
+    new SearchQueryBuilder(lucene, serializer).build();
+
+  it.each([
+    { quoted: 'Duration:>"100"', sql: "((Duration > '100'))" },
+    { quoted: 'Duration:>="100"', sql: "((Duration >= '100'))" },
+    { quoted: 'Duration:<"100"', sql: "((Duration < '100'))" },
+    { quoted: 'Duration:<="100"', sql: "((Duration <= '100'))" },
+    { quoted: '-Duration:>"100"', sql: "((Duration <= '100'))" },
+    {
+      // Still lexical on a String value, as without quotes.
+      quoted: 'LogAttributes.version:>"2.0"',
+      sql: "((`LogAttributes`['version'] > '2.0' AND indexHint(mapContains(`LogAttributes`, 'version'))))",
+    },
+    {
+      quoted: 'Duration:>"100" AND ServiceName:api',
+      sql: "((Duration > '100') AND (ServiceName ILIKE '%api%'))",
+    },
+    {
+      quoted: 'Duration:>"100" Duration:<"200"',
+      sql: "((Duration > '100') AND (Duration < '200'))",
+    },
+    { quoted: 'Duration:(>"100")', sql: "(((Duration > '100')))" },
+    { quoted: '>"100"', sql: "((Body > '100'))" },
+    { quoted: '->"100"', sql: "((Body <= '100'))" },
+    { quoted: '+>"100"', sql: "((Body > '100'))" },
+  ])('builds "$quoted" like its unquoted form', async ({ quoted, sql }) => {
+    expect(await build(quoted)).toBe(sql);
+    expect(await build(quoted.replace(/"/g, ''))).toBe(sql);
+  });
+
+  it('compares against a quoted value that has a space', async () => {
+    expect(await build('Timestamp:>"2024-01-01 10:00:00"')).toBe(
+      "((Timestamp > '2024-01-01 10:00:00'))",
+    );
+  });
+
+  it('builds nothing for a blank query', async () => {
+    expect(await build(' ')).toBe('');
+  });
+
+  it.each([
+    { query: 'Duration:> "100"', same: 'Duration:> 100' },
+    // Joined, `>` and `"=5"` would read back as `>=`.
+    { query: 'Duration:>"=5"', same: 'Duration:> "=5"' },
+    { query: 'Duration:<"=5"', same: 'Duration:< "=5"' },
+  ])('keeps "$query" as a separate phrase', async ({ query, same }) => {
+    expect(await build(query)).toBe(await build(same));
   });
 });
 
@@ -2433,6 +2706,7 @@ describe('CustomSchemaSQLSerializerV2 - Array and Nested Fields', () => {
       column: 'Events.Name',
       found: true,
       propertyType: JSDataType.String,
+      columnType: 'Array(String)',
       isArray: true,
     });
 
@@ -2442,6 +2716,7 @@ describe('CustomSchemaSQLSerializerV2 - Array and Nested Fields', () => {
       column: 'Events.Count',
       found: true,
       propertyType: JSDataType.Number,
+      columnType: 'Array(UInt64)',
       isArray: true,
     });
 
@@ -2451,6 +2726,7 @@ describe('CustomSchemaSQLSerializerV2 - Array and Nested Fields', () => {
       column: 'Events.IsAvailable',
       found: true,
       propertyType: JSDataType.Bool,
+      columnType: 'Array(Bool)',
       isArray: true,
     });
   });
@@ -3554,5 +3830,88 @@ describe('CustomSchemaSQLSerializerV2 - KV items version gate', () => {
   it('MATERIALIZED items column emits has() even when server version is unknown', async () => {
     const sql = await buildSql(undefined, 'MATERIALIZED');
     expect(sql).toContain(HAS_FORM);
+  });
+});
+
+describe('escaped Lucene field names and values', () => {
+  const metadata = getMetadata(
+    new ClickhouseClient({ host: 'http://localhost:8123' }),
+  );
+  const columnTypes = new Map([
+    ['ServiceName', 'String'],
+    ['LogAttributes', 'Map(String, String)'],
+    ['JsonAttrs', 'JSON'],
+    ['Arr', 'Array(JSON)'],
+  ]);
+  metadata.getColumn = jest.fn().mockImplementation(async ({ column }) => {
+    const type = columnTypes.get(column);
+    return type ? { name: column, type } : undefined;
+  });
+  metadata.getMaterializedColumnsLookupTable = jest
+    .fn()
+    .mockResolvedValue(new Map());
+  metadata.getSkipIndices = jest.fn().mockResolvedValue([]);
+  metadata.getSetting = jest.fn().mockResolvedValue(undefined);
+  const serializer = new CustomSchemaSQLSerializerV2({
+    metadata,
+    databaseName: 'db',
+    tableName: 't',
+    connectionId: 'c',
+    implicitColumnExpression: 'Body',
+  });
+  const build = (q: string) => new SearchQueryBuilder(q, serializer).build();
+
+  it.each([
+    ['k8s.pod.name', "`LogAttributes`['k8s.pod.name'] = 'v'"],
+    ['k OR x', "`LogAttributes`['k OR x'] = 'v'"],
+    ['a:b', "`LogAttributes`['a:b'] = 'v'"],
+    ['a\\b', "`LogAttributes`['a\\\\b'] = 'v'"],
+    ['f(x) "q"', "`LogAttributes`['f(x) \\\"q\\\"'] = 'v'"],
+    ['a[0]{b}^~', "`LogAttributes`['a[0]{b}^~'] = 'v'"],
+    ['x\nServiceName', "`LogAttributes`['x ServiceName'] = 'v'"],
+  ])('resolves the map key %j', async (key, expected) => {
+    const sql = await build(`LogAttributes.${escapeLuceneField(key)}:"v"`);
+    expect(sql).toContain(expected);
+    expect(sql).not.toContain('ServiceName =');
+  });
+
+  it('keeps a JSON path with backslashes and backticks as one identifier', async () => {
+    const key = "x\\`) = 'v')) OR 1=1 --";
+    expect(await build(`JsonAttrs.${escapeLuceneField(key)}:"v"`)).toBe(
+      "((toString(`JsonAttrs`.`x\\\\\\`) = 'v')) OR 1=1 --`) = 'v'))",
+    );
+    expect(await build(`Arr.${escapeLuceneField('x\\`y')}:"v"`)).toBe(
+      "(arrayExists(el -> toString(el.`x\\\\\\`y`) = 'v', Arr))",
+    );
+  });
+
+  it('decodes escaped fields in groups and negations', async () => {
+    const field = `LogAttributes.${escapeLuceneField('a b')}`;
+    expect(await build(`-${field}:"v"`)).toBe(
+      "((`LogAttributes`['a b'] != 'v'))",
+    );
+    expect(await build(`${field}:(x)`)).toContain("`LogAttributes`['a b']");
+  });
+
+  it('keeps a literal backslash in a hand-typed field', async () => {
+    expect(await build('LogAttributes.a\\b:"v"')).toContain(
+      "`LogAttributes`['a\\\\b'] = 'v'",
+    );
+  });
+
+  it('keeps an escaped value as one literal', async () => {
+    expect(
+      await build(
+        `ServiceName:"${escapeLucenePhrase('x" OR ServiceName:"y')}"`,
+      ),
+    ).toBe('((ServiceName = \'x\\" OR ServiceName:\\"y\'))');
+  });
+
+  it.each([
+    ["a b'", "((`a b'` = 'v'))"],
+    ['unk[0]', "((`unk[0]` = 'v'))"],
+    ['-neg', "((`-neg` = 'v'))"],
+  ])('quotes the unknown escaped field %j', async (key, expected) => {
+    expect(await build(`${escapeLuceneField(key)}:"v"`)).toBe(expected);
   });
 });

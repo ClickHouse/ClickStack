@@ -34,7 +34,7 @@ This is a **monorepo** with six packages:
   comparison workflow.
 
 **Data flow**: Apps → OpenTelemetry Collector → ClickHouse (telemetry data) /
-MongoDB (configuration/metadata)
+a MongoDB-compatible store (configuration/metadata; DocumentDB in local dev)
 
 ## Development Setup (HOW)
 
@@ -44,7 +44,8 @@ yarn dev            # Start full stack with worktree-isolated ports
 ```
 
 The project uses **Yarn 4.13.0** workspaces. Docker Compose manages ClickHouse,
-MongoDB, and the OTel Collector.
+DocumentDB (the local metadata store, which the API reaches over the Mongo wire
+protocol), and the OTel Collector.
 
 **This repo is multi-agent friendly.** `yarn dev`, `make dev-int`, and
 `make dev-e2e` all use slot-based port isolation so multiple worktrees can run
@@ -71,6 +72,9 @@ directory:
   not sufficient.
 - `agent_docs/naming_objects.md` - How users name and rename objects
   (`InlineNameInput`). Read before adding or changing any name field
+- `agent_docs/beta_features.md` - Beta badges go on the page, next to the
+  page name. Read before adding or moving a Beta badge, or before adding a
+  nav item for an unfinished feature
 - `agent_docs/observability.md` - Instrumentation standards (tracing, metrics,
   context) and the shared helpers (read when adding or changing a feature)
 
@@ -461,7 +465,7 @@ default `/workspace` directory, the slot is **76**, so services are at:
 - **App**: http://localhost:30276
 - **API**: http://localhost:30176
 - **ClickHouse**: http://localhost:30576
-- **MongoDB**: localhost:30476
+- **DocumentDB**: localhost:30476
 
 ### Key commands reference
 
@@ -475,7 +479,7 @@ reference. Quick summary:
 
 ### First-time registration
 
-When the dev stack starts fresh (empty MongoDB), the app shows a registration
+When the dev stack starts fresh (empty DocumentDB), the app shows a registration
 page. Create any account to get started — no external auth provider is needed.
 
 ---

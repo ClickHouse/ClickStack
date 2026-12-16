@@ -5,7 +5,11 @@ import {
   TableMetadata,
   tcFromSource,
 } from '@hyperdx/common-utils/dist/core/metadata';
-import { resolvePercentileAggFn } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  ensureQuotedSqlIdentifier,
+  escapeSqlString,
+  resolvePercentileAggFn,
+} from '@hyperdx/common-utils/dist/core/utils';
 import {
   AILineTableResponse,
   AssistantLineTableConfigSchema,
@@ -15,7 +19,7 @@ import {
 import type { LanguageModel } from 'ai';
 import * as chrono from 'chrono-node';
 import ms from 'ms';
-import z from 'zod';
+import z from 'zod/v3';
 
 import { ClickhouseClient } from '@/clickhouse';
 import * as config from '@/config';
@@ -235,14 +239,9 @@ const mergePath = (path: string[], jsonColumns: string[] = []) => {
   }
   return jsonColumns.includes(key)
     ? `${key}.${rest
-        .map(v =>
-          v
-            .split('.')
-            .map(v => (v.startsWith('`') && v.endsWith('`') ? v : `\`${v}\``))
-            .join('.'),
-        )
+        .map(v => v.split('.').map(ensureQuotedSqlIdentifier).join('.'))
         .join('.')}`
-    : `${key}['${rest.join("']['")}']`;
+    : `${key}${rest.map(v => `['${escapeSqlString(v)}']`).join('')}`;
 };
 
 export function getChartConfigFromResolvedConfig(
@@ -314,7 +313,7 @@ function getAnthropicModel(): LanguageModel {
   const anthropic = createAnthropic(anthropicConfig);
 
   // Use custom model name if configured, otherwise use default
-  const modelName = config.AI_MODEL_NAME || 'claude-sonnet-4-5-20250929';
+  const modelName = config.AI_MODEL_NAME || 'claude-sonnet-5-5';
 
   return anthropic(modelName);
 }

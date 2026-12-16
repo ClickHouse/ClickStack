@@ -1,4 +1,5 @@
 import { createParser } from 'nuqs';
+import { splitAndTrimWithBracket } from '@hyperdx/common-utils/dist/core/utils';
 import {
   DashboardFilterValue,
   DashboardFilterValueSchema,
@@ -117,6 +118,11 @@ export const parseAsSortingStateString = createParser<SortingState[number]>({
     // DBSqlRowTable leaves the raw ORDER BY string untouched.
     const match = value.trim().match(/^(.+?)\s+(asc|desc)$/i);
     if (!match) {
+      return null;
+    }
+    // "a DESC, b DESC" is several keys; folding it into one id would hide the
+    // leading key from the windowing check.
+    if (splitAndTrimWithBracket(match[1]).length > 1) {
       return null;
     }
     return {

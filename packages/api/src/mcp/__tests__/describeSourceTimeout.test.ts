@@ -12,6 +12,8 @@ jest.mock('@/controllers/connection', () => ({
 jest.mock('@/clickhouse', () => ({ ClickhouseClient: jest.fn() }));
 jest.mock('@hyperdx/common-utils/dist/core/metadata', () => ({
   getMetadata: () => mockMetadata,
+  tcFromSource: jest.requireActual('@hyperdx/common-utils/dist/core/metadata')
+    .tcFromSource,
 }));
 jest.mock('@/controllers/promql', () => ({
   getPromqlLabelCatalog: jest.fn(),
@@ -24,6 +26,7 @@ jest.mock('@/utils/trimToolResponse', () => ({
 }));
 
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
+import { fromAny, fromPartial } from '@total-typescript/shoehorn';
 
 import { getConnectionById } from '@/controllers/connection';
 import { getPromqlLabelCatalog } from '@/controllers/promql';
@@ -34,7 +37,7 @@ import {
   registerDescribeSource,
 } from '@/mcp/tools/sources/describeSource';
 import { sampleMetricNamesWithLookback } from '@/mcp/tools/sources/metricNames';
-import type { ToolRegistrar, ToolResult } from '@/mcp/tools/types';
+import type { ToolResult } from '@/mcp/tools/types';
 
 const COLUMNS = [
   { name: 'Timestamp', type: 'DateTime64(9)' },
@@ -79,13 +82,15 @@ const rejectOnAbort = (signal: AbortSignal) =>
 function getHandler() {
   let handler: ((args: { sourceId: string }) => Promise<ToolResult>) | null =
     null;
-  registerDescribeSource({
-    server: {},
-    context: { teamId: 'team-1', userId: 'user-1', promqlEnabled: true },
-    registerTool: (_name: string, _config: unknown, h: typeof handler) => {
-      handler = h;
-    },
-  } as unknown as ToolRegistrar);
+  registerDescribeSource(
+    fromAny({
+      server: {},
+      context: { teamId: 'team-1', userId: 'user-1', promqlEnabled: true },
+      registerTool: (_name: string, _config: unknown, h: typeof handler) => {
+        handler = h;
+      },
+    }),
+  );
   return handler!;
 }
 
@@ -100,16 +105,14 @@ const parse = (result: ToolResult) => JSON.parse(result.content[0].text);
 describe('clickstack_describe_source deadline', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    jest
-      .mocked(getSource)
-      .mockResolvedValue(
-        traceSource as unknown as Awaited<ReturnType<typeof getSource>>,
-      );
-    jest.mocked(getConnectionById).mockResolvedValue({
-      host: 'http://localhost:8123',
-      username: 'default',
-      password: '',
-    } as unknown as Awaited<ReturnType<typeof getConnectionById>>);
+    jest.mocked(getSource).mockResolvedValue(fromAny(traceSource));
+    jest.mocked(getConnectionById).mockResolvedValue(
+      fromPartial({
+        host: 'http://localhost:8123',
+        username: 'default',
+        password: '',
+      }),
+    );
     mockMetadata.getColumns.mockResolvedValue(COLUMNS);
     mockMetadata.getMapKeys.mockResolvedValue(['http.method']);
     mockMetadata.getAllKeyValues.mockResolvedValue([
@@ -293,13 +296,97 @@ describe('clickstack_describe_source deadline', () => {
     expect(source.skippedStages).toEqual(['lowCardinalityValues']);
   });
 
+  describe('sampling warnings', () => {
+    it('warns and drops the REAL-values hint when column sampling returns nothing', async () => {
+      mockMetadata.getAllKeyValues.mockResolvedValue([]);
+
+      const { source, usage } = parse(await runWithClock(0));
+
+      expect(source.lowCardinalityValues).toBeUndefined();
+      expect(source.partial).toBeUndefined();
+      expect(source.samplingWarnings).toEqual([
+        'lowCardinalityValues: no values returned for the last 24 hours',
+        'mapAttributeValues: no values returned for the last 24 hours',
+      ]);
+      expect(usage.lowCardinalityValues).not.toContain('REAL values');
+      expect(usage.lowCardinalityValues).toContain('clickstack_table');
+    });
+
+    it('reports the error message when value sampling throws', async () => {
+      mockMetadata.getAllKeyValues
+        .mockRejectedValueOnce(new Error('rollup table missing'))
+        .mockResolvedValue([
+          { key: "SpanAttributes['http.method']", value: ['GET'] },
+        ]);
+
+      const { source } = parse(await runWithClock(0));
+
+      expect(source.samplingWarnings).toEqual([
+        'lowCardinalityValues: no values returned for the last 24 hours (rollup table missing)',
+      ]);
+      expect(source.mapAttributeValues).toEqual({
+        "SpanAttributes['http.method']": ['GET'],
+      });
+    });
+
+    it('reports a timeout as skippedStages, not samplingWarnings', async () => {
+      mockMetadata.getAllKeyValues.mockImplementation(
+        ({ signal }) =>
+          new Promise(resolve =>
+            signal.addEventListener('abort', () => resolve([])),
+          ),
+      );
+
+      const { source } = parse(await runWithClock(DESCRIBE_TIMEOUT_MS));
+
+      expect(source.skippedStages).toContain('lowCardinalityValues');
+      expect(source.samplingWarnings).toBeUndefined();
+    });
+
+    it('passes metadataMVs from a hydrated Mongoose source as a plain object', async () => {
+      const mongoose = jest.requireActual('mongoose');
+      const Model = mongoose.model(
+        'DescribeSourceHydrationTest',
+        new mongoose.Schema({
+          kind: String,
+          name: String,
+          connection: String,
+          timestampValueExpression: String,
+          from: { databaseName: String, tableName: String },
+          metadataMaterializedViews: {
+            type: new mongoose.Schema(
+              { kvRollupTable: String, granularity: String },
+              { _id: false },
+            ),
+          },
+        }),
+      );
+      const hydrated = Model.hydrate({
+        ...traceSource,
+        _id: new mongoose.Types.ObjectId(),
+        metadataMaterializedViews: {
+          kvRollupTable: 'otel_traces_kv_rollup',
+          granularity: '1 hour',
+        },
+      });
+      jest.mocked(getSource).mockResolvedValue(hydrated);
+
+      await runWithClock(0);
+
+      // A Mongoose subdocument here makes common-utils' object-hash cache key
+      // throw, which silently drops every rollup-backed value.
+      const { metadataMVs } = mockMetadata.getAllKeyValues.mock.calls[0][0];
+      expect(Object.getPrototypeOf(metadataMVs)).toBe(Object.prototype);
+      expect(metadataMVs).toEqual({
+        kvRollupTable: 'otel_traces_kv_rollup',
+        granularity: '1 hour',
+      });
+    });
+  });
+
   describe('metric sources', () => {
     beforeEach(() => {
-      jest
-        .mocked(getSource)
-        .mockResolvedValue(
-          metricSource as unknown as Awaited<ReturnType<typeof getSource>>,
-        );
+      jest.mocked(getSource).mockResolvedValue(fromAny(metricSource));
       mockMetadata.getColumns.mockResolvedValue([
         { name: 'TimeUnix', type: 'DateTime64(9)' },
         { name: 'MetricName', type: 'LowCardinality(String)' },
@@ -365,12 +452,59 @@ describe('clickstack_describe_source deadline', () => {
     });
   });
 
+  describe('otelKeys usage hint', () => {
+    it('lists current and legacy HTTP keys for trace sources', async () => {
+      const { usage } = parse(await runWithClock(0));
+
+      expect(usage.otelKeys).toContain('http.request.method');
+      expect(usage.otelKeys).toContain('http.method');
+      expect(usage.otelKeys).toContain("has(Events.Name, 'exception')");
+    });
+
+    it('covers severity, event names and session keys for log sources', async () => {
+      jest
+        .mocked(getSource)
+        .mockResolvedValue(fromAny({ ...traceSource, kind: SourceKind.Log }));
+
+      const { usage } = parse(await runWithClock(0));
+
+      expect(usage.otelKeys).toContain('SeverityNumber >= 17');
+      expect(usage.otelKeys).toContain('browser.navigation');
+      expect(usage.otelKeys).toContain("ResourceAttributes['rum.sessionId']");
+      expect(usage.otelKeys).toContain("LogAttributes['session.id']");
+    });
+
+    it('is omitted for metric sources', async () => {
+      jest.mocked(getSource).mockResolvedValue(fromAny(metricSource));
+      jest.mocked(sampleMetricNamesWithLookback).mockResolvedValue([]);
+
+      const { usage } = parse(await runWithClock(0));
+
+      expect(usage.otelKeys).toBeUndefined();
+    });
+  });
+
   describe('PromQL sources', () => {
     beforeEach(() => {
       jest
         .mocked(getSource)
         // @ts-expect-error mock source only has the fields describe_source reads
         .mockResolvedValue(promqlSource);
+    });
+
+    it('looks the connection up through the MCP connection helper', async () => {
+      jest.mocked(getPromqlLabelCatalog).mockResolvedValue({
+        backend: 'clickhouse',
+        labelNames: [],
+        metricNames: [],
+      });
+
+      await runWithClock(0);
+
+      const { getConnection } = jest.mocked(getPromqlLabelCatalog).mock
+        .calls[0][0];
+      await getConnection!('conn-1', { selectPassword: true });
+      expect(getConnectionById).toHaveBeenCalledWith('team-1', 'conn-1', true);
     });
 
     it('aborts the label lookup at the deadline', async () => {

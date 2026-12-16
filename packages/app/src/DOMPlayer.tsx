@@ -109,6 +109,7 @@ export default function DOMPlayer({
   setPlayerState,
   playerSpeed,
   skipInactive,
+  disableVirtualDom = false,
   setPlayerStartTimestamp,
   setPlayerEndTimestamp,
   setPlayerFullWidth,
@@ -131,6 +132,7 @@ export default function DOMPlayer({
   setPlayerStartTimestamp?: (ts: number) => void;
   setPlayerEndTimestamp?: (ts: number) => void;
   skipInactive: boolean;
+  disableVirtualDom?: boolean;
   resizeKey?: string;
   setPlayerFullWidth: (fullWidth: boolean) => void;
   playerFullWidth: boolean;
@@ -143,9 +145,9 @@ export default function DOMPlayer({
   const initialEventsRef = useRef<any[]>([]);
 
   const lastEventTsLoadedRef = useRef(0);
-  const [lastEventTsLoaded, _setLastEventTsLoaded] = useState(0);
+  const [lastEventTsLoaded, setLastEventTsLoaded] = useState(0);
   const setLastEventTsLoadedRef = useRef(
-    throttle(_setLastEventTsLoaded, 100, { leading: true, trailing: true }),
+    throttle(setLastEventTsLoaded, 100, { leading: true, trailing: true }),
   );
   const [isInitialEventsLoaded, setIsInitialEventsLoaded] = useState(false);
   const [isReplayFullyLoaded, setIsReplayFullyLoaded] = useState(false);
@@ -389,6 +391,12 @@ export default function DOMPlayer({
     }
   }, [playerState, playerSpeed, skipInactive, pause, play]);
 
+  // rrweb reads useVirtualDom on every seek, so a source change applies to an
+  // already-open player without rebuilding it.
+  useEffect(() => {
+    replayerRef.current?.setConfig({ useVirtualDom: !disableVirtualDom });
+  }, [disableVirtualDom]);
+
   const handleResize = useCallback(() => {
     if (wrapperRef.current == null || playerContainerRef.current == null) {
       return;
@@ -444,6 +452,7 @@ export default function DOMPlayer({
       pauseAnimation: false,
       showWarning: debug,
       skipInactive: true,
+      useVirtualDom: !disableVirtualDom,
     });
     setIsReplayerInitialized(true);
 
@@ -498,6 +507,7 @@ export default function DOMPlayer({
     playerState,
     play,
     debug,
+    disableVirtualDom,
   ]);
 
   // Set player to the correct time based on focus

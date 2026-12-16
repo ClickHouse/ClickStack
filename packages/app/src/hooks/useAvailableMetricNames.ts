@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
 import {
   MetricsDataType,
   TMetricSource,
@@ -41,7 +42,9 @@ export function useAvailableMetricNames({
     if (!metricSource || !gaugeTable || metricNames.length === 0) {
       return undefined;
     }
-    const nameFilter = metricNames.map(n => `MetricName:"${n}"`).join(' OR ');
+    const nameFilter = metricNames
+      .map(n => `MetricName:"${escapeLucenePhrase(n)}"`)
+      .join(' OR ');
     return {
       // Empty select: only the grouped MetricName values are needed.
       select: [] as [],
@@ -56,6 +59,7 @@ export function useAvailableMetricNames({
       groupBy: '',
       timestampValueExpression: metricSource.timestampValueExpression ?? '',
       connection: metricSource.connection,
+      source: metricSource.id,
       dateRange,
     };
   }, [metricSource, gaugeTable, correlationWhere, metricNames, dateRange]);

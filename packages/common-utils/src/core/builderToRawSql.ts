@@ -7,6 +7,7 @@ import {
   convertToNumberChartConfig,
   convertToTableChartConfig,
   isTimeSeriesDisplayType,
+  quoteSqlIdentifier,
 } from '@/core/utils';
 import { isBuilderChartConfig } from '@/guards';
 import { format } from '@/sqlFormatter';
@@ -42,7 +43,7 @@ function inlineParams(sql: string, params: Record<string, any>): string {
         throw new Error(`Unbound query param ${match} in SQL template`);
       }
       if (type === 'Identifier') {
-        return `\`${String(value).replaceAll('`', '\\`')}\``;
+        return quoteSqlIdentifier(String(value));
       }
       if (type === 'String') {
         return SqlString.escape(String(value));

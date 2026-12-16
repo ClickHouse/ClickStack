@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { QUERYABLE_METRIC_KINDS } from '@/mcp/tools/sources/metricKinds';
 import type { McpErrorResult } from '@/mcp/utils/errors';
@@ -9,15 +9,18 @@ import { mcpUserError } from '@/mcp/utils/errors';
 const WHERE_DESCRIPTION =
   'Row filter.\n\n' +
   'FIRST: pick a language (whereLanguage):\n' +
-  '  Lucene:           Column:value          e.g. level:error\n' +
-  '  Lucene map attrs: Column.key:value      e.g. SpanAttributes.http.method:GET\n' +
-  "  SQL:              Column = 'value'       e.g. StatusCode = 500\n" +
+  '  Lucene:           Column:value          e.g. SeverityText:error\n' +
+  '  Lucene map attrs: Column.key:value      e.g. SpanAttributes.http.request.method:GET\n' +
+  "  SQL:              Column = 'value'       e.g. ServiceName = 'api'\n" +
   "  SQL map attrs:    SpanAttributes['key'] = 'value'\n\n" +
   'MAP ATTRIBUTES:\n' +
-  '  Lucene uses DOT notation:    SpanAttributes.http.method:GET\n' +
-  "  SQL uses BRACKET notation:   SpanAttributes['http.method'] = 'GET'\n\n" +
+  '  Lucene uses DOT notation:    SpanAttributes.http.request.method:GET\n' +
+  "  SQL uses BRACKET notation:   SpanAttributes['http.request.method'] = 'GET'\n" +
+  '  Key is set (Lucene):         SpanAttributes.http.route:*\n\n' +
   "WRONG: SpanAttributes['key']:value   (Lucene cannot parse bracket syntax)\n" +
-  'WRONG: level = "error"               (SQL syntax with whereLanguage:"lucene")\n\n' +
+  'WRONG: SeverityText = \'error\'        (SQL syntax with whereLanguage:"lucene")\n' +
+  'WRONG: service.name:api              (no map prefix, read as a column; use ResourceAttributes.service.name:api)\n' +
+  'WRONG: _exists_:http.route           (not supported; use SpanAttributes.http.route:*)\n\n' +
   'SUBSTRING TRAP: Lucene field:value matches ANY row containing "value" as a substring, not exact equality.\n' +
   '  SpanKind:Server matches "Server", "ServerStreaming", "InternalServer", etc.\n' +
   '  For exact match, quote the value: SpanKind:"Server" (compiles to a case-sensitive =, so a sort-key\n' +
@@ -40,7 +43,9 @@ const WHERE_LANGUAGE_DESCRIPTION =
   'For exact matching, quote the value (field:"value", case-sensitive) or use SQL: WHERE field = \'value\'. ' +
   "For reliable wildcards, use SQL: WHERE field LIKE 'val%'.\n\n" +
   'Common mistake: writing Column:value (Lucene) but setting whereLanguage to "sql". ' +
-  'If your filter uses colon syntax, use "lucene".';
+  'If your filter uses colon syntax, use "lucene".\n\n' +
+  "In SQL, hasToken(col, 'x') errors unless x is only letters and digits: _ - . @ : and spaces are " +
+  'separators, so ids, emails and snake_case names fail. Search the term with Lucene instead.';
 
 // ─── Shared Zod schemas ──────────────────────────────────────────────────────
 
@@ -258,7 +263,8 @@ export const mcpSelectItemSchema = z.object({
         'Any ClickHouse expression is allowed — common useful forms: ' +
         '"Duration / 1e6" (ns→ms), ' +
         '"toFloat64OrZero(SpanAttributes[\'response.size_bytes\'])" (cast attribute), ' +
-        '"if(StatusCode = \'STATUS_CODE_ERROR\', 1, 0)" (boolean→numeric for ratios).\n\n' +
+        "\"if(lower(StatusCode) IN ('error', 'status_code_error'), 1, 0)\" (boolean→numeric for ratios; " +
+        'exporters write Error or STATUS_CODE_ERROR).\n\n' +
         'METRIC SOURCES: optional — defaults to "Value" (the metric value column) when ' +
         'metricType/metricName are set. Set explicitly only if you want to transform the ' +
         'metric value (e.g. "Value / 1e6").',
@@ -268,16 +274,18 @@ export const mcpSelectItemSchema = z.object({
     .optional()
     .default('')
     .describe(
-      'Conditional aggregation filter — restricts which rows are included in THIS metric ' +
-        '(combined with the top-level time/where filter via AND). ' +
+      'Conditional aggregation filter — restricts which rows are included in THIS metric. ' +
+        'The top-level time range and where always apply, in their own language; this filter ' +
+        'is ANDed with them, and its whereLanguage may differ from the top-level one. ' +
         'Compiles to <aggFn>If(...): e.g. quantile + where=Timestamp<X → quantileIf(0.99)(Duration, Timestamp<X). ' +
         'Use this to compute before/after deltas or per-segment metrics in a single query: ' +
         'set where: "Timestamp < \'2026-05-09T23:40:00Z\'" on one item and ' +
         '"Timestamp >= \'2026-05-09T23:40:00Z\'" on another to get baseline-vs-anomaly p99 ' +
         'in one round trip — much faster than re-running the same query with a different time range. ' +
-        'Examples (lucene): "level:error", "service.name:api AND http.status_code:>=500". ' +
+        'Examples (lucene): "SeverityText:error", ' +
+        '"ServiceName:api AND SpanAttributes.http.response.status_code:>=500". ' +
         'Set whereLanguage:"sql" for raw SQL conditions like ' +
-        "\"SpanAttributes['http.method'] = 'POST'\" or \"Timestamp < '2026-05-09 23:40:00'\".",
+        "\"SpanAttributes['http.request.method'] = 'POST'\" or \"Timestamp < '2026-05-09 23:40:00'\".",
     ),
   whereLanguage: z
     .enum(['lucene', 'sql'])
@@ -329,9 +337,9 @@ export const mcpSelectItemSchema = z.object({
 // applied imperatively in the timeseries / table tool handlers via
 // `validateMetricSelectItems`. We intentionally skip `.superRefine` here
 // because Zod 3.x widens optional-field types post-refine, which breaks
-// strict-typed downstream consumers like `mergeWhereIntoSelectItems` and
-// `resolveOrderBy`. The dashboard tile schema, whose consumers don't trip
-// on the widening, keeps its own `.superRefine`.
+// strict-typed downstream consumers like `resolveOrderBy`. The dashboard
+// tile schema, whose consumers don't trip on the widening, keeps its own
+// `.superRefine`.
 
 /**
  * Concrete shape of a parsed MCP select item. Mirrors the runtime values

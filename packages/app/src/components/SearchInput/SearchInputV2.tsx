@@ -5,6 +5,10 @@ import {
   Field,
   TableConnectionChoice,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  escapeLuceneField,
+  escapeLucenePhrase,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { genEnglishExplanation } from '@hyperdx/common-utils/dist/queryParser';
 import { Group } from '@mantine/core';
 import { IconBook } from '@tabler/icons-react';
@@ -31,13 +35,13 @@ import styles from './SearchInputV2.module.scss';
 
 export class LuceneLanguageFormatter implements ILanguageFormatter {
   formatFieldValue(f: Field): string {
-    return f.path.join('.');
+    return escapeLuceneField(f.path.join('.'));
   }
   formatFieldLabel(f: Field): string {
     return `${f.path.join('.')} (${f.jsType})`;
   }
   formatKeyValPair(key: string, value: string): string {
-    return `${key}:"${value}"`;
+    return `${escapeLuceneField(key)}:"${escapeLucenePhrase(value)}"`;
   }
 }
 

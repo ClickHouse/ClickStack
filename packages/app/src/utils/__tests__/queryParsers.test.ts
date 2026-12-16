@@ -158,6 +158,39 @@ describe('parseAsJsonEncoded', () => {
   });
 });
 
+describe('chart config URL round-trip', () => {
+  // A synthetic raw-SQL chart config with the characters that break raw JSON
+  // links in chat clients and terminals.
+  const config = {
+    name: 'Synthetic chart',
+    configType: 'sql' as const,
+    connection: 'synthetic-connection',
+    source: 'synthetic-source',
+    sqlTemplate: `SELECT
+  'frontend [web]' AS "service + tier",
+  '100%' AS "percent %"
+FROM synthetic_logs`,
+  };
+  const parser = parseAsJsonEncoded<typeof config>();
+  const serialized = parser.serialize(config);
+
+  it('round-trips a multi-line SQL config', () => {
+    expect(serialized).toBe(encodeURIComponent(JSON.stringify(config)));
+    expect(parser.parse(serialized)).toEqual(config);
+  });
+
+  it('contains no raw JSON punctuation, spaces, or newlines', () => {
+    expect(serialized).not.toMatch(/[{}[\]"+ \\\s]/);
+    // Literal '%' and JSON's escaped newline are both percent-encoded.
+    expect(serialized).toContain('%25');
+    expect(serialized).toContain('%5Cn');
+  });
+
+  it('still parses the raw JSON written by the old nuqs parser', () => {
+    expect(parser.parse(JSON.stringify(config))).toEqual(config);
+  });
+});
+
 describe('parseAsSortingStateString', () => {
   describe('parse', () => {
     it('parses a single column with DESC', () => {
@@ -171,6 +204,41 @@ describe('parseAsSortingStateString', () => {
       expect(parseAsSortingStateString.parse('Timestamp ASC')).toEqual({
         id: 'Timestamp',
         desc: false,
+      });
+    });
+
+    it('returns null for a multi-key sort', () => {
+      expect(
+        parseAsSortingStateString.parse('Duration DESC, Timestamp DESC'),
+      ).toBeNull();
+    });
+
+    it('returns null for mixed-direction multi-key sorts', () => {
+      expect(parseAsSortingStateString.parse('a ASC, b DESC')).toBeNull();
+    });
+
+    it('keeps commas inside a function call as one key', () => {
+      expect(
+        parseAsSortingStateString.parse(
+          'toStartOfInterval(Timestamp, INTERVAL 1 DAY) DESC',
+        ),
+      ).toEqual({
+        id: 'toStartOfInterval(Timestamp, INTERVAL 1 DAY)',
+        desc: true,
+      });
+    });
+
+    it('keeps a quoted name with spaces as one key', () => {
+      expect(parseAsSortingStateString.parse('"duration min" ASC')).toEqual({
+        id: '"duration min"',
+        desc: false,
+      });
+    });
+
+    it('keeps a tuple sort as one key', () => {
+      expect(parseAsSortingStateString.parse('(a, b) DESC')).toEqual({
+        id: '(a, b)',
+        desc: true,
       });
     });
 

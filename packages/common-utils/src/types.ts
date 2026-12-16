@@ -1,5 +1,7 @@
 import objectHash from 'object-hash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+
+import { EXTENSION_ONBOARDING_TASK_IDS } from './extensions/onboardingTasks';
 
 // Basic Enums
 export enum MetricsDataType {
@@ -27,6 +29,17 @@ export enum UseTextIndex {
 }
 
 export const UseTextIndexSchema = z.nativeEnum(UseTextIndex);
+
+/** Which data parts, by row count, text index key and value lookups read. */
+export enum MapKeyIndexPartSelection {
+  Median = 'median',
+  Smallest = 'smallest',
+  Largest = 'largest',
+}
+
+export const MapKeyIndexPartSelectionSchema = z.nativeEnum(
+  MapKeyIndexPartSelection,
+);
 
 // --------------------------
 //  UI
@@ -1090,6 +1103,21 @@ export type TagResourceType = z.infer<typeof TagResourceTypeSchema>;
 
 export const alertNoteSchema = z.string().min(1).max(4096).nullish();
 
+// nullish() (not optional()): persisted alerts store this as null, which
+// optional() would reject.
+export const alertNumConsecutiveWindowsSchema = z
+  .number()
+  .int()
+  .min(1)
+  .nullish();
+
+// Unset notifies on every evaluation while the alert fires.
+export const alertRenotifyIntervalMinutesSchema = z
+  .number()
+  .int()
+  .min(1)
+  .nullish();
+
 export const MAX_ALERT_DISPLAY_NAME_LENGTH = 512;
 export const alertDisplayNameSchema = z
   .string()
@@ -1128,7 +1156,8 @@ export const AlertBaseObjectSchema = z.object({
       until: z.string(),
     })
     .optional(),
-  numConsecutiveWindows: z.number().int().min(1).nullish(),
+  numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // Keep AlertBaseSchema as a ZodObject for backwards compatibility with
@@ -1314,6 +1343,8 @@ export const VariableFilterValueSchema = z.object({
   type: z.literal('variable'),
   name: z.string().min(1).max(1024),
   values: z.array(z.string().max(10000)).max(1000),
+  /** When true, represents a selection of "all available values", and `values` is ignored. */
+  all: z.literal(true).optional(),
 });
 
 export type VariableFilterValue = z.infer<typeof VariableFilterValueSchema>;
@@ -1335,10 +1366,15 @@ export const AdhocFilterOperatorSchema = z.enum([
   '!~',
   'LIKE',
   'NOT LIKE',
+  'IN',
 ]);
 
 export type AdhocFilterOperator = z.infer<typeof AdhocFilterOperatorSchema>;
 
+/**
+ * `IN` conditions sharing a key are OR'd together when rendered; every other
+ * condition is AND'd.
+ */
 export const SQL_ADHOC_FILTER_OPERATORS: readonly AdhocFilterOperator[] =
   AdhocFilterOperatorSchema.options;
 
@@ -1347,6 +1383,7 @@ export const PROMQL_ADHOC_FILTER_OPERATORS: readonly AdhocFilterOperator[] = [
   '!=',
   '=~',
   '!~',
+  'IN',
 ];
 
 /** One `key operator value` condition picked in an ad hoc filter. */
@@ -1381,6 +1418,30 @@ export const DashboardFilterValueSchema = z.union([
 
 export type DashboardFilterValue = z.infer<typeof DashboardFilterValueSchema>;
 
+/**
+ * A time range a view opens with when the URL carries none, as a duration in
+ * seconds ending at the moment the view opens. A view default only; alerts
+ * never read it.
+ */
+export const RelativeDateRangeSchema = z.object({
+  type: z.literal('relative'),
+  value: z.number(),
+});
+
+export type RelativeDateRange = z.infer<typeof RelativeDateRangeSchema>;
+
+/**
+ * A dashboard's saved time range: relative, or `historical` as `[start, end]`
+ * in epoch milliseconds.
+ */
+const SavedDateRangeSchema = z.discriminatedUnion('type', [
+  RelativeDateRangeSchema,
+  z.object({
+    type: z.literal('historical'),
+    value: z.array(z.number()).length(2),
+  }),
+]);
+
 // --------------------------
 // SAVED SEARCH
 // --------------------------
@@ -1395,6 +1456,9 @@ export const SavedSearchSchema = z.object({
   orderBy: z.string().optional(),
   filters: z.array(FilterSchema).optional(),
   alerts: z.array(AlertSchema).optional(),
+  defaultTimeRange: RelativeDateRangeSchema.extend({
+    value: z.number().positive(),
+  }).nullish(),
 });
 
 export type SavedSearch = z.infer<typeof SavedSearchSchema>;
@@ -1457,6 +1521,24 @@ export const OnClickFilterTemplateSchema = z.object({
 });
 export type OnClickFilterTemplate = z.infer<typeof OnClickFilterTemplateSchema>;
 
+/** Sets a destination dashboard filter by its variable name rather than its expression. */
+export const OnClickVariableTemplateSchema = z.object({
+  kind: z.literal('variableTemplate'),
+  variableName: z.string().min(1, 'Variable is required').max(10000),
+  template: z.string().min(1, 'Template is required').max(10000),
+});
+export type OnClickVariableTemplate = z.infer<
+  typeof OnClickVariableTemplateSchema
+>;
+
+export const OnClickDashboardFilterTemplateSchema = z.discriminatedUnion(
+  'kind',
+  [OnClickFilterTemplateSchema, OnClickVariableTemplateSchema],
+);
+export type OnClickDashboardFilterTemplate = z.infer<
+  typeof OnClickDashboardFilterTemplateSchema
+>;
+
 const OnClickTargetSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('id'), id: z.string().min(1) }),
   z.object({
@@ -1480,7 +1562,9 @@ export const OnClickDashboardSchema = z.object({
   target: OnClickTargetSchema,
   whereTemplate: z.string().max(10000).optional(),
   whereLanguage: SearchConditionLanguageSchema,
-  filters: z.array(OnClickFilterTemplateSchema).max(50).optional(),
+  filters: z.array(OnClickDashboardFilterTemplateSchema).max(50).optional(),
+  /** Carry the current dashboard's filter selections over to the destination. */
+  includeCurrentFilters: z.boolean().optional(),
 });
 export type OnClickDashboard = z.infer<typeof OnClickDashboardSchema>;
 
@@ -1774,6 +1858,15 @@ const SharedChartSettingsSchema = z.object({
   // number tiles have no time dimension to bucket). Other display types
   // ignore the field. Kept at shared level mirroring `color` / `colorRules`.
   backgroundChart: BackgroundChartSchema.optional(),
+  // Opt-in: overlay exemplar markers (individual traces linked to the series)
+  // on time charts. Sourced natively for metric/PromQL sources and generated
+  // per time bucket for trace sources. The UI gates the toggle on supported
+  // source kinds; off by default so the extra exemplar query never runs.
+  enableExemplars: z.boolean().optional(),
+  // Trace source that an exemplar's trace id resolves against — used to fetch
+  // hover metadata and to deep-link straight to the trace. When unset, the
+  // chart source's linked `traceSourceId` is used as a fallback.
+  exemplarTraceSourceId: z.string().optional(),
   // Zebra striping for table tiles: when true, the renderer tints alternating
   // rows so wide tables are easier to scan across. Applies to any table tile
   // (builder or raw SQL); the striping is purely presentational and keys off
@@ -1867,15 +1960,61 @@ export const _ChartConfigSchema = SharedChartSettingsSchema.extend({
   groupByColumnsOnLeft: z.boolean().optional(),
 });
 
+/**
+ * One field a reference variable can be read by, as in `${src.table}`. Its
+ * value is set once the variable selects something that has it.
+ */
+export const ChartReferenceFieldSchema = z.discriminatedUnion('type', [
+  z.object({
+    /** A name rendered as an identifier, qualified by its parts (`db.table`). */
+    type: z.literal('identifier'),
+    parts: z.array(z.string()).optional(),
+  }),
+  z.object({
+    type: z.literal('text'),
+    text: z.string().optional(),
+  }),
+]);
+
+export type ChartReferenceField = z.infer<typeof ChartReferenceFieldSchema>;
+
+/** What a data source or connection variable selects, as text references read it. */
+export const ChartReferenceVariableSchema = z.object({
+  /** What the variable selects, for messages, e.g. `data source`. */
+  noun: z.string(),
+  /**
+   * Whether the selection resolved to a known source or connection. Without
+   * one every field renders nothing; with one, a field it lacks is an error.
+   */
+  hasSelection: z.boolean(),
+  /**
+   * Every field the variable can be read by, whether or not anything is
+   * selected, keyed by its path: `table.gauge` for `${src.table.gauge}`, and
+   * the empty string for the bare `$src`.
+   */
+  fields: z.record(z.string(), ChartReferenceFieldSchema),
+});
+
+export type ChartReferenceVariable = z.infer<
+  typeof ChartReferenceVariableSchema
+>;
+
 /** A dashboard variable as seen by a tile's query. */
 export const ChartVariableSchema = z.object({
   name: z.string(),
   /** The filter's target expression; enables the 1-arg `$__filter($name)` form. */
   expression: z.string().optional(),
-  /** Empty means nothing is selected. */
+  /** Empty means nothing is selected. Always empty for a reference variable. */
   values: z.array(z.string()),
   /** The filter's selection cap; 1 means the variable is single-select. */
   maxSelections: z.number().optional(),
+  /**
+   * Set when "All" is selected. `values` holds every option once expanded by
+   * `expandAllSelections`, and is empty until then.
+   */
+  all: z.literal(true).optional(),
+  /** Set for a variable that supports ${var.field} references. */
+  reference: ChartReferenceVariableSchema.optional(),
 });
 
 export type ChartVariable = z.infer<typeof ChartVariableSchema>;
@@ -2049,6 +2188,30 @@ export const ChartConfigSchema = z.union([
 ]);
 
 export type ChartConfig = z.infer<typeof ChartConfigSchema>;
+
+/**
+ * A single exemplar: an individual data point overlaid on a time chart that
+ * links back to a trace. Shared shape for both backends — metric/PromQL
+ * sources surface native exemplars, trace sources generate them per bucket.
+ */
+// Both numbers are `.finite()` because both reach the renderer as SVG
+// coordinates: a non-finite timestamp collapses every affected exemplar into one
+// `@NaN` bucket and emits a NaN x-coordinate, and a single Infinity value makes
+// the 2σ spread NaN, silently switching the thinning rule off chart-wide. The
+// normalizers parse untrusted upstream bodies through this schema, so rejecting
+// here keeps both out of the render path.
+export const ExemplarSchema = z.object({
+  timestamp: z.number().finite(), // epoch ms, x-position on the chart
+  value: z.number().finite(), // exemplar's own value (metric Value / trace Duration in ms)
+  traceId: z.string(),
+  spanId: z.string().optional(),
+  // Matches the series the exemplar belongs to (LineData.displayName) so the
+  // overlay can attach markers to the right line. Undefined => applies to all.
+  groupKey: z.string().optional(),
+  attributes: z.record(z.string()).optional(),
+});
+
+export type Exemplar = z.infer<typeof ExemplarSchema>;
 
 export type DateRange = {
   dateRange: [Date, Date];
@@ -2295,12 +2458,28 @@ export const DashboardContainerSchema = z.object({
 
 export type DashboardContainer = z.infer<typeof DashboardContainerSchema>;
 
+export enum SourceKind {
+  Log = 'log',
+  Trace = 'trace',
+  Session = 'session',
+  Metric = 'metric',
+  Promql = 'promql',
+}
+
+/** The source kinds builder and raw SQL charts can query. */
+export const NON_PROMQL_SOURCE_KINDS: readonly SourceKind[] = Object.values(
+  SourceKind,
+).filter(kind => kind !== SourceKind.Promql);
+
 /** Type of dashboard filter, determining how its dropdown values are populated. */
 export const DashboardFilterType = z.enum([
   'QUERY_EXPRESSION',
   'STATIC_LIST',
   'PROMETHEUS_LABEL',
   'ADHOC',
+  'SQL_QUERY',
+  'DATA_SOURCE',
+  'CONNECTION',
 ]);
 
 /** Allowed variable names for dashboard filters. Alphanumeric + underscore, must start with a letter. */
@@ -2375,6 +2554,12 @@ export const QueryExpressionDashboardFilterSchema =
     isVariableEnabled: z.boolean().optional(),
   });
 
+/**
+ * Whether the dropdown offers an "All" option, which selects every option the
+ * filter lists. Multi-select filters only (`validateDashboardFilterFieldGating`).
+ */
+const dashboardFilterAllowAllSchema = z.boolean().optional();
+
 /** A filter whose dropdown offers a hand-authored list. */
 export const StaticListDashboardFilterSchema = dashboardFilterBaseSchema.extend(
   {
@@ -2383,6 +2568,7 @@ export const StaticListDashboardFilterSchema = dashboardFilterBaseSchema.extend(
       .array(z.string().min(1).max(10000))
       .min(1)
       .max(DASHBOARD_STATIC_FILTER_MAX_OPTIONS),
+    allowAll: dashboardFilterAllowAllSchema,
     isBroadcastEnabled: z.literal(false),
     isVariableEnabled: z.literal(true),
   },
@@ -2410,6 +2596,28 @@ export const PromqlLabelDashboardFilterSchema =
   });
 
 /**
+ * A filter whose dropdown lists the first column returned by a free-form
+ * ClickHouse query. The query can use the time macros and other filters'
+ * variables, but not `$__sourceTable` or `$__filters`, as it has no source.
+ */
+export const SqlQueryDashboardFilterSchema = dashboardFilterBaseSchema.extend({
+  type: z.literal(DashboardFilterType.enum.SQL_QUERY),
+  /** ID of the ClickHouse connection the query runs on. */
+  connection: z.string().min(1),
+  /**
+   * ID of the source `$__sourceTable` and `$__filters` resolve against, on the
+   * same connection, or a data source variable reference. Optional, as for raw
+   * SQL tiles.
+   */
+  source: z.string().min(1).optional(),
+  sqlTemplate: z.string().min(1),
+  allowAll: dashboardFilterAllowAllSchema,
+  // Variable-only: there is no column to broadcast
+  isBroadcastEnabled: z.literal(false),
+  isVariableEnabled: z.literal(true),
+});
+
+/**
  * A filter whose conditions (`key operator value`) are picked freely from the
  * keys of its sources: columns and map keys for SQL sources, labels for PromQL
  * sources. Selection limits and requirements have no meaning for a list of
@@ -2434,8 +2642,49 @@ export const AdhocDashboardFilterSchema = dashboardFilterBaseSchema
      * empty means the filter's `sources`.
      */
     appliesToSourceIds: z.array(z.string().min(1)).optional(),
-    /** Undefined / missing means ENABLED, as for QUERY_EXPRESSION filters. */
-    isBroadcastEnabled: z.boolean().optional(),
+    // Ad hoc conditions can't be referenced as variables, so broadcast is how they apply.
+    isBroadcastEnabled: z.literal(true),
+    /**
+     * Keeps `variableName` unique among the dashboard's variable names, which
+     * share the `filters=` param. Not referenceable as `$variableName`.
+     */
+    isVariableEnabled: z.literal(true),
+  })
+  .strict();
+
+/**
+ * A variable whose single selected value is a source ID. Tiles and other
+ * filters reference it as `$variableName` in place of a source ID. Always
+ * single-select and required, since a tile cannot query without a source.
+ */
+export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
+  .extend({
+    type: z.literal(DashboardFilterType.enum.DATA_SOURCE),
+    /** The kinds of sources offered as values. */
+    allowedSourceKinds: z.array(z.nativeEnum(SourceKind)).min(1),
+    /**
+     * Limits the offered sources to one connection: a connection ID, or a
+     * `$name` reference to a connection variable.
+     */
+    connection: z.string().min(1).optional(),
+    minSelections: z.literal(1),
+    maxSelections: z.literal(1),
+    isBroadcastEnabled: z.literal(false),
+    isVariableEnabled: z.literal(true),
+  })
+  .strict();
+
+/**
+ * A variable whose single selected value is a connection ID. Raw SQL tiles
+ * and data source variables reference it as `$variableName` in place of a
+ * connection ID.
+ */
+export const ConnectionDashboardFilterSchema = dashboardFilterBaseSchema
+  .extend({
+    type: z.literal(DashboardFilterType.enum.CONNECTION),
+    minSelections: z.literal(1),
+    maxSelections: z.literal(1),
+    isBroadcastEnabled: z.literal(false),
     isVariableEnabled: z.literal(true),
   })
   .strict();
@@ -2445,6 +2694,9 @@ export const DashboardFilterSchema = z.discriminatedUnion('type', [
   StaticListDashboardFilterSchema,
   PromqlLabelDashboardFilterSchema,
   AdhocDashboardFilterSchema,
+  SqlQueryDashboardFilterSchema,
+  DataSourceDashboardFilterSchema,
+  ConnectionDashboardFilterSchema,
 ]);
 
 export type QueryExpressionDashboardFilter = z.infer<
@@ -2457,6 +2709,15 @@ export type PromqlLabelDashboardFilter = z.infer<
   typeof PromqlLabelDashboardFilterSchema
 >;
 export type AdhocDashboardFilter = z.infer<typeof AdhocDashboardFilterSchema>;
+export type SqlQueryDashboardFilter = z.infer<
+  typeof SqlQueryDashboardFilterSchema
+>;
+export type DataSourceDashboardFilter = z.infer<
+  typeof DataSourceDashboardFilterSchema
+>;
+export type ConnectionDashboardFilter = z.infer<
+  typeof ConnectionDashboardFilterSchema
+>;
 export type DashboardFilter = z.infer<typeof DashboardFilterSchema>;
 
 export enum PresetDashboard {
@@ -2510,18 +2771,7 @@ export const DashboardSchema = z.object({
   savedQuery: z.string().nullable().optional(),
   savedQueryLanguage: SearchConditionLanguageSchema.nullable().optional(),
   savedFilterValues: z.array(DashboardFilterValueSchema).optional(),
-  savedDateRange: z
-    .discriminatedUnion('type', [
-      z.object({
-        type: z.literal('relative'),
-        value: z.number(),
-      }),
-      z.object({
-        type: z.literal('historical'),
-        value: z.array(z.number()).length(2),
-      }),
-    ])
-    .nullish(),
+  savedDateRange: SavedDateRangeSchema.nullish(),
   containers: z
     .array(DashboardContainerSchema)
     .max(DASHBOARD_MAX_CONTAINERS)
@@ -2577,6 +2827,10 @@ export const TeamClickHouseSettingsSchema = z.object({
   metadataMaxRowsToRead: z.number().optional(),
   parallelizeWhenPossible: z.boolean().optional(),
   filterKeysFetchLimit: z.number().optional(),
+  // Target number of exemplar markers shown per chart (0 = unlimited). Not a
+  // ClickHouse setting, but lives in the same team-config bag for reuse.
+  maxExemplars: z.number().optional(),
+  filterValuesExactByDefault: z.boolean().optional(),
 });
 
 /** Accepts null to unset (reset to default) a setting. */
@@ -2587,6 +2841,11 @@ export const TeamClickHouseSettingsUpdateSchema = z.object({
   metadataMaxRowsToRead: z.number().nullish(),
   parallelizeWhenPossible: z.boolean().nullish(),
   filterKeysFetchLimit: z.number().nullish(),
+  // Bounded here, not just in the settings form: the form's min/max are
+  // client-side only, and a fractional or negative value reaches the chart's
+  // marker-budget arithmetic directly.
+  maxExemplars: z.number().int().min(0).max(1000).nullish(),
+  filterValuesExactByDefault: z.boolean().nullish(),
 });
 export type TeamClickHouseSettingsUpdate = z.infer<
   typeof TeamClickHouseSettingsUpdateSchema
@@ -2612,13 +2871,6 @@ export type Team = z.infer<typeof TeamSchema>;
 // --------------------------
 // TABLE SOURCES
 // --------------------------
-export enum SourceKind {
-  Log = 'log',
-  Trace = 'trace',
-  Session = 'session',
-  Metric = 'metric',
-  Promql = 'promql',
-}
 
 // --------------------------
 // TABLE SOURCE FORM VALIDATION
@@ -2710,6 +2962,15 @@ export type MetadataMaterializedViews = z.infer<
   typeof MetadataMaterializedViewsSchema
 >;
 
+/**
+ * How many parts key and value discovery reads from a text index. Unset uses
+ * DEFAULT_MAP_KEY_INDEX_MAX_PARTS. A cleared form NumberInput yields `''`.
+ */
+const MapKeyIndexMaxPartsSchema = z.preprocess(
+  v => (v === '' || v === null ? undefined : v),
+  z.number().int().min(1).optional(),
+);
+
 // Log source form schema
 export const LogSourceSchema = BaseSourceSchema.extend({
   kind: z.literal(SourceKind.Log),
@@ -2747,6 +3008,11 @@ export const LogSourceSchema = BaseSourceSchema.extend({
   implicitColumnExpression: z.string().optional(),
   knownColumnsListExpression: z.string().optional(),
   /**
+   * Comma-separated expressions that together identify one row. When set, the
+   * row side panel looks rows up by these instead of table metadata.
+   */
+  rowKeyExpression: z.string().optional(),
+  /**
    * @deprecated Application-side SQL predicate AND'd into every query against
    * the source. Not a security boundary; bypassable by direct table SELECT.
    * For hard tenant isolation, use a ClickHouse ROW POLICY at the DB level:
@@ -2762,6 +3028,8 @@ export const LogSourceSchema = BaseSourceSchema.extend({
     HighlightedAttributeExpressionsSchema.optional(),
   materializedViews: z.array(MaterializedViewConfigurationSchema).optional(),
   metadataMaterializedViews: MetadataMaterializedViewsSchema.optional(),
+  mapKeyIndexMaxParts: MapKeyIndexMaxPartsSchema,
+  mapKeyIndexPartSelection: MapKeyIndexPartSelectionSchema.optional(),
   orderByExpression: z.string().optional(),
   useTextIndexForImplicitColumn: UseTextIndexSchema.optional(),
 });
@@ -2800,6 +3068,8 @@ export const TraceSourceSchema = BaseSourceSchema.extend({
   spanLinksValueExpression: z.string().optional(),
   implicitColumnExpression: z.string().optional(),
   knownColumnsListExpression: z.string().optional(),
+  /** See `rowKeyExpression` on `LogSourceSchema`. */
+  rowKeyExpression: z.string().optional(),
   displayedTimestampValueExpression: z.string().optional(),
   highlightedTraceAttributeExpressions:
     HighlightedAttributeExpressionsSchema.optional(),
@@ -2807,6 +3077,8 @@ export const TraceSourceSchema = BaseSourceSchema.extend({
     HighlightedAttributeExpressionsSchema.optional(),
   materializedViews: z.array(MaterializedViewConfigurationSchema).optional(),
   metadataMaterializedViews: MetadataMaterializedViewsSchema.optional(),
+  mapKeyIndexMaxParts: MapKeyIndexMaxPartsSchema,
+  mapKeyIndexPartSelection: MapKeyIndexPartSelectionSchema.optional(),
   orderByExpression: z.string().optional(),
   useTextIndexForImplicitColumn: UseTextIndexSchema.optional(),
 });
@@ -2822,6 +3094,11 @@ export const SessionSourceSchema = BaseSourceSchema.extend({
 
   // Optional fields for sessions
   resourceAttributesExpression: z.string().optional(),
+  /**
+   * Seek the replay player without rrweb's virtual DOM. Off by
+   * default because long jumps can be slower without it.
+   */
+  disableReplayVirtualDom: z.boolean().optional(),
 });
 
 /**
@@ -2841,6 +3118,22 @@ export const MinAutoGranularitySchema = z.preprocess(
   v => (v === '' ? undefined : v),
   SQLIntervalSchema.optional(),
 );
+
+/**
+ * How a PromQL source on a ClickHouse connection is evaluated: through the
+ * Prometheus HTTP API (`clickhouse-http`, which needs ClickHouse 26.6+ with the
+ * `prometheus_api_v1` handler configured) or through the `prometheusQuery`
+ * table functions (`table-function`). `auto`, which is also what an unset
+ * value means, probes the server on first use and prefers the HTTP API. A
+ * connection that is itself a Prometheus endpoint ignores it.
+ */
+export const PROMQL_SOURCE_BACKENDS = [
+  'auto',
+  'clickhouse-http',
+  'table-function',
+] as const;
+export const PromqlSourceBackendSchema = z.enum(PROMQL_SOURCE_BACKENDS);
+export type PromqlSourceBackend = z.infer<typeof PromqlSourceBackendSchema>;
 
 // Metric source form schema
 export const MetricSourceSchema = BaseSourceSchema.extend({
@@ -2869,6 +3162,7 @@ export const MetricSourceSchema = BaseSourceSchema.extend({
 export const PromqlSourceSchema = BaseSourceSchema.extend({
   kind: z.literal(SourceKind.Promql),
   minAutoGranularity: MinAutoGranularitySchema,
+  promqlBackend: PromqlSourceBackendSchema.optional(),
 });
 
 // Union of all source form schemas for validation
@@ -3116,7 +3410,8 @@ export const AlertsPageItemSchema = z.object({
     })
     .optional(),
   executionErrors: z.array(AlertErrorSchema).optional(),
-  numConsecutiveWindows: z.number().int().min(1).nullish(),
+  numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 export type AlertsPageItem = z.infer<typeof AlertsPageItemSchema>;
@@ -3307,16 +3602,24 @@ export type InstallationApiResponse = z.infer<
 //
 // SSOT for product-usage tasks. UI copy/hrefs live in the frontend registry
 // (typed Record<OnboardingTaskId>), which compile-errors until a new key gets
-// copy + a link. Declaration order is the checklist display order; membership
-// (not order) is what the API enum and persisted subdoc rely on.
-export const ONBOARDING_TASK_IDS = [
+// copy + a link. Membership is what the API enum and persisted subdoc rely on;
+// the checklist's display order is CHECKLIST_TASK_ORDER in the frontend.
+const BASE_ONBOARDING_TASK_IDS = [
   'advancedQuery',
   'dashboard',
   'alert',
   'mcp',
 ] as const;
 
+export const ONBOARDING_TASK_IDS = [
+  ...BASE_ONBOARDING_TASK_IDS,
+  ...EXTENSION_ONBOARDING_TASK_IDS,
+] as const;
+
 export type OnboardingTaskId = (typeof ONBOARDING_TASK_IDS)[number];
+export type BaseOnboardingTaskId = (typeof BASE_ONBOARDING_TASK_IDS)[number];
+export type ExtensionOnboardingTaskId =
+  (typeof EXTENSION_ONBOARDING_TASK_IDS)[number];
 
 // True only for a real 24-hex Mongo ObjectId. The all-in-one-noauth image
 // injects a synthetic `_local_user_` id server-side, which mongoose casts to an
@@ -3347,6 +3650,11 @@ export const OnboardingDataSchema = z.object({
 export type OnboardingData = z.infer<typeof OnboardingDataSchema>;
 
 // Me
+// GET /me loads only these Team fields, so a new Team secret can't reach every member.
+export const MeTeamSchema = TeamSchema.pick({ id: true, name: true }).merge(
+  TeamClickHouseSettingsSchema,
+);
+
 export const MeApiResponseSchema = z.object({
   accessKey: z.string(),
   createdAt: z.string(),
@@ -3354,12 +3662,7 @@ export const MeApiResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
   onboardingData: OnboardingDataSchema,
-  team: TeamSchema.pick({
-    id: true,
-    name: true,
-    allowedAuthMethods: true,
-    apiKey: true,
-  }).merge(TeamClickHouseSettingsSchema),
+  team: MeTeamSchema,
   usageStatsEnabled: z.boolean(),
   aiAssistantEnabled: z.boolean(),
 });
@@ -3406,6 +3709,65 @@ export const RotateAccessKeyApiResponseSchema = z.object({
 
 export type RotateAccessKeyApiResponse = z.infer<
   typeof RotateAccessKeyApiResponseSchema
+>;
+
+// Team-owned bearer keys for external API v2 and MCP. They outlive the admin
+// who created them; the plaintext `key` is only returned on create.
+export const OrgApiKeyExpirySchema = z.enum(['30d', '1y', 'never']);
+export type OrgApiKeyExpiry = z.infer<typeof OrgApiKeyExpirySchema>;
+
+// Where an org key may be presented. Absent on the key means unrestricted.
+export const OrgApiKeySurfaceSchema = z.enum(['mcp', 'api']);
+export type OrgApiKeySurface = z.infer<typeof OrgApiKeySurfaceSchema>;
+
+const OrgApiKeyDescriptionSchema = z.string().trim().min(1).max(100);
+
+export const CreateOrgApiKeyRequestSchema = z.object({
+  description: OrgApiKeyDescriptionSchema,
+  expiry: OrgApiKeyExpirySchema,
+  // Omitted means unrestricted. An empty list is rejected: it would produce a
+  // key that can never be used.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).min(1).optional(),
+});
+export type CreateOrgApiKeyRequest = z.infer<
+  typeof CreateOrgApiKeyRequestSchema
+>;
+
+export const UpdateOrgApiKeyRequestSchema = z.object({
+  description: OrgApiKeyDescriptionSchema,
+});
+export type UpdateOrgApiKeyRequest = z.infer<
+  typeof UpdateOrgApiKeyRequestSchema
+>;
+
+export const OrgApiKeyApiResponseSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+  lastUsedAt: z.string().nullable(),
+  // Null when the key is unrestricted.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).nullable(),
+  // Null once the creating user has been removed from the team.
+  createdBy: z
+    .object({
+      id: z.string(),
+      name: z.string().optional(),
+      email: z.string(),
+    })
+    .nullable(),
+});
+export type OrgApiKeyApiResponse = z.infer<typeof OrgApiKeyApiResponseSchema>;
+
+export const OrgApiKeysApiResponseSchema = z.object({
+  data: z.array(OrgApiKeyApiResponseSchema),
+});
+export type OrgApiKeysApiResponse = z.infer<typeof OrgApiKeysApiResponseSchema>;
+
+export const CreateOrgApiKeyApiResponseSchema =
+  OrgApiKeyApiResponseSchema.extend({ key: z.string() });
+export type CreateOrgApiKeyApiResponse = z.infer<
+  typeof CreateOrgApiKeyApiResponseSchema
 >;
 
 // IaC (Terraform) export

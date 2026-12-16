@@ -27,7 +27,7 @@ import Handlebars, { HelperOptions } from 'handlebars';
 import _ from 'lodash';
 import PromisedHandlebars from 'promised-handlebars';
 import { serializeError } from 'serialize-error';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AlertInput } from '@/controllers/alerts';
 import {
@@ -327,13 +327,11 @@ export const buildAlertMessageTemplateHdxLink = (
       tileId: alert.tileId ?? undefined,
     });
   } else if (alert.source === AlertSource.INLINE) {
-    if (alert.chartConfig == null) {
-      throw new Error(`Source is ${alert.source} but chartConfig is null`);
+    if (alert.id == null) {
+      throw new Error(`Source is ${alert.source} but alert id is null`);
     }
-    // Inline alerts have no saved search or dashboard to open — link to the
-    // chart explorer seeded with the alert's persisted config.
-    return alertProvider.buildChartExplorerLink({
-      chartConfig: alert.chartConfig,
+    return alertProvider.buildAlertDetailsLink({
+      alertId: alert.id,
       endTime,
       granularity,
       startTime,

@@ -8,6 +8,9 @@ import {
   JSDataType,
 } from '@/clickhouse';
 import { ClickhouseClient } from '@/clickhouse/node';
+import { Metadata } from '@/core/metadata';
+import { buildTextIndexInfoLookup } from '@/queryParser';
+import { ChartConfigWithOptDateRange } from '@/types';
 
 describe('isAccessDeniedError', () => {
   const withCause = (cause: object) =>
@@ -259,5 +262,151 @@ describe('BaseClickhouseClient.logQuery', () => {
       message: 'Sending query',
       args: { sql: 'SELECT 5' },
     });
+  });
+});
+
+describe('BaseClickhouseClient.queryChartConfig KV items fallback', () => {
+  const kvColumns = [
+    {
+      name: 'LogAttributes',
+      type: 'Map(String, String)',
+      default_type: '',
+      default_expression: '',
+    },
+    {
+      name: 'LogAttributeItems',
+      type: 'Array(String)',
+      default_type: 'MATERIALIZED',
+      default_expression:
+        "arrayMap((arr) -> concat(arr.1, '=', arr.2), LogAttributes::Array(Tuple(String, String)))",
+    },
+  ];
+  // @ts-expect-error only the metadata the KV items lookup and SQL filter rendering read
+  const metadata: Metadata = {
+    getColumns: jest.fn().mockResolvedValue(kvColumns),
+    getColumn: jest
+      .fn()
+      .mockImplementation(async ({ column }) =>
+        kvColumns.find(c => c.name === column),
+      ),
+    getSkipIndices: jest.fn().mockResolvedValue([
+      {
+        name: 'idx_log_attr_items',
+        type: 'text',
+        typeFull: 'text(tokenizer=array)',
+        expression: 'LogAttributeItems',
+        granularity: 1,
+      },
+    ]),
+    getServerVersion: jest.fn().mockResolvedValue([26, 5, 0, 0]),
+    getMaterializedColumnsLookupTable: jest.fn().mockResolvedValue(new Map()),
+    isClickHouseCloud: jest.fn().mockResolvedValue(false),
+    getSetting: jest.fn().mockResolvedValue(undefined),
+    getMapColumnTextIndexes: jest
+      .fn()
+      .mockImplementation(args =>
+        buildTextIndexInfoLookup({ metadata, ...args }),
+      ),
+  };
+
+  const config: ChartConfigWithOptDateRange = {
+    configType: 'sql',
+    sqlTemplate:
+      'SELECT count() FROM (SELECT * FROM otel_logs) WHERE $__filters',
+    connection: 'conn',
+    source: 'source-1',
+    from: { databaseName: 'default', tableName: 'otel_logs' },
+    filters: [{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }],
+    dateRange: [new Date('2025-01-01'), new Date('2025-01-02')],
+  };
+
+  const scopeError = Object.assign(
+    new Error(
+      'Unknown expression or function identifier `LogAttributeItems` in scope SELECT count()',
+    ),
+    { type: 'UNKNOWN_IDENTIFIER' },
+  );
+  const resultSet = { json: async () => ({ data: [{ n: 1 }] }) };
+
+  const makeClient = (responses: Array<Error | object>) => {
+    const queries: string[] = [];
+    const warn = jest.fn();
+    const client = new ClickhouseClient({
+      host: 'http://localhost',
+      customLogger: {
+        trace: jest.fn(),
+        debug: jest.fn(),
+        info: jest.fn(),
+        warn,
+        error: jest.fn(),
+      },
+    });
+    // @ts-expect-error __query is protected; stubbed to avoid a network call
+    client.__query = jest.fn().mockImplementation(async ({ query }) => {
+      queries.push(query);
+      const next = responses.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    return { client, queries, warn };
+  };
+
+  it('retries without the rewrite when the items column is out of scope', async () => {
+    const { client, queries, warn } = makeClient([scopeError, resultSet]);
+    const result = await client.queryChartConfig({
+      config,
+      metadata,
+      querySettings: undefined,
+    });
+    expect(result).toEqual({ data: [{ n: 1 }] });
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain('has(`LogAttributeItems`');
+    expect(queries[1]).toContain("LogAttributes['k'] = 'v'");
+    expect(queries[1]).not.toContain('LogAttributeItems');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows other errors without retrying', async () => {
+    const otherError = Object.assign(new Error('Memory limit exceeded'), {
+      type: 'MEMORY_LIMIT_EXCEEDED',
+    });
+    const { client, queries } = makeClient([otherError]);
+    await expect(
+      client.queryChartConfig({ config, metadata, querySettings: undefined }),
+    ).rejects.toThrow('Memory limit exceeded');
+    expect(queries).toHaveLength(1);
+  });
+
+  it('rethrows when the fallback fails too', async () => {
+    const { client, queries } = makeClient([scopeError, scopeError]);
+    await expect(
+      client.queryChartConfig({ config, metadata, querySettings: undefined }),
+    ).rejects.toThrow('LogAttributeItems');
+    expect(queries).toHaveLength(2);
+  });
+
+  it('retries in any format and returns the SQL that ran', async () => {
+    const streamSet = { stream: () => 'stream' };
+    const { client, queries } = makeClient([scopeError, streamSet]);
+    const { resultSet, query } = await client.queryChartConfigResultSet({
+      config,
+      metadata,
+      querySettings: undefined,
+      format: 'JSONCompactEachRowWithNamesAndTypes',
+    });
+    expect(resultSet).toBe(streamSet);
+    expect(query.sql).toContain("LogAttributes['k'] = 'v'");
+    expect(queries).toHaveLength(2);
+  });
+
+  it('returns the rewritten SQL when the first attempt succeeds', async () => {
+    const { client } = makeClient([resultSet]);
+    const { query } = await client.queryChartConfigResultSet({
+      config,
+      metadata,
+      querySettings: undefined,
+      format: 'JSON',
+    });
+    expect(query.sql).toContain('has(`LogAttributeItems`');
   });
 });

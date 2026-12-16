@@ -104,7 +104,8 @@ describe('MCP clickstack_promql', () => {
     });
 
     expect(result.isError ? getFirstText(result) : '').toBe('');
-    const { data, seriesLabels } = parseResult(result);
+    const { data, seriesLabels, elapsedMs } = parseResult(result);
+    expect(elapsedMs).toEqual(expect.any(Number));
     expect(seriesLabels).toEqual({
       '{instance="checkout-0"}': { instance: 'checkout-0' },
       '{instance="checkout-1"}': { instance: 'checkout-1' },
@@ -327,6 +328,37 @@ describe('MCP clickstack_promql', () => {
     expect(getFirstText(result)).toContain(
       'returned more than 8 MB. Narrow the query or time range.',
     );
+  });
+
+  it('trims a result with many series to the rows that fit and their labels', async () => {
+    mockFetch.mockResolvedValueOnce(
+      prometheusResponse({
+        resultType: 'matrix',
+        result: Array.from({ length: 2000 }, (_, i) => ({
+          metric: { job: 'checkout', instance: `checkout-${i}` },
+          values: [
+            [START, '1'],
+            [START + 60, '2'],
+          ],
+        })),
+      }),
+    );
+    const source = await createPrometheusSource();
+
+    const result = await promql({
+      sourceId: source._id.toString(),
+      granularity: '1 minute',
+    });
+
+    const output = JSON.parse(getFirstText(result));
+    const { data, seriesLabels } = output.result;
+    expect(JSON.stringify({ result: output.result }).length).toBeLessThan(
+      50_000,
+    );
+    expect(Object.keys(seriesLabels)).toEqual([
+      ...new Set(data.map((row: { series_name: string }) => row.series_name)),
+    ]);
+    expect(output.note).toContain('sum by (job) (<expr>)');
   });
 
   it('rejects a result a chart cannot draw as a user error', async () => {

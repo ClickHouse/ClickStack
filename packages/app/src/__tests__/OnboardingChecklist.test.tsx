@@ -1,14 +1,19 @@
-import { ONBOARDING_TASK_IDS } from '@hyperdx/common-utils/dist/types';
+import { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import api from '@/api';
 import { useConnections } from '@/connection';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import OnboardingChecklist from '@/OnboardingChecklist';
-import { PRODUCT_TASKS } from '@/OnboardingChecklist/onboardingTasks';
+import {
+  type OnboardingTaskOverrides,
+  PRODUCT_TASK_ORDER,
+  PRODUCT_TASKS,
+} from '@/OnboardingChecklist/onboardingTasks';
 import { useSources } from '@/source';
 
 jest.mock('@/api', () => ({
@@ -27,6 +32,14 @@ jest.mock('@/hooks/useChartConfig', () => ({
 jest.mock('@/brand', () => ({
   useBrandDisplayName: () => 'ClickStack',
 }));
+const NO_OVERRIDES: OnboardingTaskOverrides = { isReady: true, overrides: {} };
+const mockOverrides = { current: NO_OVERRIDES };
+// Pin the overrides so this suite covers the checklist's own behavior, whatever
+// the extension point provides.
+jest.mock('@/extensions/onboardingTasks', () => ({
+  ...jest.requireActual('@/extensions/onboardingTasks'),
+  useOnboardingTaskOverrides: () => mockOverrides.current,
+}));
 
 const mockUseMe = jest.mocked(api.useMe);
 const mockUseTeam = jest.mocked(api.useTeam);
@@ -42,10 +55,12 @@ const dismissMutate = jest.fn();
 // brand-new team so existing tests exercise the "eligible" path.
 function setTeamAgeDays(ageDays: number) {
   const createdAt = new Date(Date.now() - ageDays * 86_400_000).toISOString();
-  mockUseTeam.mockReturnValue({
-    data: { createdAt },
-    isLoading: false,
-  } as unknown as ReturnType<typeof api.useTeam>);
+  mockUseTeam.mockReturnValue(
+    fromPartial({
+      data: { createdAt },
+      isLoading: false,
+    }),
+  );
 }
 
 // A real authenticated user carries a 24-hex ObjectId; the all-in-one-noauth
@@ -53,23 +68,28 @@ function setTeamAgeDays(ageDays: number) {
 const REAL_USER_ID = '507f1f77bcf86cd799439011';
 
 function setMe(
-  onboardingData: { completedTasks: string[]; isDismissed: boolean } | null,
+  onboardingData: {
+    completedTasks: OnboardingTaskId[];
+    isDismissed: boolean;
+  } | null,
   id: string = REAL_USER_ID,
 ) {
-  mockUseMe.mockReturnValue({
-    data:
-      onboardingData === null
-        ? null
-        : {
-            id,
-            email: 'a@b.com',
-            accessKey: 'k',
-            name: 'User',
-            createdAt: '',
-            onboardingData,
-          },
-    isLoading: false,
-  } as unknown as ReturnType<typeof api.useMe>);
+  mockUseMe.mockReturnValue(
+    fromPartial({
+      data:
+        onboardingData === null
+          ? null
+          : {
+              id,
+              email: 'a@b.com',
+              accessKey: 'k',
+              name: 'User',
+              createdAt: '',
+              onboardingData,
+            },
+      isLoading: false,
+    }),
+  );
 }
 
 // setupComplete=false -> no connections/sources/data (setup phase visible).
@@ -86,18 +106,30 @@ function setSetup(complete: boolean, loading = false) {
         },
       ]
     : [];
-  mockUseConnections.mockReturnValue({
-    data: loading ? undefined : conn,
-    isLoading: loading,
-  } as unknown as ReturnType<typeof useConnections>);
-  mockUseSources.mockReturnValue({
-    data: loading ? undefined : src,
-    isLoading: loading,
-  } as unknown as ReturnType<typeof useSources>);
-  mockUseQueriedChartConfig.mockReturnValue({
-    data: loading ? undefined : { data: [{ total_rows: complete ? 10 : 0 }] },
-    isLoading: loading,
-  } as unknown as ReturnType<typeof useQueriedChartConfig>);
+  // Literal isLoading per branch: a widened boolean fits no UseQueryResult
+  // union member.
+  if (loading) {
+    mockUseConnections.mockReturnValue(
+      fromPartial({ data: undefined, isLoading: true }),
+    );
+    mockUseSources.mockReturnValue(
+      fromPartial({ data: undefined, isLoading: true }),
+    );
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({ data: undefined, isLoading: true }),
+    );
+    return;
+  }
+  mockUseConnections.mockReturnValue(
+    fromPartial({ data: conn, isLoading: false }),
+  );
+  mockUseSources.mockReturnValue(fromPartial({ data: src, isLoading: false }));
+  mockUseQueriedChartConfig.mockReturnValue(
+    fromPartial({
+      data: { data: [{ total_rows: complete ? 10 : 0 }] },
+      isLoading: false,
+    }),
+  );
 }
 
 function renderChecklist() {
@@ -116,11 +148,14 @@ function renderChecklist() {
 describe('OnboardingChecklist', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockOverrides.current = NO_OVERRIDES;
     setTeamAgeDays(0);
-    mockUseDismiss.mockReturnValue({
-      mutate: dismissMutate,
-      isPending: false,
-    } as unknown as ReturnType<typeof api.useDismissOnboarding>);
+    mockUseDismiss.mockReturnValue(
+      fromPartial({
+        mutate: dismissMutate,
+        isPending: false,
+      }),
+    );
   });
 
   it('renders the setup phase before setup is complete', () => {
@@ -144,8 +179,9 @@ describe('OnboardingChecklist', () => {
     expect(screen.getByText('Get started with ClickStack')).toBeInTheDocument();
     expect(screen.getByText('Build a dashboard')).toBeInTheDocument();
     expect(screen.getByText('Explore your data')).toBeInTheDocument();
-    // 1 of 4 product tasks complete.
-    expect(screen.getByText('1/4')).toBeInTheDocument();
+    expect(
+      screen.getByText(`1/${PRODUCT_TASK_ORDER.length}`),
+    ).toBeInTheDocument();
   });
 
   it('surfaces a task description on hover for a non-completed task', async () => {
@@ -193,7 +229,7 @@ describe('OnboardingChecklist', () => {
     // Completion from a past session is derived, not a persisted flag: the card
     // just doesn't render. No dismiss is written.
     setMe({
-      completedTasks: ['advancedQuery', 'dashboard', 'alert', 'mcp'],
+      completedTasks: [...PRODUCT_TASK_ORDER],
       isDismissed: false,
     });
     setSetup(true);
@@ -213,7 +249,7 @@ describe('OnboardingChecklist', () => {
       // Mount while the setup queries are still loading, even though the user is
       // already fully complete. Nothing should render yet.
       setMe({
-        completedTasks: ['advancedQuery', 'dashboard', 'alert', 'mcp'],
+        completedTasks: [...PRODUCT_TASK_ORDER],
         isDismissed: false,
       });
       setSetup(true, /* loading */ true);
@@ -250,7 +286,7 @@ describe('OnboardingChecklist', () => {
     try {
       // Mount with one task still open.
       setMe({
-        completedTasks: ['advancedQuery', 'dashboard', 'alert'],
+        completedTasks: PRODUCT_TASK_ORDER.slice(0, -1),
         isDismissed: false,
       });
       setSetup(true);
@@ -259,7 +295,7 @@ describe('OnboardingChecklist', () => {
 
       // Finish the last task -> celebration appears.
       setMe({
-        completedTasks: ['advancedQuery', 'dashboard', 'alert', 'mcp'],
+        completedTasks: [...PRODUCT_TASK_ORDER],
         isDismissed: false,
       });
       rerender(
@@ -289,7 +325,7 @@ describe('OnboardingChecklist', () => {
     // derive "done" instead of persisting it.
     setMe({
       // Every id EXCEPT one is complete (stands in for a newly-added task).
-      completedTasks: ['advancedQuery', 'dashboard', 'alert'],
+      completedTasks: PRODUCT_TASK_ORDER.slice(0, -1),
       isDismissed: false,
     });
     setSetup(true);
@@ -297,11 +333,15 @@ describe('OnboardingChecklist', () => {
     renderChecklist();
 
     expect(screen.getByText('Get started with ClickStack')).toBeInTheDocument();
-    expect(screen.getByText('3/4')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `${PRODUCT_TASK_ORDER.length - 1}/${PRODUCT_TASK_ORDER.length}`,
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('renders one row per ONBOARDING_TASK_IDS entry (SSOT is fully covered)', () => {
-    // Guards the exhaustiveness contract: every id in ONBOARDING_TASK_IDS must
+  it('renders one row per PRODUCT_TASK_ORDER entry (render list is fully covered)', () => {
+    // Guards the exhaustiveness contract: every id in PRODUCT_TASK_ORDER must
     // produce a rendered row via PRODUCT_TASKS, so a task can't be silently
     // dropped from the UI. Asserting on the rendered titles (not the derived
     // "n/N" badge, which is built from the same array and can't catch a drop).
@@ -310,9 +350,75 @@ describe('OnboardingChecklist', () => {
 
     renderChecklist();
 
-    for (const id of ONBOARDING_TASK_IDS) {
+    for (const id of PRODUCT_TASK_ORDER) {
       expect(screen.getByText(PRODUCT_TASKS[id].title)).toBeInTheDocument();
     }
+  });
+
+  describe('task overrides', () => {
+    it('hides a task an override marks hidden', () => {
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { hidden: true } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      expect(
+        screen.queryByText(PRODUCT_TASKS.dashboard.title),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(`0/${PRODUCT_TASK_ORDER.length - 1}`),
+      ).toBeInTheDocument();
+    });
+
+    it("replaces a task's link with an override's onClick", async () => {
+      const onClick = jest.fn();
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { onClick } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      const row = screen.getByText(PRODUCT_TASKS.dashboard.title);
+      expect(row.closest('a')).toBeNull();
+      await userEvent.click(row);
+      expect(onClick).toHaveBeenCalled();
+    });
+
+    it("runs an override's onClick even when it also sets href", async () => {
+      const onClick = jest.fn();
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { href: '/elsewhere', onClick } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      const row = screen.getByText(PRODUCT_TASKS.dashboard.title);
+      expect(row.closest('a')).toBeNull();
+      await userEvent.click(row);
+      expect(onClick).toHaveBeenCalled();
+    });
+
+    it('waits for the overrides to be ready', () => {
+      mockOverrides.current = { isReady: false, overrides: {} };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      expect(
+        screen.queryByText('Get started with ClickStack'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('dismisses when the dismiss button is clicked', async () => {
@@ -366,16 +472,18 @@ describe('OnboardingChecklist', () => {
     // both the quote and backslash paths independently.
     setMe({ completedTasks: [], isDismissed: false });
     setSetup(true);
-    mockUseSources.mockReturnValue({
-      data: [
-        {
-          id: 's1',
-          connection: 'c1',
-          from: { databaseName: 'db\\x', tableName: "t' OR 1=1 --" },
-        },
-      ],
-      isLoading: false,
-    } as unknown as ReturnType<typeof useSources>);
+    mockUseSources.mockReturnValue(
+      fromPartial({
+        data: [
+          {
+            id: 's1',
+            connection: 'c1',
+            from: { databaseName: 'db\\x', tableName: "t' OR 1=1 --" },
+          },
+        ],
+        isLoading: false,
+      }),
+    );
 
     renderChecklist();
 

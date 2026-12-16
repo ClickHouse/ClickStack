@@ -41,6 +41,9 @@ export const IS_LOCAL_IMAGE = HYPERDX_IMAGE === 'all-in-one-noauth';
 export const IS_INLINE_API = env.HDX_PREVIEW_INLINE_API === 'true';
 export const FRONTEND_REDIRECT_BASE = IS_INLINE_API ? '' : FRONTEND_URL;
 export const INGESTION_API_KEY = env.INGESTION_API_KEY ?? '';
+// Opt-in: honor INGESTION_API_KEY on the app image too, where it is ignored
+// by default. The key is accepted alongside the team's key.
+export const ENABLE_INGESTION_API_KEY = env.ENABLE_INGESTION_API_KEY === 'true';
 // Opt-in: emit the contrib `datadogreceiver` on the collector so a
 // Datadog Agent can ship APM traces (DD trace API -> OTLP -> ClickHouse).
 // Off by default because the receiver has no per-team bearer-token auth like
@@ -86,6 +89,23 @@ export const EXTERNAL_API_SEARCH_MAX_RESULTS = (() => {
     ? parsed
     : 2000;
 })();
+
+/**
+ * How many alert queries can run on one ClickHouse connection at once (the
+ * alert client's `max_open_connections`). All alerts of a connection share one
+ * client, and `--concurrency` doesn't raise this. Unset or invalid keeps the
+ * client's default of 10; values above 1024, the most `--concurrency` allows,
+ * use 1024.
+ */
+export const parseAlertsMaxOpenConnections = (raw: string | undefined) => {
+  const value = raw?.trim();
+  if (!value || !/^[1-9]\d*$/.test(value)) return undefined;
+  return Math.min(Number(value), 1024);
+};
+
+export const CHECK_ALERTS_MAX_OPEN_CONNECTIONS = parseAlertsMaxOpenConnections(
+  env.CHECK_ALERTS_MAX_OPEN_CONNECTIONS,
+);
 
 // FOR CI ONLY
 export const CLICKHOUSE_HOST = env.CLICKHOUSE_HOST as string;

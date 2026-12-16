@@ -17,10 +17,8 @@ import {
   assertSourceKindMatchesSelect,
   clickHouseErrorResult,
   errorHint,
-  getClickHouseErrorType,
   INCREASE_TOP_N_CAP,
   isServerError,
-  mergeWhereIntoSelectItems,
   normalizeBodyExpression,
   parseTimeRange,
 } from '@/mcp/tools/query/helpers';
@@ -34,6 +32,7 @@ import {
 } from '@/mcp/tools/query/schemas';
 import { defaultOrderBy, resolveOrderBy } from '@/mcp/tools/query/table';
 import { getErrorCategory } from '@/mcp/utils/errors';
+import { getClickHouseErrorType } from '@/utils/clickhouseErrors';
 
 describe('parseTimeRange', () => {
   it('should return default range (last 15 minutes) when no arguments provided', () => {
@@ -108,8 +107,6 @@ describe('parseTimeRange', () => {
   });
 });
 
-// ─── mergeWhereIntoSelectItems ───────────────────────────────────────────────
-
 describe('normalizeBodyExpression', () => {
   it.each([
     ['Body', 'Body'],
@@ -161,98 +158,6 @@ describe('normalizeBodyExpression', () => {
     "JSONExtractString(Body, 'm'' OR 1=1)",
   ])('rejects %s', expr => {
     expect(normalizeBodyExpression(expr)).toBeNull();
-  });
-});
-
-describe('mergeWhereIntoSelectItems', () => {
-  it('should return items unchanged when topWhere is empty', () => {
-    const items = [{ where: 'level:error', whereLanguage: 'lucene' as const }];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      '',
-      'lucene',
-    );
-    expect(result).toBe(items); // same reference, not a copy
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should inject top-level where when item has no where', () => {
-    const items = [{ where: '', whereLanguage: 'lucene' as const }];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    expect(result[0].where).toBe('service:api');
-    expect(result[0].whereLanguage).toBe('lucene');
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should AND-combine when languages match', () => {
-    const items = [{ where: 'level:error', whereLanguage: 'lucene' as const }];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    expect(result[0].where).toBe('(service:api) AND (level:error)');
-    expect(result[0].whereLanguage).toBe('lucene');
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should AND-combine SQL filters when both use sql', () => {
-    const items = [
-      { where: 'StatusCode >= 500', whereLanguage: 'sql' as const },
-    ];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      "ServiceName = 'api'",
-      'sql',
-    );
-    expect(result[0].where).toBe(
-      "(ServiceName = 'api') AND (StatusCode >= 500)",
-    );
-    expect(result[0].whereLanguage).toBe('sql');
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('should skip item and emit warning when languages differ', () => {
-    const items = [
-      { where: 'StatusCode >= 500', whereLanguage: 'sql' as const },
-    ];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    // Item's own where is kept unchanged
-    expect(result[0].where).toBe('StatusCode >= 500');
-    expect(result[0].whereLanguage).toBe('sql');
-    // A warning is emitted
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('select[0]');
-    expect(warnings[0]).toContain('was NOT applied');
-  });
-
-  it('should handle mixed items — some merged, some skipped', () => {
-    const items = [
-      { where: 'level:error', whereLanguage: 'lucene' as const },
-      { where: 'StatusCode >= 500', whereLanguage: 'sql' as const },
-      { where: '', whereLanguage: 'lucene' as const },
-    ];
-    const { items: result, warnings } = mergeWhereIntoSelectItems(
-      items,
-      'service:api',
-      'lucene',
-    );
-    // Item 0: merged (both lucene)
-    expect(result[0].where).toBe('(service:api) AND (level:error)');
-    // Item 1: skipped (sql vs lucene)
-    expect(result[1].where).toBe('StatusCode >= 500');
-    // Item 2: injected (empty where)
-    expect(result[2].where).toBe('service:api');
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('select[1]');
   });
 });
 
@@ -316,6 +221,58 @@ describe('errorHint', () => {
     );
     expect(hint).toContain('clickstack_describe_source');
     expect(hint).not.toContain('clickstack_list_sources');
+  });
+
+  it('explains hasToken separators in agent-written SQL filters', () => {
+    const hint = errorHint(
+      "Code: 36. DB::Exception: Needle must not contain whitespace or separator characters: while executing 'FUNCTION hasToken(message : 0, 'payment_failed'_String :: 1)'. (BAD_ARGUMENTS)",
+    );
+    expect(hint).toContain('hasToken() takes a single token');
+    expect(hint).toContain('lucene');
+    expect(hint).toContain('hasAllTokens');
+  });
+
+  it('keeps the hasToken hint if ClickHouse rewords the message', () => {
+    const message =
+      "Token argument contains a separator: while executing 'FUNCTION hasToken(message : 0, 'payment_failed'_String :: 1)'";
+    const cause = new ClickHouseError({
+      message,
+      code: '36',
+      type: 'BAD_ARGUMENTS',
+    });
+    const hint = errorHint(message, new Error(message, { cause }));
+    expect(hint).toContain('hasToken() takes a single token');
+  });
+
+  it('keeps the hasToken hint when BAD_ARGUMENTS is only in the message text', () => {
+    const hint = errorHint(
+      "Code: 36. DB::Exception: Token argument contains a separator: while executing 'FUNCTION hasToken(message : 0, 'payment_failed'_String :: 1)'. (BAD_ARGUMENTS)",
+    );
+    expect(hint).toContain('hasToken() takes a single token');
+  });
+
+  it('does not show the hasToken hint for a non-BAD_ARGUMENTS hasToken error', () => {
+    const hint = errorHint(
+      'Code: 42. DB::Exception: Number of arguments for function hasToken does not match: passed 1, should be 2. (NUMBER_OF_ARGUMENTS_DOESNT_MATCH)',
+    );
+    expect(hint ?? '').not.toContain('hasToken() takes a single token');
+  });
+
+  it('gives raw SQL callers a SQL-only hasToken hint', () => {
+    const hint = errorHint(
+      "Code: 36. DB::Exception: Needle must not contain whitespace or separator characters: while executing 'FUNCTION hasToken(message : 0, 'payment_failed'_String :: 1)'. (BAD_ARGUMENTS)",
+      undefined,
+      { rawSql: true },
+    );
+    expect(hint).toContain("Use position(col, 'payment_failed') > 0");
+    expect(hint).toContain('If the column has a text index');
+    expect(hint).not.toContain('whereLanguage');
+  });
+
+  it('does not show the hasToken hint for other BAD_ARGUMENTS errors', () => {
+    const message =
+      "Code: 36. DB::Exception: Argument for function 'splitByChar' must be a single character. (BAD_ARGUMENTS)";
+    expect(errorHint(message) ?? '').not.toContain('hasToken');
   });
 
   it('should NOT match lowercase "as" in cast expressions', () => {
@@ -636,7 +593,7 @@ describe('isServerError', () => {
     const a = new Error('a');
     const b = new Error('b', { cause: a });
     // Create circular reference: a.cause -> b -> a -> ...
-    (a as any).cause = b;
+    a.cause = b;
     // Should terminate and return false (no server error codes)
     expect(isServerError(a)).toBe(false);
   });

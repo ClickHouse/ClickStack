@@ -7,13 +7,15 @@ import {
   useFormState,
   useWatch,
 } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   type Alert,
   alertDisplayNameSchema,
   AlertIntervalSchema,
+  alertNumConsecutiveWindowsSchema,
+  alertRenotifyIntervalMinutesSchema,
   AlertSource,
   alertTagsSchema,
   AlertThresholdType,
@@ -91,9 +93,8 @@ const SavedSearchAlertFormSchema = z
     channels: zAlertChannels,
     displayName: alertDisplayNameSchema,
     tags: alertTagsSchema,
-    // nullish() (not optional()): persisted alerts store this as null, which
-    // optional() would reject.
-    numConsecutiveWindows: z.number().int().min(1).nullish(),
+    numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+    renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
   })
   .passthrough()
   .superRefine(validateAlertScheduleOffsetMinutes)
@@ -213,6 +214,8 @@ const AlertForm = ({
           // Persisted null -> undefined for the NumberInput.
           numConsecutiveWindows:
             defaultValues.numConsecutiveWindows ?? undefined,
+          renotifyIntervalMinutes:
+            defaultValues.renotifyIntervalMinutes ?? undefined,
         }
       : {
           interval: '5m',
@@ -240,6 +243,10 @@ const AlertForm = ({
   const numConsecutiveWindows = useWatch({
     control,
     name: 'numConsecutiveWindows',
+  });
+  const renotifyIntervalMinutes = useWatch({
+    control,
+    name: 'renotifyIntervalMinutes',
   });
   const maxScheduleOffsetMinutes = Math.max(
     intervalToMinutes(interval ?? '5m') - 1,
@@ -384,6 +391,9 @@ const AlertForm = ({
             offsetWindowLabel={`from each ${intervalLabel} window`}
             numConsecutiveWindowsName="numConsecutiveWindows"
             numConsecutiveWindows={numConsecutiveWindows ?? undefined}
+            renotifyIntervalName="renotifyIntervalMinutes"
+            renotifyIntervalMinutes={renotifyIntervalMinutes ?? undefined}
+            alertIntervalMinutes={intervalToMinutes(interval ?? '5m')}
           />
           <Text size="xxs" opacity={0.5} mb={4} mt="xs">
             grouped by

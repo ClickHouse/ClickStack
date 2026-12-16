@@ -3,11 +3,11 @@ import { add, Duration, sub } from 'date-fns';
 import { useAtom } from 'jotai';
 import { atomWithStorage } from 'jotai/utils';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { Separator } from '@clickhouse/click-ui';
 import {
   Button,
   Card,
   CloseButton,
-  Divider,
   getDefaultZIndex,
   Group,
   Popover,
@@ -156,7 +156,6 @@ const TimePickerComponent = ({
 
   useHotkeys('d', () => toggle(), { preventDefault: true }, [toggle]);
 
-  // eslint-disable-next-line no-restricted-syntax
   const today = React.useMemo(() => new Date(), []);
 
   const relativeTimeOptions = React.useMemo(() => {
@@ -296,7 +295,11 @@ const TimePickerComponent = ({
       position="bottom-start"
       closeOnEscape
       opened={opened}
-      onClose={close}
+      // A controlled popover reports outside clicks and Escape (closeOnEscape)
+      // only through onChange; onClose fires after `opened` is already false.
+      onChange={next => {
+        if (!next) close();
+      }}
       zIndex={getDefaultZIndex('popover') + 2}
     >
       <Popover.Target>
@@ -407,7 +410,7 @@ const TimePickerComponent = ({
               <Stack gap={0} p="xs">
                 {relativeTimeOptions.map((item, index) => {
                   if (item === 'divider') {
-                    return <Divider key={index} my={4} />;
+                    return <Separator key={index} size="sm" />;
                   }
                   const isDisabledForLiveTail =
                     isRelative && !item[2] && item[0] !== LIVE_TAIL_TIME_QUERY;

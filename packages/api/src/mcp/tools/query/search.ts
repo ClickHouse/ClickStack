@@ -1,8 +1,9 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
+import { createQueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 import { SIZE_NOTE_PREFIX, trimToolResponse } from '@/utils/trimToolResponse';
 
@@ -16,6 +17,7 @@ import {
   whereLanguageSchema,
   whereSchema,
 } from './schemas';
+import type { SearchCoverage } from './windowedSearch';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
@@ -46,7 +48,7 @@ const searchSchema = z.object({
     .default(false)
     .describe(
       'When true, automatically removes events matching high-frequency patterns ' +
-        '(those accounting for >10% of sampled events) from the results. ' +
+        '(those accounting for >5% of sampled events) from the results. ' +
         'Useful for cutting through log noise to find unusual or interesting events. ' +
         'Adds ~1-2s of latency for the pattern sampling queries.',
     ),
@@ -57,8 +59,6 @@ const searchSchema = z.object({
 // ─── Tool registration ───────────────────────────────────────────────────────
 
 export function registerSearch({ context, registerTool }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
     'clickstack_search',
     {
@@ -75,8 +75,11 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         'For pattern discovery, use clickstack_event_patterns instead.\n\n' +
         'Set denoise=true to automatically filter out high-frequency repetitive patterns, ' +
         'surfacing only unusual or interesting events.\n\n' +
+        'Scans newest-first. If time runs out (or an older part of the range fails) before the range is searched, ' +
+        'it returns the rows found so far with a `partial` block (reason, requestedRange, coveredRange, incompleteRange) ' +
+        'and a `hints` entry naming the next call.\n\n' +
         'Column naming: top-level columns are PascalCase (Duration, StatusCode). ' +
-        "Map attributes use bracket syntax: SpanAttributes['http.method'].",
+        "Map attributes use bracket syntax: SpanAttributes['http.request.method'].",
       inputSchema: searchSchema,
     },
     async input => {
@@ -85,6 +88,8 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         return mcpUserError(timeRange.error);
       }
       const { startDate, endDate } = timeRange;
+      // Denoise sampling runs after the search, in whatever time it left.
+      const budget = createQueryBudget();
 
       const tile = buildTile('MCP Search', 24, 6, {
         displayType: 'search' as const,
@@ -94,15 +99,10 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
         whereLanguage: input.whereLanguage,
       });
 
-      const result = await runConfigTile(
-        teamId.toString(),
-        tile,
-        startDate,
-        endDate,
-        {
-          maxResults: input.maxResults,
-        },
-      );
+      const result = await runConfigTile(context, tile, startDate, endDate, {
+        maxResults: input.maxResults,
+        partialSearchResults: true,
+      });
 
       // ── Denoising post-processing ──
       if (!input.denoise || ('isError' in result && result.isError)) {
@@ -117,6 +117,8 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
       let parsed: {
         result?: { data?: Record<string, unknown>[] };
         trimNotes?: string[];
+        partial?: SearchCoverage;
+        hints?: string[];
       };
       try {
         parsed = JSON.parse(resultText);
@@ -136,18 +138,31 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
       if (!rows || !Array.isArray(rows) || rows.length === 0) {
         return result;
       }
+      // Keep the partial-result notice, and sample patterns only over the
+      // range the search actually reached.
+      const partialFields = parsed.partial
+        ? { partial: parsed.partial, hints: parsed.hints ?? [] }
+        : {};
+      const scannedStart = parsed.partial
+        ? (parsed.partial.incompleteRange?.startTime ??
+          parsed.partial.coveredRange?.startTime)
+        : undefined;
+      const denoiseStartDate = scannedStart
+        ? new Date(scannedStart)
+        : startDate;
 
       let denoised;
       try {
         denoised = await denoiseSearchResults(
-          teamId.toString(),
+          context,
           input.sourceId,
-          startDate,
+          denoiseStartDate,
           endDate,
           rows,
           {
             where: input.where,
             whereLanguage: input.whereLanguage,
+            budget,
           },
         );
       } catch (err) {
@@ -176,6 +191,7 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
                     filteredRowCount: rows.length,
                     skipped: 'denoise_failed',
                   },
+                  ...partialFields,
                   ...(trimNotes.length > 0
                     ? {
                         note: 'Result was trimmed for context size. Narrow the time range or add filters to reduce data.',
@@ -219,6 +235,7 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
                   filteredRowCount: denoised.rows.length,
                   ...(denoised.skipped ? { skipped: denoised.skipped } : {}),
                 },
+                ...partialFields,
                 ...(trimNotes.length > 0
                   ? {
                       note: 'Result was trimmed for context size. Narrow the time range or add filters to reduce data.',

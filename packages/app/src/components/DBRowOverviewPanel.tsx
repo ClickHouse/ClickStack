@@ -2,6 +2,10 @@ import { use, useCallback, useMemo } from 'react';
 import isString from 'lodash/isString';
 import pickBy from 'lodash/pickBy';
 import {
+  escapeLuceneField,
+  escapeSqlString,
+} from '@hyperdx/common-utils/dist/core/utils';
+import {
   isLogSource,
   SourceKind,
   TSource,
@@ -10,6 +14,7 @@ import { Accordion, Box, Flex, Text } from '@mantine/core';
 
 import { WithClause } from '@/hooks/useRowWhere';
 import { getEventBody } from '@/source';
+import { mergePath } from '@/utils';
 import { getBrowserEventKind, isBrowserEventRow } from '@/utils/browserEvents';
 import { getHighlightedAttributesFromData } from '@/utils/highlightedAttributes';
 import {
@@ -255,7 +260,7 @@ export function RowOverviewPanel({
   const hasSpanEvents = useMemo(() => {
     return (
       Array.isArray(firstRow?.__hdx_span_events) &&
-      firstRow?.__hdx_span_events.length > 0
+      firstRow?.__hdx_span_events?.length > 0
     );
   }, [firstRow?.__hdx_span_events]);
 
@@ -498,6 +503,7 @@ export function RowOverviewPanel({
               <Flex wrap="wrap" gap="2px" mx={contentPx} mb="lg">
                 {Object.entries(resourceAttributes).map(([key, value]) => (
                   <EventTag
+                    key={key}
                     {...(onPropertyAddClick
                       ? {
                           onPropertyAddClick,
@@ -508,9 +514,9 @@ export function RowOverviewPanel({
                               source.resourceAttributesExpression,
                             )
                               ? // If resource attributes is a JSON column, we need to cast the key to a string so we can run where X in Y queries
-                                `toString(${source.resourceAttributesExpression}.${key})`
+                                `toString(${mergePath([source.resourceAttributesExpression, key], [source.resourceAttributesExpression])})`
                               : 'resourceAttributesExpression' in source
-                                ? `${source.resourceAttributesExpression}['${key}']`
+                                ? `${source.resourceAttributesExpression}['${escapeSqlString(key)}']`
                                 : '',
                         }
                       : {
@@ -521,9 +527,8 @@ export function RowOverviewPanel({
                       generateSearchUrl ? _generateSearchUrl : undefined
                     }
                     displayedKey={key}
-                    name={`${'resourceAttributesExpression' in source ? source.resourceAttributesExpression : ''}.${key}`}
+                    name={`${'resourceAttributesExpression' in source ? source.resourceAttributesExpression : ''}.${escapeLuceneField(key)}`}
                     value={value as string}
-                    key={key}
                   />
                 ))}
               </Flex>

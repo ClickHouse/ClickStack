@@ -4,7 +4,11 @@ import type { FilterForVariableDeclaration } from '@hyperdx/common-utils/dist/fi
 import {
   getDashboardVariableDeclarations,
   getFilterVariableName,
+  isAdhocConditionSupported,
   isFilterVariableEnabled,
+  isReferenceVariableFilterType,
+  pairWithVariableNames,
+  validateSqlQueryFilterTemplate,
 } from '@hyperdx/common-utils/dist/filters';
 import {
   isBuilderSavedChartConfig,
@@ -17,10 +21,15 @@ import {
   INTERVAL_MACROS,
   TIME_RANGE_MACROS,
 } from '@hyperdx/common-utils/dist/macros';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
+  AdhocFilterSourceType,
+  AdhocFilterValue,
+  DashboardFilterValue,
   DisplayType,
   QueryExpressionDashboardFilter,
   SavedChartConfig,
+  SqlQueryDashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
 import {
   getVariableReferences,
@@ -28,6 +37,7 @@ import {
   TemplateLanguage,
   validateVariableReferencesInTemplate,
 } from '@hyperdx/common-utils/dist/variables';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 
 import {
   convertToInternalTileConfig,
@@ -35,8 +45,6 @@ import {
   isRawSqlExternalTileConfig,
 } from '@/routers/external-api/v2/utils/dashboards';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
-
-import type { McpSavedFilterValues } from './schemas';
 
 /**
  * Returns one entry per raw SQL tile that uses a source-dependent macro but
@@ -154,11 +162,17 @@ export function getRawSqlTileMacroWarnings(
 }
 
 /**
- * Minimal projection needed to check a filter's dropdown-values query. Static
- * list filters have no dropdown query, so `where` / `whereLanguage` are optional.
+ * Minimal projection needed to check a filter's dropdown-values query: a
+ * queried filter's `where`, or a SQL query filter's `sqlTemplate`. Static list
+ * filters have no dropdown query, so all of these are optional.
  */
 export type FilterForVariableValidation = FilterForVariableDeclaration &
-  Partial<Pick<QueryExpressionDashboardFilter, 'where' | 'whereLanguage'>>;
+  Partial<Pick<QueryExpressionDashboardFilter, 'where' | 'whereLanguage'>> &
+  Partial<Pick<SqlQueryDashboardFilter, 'sqlTemplate' | 'allowAll'>> & {
+    sourceId?: string;
+    match?: string;
+    sourceType?: AdhocFilterSourceType;
+  };
 
 /**
  * Non-blocking checks on the dashboard variables references in a filter's `where`.
@@ -180,9 +194,7 @@ export function getFilterVariableWarnings(
 ): string[] {
   if (!filters?.length) return [];
 
-  const variables = getDashboardVariableDeclarations(filters).map(
-    declaration => ({ ...declaration, values: [] }),
-  );
+  const variables = getEmptyDashboardVariables(filters);
   const declaredNames = new Set(variables.map(variable => variable.name));
 
   // A map from variable name to to the name of the filter that collects it but is not variable-enabled.
@@ -202,17 +214,28 @@ export function getFilterVariableWarnings(
 
   const warnings: string[] = [];
   filters.forEach((filter, index) => {
-    const where = filter.where?.trim();
+    const sqlTemplate = filter.sqlTemplate?.trim();
+    const where = sqlTemplate || filter.where?.trim();
     if (!where) return;
 
     const label = filter.name?.trim() || `filter #${index + 1}`;
-    const language = filter.whereLanguage ?? 'sql';
+    const language = sqlTemplate ? 'sql' : (filter.whereLanguage ?? 'sql');
 
     const result = validateVariableReferencesInTemplate(where, variables, {
       subject: 'The dropdown values query',
       language,
     });
     const issues = [...result.errors, ...result.warnings];
+
+    if (sqlTemplate) {
+      // Also reports variable macro errors, which `result` already holds.
+      // Source tables aren't loaded here, so a source only allows its macros.
+      const detail = validateSqlQueryFilterTemplate(sqlTemplate, {
+        variables,
+        sourceTables: filter.sourceId ? 'unknown' : undefined,
+      });
+      if (detail && !issues.includes(detail)) issues.push(detail);
+    }
 
     const referencedNames = new Set(
       getVariableReferences(where).map(reference => reference.name),
@@ -243,27 +266,53 @@ export function getFilterVariableWarnings(
     warnings.push(...issues.map(issue => `Filter "${label}": ${issue}`));
   });
 
+  // The dashboard disables filters whose queries loop through "All"
+  const typedFilters = filters.flatMap(filter =>
+    filter.type ? [{ ...filter, type: filter.type }] : [],
+  );
+  warnings.push(...new Set(getAllOptionsLoopErrors(typedFilters).values()));
+
   return warnings;
 }
 
 /**
- * Non-blocking check: a saved filter value of type 'variable' whose `name`
- * matches no variable-enabled filter is silently ignored when the dashboard
- * loads, so a typo'd variable name looks like a saved default but never
- * applies. Warn so the agent can fix the name or add the filter.
+ * Non-blocking check: a saved filter value of type 'variable' or 'adhoc' whose
+ * `name` matches no filter of its kind, or an ad hoc condition its filter's
+ * source type can't express, is silently ignored when the dashboard loads, so
+ * it looks like a saved default but never applies. Warn so the agent can fix
+ * it. Data source and connection variables count as variable-enabled filters,
+ * though they are not text variables.
  */
 export function getSavedFilterValueWarnings(
-  savedFilterValues: McpSavedFilterValues | undefined,
-  filters: FilterForVariableDeclaration[] | undefined,
+  savedFilterValues: DashboardFilterValue[] | undefined,
+  filters:
+    | (FilterForVariableDeclaration & { sourceType?: AdhocFilterSourceType })[]
+    | undefined,
 ): string[] {
   if (!savedFilterValues?.length) return [];
-  const declaredNames = new Set(
-    getDashboardVariableDeclarations(filters).map(
+  const declaredNames = new Set([
+    ...getDashboardVariableDeclarations(filters).map(
       declaration => declaration.name,
+    ),
+    ...pairWithVariableNames(
+      (filters ?? []).filter(filter =>
+        isReferenceVariableFilterType(filter.type),
+      ),
+    ).map(({ name }) => name),
+  ]);
+  const adhocSourceTypeByName = new Map(
+    (filters ?? []).flatMap(filter =>
+      filter.type === 'ADHOC' && filter.sourceType
+        ? [[getFilterVariableName(filter), filter.sourceType] as const]
+        : [],
     ),
   );
   const warnings: string[] = [];
   for (const value of savedFilterValues) {
+    if (value.type === 'adhoc') {
+      warnings.push(...getAdhocValueWarnings(value, adhocSourceTypeByName));
+      continue;
+    }
     if (value.type !== 'variable') continue;
     const name = value.name.trim();
     if (!name || declaredNames.has(name)) continue;
@@ -275,6 +324,29 @@ export function getSavedFilterValueWarnings(
     );
   }
   return warnings;
+}
+
+function getAdhocValueWarnings(
+  value: AdhocFilterValue,
+  sourceTypeByName: ReadonlyMap<string | undefined, AdhocFilterSourceType>,
+): string[] {
+  const sourceType = sourceTypeByName.get(value.name.trim());
+  if (sourceType === undefined) {
+    return [
+      `savedFilterValues has ad hoc conditions for "${value.name}", which no ADHOC ` +
+        "filter's variableName matches. They are ignored when the dashboard loads: " +
+        'fix the name or remove the entry.',
+    ];
+  }
+  const unsupported = value.conditions.filter(
+    condition => !isAdhocConditionSupported(sourceType, condition),
+  );
+  if (unsupported.length === 0) return [];
+  return [
+    `savedFilterValues has ad hoc conditions for "${value.name}" using ` +
+      `${[...new Set(unsupported.map(c => c.operator))].join(', ')}, which a ` +
+      `${sourceType} filter cannot apply. They are not applied to tiles.`,
+  ];
 }
 
 function variableIssueSubject(language: TemplateLanguage): string {
@@ -299,9 +371,7 @@ export function getTileVariableWarnings(
   tiles: ExternalDashboardTileWithId[],
   filters: FilterForVariableDeclaration[] | undefined,
 ): string[] {
-  const variables = getDashboardVariableDeclarations(filters).map(
-    declaration => ({ ...declaration, values: [] }),
-  );
+  const variables = getEmptyDashboardVariables(filters);
 
   const warnings: string[] = [];
   tiles.forEach((tile, index) => {

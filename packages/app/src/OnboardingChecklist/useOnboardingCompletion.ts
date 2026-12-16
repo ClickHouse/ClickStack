@@ -6,6 +6,7 @@ import api from '@/api';
 import { useBrandDisplayName } from '@/brand';
 import { NOW } from '@/config';
 import { useConnections } from '@/connection';
+import { useOnboardingTaskOverrides } from '@/extensions/onboardingTasks';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { useSources } from '@/source';
 
@@ -25,7 +26,6 @@ interface OnboardingCompletion {
   steps: OnboardingStep[];
   phaseLabel: string;
   completedCount: number;
-  activeStepId?: string;
   isCelebrating: boolean;
   shouldShow: boolean;
   dismiss: () => void;
@@ -43,6 +43,7 @@ export function useOnboardingCompletion(
     useConnections();
   const { data: sources, isLoading: isSourcesLoading } = useSources();
   const dismissOnboarding = api.useDismissOnboarding();
+  const { isReady: overridesReady, overrides } = useOnboardingTaskOverrides();
 
   const onboardingData = me?.onboardingData;
   const completedTasks = useMemo(
@@ -117,7 +118,7 @@ export function useOnboardingCompletion(
         description: 'Set up your database connection',
         isComplete: hasConnections,
         isLoading: isConnectionsLoading,
-        href: hasConnections ? undefined : '/team',
+        href: hasConnections ? undefined : '/team?tab=connections',
       },
       {
         id: 'sources',
@@ -125,7 +126,7 @@ export function useOnboardingCompletion(
         description: 'Configure where your data comes from',
         isComplete: hasSources,
         isLoading: isSourcesLoading,
-        href: hasSources ? undefined : '/team',
+        href: hasSources ? undefined : '/team?tab=sources',
       },
       {
         id: 'data',
@@ -152,14 +153,25 @@ export function useOnboardingCompletion(
   // Product-usage tasks are persisted per user, surfaced only after setup.
   const productSteps: OnboardingStep[] = useMemo(
     () =>
-      PRODUCT_TASK_ORDER.map(id => ({
-        id,
-        title: PRODUCT_TASKS[id].title,
-        description: PRODUCT_TASKS[id].description,
-        href: PRODUCT_TASKS[id].href,
-        isComplete: completedTasks.has(id),
-      })),
-    [completedTasks],
+      PRODUCT_TASK_ORDER.flatMap(id => {
+        const { hidden, ...override } = overrides[id] ?? {};
+        if (hidden) return [];
+        return [
+          {
+            id,
+            title: PRODUCT_TASKS[id].title,
+            description: PRODUCT_TASKS[id].description,
+            isComplete: completedTasks.has(id),
+            ...override,
+            // After the spread: StepRow follows href first, so onClick must
+            // clear it even when the override also sets one.
+            href: override.onClick
+              ? undefined
+              : (override.href ?? PRODUCT_TASKS[id].href),
+          },
+        ];
+      }),
+    [completedTasks, overrides],
   );
 
   const isTeamAgeEligible =
@@ -173,8 +185,6 @@ export function useOnboardingCompletion(
     : 'Set up ClickHouse';
   const completedCount = steps.filter(step => step.isComplete).length;
   const isPhaseComplete = completedCount === steps.length;
-  // First incomplete step; rendered as the active call-to-action.
-  const activeStepId = steps.find(step => !step.isComplete)?.id;
 
   // Derived, never persisted: adding a task to ONBOARDING_TASK_IDS reopens the
   // checklist for previously-finished users. isDismissed is the manual opt-out.
@@ -192,6 +202,7 @@ export function useOnboardingCompletion(
     !isTeamLoading &&
     !isConnectionsLoading &&
     !isSourcesLoading &&
+    overridesReady &&
     sourceRowsSettled;
 
   // Celebrate only for an in-session completion: latch the load-time state once,
@@ -243,7 +254,6 @@ export function useOnboardingCompletion(
     steps,
     phaseLabel,
     completedCount,
-    activeStepId,
     isCelebrating,
     shouldShow,
     dismiss: () => dismissOnboarding.mutate(true),

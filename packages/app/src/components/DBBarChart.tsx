@@ -1,9 +1,7 @@
 import { memo } from 'react';
-import cx from 'classnames';
 import {
   Bar,
   BarChart,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -11,6 +9,7 @@ import {
 } from 'recharts';
 import { Flex } from '@mantine/core';
 
+import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
 import type { NumberFormat } from '@/types';
 import { useContentFontSize } from '@/useUserPreferences';
 import { formatNumber } from '@/utils';
@@ -20,6 +19,7 @@ import {
   useCategoricalChart,
 } from './charts/CategoricalChart';
 import ChartContainer from './charts/ChartContainer';
+import ChartEmptyState from './charts/ChartEmptyState';
 import ChartErrorState from './charts/ChartErrorState';
 import { ChartTooltipContainer, ChartTooltipItem } from './charts/ChartTooltip';
 
@@ -72,6 +72,10 @@ export const DBBarChart = (props: CategoricalChartProps) => {
     error,
     chartData,
     responseFormatError,
+    entryCells,
+    onEntryClick,
+    isPinned,
+    pinnedTooltipProps,
   } = useCategoricalChart(props);
   // Both axis allocations are character budgets at the default tick font, so
   // they scale with it rather than clipping the labels.
@@ -84,10 +88,9 @@ export const DBBarChart = (props: CategoricalChartProps) => {
 
   return (
     <ChartContainer title={props.title} toolbarItems={toolbarItems}>
+      <ChartTooltipOverlay {...pinnedTooltipProps} />
       {isLoading && !data ? (
-        <div className="d-flex h-100 w-100 align-items-center justify-content-center text-muted">
-          Loading Chart Data...
-        </div>
+        <ChartEmptyState isLoading />
       ) : isError && error ? (
         <ChartErrorState error={error} variant={props.errorVariant} />
       ) : responseFormatError ? (
@@ -96,14 +99,7 @@ export const DBBarChart = (props: CategoricalChartProps) => {
           variant={props.errorVariant}
         />
       ) : data?.data.length === 0 ? (
-        <div
-          className={cx(
-            'd-flex h-100 w-100 align-items-center justify-content-center text-muted',
-            { 'effect-pulse': isPlaceholderData },
-          )}
-        >
-          No data found within time range.
-        </div>
+        <ChartEmptyState isLoading={isPlaceholderData} />
       ) : (
         <Flex
           data-testid="bar-chart-container"
@@ -146,12 +142,11 @@ export const DBBarChart = (props: CategoricalChartProps) => {
                   fontFamily: 'IBM Plex Mono, monospace',
                 }}
               />
-              <Bar dataKey="value">
-                {chartData.map(entry => (
-                  <Cell key={entry.label} fill={entry.color} stroke="none" />
-                ))}
+              <Bar dataKey="value" onClick={onEntryClick}>
+                {entryCells}
               </Bar>
               <Tooltip
+                active={isPinned ? false : undefined}
                 content={
                   <BarChartTooltip numberFormat={resolvedNumberFormat} />
                 }

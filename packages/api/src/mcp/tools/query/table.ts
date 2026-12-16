@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
@@ -8,7 +8,6 @@ import { PREFER_BUILDER_OVER_SQL_NUDGE } from './builderCatalog';
 import {
   annotateIncreaseTopNHint,
   buildTile,
-  mergeWhereIntoSelectItems,
   parseTimeRange,
   runConfigTile,
 } from './helpers';
@@ -53,7 +52,7 @@ const tableSchema = z.object({
     'Row filter applied to ALL select items. ' +
       'This scopes the entire query — use it to restrict by service, severity, etc. ' +
       'Each select item can also have its own per-metric "where" for cohort comparisons. ' +
-      'When both are set, they are ANDed together.\n\n' +
+      'When both are set, they are ANDed together, even if their whereLanguage differs.\n\n' +
       'Lucene example: "ServiceName:frontend"\n' +
       'SQL example: "ServiceName = \'frontend\'"',
   ),
@@ -67,7 +66,8 @@ const tableSchema = z.object({
     .describe(
       'Post-aggregation SQL HAVING condition, applied after grouping. ' +
         'Give the select item an alias and reference it, e.g. alias "Errors" and having "Errors > 10". ' +
-        'A bare aggregate such as count() ignores the top-level where.',
+        'Reference an alias rather than a bare aggregate such as count(): a bare aggregate sees the rows the top-level where keeps, ' +
+        "further narrowed by the select items' own where only when every item sets one.",
     ),
   orderBy: orderBySchema.describe(
     'Sort results by this column. For shape "table" on a non-metric source with groupBy set, ' +
@@ -256,8 +256,6 @@ export function defaultOrderBy(
 // ─── Tool registration ───────────────────────────────────────────────────────
 
 export function registerTable({ context, registerTool }: ToolRegistrar) {
-  const { teamId } = context;
-
   registerTool(
     'clickstack_table',
     {
@@ -266,14 +264,16 @@ export function registerTable({ context, registerTool }: ToolRegistrar) {
       description:
         'Compute aggregated metrics as a table, single number, pie chart, or bar chart. ' +
         'Use this for grouped aggregations, top-N queries, single-value KPIs, ' +
-        'or proportional breakdowns. For trends over time use clickstack_timeseries.\n\n' +
+        'or proportional breakdowns. For trends over time use clickstack_timeseries.\n' +
+        '"having" filters aggregated groups; groupBy and valueExpression accept ' +
+        'ClickHouse expressions (e.g. JSONExtractString); each select item has its own ' +
+        '"where" for conditional counts or cohort comparisons. Top-level "where" ' +
+        'scopes every select item.\n\n' +
         PREFER_BUILDER_OVER_SQL_NUDGE +
         '\n\n' +
         'Requires sourceId — call clickstack_list_sources then clickstack_describe_source first.\n\n' +
-        'The top-level "where" scopes the whole query. Each select item can add its own ' +
-        '"where" (compiles to <aggFn>If(...)) for per-metric cohort comparisons; both are ANDed.\n\n' +
         'Columns: top-level columns are PascalCase (Duration, StatusCode). ' +
-        "Map attributes use brackets, SpanAttributes['http.method'], and work in groupBy " +
+        "Map attributes use brackets, SpanAttributes['http.request.method'], and work in groupBy " +
         "and valueExpression, e.g. toFloat64OrZero(SpanAttributes['key']).\n\n" +
         'METRIC SOURCES: every select item MUST set metricType and metricName; ' +
         'valueExpression defaults to "Value". Discover metrics with clickstack_describe_source ' +
@@ -321,42 +321,23 @@ export function registerTable({ context, registerTool }: ToolRegistrar) {
         displayType = 'table';
       }
 
-      // Inject top-level where into each select item so it becomes part
-      // of the aggCondition for every metric. Table/line/number/pie/bar display
-      // types don't have a chart-level where — filtering is per-select-item.
-      const { items: selectItems, warnings: mergeWarnings } =
-        mergeWhereIntoSelectItems(select, input.where, input.whereLanguage);
-
       const groupBy = displayType === 'number' ? undefined : input.groupBy;
       const tile = buildTile('MCP Table', 12, 4, {
         displayType,
         sourceId: input.sourceId,
-        select: selectItems,
+        select,
         groupBy,
         orderBy:
-          resolveOrderBy(input.orderBy, selectItems) ??
-          defaultOrderBy(selectItems, groupBy, displayType),
+          resolveOrderBy(input.orderBy, select) ??
+          defaultOrderBy(select, groupBy, displayType),
       });
 
-      const result = await runConfigTile(
-        teamId.toString(),
-        tile,
-        startDate,
-        endDate,
-        { having: input.having, limit: input.limit },
-      );
-
-      // Surface language-mismatch warnings so the agent knows the top-level
-      // where was not applied to every select item.
-      if (mergeWarnings.length > 0 && result.content?.[0]?.type === 'text') {
-        try {
-          const parsed = JSON.parse(result.content[0].text);
-          parsed.warnings = mergeWarnings;
-          result.content[0].text = JSON.stringify(parsed, null, 2);
-        } catch {
-          // leave result unmodified
-        }
-      }
+      const result = await runConfigTile(context, tile, startDate, endDate, {
+        where: input.where,
+        whereLanguage: input.whereLanguage,
+        having: input.having,
+        limit: input.limit,
+      });
 
       // Surface the increase+groupBy top-N cap so the agent knows results
       // may be truncated to 20 groups.

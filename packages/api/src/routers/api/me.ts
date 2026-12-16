@@ -6,6 +6,7 @@ import type {
 import {
   CompleteOnboardingTaskApiBodySchema,
   DismissOnboardingApiBodySchema,
+  MeTeamSchema,
   OnboardingDataSchema,
 } from '@hyperdx/common-utils/dist/types';
 import express from 'express';
@@ -39,7 +40,7 @@ router.get('/', async (req, res: express.Response<MeApiResponse>, next) => {
       team: teamId,
     } = req.user;
 
-    const team = await getTeam(teamId);
+    const team = await getTeam(teamId, MeTeamSchema.keyof().options);
     if (team == null) {
       throw new Api404Error(`Team not found for user ${id}`);
     }

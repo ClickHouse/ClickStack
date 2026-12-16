@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Title } from '@clickhouse/click-ui';
 import {
   Box,
   Code,
@@ -11,12 +12,13 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
   Tooltip,
 } from '@mantine/core';
 import { IconExternalLink, IconSearch } from '@tabler/icons-react';
 
 import { useBrandDisplayName } from '@/brand';
+
+import styles from './SyntaxReferenceModal.module.scss';
 
 type Language = 'sql' | 'lucene';
 
@@ -248,12 +250,7 @@ function SyntaxTable({
       {filtered.map((section, si) => (
         <Box key={section.title}>
           {si > 0 && <Divider mb={4} />}
-          <Title
-            order={6}
-            mt="sm"
-            mb={4}
-            style={{ color: 'var(--color-text)' }}
-          >
+          <Title type="h6" size="sm" className={styles.sectionTitle}>
             {section.title}
           </Title>
           <Table withColumnBorders={false} withRowBorders={false} fz="sm">

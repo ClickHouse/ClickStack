@@ -1,7 +1,10 @@
-import { DisplayType } from '@hyperdx/common-utils/dist/types';
+import { DisplayType, PromqlReducer } from '@hyperdx/common-utils/dist/types';
 
 import { prometheusApi } from '@/api';
-import { queryPromqlChartConfig } from '@/utils/promqlChartQuery';
+import {
+  queryPromqlChartConfig,
+  reduceBucketRows,
+} from '@/utils/promqlChartQuery';
 
 jest.mock('@/api', () => ({
   prometheusApi: { query: jest.fn(), queryRange: jest.fn() },
@@ -175,6 +178,17 @@ describe('queryPromqlChartConfig', () => {
       expect(result.promqlSeriesLabels).toEqual({
         api: { service: 'api', pod: 'a' },
       });
+    });
+
+    it('keeps each series label after reducing to one value per series', async () => {
+      mockRange([{ service: 'api' }, { service: 'web' }]);
+      const reduced = reduceBucketRows(
+        await query([{ expression: 'up' }]),
+        PromqlReducer.Sum,
+      );
+      expect(
+        reduced.data.map(row => reduced.promqlSeriesLabels?.[row.series_name]),
+      ).toEqual([{ service: 'api' }, { service: 'web' }]);
     });
 
     it('covers every expression', async () => {

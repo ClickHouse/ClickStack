@@ -1,5 +1,608 @@
 # @hyperdx/api
 
+## 2.49.0
+
+### Minor Changes
+
+- a45061e64: feat: Add `clickstack_delete_alert` and `clickstack_delete_saved_search` MCP tools so agents can delete alerts and saved searches without calling the REST API
+- c0e00548f: feat: add a "Compatibility mode for seeking" setting to session sources. When on, the replay player seeks without rrweb's virtual DOM, which keeps pages styled with CSS-in-JS libraries such as Emotion from losing their styles after a forward jump.
+
+### Patch Changes
+
+- 616d0ef1d: fix(mcp): return column comments and materialized expressions from clickstack_describe_source, and steer raw SQL toward materialized columns instead of map keys
+- b61b04f05: fix: clickstack_describe_source returns column value samples (`lowCardinalityValues`) for sources with a KV rollup table, and reports `samplingWarnings` when sampling returns nothing instead of claiming the values are real. `tcFromSource` now rejects hydrated Mongoose documents at compile time.
+- 1d607a0f8: fix(mcp): keep PromQL results with many series under the response size limit
+
+  `clickstack_promql` and `clickstack_query_tile` on a PromQL tile kept the labels of every series after cutting the rows, so a query matching a few thousand series returned several MB instead of about 50,000 chars. The result now keeps the rows that fit together with the labels of the series they name, notes when the last series is cut partway, and suggests aggregating with `sum by ()` and ranking with `topk()` to see the series that matter.
+
+- fe3729518: fix(mcp): apply the top-level `where` of `clickstack_table` and `clickstack_timeseries` to every select item, even when an item's own `where` uses a different language. Previously that item silently counted rows from every service, and the response carried a `warnings` array saying so; that array is no longer returned.
+- 934b0b62a: Quote table and field identifiers and escape filter values in generated queries
+- Updated dependencies [b61b04f05]
+- Updated dependencies [15efc0595]
+- Updated dependencies [934b0b62a]
+- Updated dependencies [c0e00548f]
+  - @hyperdx/common-utils@0.38.0
+
+## 2.48.0
+
+### Minor Changes
+
+- 4d26b57a6: feat: alerts get an opt-in "Re-notify every N minutes" setting (`renotifyIntervalMinutes`). While an alert keeps firing it notifies at most once per interval; unset keeps today's behaviour of notifying on every evaluation. Resolve notifications are unchanged.
+- b1f431b6d: feat: "All" on a SQL query filter now gives other filters' options queries every option too, as it does for tiles, and they wait for the options to load. Filters whose options queries reference each other in a loop that includes an "All" filter are disabled, with an error on the filters and their tiles; the filter editor won't save such a loop, and MCP warns on save and fails tile runs.
+- eff671655: feat: add an "All" option to SQL query dashboard filters. Turn on "Include "All" option" in the filter's settings, and "All" selects every option the query returns, up to 1,000; tiles show an error above that, so add a `LIMIT` if the query can return more. Tiles wait for the options to load before running. When the options query hits its 30 s time limit, the filter, tiles that use its "All", and MCP tile runs show a warning that the list may be incomplete. The external API and MCP accept `allowAll` on SQL query filters, and MCP tile runs with "All" run the filter's query to fill in its options.
+- e60b350cc: feat: add an "All" option to static list dashboard filters. Turn on "Include "All" option" in the filter's settings, and its dropdown offers "All", which selects every option. With "All" selected, `$variable` and `$__filter` use every option and `$__conditionalAll` expands to `1=1`, matching Grafana. The external API and MCP accept `allowAll` on static list filters and `all: true` on saved filter values.
+- 2e233f768: feat: accept exemplar settings on API- and agent-authored dashboard tiles
+
+  `enableExemplars` and `exemplarTraceSourceId` are now accepted on line and
+  stacked-bar tiles through the external v2 API and the MCP dashboard tools,
+  survive the tile conversion in both directions, and are documented in the
+  OpenAPI spec. Previously they validated on write and were dropped before
+  persistence, so they could not be set through any surface.
+
+  `exemplarTraceSourceId` is checked three ways, because a marker's "view trace"
+  link is only as good as the source behind it: an ObjectId on both surfaces, the
+  source must exist for the team, and it must actually be a Trace source. The
+  existence and kind checks mirror the heatmap gate. Without them a well-formed id
+  for a metric source saved cleanly and left every marker linking nowhere.
+
+- 2c0e20fe5: feat: saved searches remember the selected time range (e.g. past 1 day or a live tail interval) and open with it instead of live tail
+- e9b9e5082: feat: Block alerts on tiles whose text references a data source or connection variable
+- 3ffcbcb0e: feat(mcp): Expand data source and connection variable references in tile text
+
+### Patch Changes
+
+- c3c0f6bbc: perf(api): a due grouped alert that a value of 0 does not breach reads only its
+  last evaluation's history rows, one per group, instead of every row in the
+  lookback window
+- 6569e326d: Use Claude Sonnet 5.5 by default for the Anthropic assistant and include its rates in LLM cost estimates.
+- f874e3414: feat: record the ClickHouse server version on ClickHouse proxy spans, as
+  `hyperdx.clickhouse_proxy.clickhouse.version`, so query errors and latency can
+  be compared across ClickHouse upgrades.
+- dceb21d14: feat: more global vars for dashboard links
+
+  - Row-click link templates can use `{{__from}}`, `{{__to}}`, `{{__timezone}}`,
+    `{{__url_time_range}}`, `{{__all_variables}}`, and a
+    `{{formatDate <value> "iso"|"seconds"|"ms"}}` helper. External links now carry
+    the time range this way.
+  - Dashboard links can set a destination filter by variable name
+    (`kind: "variableTemplate"`), so static list filters can be prefilled.
+  - Dashboard links can carry the current dashboard's filters over
+    (`includeCurrentFilters`).
+  - Markdown tiles expand `$__from`, `$__to`, `$__timezone`,
+    `$__url_time_range` and `$__all_variables`, and a new `${var:url}` format
+    URL-encodes variable values.
+
+- a1a5eacde: fix: MCP `emerging_signals` mines both windows in one Drain tree, in a fixed
+  order (baseline first), and compares them by cluster, so a token that is
+  constant in one window and varies in the other no longer splits a pattern into
+  one "new" and one "gone". New messages that Drain merges into a baseline pattern
+  are reported as `new_variant`, so they aren't hidden by the merge, and baseline
+  messages that stop while the rest of their pattern goes on are reported as
+  `gone_variant`. The baseline window excludes its end, so a row at the boundary
+  is counted once.
+- 4188b80fe: feat: exemplar overlay for metric and PromQL time charts
+
+  Time charts on metric and PromQL sources can overlay exemplars — individual
+  trace-linked data points — via the "Show exemplars" toggle in the chart
+  editor's display settings. Hovering a marker shows the exemplar's own value and time plus trace metadata
+  from a configurable trace source, with a button to open the trace.
+
+  Off by default for the whole deployment behind `NEXT_PUBLIC_ENABLE_EXEMPLARS`,
+  and per-chart behind the toggle. How many markers a chart draws is a team
+  setting, Max Exemplars per Chart.
+
+  Markers are sampled the way Grafana samples them: bucketed at the chart's
+  granularity, keeping the slowest trace in each bucket plus any further trace more
+  than 2σ below it. The overlay shows the shape of the latency distribution rather
+  than tracing the top of the chart.
+
+  A marker sits at the trace's own measurement, so it is only shown where that is
+  honest: a single non-ratio histogram series with no group by, aggregated in a way
+  that leaves the axis on the observation scale, and for PromQL an expression that
+  plots a duration. Markers outside the rendered window, or below a fitted y-axis
+  floor, are dropped rather than moved — and the count is surfaced on the chart.
+
+- 5bd07d54b: fix: run `apk upgrade` in the HyperDX image so it picks up Alpine security fixes
+  (OpenSSL, zlib) released after the Node and ClickHouse base images were built,
+  and bump Node from 22.23.4 to 22.23.5 in the image and `.nvmrc`.
+- c499769a3: fix: require `INGESTION_API_KEY` on the app image before any team exists
+
+  With `ENABLE_INGESTION_API_KEY` set and no team created yet, the collector's OTLP
+  receiver accepted data without authentication. It now requires the preset key.
+
+- 325ae6315: fix: run at most four filter value text index reads at once per connection in
+  each browser tab or API process. The search filter panel used to start every
+  batch together, so on a slow service one page load held about ten proxy requests
+  open per Map column.
+- e4fe80a6d: fix: limit failed password logins to 10 per email every 2 minutes
+- 0e99abaf9: fix(mcp): share one time budget across chained queries in trace waterfall, service health, and search denoise
+
+  These MCP tools run their queries one after another, and each query got the full per-query time limit. Trace waterfall and service health could take up to four times that limit, and outlast an MCP client's request timeout (60s by default in the MCP SDK). Each later query now gets only the time left, and any query still running when the budget runs out is aborted.
+
+- 210ba59a7: feat(mcp): `clickstack_event_patterns`, `clickstack_emerging_signals` and
+  `clickstack_describe_source` return `statistics` (`elapsed`, `rows_read`,
+  `bytes_read`, `queries`), summed over the ClickHouse queries of the call. A
+  query cost meter in the node ClickHouse client (`withQueryCost`) adds up the
+  statistics of each JSON result.
+- 7c67187d5: fix: MCP dashboard filters and tiles from `clickstack_get_dashboard` and `clickstack_get_dashboard_tile` can be passed back unchanged to `clickstack_save_dashboard` and `clickstack_patch_dashboard`. MCP output now leaves out the filter fields a filter type fixes to one value, which the save schema rejects, and `clickstack_patch_dashboard` accepts an optional `tile.id` that must match `tileId`.
+- ed8520119: fix(mcp): reject unknown tool arguments instead of silently ignoring them
+- 73ec0d573: feat: let organization API keys be restricted to the MCP server or the
+  External API. A key created without a restriction keeps working on both, as
+  does a personal access key. This closes the bypass where an MCP-only key could
+  call `/api/v2` and read connections hidden from agents.
+- 48fcaf5ba: fix: read request bodies only after the caller is authenticated. An anonymous
+  request could make the API parse up to 32 MB before answering 401. Public
+  routes such as login and register now accept bodies up to 100 KB; signed-in
+  users and API keys keep the 32 MB limit.
+- 6a7164c9c: feat(mcp): `maxBodyChars` on `clickstack_event_patterns` and
+  `clickstack_emerging_signals` mines only the start of each body, so long stack
+  traces and dumps are cut in the query and their patterns can be drilled into
+- 3be2ea1ba: fix(mcp): `clickstack_describe_source` on a PromQL source over a ClickHouse TimeSeries table reads metric names from the tags table without a time window, so it no longer runs out of memory on large tables. Label names are listed per metric with the new `metricName` argument.
+- 74c9e0659: fix: cap the result size of PromQL queries on the `table-function` backend with
+  `max_result_bytes` (8 MB). Each row is a whole series, so `max_result_rows`
+  alone let one wide range query return a body large enough to run the API out of
+  memory. Such a query now fails with "Limit for result exceeded".
+- 58a59e366: feat(mcp): `clickstack_query_tiles` reports each tile's wall time (`elapsedMs`),
+  and rows and bytes read for builder and SQL tiles; PromQL results from
+  `clickstack_promql` and `clickstack_query_tile` carry `elapsedMs`
+- c6e7cf608: fix: keep the re-notify interval when a firing alert with consecutive windows
+  drops to PENDING. One missed evaluation (a failed query, a restarted check, a
+  run longer than the interval) leaves fewer breaching rows in the lookback, so
+  the group went PENDING, lost its last notification time, and notified again as
+  soon as it was ALERT again, before the interval ended.
+  A PENDING row also no longer takes `fired` from a resolved row, so a new
+  incident that never reaches ALERT doesn't send a resolve notification.
+  A catch-up run that covers an OK window and then a new breach now counts as one
+  incident, as it already did with a single window: a repeat inside the interval
+  stays quiet, and the resolve still goes out when the group recovers.
+- 1d17024cf: fix(api): prevent Slack notification failures when alert message exceeds 3000 chars
+- f6d716cb6: feat: Add the sqlidentifier variable format and field references to data source and connection variables
+- 099aa089e: fix: PromQL label lookups with `match[]` work on ClickHouse 26.11, which
+  requires the `return_columns` argument of `timeSeriesSelector()`
+- 272a46101: fix: send a ClickStack User-Agent on generic alert webhooks
+
+  Generic and incident.io alert webhooks sent `User-Agent: undici`, which some
+  receivers' firewalls block with a 403. They now send
+  `ClickStack-Alerts/<version>`. A User-Agent set in the webhook's headers still
+  takes precedence.
+
+- 210f3e2c4: chore: move to the zod 4 package (^4.6.6) while keeping the zod 3 API through
+  `zod/v3` imports. Schemas and validation behavior are unchanged.
+- Updated dependencies [d6280844a]
+- Updated dependencies [4d26b57a6]
+- Updated dependencies [b362d339a]
+- Updated dependencies [b1f431b6d]
+- Updated dependencies [eff671655]
+- Updated dependencies [e60b350cc]
+- Updated dependencies [dceb21d14]
+- Updated dependencies [a1a5eacde]
+- Updated dependencies [4188b80fe]
+- Updated dependencies [f36e6788f]
+- Updated dependencies [325ae6315]
+- Updated dependencies [2c9d09ecf]
+- Updated dependencies [acc706a2b]
+- Updated dependencies [210ba59a7]
+- Updated dependencies [b51ddb9d5]
+- Updated dependencies [73ec0d573]
+- Updated dependencies [9bfa73046]
+- Updated dependencies [57baeaff3]
+- Updated dependencies [2c0e20fe5]
+- Updated dependencies [f6d716cb6]
+- Updated dependencies [e9b9e5082]
+- Updated dependencies [a4b270b02]
+- Updated dependencies [3bdbf7f20]
+- Updated dependencies [c3928c77d]
+- Updated dependencies [099aa089e]
+- Updated dependencies [210f3e2c4]
+  - @hyperdx/common-utils@0.37.0
+
+## 2.47.0
+
+### Minor Changes
+
+- 7905721bc: feat: Silence and unsilence alerts through the external API with POST and DELETE /api/v2/alerts/{id}/silenced
+
+### Patch Changes
+
+- 22377dfcf: perf: bound the check-alerts previous-history lookup by the alert interval
+
+  The check-alerts task no longer scans 7 days of alert history per alert on
+  every tick. A one-row lookup per alert skips alerts already evaluated in the
+  current window. Non-grouped alerts take their previous state from that row,
+  and grouped alerts scan a window sized to their interval (1 to 7 days).
+
+- ef81fe6d8: feat: add `ENABLE_INGESTION_API_KEY` to honor `INGESTION_API_KEY` on the app image
+
+  The app image ignores `INGESTION_API_KEY`, so an external collector has to use
+  the team's generated key, which changes whenever the team is recreated. Set
+  `ENABLE_INGESTION_API_KEY=true` on the API to accept a preset key alongside the
+  team key. Behavior is unchanged when unset.
+
+- b129ec1ac: feat: Classify failed ClickHouse proxy requests on the server span and the
+  `clickhouse_proxy.query` SLI (`error_category`), including errors ClickHouse
+  writes after a 200 response. The span also records the upstream status, the
+  ClickHouse error code and type, and the body of upstream errors that carry no
+  ClickHouse code.
+- 86acf27c0: perf: read only 20 median-sized parts for text index key and value lookups
+
+  Map key discovery and "all values" lookups on text indexes read the index
+  dictionary of every part in the time range, which is slow on tables with many
+  parts. They now read the 20 parts closest to the median size. Log and trace
+  sources can change the count with the new "Map key index parts" setting
+  (`mapKeyIndexMaxParts`), and which parts are read with "Map key index part size"
+  (`mapKeyIndexPartSelection`: median, smallest, or largest). "Load more" on a
+  single filter key still reads every part in the time range.
+
+- e80fc1ba2: fix(mcp): explain hasToken() separator errors in query tools
+
+  When a SQL filter calls `hasToken()` with a needle that contains `_`, `-`, `.`,
+  `@`, `:` or spaces, ClickHouse fails with "Needle must not contain whitespace or
+  separator characters". MCP query tools now append a hint pointing to a Lucene
+  term, or in SQL to `position()` for the exact term (with `hasAllTokens()` as an
+  optional text-index speed-up), and the `whereLanguage` description warns about
+  it.
+
+- 2f61137e2: fix: return partial rows from `clickstack_search` instead of timing out
+
+  The MCP search tool now scans newest-first over the same progressive time
+  windows as the app's search page, under a 25s budget. When time runs out it
+  returns the rows found so far with a `partial` block (requested range, the range
+  fully covered, and the window that was cut off) and a hint for the next call,
+  instead of failing after 30s. The time-window helpers moved from the app to
+  `@hyperdx/common-utils/core/searchWindows`; the app's behavior is unchanged.
+
+- 64a55d5b7: fix: allow grouping gauge and sum metric charts by an expression over the time column
+
+  A table, pie or bar chart on a gauge or sum metric grouped by a time expression
+  such as `toStartOfHour(TimeUnix)` or `toDate(TimeUnix)` failed with
+  `Unknown identifier TimeUnix`, because the bucketed CTE the outer query reads
+  did not carry the time column. When the group-by references it, `TimeUnix` now
+  resolves to each metric bucket's start, so values are the same as the chart
+  without the time group-by.
+
+- e8d1d9add: fix: return the actual earliest/latest time for min/max on a date or time column
+
+  `min` and `max` on a Date, DateTime, or DateTime64 column (for example
+  `Timestamp`) returned 0, because every aggregation cast its value to Float64
+  first. Tables, number tiles, and the MCP `clickstack_table` tool now return the
+  timestamp itself. Line, bar, pie, and other charts, ratios, formulas, and number
+  tiles with several series keep the numeric cast.
+
+- d99be7650: fix: MCP `event_patterns`, `emerging_signals` and search denoise, and the CLI,
+  no longer split the same log line by its date. Before mining, the Drain miner
+  masks the date of a timestamp (weekday, day, month, year) to `<DATE>`, so dated
+  lines from different days, months or years get the same template instead of one
+  "new" and one "gone". Times and ids are not masked. Within one day lines group
+  as before, except that klog lines with different severity letters are no longer
+  merged. No mask changes a line's token count: the `event_patterns` drill-down
+  predicate matches `<DATE>` as one or more non-whitespace characters, also inside
+  a token (the new `masks` option of the pattern predicate builders, which only
+  the MCP drill-down sets), and search denoise masks bodies the same way before
+  matching. Masking instructions get an optional `perWord` flag (default off, as
+  in drain3). The web app's Event patterns view uses its own drain3 config and is
+  unchanged.
+- e58329c87: fix: require the password when changing a connection's host
+
+  Updating a connection's host without sending its password used to keep the stored password, so it would be sent to the new host on the next query. Both `PUT /connections/:id` and `PUT /api/v2/connections/:id` now return 400 in that case. Prometheus endpoints never use the stored password, so it is cleared instead. The connection form asks for the password when the host is edited and shows the API's error message.
+
+- 2cec94f7d: feat: let SQL query dashboard filters use an optional source
+
+  A SQL query filter can now pick a source on its connection, or a data source variable, and can do so on a connection variable too. With one, its SQL can use `$__sourceTable` and `$__filters`, which applies the dashboard's filter selections for that source, the same way raw SQL tiles do. The external API and MCP read and write it as `sourceId`.
+
+- 7afa31c71: feat: Add a team-wide default (All or Exact) for the search filters "Show All Values" setting
+- Updated dependencies [e36cec3a2]
+- Updated dependencies [1a4c116b2]
+- Updated dependencies [351f19400]
+- Updated dependencies [86acf27c0]
+- Updated dependencies [2f61137e2]
+- Updated dependencies [64a55d5b7]
+- Updated dependencies [e8d1d9add]
+- Updated dependencies [d99be7650]
+- Updated dependencies [2cec94f7d]
+- Updated dependencies [7afa31c71]
+- Updated dependencies [f11b9f58b]
+  - @hyperdx/common-utils@0.36.1
+
+## 2.46.0
+
+### Minor Changes
+
+- 6705e505d: feat: Create, read, and update ad hoc dashboard filters through the external API
+
+  `/api/v2/dashboards` now accepts and returns `ADHOC` filters, with SQL and
+  PromQL source types, and their `adhoc` entries in `savedFilterValues`. Each
+  filter's sources must exist and be a kind its `sourceType` supports. MCP still
+  hides ad hoc filters.
+
+- b681cec85: feat(mcp): Create, read, and update ad hoc dashboard filters through the MCP dashboard tools
+
+  `clickstack_save_dashboard`, `clickstack_get_dashboard`, and
+  `clickstack_patch_dashboard` now handle `ADHOC` filters and their `adhoc`
+  saved conditions. PromQL ad hoc filters are offered only while PromQL is
+  enabled, and are hidden and kept on update otherwise. Saved conditions that
+  name no ad hoc filter, or use an operator their filter can't apply, produce a
+  warning.
+
+- 743c3c1a6: feat: add an optional "Row key expression" to log and trace sources. When set,
+  the side panel's row lookup selects and filters on only those columns instead of
+  detecting keys from table metadata.
+- a7744e82a: feat: add data source and connection variable types to dashboards
+- a7744e82a: feat: support data source and connection variables in the external API and MCP
+- a7744e82a: feat: add connection variables for raw SQL tiles, SQL query filters, and
+  connection-scoped data source variables
+
+### Patch Changes
+
+- f15b849da: feat: Ad hoc dashboard filter finishing touches
+
+  - Add an `IN` operator. `IN` conditions on the same key are OR'd into one
+    `IN (...)` condition for SQL, or one `=~"a|b"` matcher for PromQL.
+  - Ad hoc filters always broadcast (`isBroadcastEnabled: true`), and their
+    variable name is only a unique identifier. It is no longer declared as a
+    `$variable`.
+  - Warn when another ad hoc filter already applies to the same sources.
+  - Collapse the filter input to three conditions behind a "+N more" toggle.
+
+- 8952972c9: perf: check-alerts gives each alert only its own previous history, so a tick
+  no longer scans every alert's group history once per alert
+- f42c68a9c: chore: bump `uuid` to 11.1.1 (fixes GHSA-w5hq-g745-h8pq) and drop `@types/uuid`
+- 61999b48f: fix: clear the critical CVEs from the app and collector images by moving the
+  collector to Alpine 3.24, upgrading gomplate to v5 and dropping the unused goose
+  and esbuild binaries. Custom entrypoints that called `goose` directly should
+  call `migrate` with the same schema directory instead.
+- bfb5c834f: Use the log source body expression for bare-text MCP searches, pattern filters,
+  event deltas, and alert alias queries when no implicit search column is set.
+- 02a40929d: feat: `clickstack_save_alert` accepts `note` and `numConsecutiveWindows`
+
+  Updates that omit either field now keep the stored value instead of clearing it;
+  send `null` to clear.
+
+- 8dc1aa791: refactor: the MCP `clickstack_event_patterns` tool builds its drill-down
+  `whereSnippet` with the shared pattern predicate from `@hyperdx/common-utils`
+  instead of its own copy. The snippet is unchanged.
+- 6256667e1: fix(mcp): Rename `clickstack_trace_top_time_consuming_operations` to `clickstack_trace_top_time_consuming_ops`
+
+  The old name was the longest MCP tool name and exceeded the tool-name length
+  limit some MCP clients enforce. Clients that call the tool by its old name
+  need to switch to the new one.
+
+- cf4b70bec: fix: update the Node dependencies flagged as vulnerable in the app image (axios,
+  MCP SDK, express, js-yaml, brace-expansion and others). MCP tool validation
+  errors still name the field that failed under the new MCP SDK, and list the
+  accepted values when a tile's `displayType` is wrong.
+- 272c51486: fix: support numeric range searches on String attributes
+
+  Range searches with numeric bounds on a String-typed field, such as
+  `LogAttributes.duration_ms:[10 TO 20]`, failed with "no supertype for types
+  String, UInt8". They now compare with `toFloat64OrNull`; values that aren't
+  numbers don't match. `>`, `<`, `>=` and `<=` still compare String fields as
+  text; use a range such as `:[1000 TO *]` for a numeric comparison.
+
+- cac14ebc8: feat: Name PromQL sources "Time Series" or "Prometheus" by their connection
+
+  The source type for a PromQL source now reads "Time Series" when it queries a
+  ClickHouse TimeSeries table and "Prometheus" when it queries an external
+  Prometheus API. Where no connection is known yet, such as the source form before
+  a connection is picked or a data source variable's kinds, it reads "Time Series
+  / Prometheus". The stored kind is still `promql`.
+
+  The PromQL source created by onboarding auto-detection and the local dev default
+  sources is now named "Time Series" instead of "PromQL".
+
+- fa3a5649e: feat: accept SQL query dashboard filters in the API, external API, and MCP
+
+  Saving a dashboard now rejects a `SQL_QUERY` filter whose connection doesn't belong to the team. The external API and MCP read and write the filter with a `connectionId`, and MCP warns about unknown variables and source-only macros in its SQL.
+
+- 5b50c31c9: feat: add the SQL query dashboard filter type to the dashboard schema
+
+  A `SQL_QUERY` filter stores a ClickHouse connection and a SQL template whose first column fills the filter's dropdown. It is variable-only. Validation flags templates that use `$__sourceTable` or `$__filters`, or whose macros and variable references can't expand. The filter is not yet exposed through the external API or MCP, and has no editor or values lookup yet.
+
+- Updated dependencies [f15b849da]
+- Updated dependencies [fe96b722b]
+- Updated dependencies [02a40929d]
+- Updated dependencies [272c51486]
+- Updated dependencies [d311d82e2]
+- Updated dependencies [743c3c1a6]
+- Updated dependencies [a7744e82a]
+- Updated dependencies [a7744e82a]
+- Updated dependencies [3acd5ba1a]
+- Updated dependencies [5b50c31c9]
+  - @hyperdx/common-utils@0.36.0
+
+## 2.45.0
+
+### Minor Changes
+
+- 2d17de5d7: feat: serve PromQL label lookups from ClickHouse's Prometheus HTTP API
+
+  On ClickHouse 26.9+ with the `prometheus_api_v1` handler, `/labels` and `/label/:name/values` for a ClickHouse-backed PromQL source now proxy to the handler instead of querying the TimeSeries tags table with SQL. Older servers, servers without the handler, and sources set to `table-function` keep the SQL path, so a source that runs queries over HTTP on 26.6-26.8 still gets label autocomplete.
+
+- db4e7ba67: chore: upgrade bundled ClickHouse to 26.10.3.7
+
+  The all-in-one image and the Docker Compose files now use
+  `clickhouse/clickhouse-server:26.10.3.7-alpine`. New TimeSeries tables default
+  to schema version 8, which keeps each series' time range in a separate inner
+  table; existing tables keep their layout. `system.metric_log` switches to the
+  bucketed schema, and rows from before the upgrade move to `system.metric_log_0`.
+
+### Patch Changes
+
+- c17fc16a2: fix: `{{note}}` in webhook bodies now contains the alert's note when the alert
+  fires, not only in "Send test"
+- 1fba1c381: fix: mark the MCP `clickstack_save_webhook` and `clickstack_save_alert` tools as open-world
+
+  Saved webhooks and alerts send HTTP requests to third-party endpoints, so both tools now declare `openWorldHint: true`.
+
+- 7b03880eb: feat: read the MCP PromQL label catalog from ClickHouse's Prometheus HTTP API
+
+  `describe_source` on a ClickHouse-backed PromQL source now lists label and metric names through the `prometheus_api_v1` handler on ClickHouse 26.9+, and falls back to SQL on older servers, servers without the handler, and sources set to `table-function`.
+
+- ac913ceb3: feat: Choose how a PromQL source on ClickHouse is evaluated (the Prometheus HTTP API or the `prometheusQuery` table functions) instead of probing the server on every query. Without a choice the server is still probed, but the answer is now kept for 5 minutes. A source set to the HTTP API against a server that does not serve it fails with a clear error. Onboarding pins a PromQL source it detects to the HTTP API when the server serves it.
+- 7cfd333ea: fix(mcp): drop the health verdict from clickstack_service_health
+
+  The tool no longer labels services critical, degraded or healthy, and no longer
+  tells agents a service needs "no action". Each service keeps its threshold
+  flags, score and a factual summary, so agents reason from the numbers instead of
+  a verdict that service-wide totals can get wrong. `summary.statusCounts` is
+  replaced by `summary.servicesFlagged`, and the span attributes
+  `mcp.service_health.critical_count` and `mcp.service_health.degraded_count` are
+  replaced by `mcp.service_health.flagged_count`.
+
+- Updated dependencies [2d17de5d7]
+- Updated dependencies [ac913ceb3]
+  - @hyperdx/common-utils@0.35.0
+
+## 2.44.0
+
+### Minor Changes
+
+- cd0e9edfa: feat: add optional `titleEmoji` webhook option; `false` removes the emoji prefix from notification titles sent through that webhook
+- 5b0d07441: feat: self-instrument with `@clickhouse/clickstack-node` and
+  `@clickhouse/clickstack-browser` instead of `@hyperdx/node-opentelemetry` and
+  `@hyperdx/browser`
+
+  HyperDX's own telemetry changes shape. HTTP spans use the stable semantic
+  convention keys (`http.request.method`, `http.response.status_code`,
+  `url.full`). pino records come from the `@opentelemetry/instrumentation-pino`
+  scope with real severity numbers instead of the `node-logger` scope with
+  severity number 0. Console capture covers every `console` call in the API, and
+  browser console output is recorded as log records instead of spans. Uncaught
+  exceptions are recorded as FATAL log records, and API errors as an exception
+  event on the Express span instead of a separate error span.
+
+  Browser telemetry records the user as `user.id`, `user.email` and `user.name`
+  instead of `userEmail` and `userName`, keeps the team name as `teamName`, and no
+  longer records a `user navigated` action. Browser fetch and XHR spans no longer
+  record request and response headers or bodies. Browser sessions restart once
+  after the upgrade. The per-signal browser endpoints and
+  `NEXT_PUBLIC_OTEL_RESOURCE_ATTRIBUTES` work as before. Browser traces and logs
+  are now sent gzip-compressed every 5 seconds. If the browser sends to a
+  collector other than ClickStack's, its CORS `allowed_headers` must be `"*"` or
+  include `content-type` and `content-encoding` (and `authorization`), and a proxy
+  in front of it must forward `Content-Encoding` unchanged.
+
+  The Next.js server now sends its own telemetry in production builds too, not
+  only under `next dev`, when `HYPERDX_API_KEY` or `OTEL_EXPORTER_OTLP_HEADERS` is
+  set. `HDX_EXPORTER_ENABLED=false` turns it off along with browser telemetry. It
+  reports under its own service name, the configured one plus `-next`
+  (`hdx-oss-app-next` in the docker-compose `app` service and when no name is
+  set), so its spans stay apart from the API's and the browser's. The HyperDX
+  images now default `OTEL_SERVICE_NAME` to `hdx-oss-app`. Each `/api` request
+  adds Next.js server spans for the proxy hop. Requests for build and `public/`
+  assets, such as `/_next/static/*`, `/__ENV.js` and `/pyodide/*`, are not traced.
+
+  `HYPERDX_API_KEY` still enables self-instrumentation. Without
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, server-side self-telemetry now goes to
+  `http://localhost:4318` instead of `https://in-otel.hyperdx.io`, so set the
+  endpoint explicitly. `HDX_NODE_*` variables are no longer read. For request
+  headers and bodies set `OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_*` and
+  `CLICKSTACK_CAPTURE_HTTP_BODY`.
+
+- 349fc2141: feat(mcp): add `clickstack_describe_table` to list the tables in a database and describe a table that is not a registered source (columns, keys, engine, skipping indices, approximate size, optional row sample)
+- 0eec5e140: feat: Describe PromQL sources in MCP and hide them when PromQL is disabled
+
+  `clickstack_describe_source` now returns the label names and metric names of a PromQL source, from either a ClickHouse TimeSeries table or a Prometheus-compatible endpoint, instead of a column schema. `clickstack_list_sources` and `clickstack_describe_source` show which backend a PromQL source uses, and for TimeSeries tables explain how to read them with `clickstack_sql`. Prometheus endpoint sources no longer show their placeholder table. When `ENABLE_PROMQL` is off, MCP hides PromQL sources from listing, describing and deleting, and `clickstack_save_source` no longer accepts `kind: "promql"`.
+
+- 95fa36412: feat(mcp): support setting a dashboard's `savedFilterValues` via the MCP dashboard tools
+- 0b7926d1d: feat: Team members can create team-owned API keys with a description and expiry that keep working after their creator leaves.
+- c792850fd: feat: filter the v2 list alerts endpoint by tag, search, source and state
+
+### Patch Changes
+
+- 30b1494d8: feat: add an internal extension point for alert detection strategies; threshold alerts are evaluated as before, and the `alerts.evaluate` metric now carries an `alert_evaluator` attribute
+- 0453aa134: fix: A grouped alert whose group vanishes from the data now resolves with the group's values in `{{attributes.*}}` (alert title and message) and `{{var.*}}` (webhook body)
+- 5b0d07441: fix: let browsers cache the collector's CORS preflights for 10 minutes
+
+  The OTLP receiver now answers preflights with `Access-Control-Max-Age: 600`.
+  Without it, browsers cached a preflight for only 5 seconds, which is how often
+  the browser SDK exports, so about half of its requests were preflights.
+
+- 769c0def3: fix: ignore `team` and `createdBy` in dashboard and saved search PATCH bodies so they can't be moved to another team or have their owner rewritten
+- 9269f7784: fix: "Denoise results" now removes noise on typical data. A pattern now counts as noisy above 5% of sampled events instead of 10%, which often matched nothing. Patterns that include error or warning lines are never hidden. The MCP `denoise` option uses the same 5% threshold. Denoise also mines the source's body column instead of the last table column, removes ANSI-colored rows that match a noisy pattern, says when results can't be denoised, and shows hidden patterns as a short summary with a shortened, expandable list.
+- 48c83790a: docs: Document `minAutoGranularity` on metric and PromQL sources in the external
+  API
+
+  `GET`, `POST` and `PUT /api/v2/sources` already accepted and returned
+  `minAutoGranularity`, but the OpenAPI spec omitted it, so clients generated from
+  the spec dropped or rejected the field.
+
+- 642533255: perf: PromQL label lookups with `match[]` read only the matched metrics' tags
+  rows when every selector names its metric
+- 631002374: fix: give `clickstack_save_source`'s `highlightedRowAttributeExpressions` parameter a real type in the MCP tool schema (it rendered as an untyped `$ref`), and set `annotations.title` on every MCP tool
+- 5584f84bb: fix: make clickstack_event_patterns drill-down snippets executable
+
+  Each pattern's `whereSnippet` is now a SQL predicate (`whereLanguage: "sql"`) that keeps the template's token order and variable positions and includes the caller's filter and the source table filter, so passing it to `clickstack_search` returns the pattern's events. Before, a template like `Sending <*> rows` produced `Body:"Sending rows"`, which matched nothing, and map fields produced Lucene that failed to parse. `bodyExpression` now also accepts `JSONExtractString(<column>, '<key>', ...)` to mine a field inside JSON bodies, and the tool reports sample coverage and the actual trend bucket interval and boundaries.
+
+  `clickstack_event_patterns`, `clickstack_emerging_signals` and dashboard event-pattern tiles now apply the log source's `tableFilterExpression`, so their counts can drop for sources that set one. `minePatterns` now reports each cluster's own template; before, it could report the template of a different same-length cluster that some members did not fit.
+
+- 253a690d4: docs: MCP tool descriptions and the query guide now recommend the quoted Lucene
+  form `field:"value"` for exact matches, and bare terms or phrases for log body
+  text, so agents keep the primary key and the text index
+- 66e394136: feat: MCP `query_tile` and `query_tiles` run PromQL tiles against Prometheus endpoints and ClickHouse TimeSeries tables
+- 7e8522914: feat: MCP `clickstack_promql` tool runs PromQL against a PromQL source, and the MCP prompts and instructions cover PromQL sources, tiles and label filters while PromQL is enabled
+- 9093282e5: fix: Refuse Prometheus endpoint responses over 8 MB in MCP PromQL label lookups and queries, instead of buffering them whole
+- 53bf54096: fix: MCP `query_tile` returns PromQL table and histogram heatmap tiles in the rows the dashboard draws
+- 917c9ca49: feat: MCP dashboard tools read and write PromQL tiles and PROMETHEUS_LABEL filters when PromQL is enabled, and hide but keep them when it is disabled
+- d08b2fa73: feat(mcp): `clickstack_sql` accepts a `queries` array to run up to 10
+  independent queries in parallel under a shared 60s deadline. Each query reports
+  its own `ok`/`error`/`timeout` status, so one failing query does not fail the
+  others. Single-query calls with `sql` behave as before.
+- a13c80efe: feat(mcp): `clickstack_table` takes optional `limit` and `having`, and orders grouped results by the first select item, descending, when no `orderBy` is given
+- 0262822da: fix: MCP tool responses that are over the size budget now shorten long strings with a `…(+N chars)` suffix instead of replacing them, say what was trimmed in `trimNotes`, and `clickstack_event_patterns` / `clickstack_emerging_signals` drop samples and shorten long patterns before cutting whole patterns, so the requested `topN` survives when it can
+- 442d6dfd9: fix: refresh cached table columns after 5 minutes
+
+  The shared metadata cache kept each table's `DESCRIBE` result for the life of
+  the process, so the API did not see columns added with `ALTER TABLE`, such as
+  new MATERIALIZED columns, until it restarted. Cached columns now expire after 5
+  minutes. Other cached metadata is unchanged.
+
+- eb2439ed0: fix: leave metric points with no recorded value out of charts and alerts
+
+  When a scraped series goes away or a scrape fails, the collector's `prometheus`
+  receiver sends a point flagged "no recorded value" (a Prometheus staleness
+  marker), and the ClickHouse exporter stores it as zeros. Metric charts and
+  alerts read it as a real value: a gauge's `min` and `avg` dropped and `count`
+  included the series that went away, and a counter or histogram that came back
+  after the marker counted its whole total again. Metric queries now skip points
+  with this flag.
+
+- 0eec5e140: fix: Authenticate to Prometheus connections whose host includes credentials
+
+  A Prometheus connection host such as `http://user:pass@prometheus:9090` made every PromQL query fail with "Failed to reach Prometheus", because `fetch` rejects URLs that carry credentials. The credentials are now sent as a Basic auth header.
+
+- 0a5237e6c: fix: reject alerts on dashboard tiles the alert checker never evaluates (PromQL
+  tiles, and builder tiles with unsupported display types), and drop them when a
+  dashboard is saved
+- b7b4d9579: fix: update systeminformation to 5.33.19
+
+  The root `resolutions` pin let the lockfile keep systeminformation 5.30.7, which
+  has known command injection advisories, including two high-severity ones in
+  `networkInterfaces()` on Linux (GHSA-5xpp-75jx-m839, GHSA-hvx9-hwr7-wjj9). The
+  API installs it through `@opentelemetry/instrumentation-host-metrics`, which
+  asks for `^5.31.6`, but the old pin held it at 5.30.7. The pin now starts at
+  5.33.19, the newest 5.x release, which fixes all of them.
+
+- b1d4e60f8: fix: PromQL label lookups (dashboard variables, label autocomplete) now work on TimeSeries tables of schema version 8, the default from ClickHouse 26.10. These keep each series' time range in a separate time ranges table instead of the tags table's min_time/max_time, so match[] failed with "requires store_min_time_and_max_time = 1" and time-bounded lookups read the whole tags table.
+- ef56bd726: fix: usage stats job no longer fails ClickHouse auth on password-protected
+  connections
+- 90302c773: fix: Block generic and incident.io webhooks whose hostname resolves to a private or reserved address. The check runs on the address actually dialed, so it also covers DNS rebinding. Self-hosted setups that send webhooks to internal hostnames must add them to `WEBHOOK_HOSTNAME_ALLOWLIST`.
+- Updated dependencies [142c9cc87]
+- Updated dependencies [cd0e9edfa]
+- Updated dependencies [9269f7784]
+- Updated dependencies [e2754d203]
+- Updated dependencies [22f824c6e]
+- Updated dependencies [642533255]
+- Updated dependencies [d0dd06fe8]
+- Updated dependencies [5584f84bb]
+- Updated dependencies [41b2b742a]
+- Updated dependencies [442d6dfd9]
+- Updated dependencies [eb2439ed0]
+- Updated dependencies [0b7926d1d]
+- Updated dependencies [0a5237e6c]
+- Updated dependencies [78143c81a]
+- Updated dependencies [b1d4e60f8]
+  - @hyperdx/common-utils@0.34.0
+
 ## 2.43.1
 
 ## 2.43.0

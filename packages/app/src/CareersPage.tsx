@@ -1,32 +1,29 @@
 import { useMemo } from 'react';
 import Head from 'next/head';
+import { Avatar, Spacer, Title } from '@clickhouse/click-ui';
 import {
   Anchor,
-  Avatar,
   Card,
   Container,
   Group,
   Loader,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 
 import { useBrandDisplayName, usePageTitle } from '@/brand';
 
-interface GreenhouseJob {
-  id: number;
+interface AshbyJob {
+  id: string;
   title: string;
-  absolute_url: string;
-  location: { name: string };
-  updated_at: string;
-  departments: { id: number; name: string }[];
-  content: string;
+  jobUrl: string;
+  location: string;
+  isListed: boolean;
 }
 
-interface GreenhouseResponse {
-  jobs: GreenhouseJob[];
+interface AshbyResponse {
+  jobs: AshbyJob[];
 }
 
 interface GitHubCommit {
@@ -48,8 +45,8 @@ interface GitHubCommit {
 const GITHUB_COMMITS_URL =
   'https://api.github.com/repos/ClickHouse/ClickStack/commits?sha=main&per_page=50';
 
-const GREENHOUSE_API_URL =
-  'https://boards-api.greenhouse.io/v1/boards/clickhouse/jobs';
+const ASHBY_API_URL =
+  'https://api.ashbyhq.com/posting-api/job-board/clickhouse';
 
 const FILTER_PATTERN = /hyperdx|clickstack/i;
 
@@ -67,11 +64,11 @@ function useRecentCommits() {
   });
 }
 
-function useGreenhouseJobs() {
-  return useQuery<GreenhouseResponse>({
-    queryKey: ['greenhouse-jobs'],
+function useAshbyJobs() {
+  return useQuery<AshbyResponse>({
+    queryKey: ['ashby-jobs'],
     queryFn: async () => {
-      const res = await fetch(GREENHOUSE_API_URL);
+      const res = await fetch(ASHBY_API_URL);
       if (!res.ok) {
         throw new Error('Failed to fetch job listings');
       }
@@ -85,11 +82,13 @@ export default function CareersPage() {
   const brandName = useBrandDisplayName();
   const title = usePageTitle('Careers');
   const { data: commitsData, isLoading: commitsLoading } = useRecentCommits();
-  const { data, isLoading, isError } = useGreenhouseJobs();
+  const { data, isLoading, isError } = useAshbyJobs();
 
   const filteredJobs = useMemo(() => {
     if (!data?.jobs) return [];
-    return data.jobs.filter(job => FILTER_PATTERN.test(job.title));
+    return data.jobs.filter(
+      job => job.isListed && FILTER_PATTERN.test(job.title),
+    );
   }, [data]);
 
   return (
@@ -98,7 +97,7 @@ export default function CareersPage() {
         <title>{title}</title>
       </Head>
       <Stack gap="lg">
-        <Title order={1}>
+        <Title type="h1" family="brand" size="md">
           ClickHouse Careers: Help Build the Future of Observability
         </Title>
         <Text c="dimmed">
@@ -127,7 +126,7 @@ export default function CareersPage() {
         {filteredJobs.map(job => (
           <Anchor
             key={job.id}
-            href={job.absolute_url}
+            href={job.jobUrl}
             target="_blank"
             rel="noopener noreferrer"
             underline="never"
@@ -142,14 +141,15 @@ export default function CareersPage() {
                   {job.title}
                 </Text>
                 <Text c="dimmed" size="sm">
-                  {job.location.name}
+                  {job.location}
                 </Text>
               </div>
             </Card>
           </Anchor>
         ))}
 
-        <Title order={3} mt="xl">
+        <Spacer size="sm" />
+        <Title type="h3" size="xl">
           Recent Activity
         </Title>
         <Text c="dimmed" size="sm">
@@ -159,34 +159,44 @@ export default function CareersPage() {
 
         {commitsLoading && <Loader size="sm" />}
 
-        {commitsData?.map(commit => (
-          <Anchor
-            key={commit.sha}
-            href={commit.html_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            underline="never"
-          >
-            <Card withBorder padding="sm" style={{ cursor: 'pointer' }}>
-              <Group gap="sm" wrap="nowrap">
-                <Avatar src={commit.author?.avatar_url} size="sm" radius="xl" />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <Text size="sm" truncate>
-                    {commit.commit.message.split('\n')[0]}
-                  </Text>
-                  <Group gap="xs">
-                    <Text c="dimmed" size="xs">
-                      {commit.author?.login ?? commit.commit.author.name}
+        {commitsData?.map(commit => {
+          const authorName = commit.author?.login ?? commit.commit.author.name;
+
+          return (
+            <Anchor
+              key={commit.sha}
+              href={commit.html_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              underline="never"
+            >
+              <Card withBorder padding="sm" style={{ cursor: 'pointer' }}>
+                <Group gap="sm" wrap="nowrap">
+                  <Avatar
+                    src={commit.author?.avatar_url}
+                    text={authorName}
+                    style={{ flexShrink: 0 }}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <Text size="sm" truncate>
+                      {commit.commit.message.split('\n')[0]}
                     </Text>
-                    <Text c="dimmed" size="xs">
-                      {new Date(commit.commit.author.date).toLocaleDateString()}
-                    </Text>
-                  </Group>
-                </div>
-              </Group>
-            </Card>
-          </Anchor>
-        ))}
+                    <Group gap="xs">
+                      <Text c="dimmed" size="xs">
+                        {authorName}
+                      </Text>
+                      <Text c="dimmed" size="xs">
+                        {new Date(
+                          commit.commit.author.date,
+                        ).toLocaleDateString()}
+                      </Text>
+                    </Group>
+                  </div>
+                </Group>
+              </Card>
+            </Anchor>
+          );
+        })}
       </Stack>
     </Container>
   );

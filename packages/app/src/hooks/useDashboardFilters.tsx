@@ -8,6 +8,7 @@ import {
   parseDashboardFilterValues,
   ParsedDashboardFilterValues,
   resolveFilterSelection,
+  resolveVariableSelection,
   serializeDashboardFilterValues,
   VariableEntryValue,
 } from '@hyperdx/common-utils/dist/dashboardFilterValues';
@@ -19,6 +20,7 @@ import {
   doesFilterApplyToSource,
   FilterState,
   filtersToQuery,
+  filterSupportsAllValue,
   getDashboardVariableFilters,
   getFilterExpression,
   getFilterVariableName,
@@ -26,8 +28,20 @@ import {
   isAdhocFilter,
   isFilterBroadcastEnabled,
   isQueryExpressionFilter,
+  isStaticListFilter,
   mergeAdhocConditions,
 } from '@hyperdx/common-utils/dist/filters';
+import {
+  buildReferenceChartVariables,
+  getConnectionVariableFilters,
+  getReferenceVariableFilters,
+  getSourceVariableFilters,
+  isSourceOfferedByVariable,
+  ReferenceVariableSource,
+  ReferenceVariableValues,
+  resolveFilterReferences,
+  resolveVariableReference,
+} from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   ADHOC_FILTER_MAX_CONDITIONS,
   AdhocDashboardFilter,
@@ -36,14 +50,23 @@ import {
   AdhocFilterValueSchema,
   BroadcastFilter,
   ChartVariable,
+  Connection,
   DashboardFilter,
+  TSource,
 } from '@hyperdx/common-utils/dist/types';
+import {
+  expandAllSelections,
+  isAllSelection,
+  selectionHasValue,
+  VariableSelection,
+} from '@hyperdx/common-utils/dist/variableSelection';
 
 import {
   notifyAdhocConditionTooLong,
   notifyAdhocFilterFull,
 } from '@/components/AdhocDashboardFilter/notifications';
 import { dashboardFilterValuesParser } from '@/utils/queryParsers';
+import { matchIdOrNameParam } from '@/utils/sourceParams';
 
 const hasSelection = (selection: FilterSelection): boolean =>
   selection.included.size > 0 ||
@@ -57,6 +80,13 @@ const hasSelection = (selection: FilterSelection): boolean =>
  */
 const isRepresentableAsVariable = (selection: FilterSelection): boolean =>
   selection.excluded.size === 0 && selection.range == null;
+
+const toVariableEntryValue = (
+  selection: VariableSelection,
+): VariableEntryValue =>
+  isAllSelection(selection)
+    ? { type: 'variable', values: [], all: true }
+    : { type: 'variable', values: selection };
 
 /** Conditions are identified by content (e.g. pill keys), so drop repeats. */
 const uniqConditions = (conditions: AdhocFilterCondition[]) =>
@@ -85,6 +115,15 @@ const rebuildEntries = (
     if (key.kind !== 'variable') continue;
     declaredVariableNames.add(key.name);
     if (byVariable.has(key.name)) continue; // First definition of a name wins.
+
+    // Read separately because the regular selection can't represent "all"
+    if (filterSupportsAllValue(filter)) {
+      const selection = resolveVariableSelection(filter, parsed);
+      if (selectionHasValue(selection)) {
+        byVariable.set(key.name, toVariableEntryValue(selection));
+      }
+      continue;
+    }
 
     const selection = resolveFilterSelection(filter, parsed);
     if (!selection) continue;
@@ -128,14 +167,34 @@ const rebuildEntries = (
   });
 };
 
-const useDashboardFilters = (filters: DashboardFilter[]) => {
+const useDashboardFilters = (
+  filters: DashboardFilter[],
+  {
+    sources,
+    connections,
+  }: {
+    /**
+     * The team's sources. While given, a data source variable's selection
+     * may name a source instead of holding its ID, and a selection that the
+     * variable no longer offers counts as no selection. Text references to
+     * the variable (`$src`, `${src.table}`) read the selected source's tables.
+     */
+    sources?: readonly (ReferenceVariableSource &
+      Pick<TSource, 'kind' | 'connection' | 'disabled'>)[];
+    /**
+     * The team's connections. While given, a connection variable's selection
+     * may name a connection instead of holding its ID.
+     */
+    connections?: readonly Pick<Connection, 'id' | 'name'>[];
+  } = {},
+) => {
   const [filterValueEntries, setFilterValueEntries] = useQueryState(
     'filters',
     dashboardFilterValuesParser,
   );
 
   const setFilterValue = useCallback(
-    (filterId: string, values: string[]) => {
+    (filterId: string, values: VariableSelection) => {
       setFilterValueEntries(prev => {
         const target = filters.find(f => f.id === filterId);
         if (!target) return prev;
@@ -148,8 +207,8 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
         const key = filterSelectionKey(target);
         if (key.kind === 'variable') {
           // Set even when empty to avoid falling back to a legacy expression-keyed value
-          parsed.byVariable.set(key.name, { type: 'variable', values });
-        } else if (values.length === 0) {
+          parsed.byVariable.set(key.name, toVariableEntryValue(values));
+        } else if (isAllSelection(values) || values.length === 0) {
           delete parsed.byExpression[key.expression];
         } else {
           parsed.byExpression[key.expression] = {
@@ -195,18 +254,20 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
 
   const {
     selectionByFilterId,
+    variableSelectionByFilterId,
     adhocConditionsByFilterId,
     ignoredExpressions,
     ignoredVariableNames,
     variables,
-    unsatisfiedRequiredFilters,
+    referenceVariableValues,
   } = useMemo<{
     selectionByFilterId: ReadonlyMap<string, FilterSelection>;
+    variableSelectionByFilterId: ReadonlyMap<string, VariableSelection>;
     adhocConditionsByFilterId: ReadonlyMap<string, AdhocFilterCondition[]>;
     ignoredExpressions: string[];
     ignoredVariableNames: string[];
     variables: ChartVariable[];
-    unsatisfiedRequiredFilters: DashboardFilter[];
+    referenceVariableValues: ReferenceVariableValues;
   }>(() => {
     const parsed = parseDashboardFilterValues(filterValueEntries ?? []);
     // Ad hoc filters aren't exposed as variables yet
@@ -214,9 +275,66 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
 
     // Keyed by filter ID: two definitions may share one expression
     const selectionByFilterId = new Map<string, FilterSelection>();
+    // Filters that can hold "all", in a shape that can represent it
+    const variableSelectionByFilterId = new Map<string, VariableSelection>();
     for (const filter of nonAdhocFilters) {
       const selection = resolveFilterSelection(filter, parsed);
       if (selection) selectionByFilterId.set(filter.id, selection);
+      const variableSelection = resolveVariableSelection(filter, parsed);
+      if (variableSelection) {
+        variableSelectionByFilterId.set(filter.id, variableSelection);
+      }
+    }
+
+    // Connections first: a data source variable may be limited to the one a
+    // connection variable selects.
+    const selectedId = (filterId: string) => {
+      const [id] = selectionByFilterId.get(filterId)?.included ?? [];
+      return id == null ? undefined : String(id);
+    };
+    // Hand-written URLs may select by name; from here on selections are IDs.
+    const selectId = (filterId: string, id: string) =>
+      selectionByFilterId.set(filterId, {
+        included: new Set([id]),
+        excluded: new Set(),
+      });
+    if (connections) {
+      for (const { filter } of getConnectionVariableFilters(filters)) {
+        const value = selectedId(filter.id);
+        const matched = value && matchIdOrNameParam(value, connections);
+        if (matched) selectId(filter.id, matched.match.id);
+      }
+    }
+    const connectionValues = new Map(
+      getConnectionVariableFilters(filters).map(({ filter, name }) => [
+        name,
+        selectedId(filter.id),
+      ]),
+    );
+    if (sources) {
+      for (const { filter } of getSourceVariableFilters(filters)) {
+        const value = selectedId(filter.id);
+        if (value == null) continue;
+        // An unselected connection variable leaves its reference, which no
+        // source's connection matches
+        const connection =
+          resolveVariableReference(filter.connection, connectionValues) ??
+          filter.connection;
+        // Match names among offered sources only, so a name shared with a
+        // source on another connection or of another kind isn't ambiguous
+        const offeredSources = sources.filter(source =>
+          isSourceOfferedByVariable(source, {
+            allowedSourceKinds: filter.allowedSourceKinds,
+            connection,
+          }),
+        );
+        const matched = matchIdOrNameParam(value, offeredSources);
+        if (matched) {
+          selectId(filter.id, matched.match.id);
+        } else {
+          selectionByFilterId.delete(filter.id);
+        }
+      }
     }
 
     const adhocConditionsByFilterId = new Map<string, AdhocFilterCondition[]>();
@@ -239,17 +357,22 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
     );
 
     const variableFilters = getDashboardVariableFilters(nonAdhocFilters);
+    const referenceVariableFilters = getReferenceVariableFilters(filters);
     const declaredVariableNames = new Set([
       ...variableFilters.map(v => v.name),
+      ...referenceVariableFilters.map(v => v.name),
       ...adhocFilters.flatMap(filter => getFilterVariableName(filter) ?? []),
     ]);
     const ignoredVariableNames = Array.from(parsed.byVariable.keys()).filter(
       name => !declaredVariableNames.has(name),
     );
 
-    const variables: ChartVariable[] = variableFilters.map(
+    const declaredVariables: ChartVariable[] = variableFilters.map(
       ({ filter, name }) => {
         const selection = selectionByFilterId.get(filter.id);
+        const isAll = isAllSelection(
+          variableSelectionByFilterId.get(filter.id),
+        );
         return {
           name,
           expression: getFilterExpression(filter),
@@ -260,22 +383,129 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
             : [],
           maxSelections:
             'maxSelections' in filter ? filter.maxSelections : undefined,
+          ...(isAll ? { all: true } : {}),
         };
       },
+    );
+    // A static list's options are on its definition, so "all" expands here
+    const variables = expandAllSelections(
+      declaredVariables,
+      new Map(
+        variableFilters.flatMap(({ filter, name }) =>
+          isStaticListFilter(filter) ? [[name, filter.options]] : [],
+        ),
+      ),
+    );
+
+    const referenceVariableValues = new Map(
+      referenceVariableFilters.map(({ filter, name }) => [
+        name,
+        selectedId(filter.id),
+      ]),
+    );
+    variables.push(
+      ...buildReferenceChartVariables(filters, {
+        values: referenceVariableValues,
+        sources,
+        connections,
+      }),
     );
 
     return {
       selectionByFilterId,
+      variableSelectionByFilterId,
       adhocConditionsByFilterId,
       variables,
+      referenceVariableValues,
       ignoredExpressions,
       ignoredVariableNames,
-      unsatisfiedRequiredFilters: getUnsatisfiedRequiredFilters(
-        filters,
+    };
+  }, [filterValueEntries, filters, sources, connections]);
+
+  /**
+   * Drop every URL `filters=` entry that corresponds to no declared filter —
+   * the expressions in `ignoredFilterExpressions` and the variable names in
+   * `ignoredVariableNames`. Declared selections and passthrough entries stay.
+   */
+  const removeIgnoredFilterState = useCallback(() => {
+    if (ignoredExpressions.length === 0 && ignoredVariableNames.length === 0) {
+      return;
+    }
+    setFilterValueEntries(prev => {
+      const parsed = parseDashboardFilterValues(prev ?? []);
+      for (const expression of ignoredExpressions) {
+        delete parsed.byExpression[expression];
+      }
+      for (const name of ignoredVariableNames) {
+        parsed.byVariable.delete(name);
+      }
+      return serializeDashboardFilterValues({
+        byExpression: parsed.byExpression,
+        byVariable: parsed.byVariable,
+        passthrough: parsed.passthrough,
+      });
+    });
+  }, [setFilterValueEntries, ignoredExpressions, ignoredVariableNames]);
+
+  // Filters as they query: source and connection variable references replaced
+  // by the selections. Unselected references, and those selecting a source the
+  // field can't use, are left as written.
+  const {
+    resolvedFilters,
+    unresolvedReferenceVariablesByFilterId,
+    incompatibleReferenceVariablesByFilterId,
+    unsatisfiedRequiredFilters,
+  } = useMemo(() => {
+    const sourceKindById = new Map(
+      sources?.map(source => [source.id, source.kind]),
+    );
+    const resolved = filters.map(filter =>
+      resolveFilterReferences(filter, referenceVariableValues, sourceKindById),
+    );
+    const byFilterId = (key: 'unresolvedVariables' | 'incompatibleVariables') =>
+      new Map(
+        resolved
+          .filter(result => result[key].length > 0)
+          .map(result => [result.filter.id, result[key]]),
+      );
+    const resolvedFilters = resolved.map(({ filter }) => filter);
+    // A selection whose source or connection is still loading, or unknown,
+    // expands text references to nothing, so it blocks tiles like no selection.
+    const unselectedReferenceNames = new Set(
+      variables
+        .filter(variable => variable.reference?.hasSelection === false)
+        .map(variable => variable.name),
+    );
+    const unsatisfied = new Set([
+      ...getUnsatisfiedRequiredFilters(
+        resolvedFilters,
         selectionByFilterId,
+        variableSelectionByFilterId,
+      ),
+      ...getReferenceVariableFilters(resolvedFilters)
+        .filter(({ name }) => unselectedReferenceNames.has(name))
+        .map(({ filter }) => filter),
+    ]);
+    return {
+      resolvedFilters,
+      unresolvedReferenceVariablesByFilterId: byFilterId('unresolvedVariables'),
+      incompatibleReferenceVariablesByFilterId: byFilterId(
+        'incompatibleVariables',
+      ),
+      // Resolved, so their source scopes match the resolved tile sources that
+      // getBlockingRequiredFilters compares them with
+      unsatisfiedRequiredFilters: resolvedFilters.filter(filter =>
+        unsatisfied.has(filter),
       ),
     };
-  }, [filterValueEntries, filters]);
+  }, [
+    filters,
+    referenceVariableValues,
+    sources,
+    selectionByFilterId,
+    variables,
+    variableSelectionByFilterId,
+  ]);
 
   /** Returns the set of rendered filter conditions corresponding to filters matching the given predicate */
   const getFiltersQueriesFor = useCallback(
@@ -294,7 +524,7 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
         }
       };
 
-      for (const filter of filters) {
+      for (const filter of resolvedFilters) {
         if (!predicate(filter)) continue;
         if (isAdhocFilter(filter)) {
           const conditions = adhocConditionsByFilterId.get(filter.id);
@@ -318,7 +548,7 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
       }
       return queries;
     },
-    [filters, selectionByFilterId, adhocConditionsByFilterId],
+    [resolvedFilters, selectionByFilterId, adhocConditionsByFilterId],
   );
 
   /**
@@ -391,6 +621,18 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
     broadcastedFilters,
     /** Set the selected values for a filter, by its ID */
     setFilterValue,
+    /** The selected ID of each data source and connection variable, by name. */
+    referenceVariableValues,
+    /** The filters with their reference variable references resolved, in filter order. */
+    resolvedFilters,
+    /**
+     * The reference variables each filter's fields reference that leave it
+     * nothing to query, by filter ID: unselected, or in
+     * `incompatibleReferenceVariablesByFilterId`.
+     */
+    unresolvedReferenceVariablesByFilterId,
+    /** The reference variables selecting a source a filter's field can't use, by filter ID. */
+    incompatibleReferenceVariablesByFilterId,
     /** Each ad hoc filter's current conditions, keyed by `filter.id`. */
     adhocConditionsByFilterId,
     /** Replace the conditions of an ad hoc filter, by its ID */
@@ -413,6 +655,12 @@ const useDashboardFilters = (filters: DashboardFilter[]) => {
      * whose variable was turned off.
      */
     ignoredVariableNames,
+    /**
+     * Remove every URL `filters=` entry that matches no declared filter (those
+     * in `ignoredFilterExpressions` and `ignoredVariableNames`), clearing the
+     * stale state that surfaces the warning banner. A no-op when there is none.
+     */
+    removeIgnoredFilterState,
     /**
      * Returns the subset of filter queries that should apply to a tile whose
      * source is `sourceId`. Filters with no `appliesToSourceIds` apply to all

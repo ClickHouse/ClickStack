@@ -26,7 +26,11 @@ import {
   useMapColumns,
   useMetadataWithSettings,
 } from '@/hooks/useMetadata';
-import { escapeFilterStateKeys, usePinnedFilters } from '@/searchFilters';
+import {
+  escapeDateTimeColumns,
+  escapeFilterStateKeys,
+  usePinnedFilters,
+} from '@/searchFilters';
 import { useSource } from '@/source';
 import { mergePath } from '@/utils';
 
@@ -103,6 +107,10 @@ function useFacets({
     [columns],
   );
   const { data: jsonColumns } = useJsonColumns(tableConnection);
+  const jsonColumnSet = useMemo(
+    () => new Set(jsonColumns ?? []),
+    [jsonColumns],
+  );
   const { data: mapColumns } = useMapColumns(tableConnection);
 
   const {
@@ -170,12 +178,16 @@ function useFacets({
 
     const sqlKeyToUiKey = new Map<string, string>();
     const escapedKeysToFetch = keysToFetch.map(key => {
-      const sqlKey = toQuotedClickHouseKeyExpression(key, knownColumns);
+      const sqlKey = toQuotedClickHouseKeyExpression(
+        key,
+        knownColumns,
+        jsonColumnSet,
+      );
       sqlKeyToUiKey.set(sqlKey, key);
       return sqlKey;
     });
     return { escapedKeysToFetch, sqlKeyToUiKey };
-  }, [isColumnsLoading, keysToFetch, knownColumns]);
+  }, [isColumnsLoading, keysToFetch, knownColumns, jsonColumnSet]);
 
   const facetsChartConfig = useMemo(
     () =>
@@ -216,7 +228,11 @@ function useFacets({
   const loadMoreFacetsForKey = useCallback(
     async (key: string): Promise<Facet | undefined> => {
       try {
-        const sqlKey = toQuotedClickHouseKeyExpression(key, knownColumns);
+        const sqlKey = toQuotedClickHouseKeyExpression(
+          key,
+          knownColumns,
+          jsonColumnSet,
+        );
         if (mode === 'exact') {
           const strippedFilterState: FilterState = { ...filterState };
           delete strippedFilterState[key];
@@ -226,8 +242,18 @@ function useFacets({
               ...chartConfig,
               dateRange,
               filters: filtersToQuery(
-                escapeFilterStateKeys(strippedFilterState, knownColumns),
-                { dateTimeColumns },
+                escapeFilterStateKeys(
+                  strippedFilterState,
+                  knownColumns,
+                  jsonColumnSet,
+                ),
+                {
+                  dateTimeColumns: escapeDateTimeColumns(
+                    dateTimeColumns,
+                    knownColumns,
+                    jsonColumnSet,
+                  ),
+                },
               ),
             },
             keys: [sqlKey],
@@ -255,6 +281,8 @@ function useFacets({
           tableName: tableConnection.tableName,
           connectionId: tableConnection.connectionId,
           metadataMVs: tableConnection.metadataMVs,
+          // "Load more" wants every value in the time range, not a sample of parts.
+          mapKeyIndexMaxParts: null,
           keyExpressions: [sqlKey],
           maxValuesPerKey: SINGLE_KEY_VALUES_LIMIT,
           dateRange,
@@ -282,6 +310,7 @@ function useFacets({
       chartConfig,
       dateRange,
       knownColumns,
+      jsonColumnSet,
       source,
       filterState,
       dateTimeColumns,

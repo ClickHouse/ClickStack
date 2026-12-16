@@ -4,8 +4,13 @@ import {
   MacroSuggestion,
   VARIABLE_MACRO_SUGGESTIONS,
 } from '@hyperdx/common-utils/dist/macros';
-import { ChartVariable } from '@hyperdx/common-utils/dist/types';
 import {
+  ChartReferenceVariable,
+  ChartVariable,
+} from '@hyperdx/common-utils/dist/types';
+import {
+  getReferenceFieldReferences,
+  hasSelection,
   isFilterSingleSelect,
   substituteVariables,
   TemplateLanguage,
@@ -26,6 +31,8 @@ const COMPLETION_FORMATS: Record<
     sqlstring:
       "Quoted and comma-separated, escaped for SQL. e.g. 'a', 'b', 'c'",
     csv: 'Comma-separated and unquoted. Not SQL-escaped. e.g. a,b,c',
+    sqlidentifier:
+      'Comma-separated identifiers, each backtick-quoted. e.g. `a`, `b c`',
     regex: 'A regex alternation. Regex escaped. e.g. (a|b|c)',
     lucene:
       'An OR of quoted terms, for Lucene inputs. e.g. ("a" OR "b" OR "c"). Quote the reference (field:"$var") for exact-match behavior. Leave unquoted (field:$var) for substring matching.',
@@ -137,9 +144,34 @@ function variableCompletionFactory(
   };
 }
 
+/**
+ * The field references a data source or connection variable offers, each with
+ * its current expansion.
+ */
+function getReferenceVariableCompletions(
+  variable: ChartVariable,
+  reference: ChartReferenceVariable,
+  language: TemplateLanguage,
+): SQLCompletion[] {
+  const { name } = variable;
+  const buildCompletion = variableCompletionFactory(variable, language);
+  return getReferenceFieldReferences(name, reference).map(
+    ({ field, reference: label }) =>
+      buildCompletion(
+        label,
+        field === ''
+          ? `The ${reference.noun} ${name} selects.`
+          : `The ${field} of the ${reference.noun} ${name} selects.`,
+      ),
+  );
+}
+
 /** Every reference form available in SQL for the given variable, each with its current expansion. */
 function getSqlVariableCompletions(variable: ChartVariable): SQLCompletion[] {
   const { name } = variable;
+  if (variable.reference) {
+    return getReferenceVariableCompletions(variable, variable.reference, 'sql');
+  }
   const buildCompletion = variableCompletionFactory(variable, 'sql');
 
   return [
@@ -184,6 +216,13 @@ function getPromqlVariableCompletions(
   variable: ChartVariable,
 ): SQLCompletion[] {
   const { name } = variable;
+  if (variable.reference) {
+    return getReferenceVariableCompletions(
+      variable,
+      variable.reference,
+      'promql',
+    );
+  }
   const reference = variableCompletionFactory(variable, 'promql');
 
   return [
@@ -230,7 +269,8 @@ const substituteLucene = (text: string, variables: ChartVariable[]) =>
 
 /**
  * Suggestions for a Lucene expression: the bare `$name` reference of each
- * variable, and nothing else.
+ * value variable, and nothing else. A data source or connection variable is
+ * left out, since its table or name is rarely a useful Lucene term.
  *
  * The macros are deliberately absent — they expand to SQL predicates, and
  * the lucene format empty state `("")` is safe without needing macros.
@@ -238,15 +278,17 @@ const substituteLucene = (text: string, variables: ChartVariable[]) =>
 export function buildLuceneVariableSuggestions(
   variables: ChartVariable[] | undefined,
 ): LuceneVariableSuggestion[] {
-  return (variables ?? []).map(variable => {
-    const reference = `$${variable.name}`;
-    const expansion = substituteLucene(reference, [variable]);
-    return {
-      value: reference,
-      label: reference,
-      description: `The selected values of ${variable.name}. Expands to: ${expansion} by default, or (Field:"value1" OR Field:"value2") when quoted like Field:"$${variable.name}".`,
-    };
-  });
+  return (variables ?? [])
+    .filter(variable => variable.reference == null)
+    .map(variable => {
+      const reference = `$${variable.name}`;
+      const expansion = substituteLucene(reference, [variable]);
+      return {
+        value: reference,
+        label: reference,
+        description: `The selected values of ${variable.name}. Expands to: ${expansion} by default, or (Field:"value1" OR Field:"value2") when quoted like Field:"$${variable.name}".`,
+      };
+    });
 }
 
 /**
@@ -267,9 +309,7 @@ export function expandLuceneVariablesForEnglishDisplay(
   text: string,
   variables: ChartVariable[] | undefined,
 ): string {
-  const selected = (variables ?? []).filter(
-    variable => variable.values.length > 0,
-  );
+  const selected = (variables ?? []).filter(hasSelection);
   if (selected.length === 0) return text;
   try {
     return substituteLucene(text, selected);

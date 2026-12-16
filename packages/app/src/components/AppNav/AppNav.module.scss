@@ -58,8 +58,11 @@ $transition-slow: 0.2s ease;
 }
 
 .nav {
-  height: 100vh;
-  max-height: 100vh;
+  // Matches the app shell. The overlay nav is position: fixed with body scroll
+  // locked, so anything laid out past the small viewport is unreachable on a
+  // phone. See --app-viewport-height in styles/globals.css.
+  height: var(--app-viewport-height);
+  max-height: var(--app-viewport-height);
   display: flex;
   flex-flow: column nowrap;
   justify-content: space-between;
@@ -290,10 +293,6 @@ $transition-slow: 0.2s ease;
   align-items: center;
   vertical-align: middle;
   transition: color $transition-slow;
-}
-
-.navItemBadge {
-  margin-left: auto;
 }
 
 /* Sparkles scattered over the Help "?" icon when there's an unseen release,
@@ -536,6 +535,10 @@ $transition-slow: 0.2s ease;
 
     @include interactive-press;
   }
+}
+
+.userMenuAvatar {
+  flex-shrink: 0;
 }
 
 .userMenuInfo {

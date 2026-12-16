@@ -2,6 +2,7 @@ import {
   doesFilterApplyToSource,
   FilterState,
   filtersToQuery,
+  filterSupportsAllValue,
   getDashboardVariableFilters,
   getFilterExpression,
   getFilterVariableName,
@@ -14,6 +15,7 @@ import {
 } from '@/filters';
 import { isPromqlSavedChartConfig, isRawSqlSavedChartConfig } from '@/guards';
 import { hasMacro, isMissingFiltersMacro } from '@/macros';
+import { getReferenceVariableFilters } from '@/referenceVariables';
 import {
   AdhocDashboardFilter,
   AdhocFilterValue,
@@ -25,6 +27,11 @@ import {
   VariableFilterValue,
 } from '@/types';
 import { isFilterSingleSelect } from '@/variables';
+import {
+  ALL_SELECTION,
+  selectionHasValue,
+  VariableSelection,
+} from '@/variableSelection';
 
 /**
  * A dashboards filter/variable state is persisted as an array of entries in one of two
@@ -120,6 +127,11 @@ export function serializeDashboardFilterValues(input: {
   ];
 
   for (const [name, value] of input.byVariable ?? []) {
+    if (value.type === 'variable' && value.all) {
+      // "all" carries no values but is still a selection, so it isn't omitted.
+      entries.push({ type: 'variable', name, values: [], all: true });
+      continue;
+    }
     // Empty selections are omitted.
     const isEmpty =
       value.type === 'adhoc'
@@ -189,7 +201,7 @@ function resolveUncappedFilterSelection(
     const values = parsed.byVariable.get(key.name);
     if (values?.type === 'variable') {
       return {
-        included: new Set<string | boolean>(values.values),
+        included: new Set<string | boolean>(values.all ? [] : values.values),
         excluded: new Set(),
       };
     }
@@ -199,16 +211,65 @@ function resolveUncappedFilterSelection(
   return new Map(Object.entries(parsed.byExpression)).get(expression);
 }
 
+/**
+ * The selection of a filter that can hold "all" (`filterSupportsAllValue`), or
+ * undefined for any other filter or when nothing is stored for it. Use this
+ * rather than `resolveFilterSelection` for such filters, since that can't
+ * represent "all".
+ */
+export function resolveVariableSelection(
+  filter: DashboardFilter,
+  parsed: { byVariable: ReadonlyMap<string, VariableEntryValue> },
+): VariableSelection | undefined {
+  if (!filterSupportsAllValue(filter)) return undefined;
+  const name = getFilterVariableName(filter);
+  const entry = name ? parsed.byVariable.get(name) : undefined;
+  if (entry?.type !== 'variable') return undefined;
+  return entry.all ? ALL_SELECTION : entry.values;
+}
+
+/**
+ * Drops `all: true` saved values whose filter no longer offers "All", e.g. after
+ * `allowAll` is turned off or the filter is made single-select. The dashboard
+ * ignores such values when it loads, so a stale one shouldn't block saving it.
+ * Values for undeclared names are kept, as `validateDashboardSavedFilterValues`
+ * keeps them.
+ */
+export function dropUnsupportedAllValues<T extends DashboardFilterValue>(
+  filters: DashboardFilter[],
+  savedFilterValues: T[],
+): T[] {
+  const declaredNames = new Set<string>();
+  const allCapableNames = new Set<string>();
+  for (const filter of filters) {
+    const name = getFilterVariableName(filter);
+    if (!name) continue;
+    declaredNames.add(name);
+    if (filterSupportsAllValue(filter)) allCapableNames.add(name);
+  }
+
+  return savedFilterValues.filter(
+    value =>
+      value.type !== 'variable' ||
+      !value.all ||
+      !declaredNames.has(value.name) ||
+      allCapableNames.has(value.name),
+  );
+}
+
 /** The required filters that have nothing selected, in filter order. */
 export function getUnsatisfiedRequiredFilters<
   T extends { id: string; minSelections?: number },
 >(
   filters: T[] | undefined,
   selectionByFilterId: ReadonlyMap<string, FilterSelection>,
+  /** Selections of filters that can hold "all", which counts as selected. */
+  variableSelectionByFilterId?: ReadonlyMap<string, VariableSelection>,
 ): T[] {
   return (filters ?? []).filter(
     filter =>
       isFilterRequired(filter) &&
+      !selectionHasValue(variableSelectionByFilterId?.get(filter.id)) &&
       (selectionByFilterId.get(filter.id)?.included.size ?? 0) === 0,
   );
 }
@@ -262,6 +323,26 @@ export function getAdhocFilterTargetsForTile(
 }
 
 /**
+ * The filters that declare a variable named in `names`: value variables, and
+ * data source and connection variables, whether a field or text references them.
+ */
+export function getFiltersDeclaringVariables<T extends DashboardFilter>(
+  filters: T[],
+  names: Iterable<string>,
+): T[] {
+  const named = new Set(names);
+  const declaring = new Set(
+    [
+      ...getDashboardVariableFilters(filters),
+      ...getReferenceVariableFilters(filters),
+    ]
+      .filter(({ name }) => named.has(name))
+      .map(({ filter }) => filter),
+  );
+  return filters.filter(filter => declaring.has(filter));
+}
+
+/**
  * The subset of `unsatisfiedRequiredFilters` that blocks the given tile.
  *
  * A tile is blocked if any of the following conditions hold:
@@ -269,6 +350,8 @@ export function getAdhocFilterTargetsForTile(
  * 2. The tile references the filter's variable.
  * 3. The filter applies via broadcast to the tile's source, and the tile
  *    applies broadcast conditions (`consumesBroadcastFilters`).
+ * 4. The filter is a data source or connection variable the tile's stored
+ *    config references.
  */
 export function getBlockingRequiredFilters(
   unsatisfiedRequiredFilters: DashboardFilter[],
@@ -277,19 +360,21 @@ export function getBlockingRequiredFilters(
     referencedVariableNames?: readonly string[];
     /** Whether the tile's query applies broadcast filter conditions. */
     consumesBroadcastFilters: boolean;
+    /** The reference variables the tile's stored config references. */
+    referenceVariableNames?: readonly string[];
   },
 ): DashboardFilter[] {
-  const referencedNamesSet = new Set(tile.referencedVariableNames ?? []);
-  const referencedFilterIds = new Set(
-    getDashboardVariableFilters(unsatisfiedRequiredFilters)
-      .filter(({ name }) => referencedNamesSet.has(name))
-      .map(({ filter }) => filter.id),
+  const referencedFilters = new Set(
+    getFiltersDeclaringVariables(unsatisfiedRequiredFilters, [
+      ...(tile.referencedVariableNames ?? []),
+      ...(tile.referenceVariableNames ?? []),
+    ]),
   );
 
   return unsatisfiedRequiredFilters.filter(
     filter =>
       isFilterGlobalRequirement(filter) ||
-      referencedFilterIds.has(filter.id) ||
+      referencedFilters.has(filter) ||
       (tile.consumesBroadcastFilters &&
         doesFilterApplyToSource(filter, tile.sourceId)),
   );
@@ -301,15 +386,19 @@ export function getBlockingRequiredFilterNames({
   sourceId,
   unsatisfiedRequiredFilters,
   referencedVariables,
+  referenceVariableNames,
 }: {
   config: SavedChartConfig | ChartConfigWithOptDateRange;
   sourceId: string | undefined;
   unsatisfiedRequiredFilters: DashboardFilter[] | undefined;
   /** The tile's variables, already narrowed to the ones it references. */
   referencedVariables: readonly { name: string }[] | undefined;
+  /** The reference variables the tile's stored config references. */
+  referenceVariableNames?: readonly string[];
 }): string[] {
   return getBlockingRequiredFilters(unsatisfiedRequiredFilters ?? [], {
     sourceId,
+    referenceVariableNames,
     referencedVariableNames: referencedVariables?.map(
       variable => variable.name,
     ),

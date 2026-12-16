@@ -58,6 +58,7 @@ jest.mock('@/searchFilters', () => ({
   __esModule: true,
   usePinnedFilters: jest.fn(),
   escapeFilterStateKeys: jest.fn((state: unknown) => state),
+  escapeDateTimeColumns: jest.fn((columns: unknown) => columns),
 }));
 
 jest.mock('@/hooks/useMetadata', () => ({
@@ -127,6 +128,8 @@ const makeLogSource = (opts: { withMVs: boolean }) => ({
 type SourceQueryResult = ReturnType<typeof sourceModule.useSource>;
 type AllFieldsResult = ReturnType<typeof useMetadataModule.useAllFields>;
 type KeyValuesResult = ReturnType<typeof useMetadataModule.useGetKeyValues>;
+type ColumnsResult = ReturnType<typeof useMetadataModule.useColumns>;
+type JsonColumnsResult = ReturnType<typeof useMetadataModule.useJsonColumns>;
 type MetadataWithSettings = ReturnType<
   typeof useMetadataModule.useMetadataWithSettings
 >;
@@ -776,6 +779,114 @@ describe('useFetchFacets', () => {
 
       consoleErrorSpy.mockRestore();
     });
+
+    it('scopes the load-more query with a JSON-column filter in JSON form, not Map brackets', async () => {
+      setupDefaultMocks({ withMVs: false });
+      useColumns.mockReturnValue({
+        data: [
+          { name: 'Timestamp', type: 'DateTime' },
+          { name: 'ServiceName', type: 'String' },
+          { name: 'message', type: 'JSON' },
+        ],
+        isLoading: false,
+      } as unknown as ColumnsResult);
+      useJsonColumns.mockReturnValue({
+        data: ['message'],
+      } as unknown as JsonColumnsResult);
+      // filtersToQuery reads this as a Map; the default mock is an array.
+      useDateTimeColumns.mockReturnValue(new Map());
+      const { escapeFilterStateKeys } =
+        jest.requireActual<typeof searchFiltersModule>('@/searchFilters');
+      jest
+        .mocked(searchFiltersModule.escapeFilterStateKeys)
+        .mockImplementationOnce(escapeFilterStateKeys);
+      const getKeyValuesWithMVs = jest
+        .fn()
+        .mockResolvedValue([{ key: 'ServiceName', value: ['api'] }]);
+      mockMetadata({ getKeyValuesWithMVs });
+
+      const filterState: FilterState = {
+        'message.email': {
+          included: new Set(['user@example.test']),
+          excluded: new Set(),
+        },
+      };
+      const { wrapper } = makeWrapper();
+      const { result } = renderHook(
+        () =>
+          useFetchFacets({
+            chartConfig: CHART_CONFIG,
+            sourceId: 'source1',
+            dateRange: DATE_RANGE,
+            mode: 'exact',
+            filterState,
+          }),
+        { wrapper },
+      );
+
+      await act(async () => {
+        await result.current.loadMoreFacetsForKey('ServiceName');
+      });
+
+      expect(getKeyValuesWithMVs).toHaveBeenCalledTimes(1);
+      expect(getKeyValuesWithMVs.mock.calls[0][0].chartConfig.filters).toEqual([
+        {
+          type: 'sql',
+          condition: "toString(`message`.`email`) IN ('user@example.test')",
+        },
+      ]);
+    });
+    it('scopes the load-more query with a dotted alias filter quoted whole, not as a Map access', async () => {
+      setupDefaultMocks({ withMVs: false });
+      useColumns.mockReturnValue({
+        data: [
+          { name: 'Timestamp', type: 'DateTime' },
+          { name: 'ServiceName', type: 'String' },
+          { name: 'LogAttributes', type: 'Map(String, String)' },
+        ],
+        isLoading: false,
+      } as unknown as ColumnsResult);
+      useDateTimeColumns.mockReturnValue(new Map());
+      const { escapeFilterStateKeys } =
+        jest.requireActual<typeof searchFiltersModule>('@/searchFilters');
+      jest
+        .mocked(searchFiltersModule.escapeFilterStateKeys)
+        .mockImplementationOnce(escapeFilterStateKeys);
+      const getKeyValuesWithMVs = jest
+        .fn()
+        .mockResolvedValue([{ key: 'ServiceName', value: ['api'] }]);
+      mockMetadata({ getKeyValuesWithMVs });
+
+      const filterState: FilterState = {
+        'constructor.browse_group_id': {
+          included: new Set(['clearance']),
+          excluded: new Set(),
+        },
+      };
+      const { wrapper } = makeWrapper();
+      const { result } = renderHook(
+        () =>
+          useFetchFacets({
+            chartConfig: CHART_CONFIG,
+            sourceId: 'source1',
+            dateRange: DATE_RANGE,
+            mode: 'exact',
+            filterState,
+          }),
+        { wrapper },
+      );
+
+      await act(async () => {
+        await result.current.loadMoreFacetsForKey('ServiceName');
+      });
+
+      expect(getKeyValuesWithMVs.mock.calls[0][0].chartConfig.filters).toEqual([
+        {
+          type: 'sql',
+          condition: "`constructor.browse_group_id` IN ('clearance')",
+        },
+      ]);
+    });
   });
 
   describe('loadMoreFacetsForKey (MV pipeline)', () => {
@@ -807,6 +918,9 @@ describe('useFetchFacets', () => {
       });
 
       expect(getAllKeyValues).toHaveBeenCalledTimes(1);
+      expect(getAllKeyValues).toHaveBeenCalledWith(
+        expect.objectContaining({ mapKeyIndexMaxParts: null }),
+      );
       expect(getKeyValuesWithMVs).not.toHaveBeenCalled();
       expect(result.current.data.keyValues).toEqual([
         { key: 'ServiceName', value: ['api', 'web'] },

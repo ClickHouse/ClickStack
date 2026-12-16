@@ -19,6 +19,20 @@ export const getPendingVariablesTooltip = (
   } no selected value.`;
 };
 
+/** Explain a filter whose data source variable selects a source it can't use. */
+export const getIncompatibleVariablesTooltip = (
+  incompatibleVariables: string[],
+): string => {
+  const names = incompatibleVariables.map(name => `$${name}`).join(', ');
+  return `This filter can't use the source ${names} ${
+    incompatibleVariables.length === 1 ? 'selects' : 'select'
+  }. Select a different source.`;
+};
+
+/** Explain a SQL query filter whose values query was cut off at its time limit. */
+export const getValuesCutOffTooltip = (seconds: number): string =>
+  `The options query stopped after ${seconds} s, so this list may be incomplete. Narrow the query or add a LIMIT.`;
+
 /** One of the caution icons a filter's label row can carry, with its tooltip. */
 export const FilterCaution = ({
   label,
