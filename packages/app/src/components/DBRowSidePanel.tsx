@@ -113,7 +113,7 @@ export type RowSidePanelContextProps = {
     source?: TSource;
     /** A SQL condition the charted rows must also match. */
     condition?: string;
-  }) => string;
+  }) => Promise<string>;
   displayedColumns?: string[];
   toggleColumn?: (column: string) => void;
   shareUrl?: string;

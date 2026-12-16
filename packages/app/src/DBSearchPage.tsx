@@ -23,7 +23,6 @@ import {
   splitAndTrimWithBracket,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
-  AggregateFunction,
   ConditionFilter,
   isTraceSource,
   SourceKind,
@@ -88,6 +87,7 @@ import { SearchNumRows } from './components/Search/SearchNumRows';
 import { SearchPatternView } from './components/Search/SearchPatternView';
 import { SearchResultsView } from './components/Search/SearchResultsView';
 import { TRACE_CHART_MODES } from './components/Search/TraceRedMetricsChart';
+import { useChartUrlGenerator } from './components/Search/useChartUrlGenerator';
 import { useDefaultOrderBy } from './components/Search/useDefaultOrderBy';
 import { useDirectTraceSearch } from './components/Search/useDirectTraceSearch';
 import { useHeatmapLiveTailGuard } from './components/Search/useHeatmapLiveTailGuard';
@@ -102,7 +102,6 @@ import { useSearchTimeInput } from './components/Search/useSearchTimeInput';
 import { useSearchUrlConfig } from './components/Search/useSearchUrlConfig';
 import { useTraceChartModeReset } from './components/Search/useTraceChartModeReset';
 import {
-  buildChartUrl,
   buildSavedSearchNavigationUrl,
   buildSearchUrl,
   getDefaultSourceId,
@@ -836,42 +835,12 @@ function DBSearchPageContent() {
     ],
   );
 
-  const generateChartUrl = useCallback(
-    ({
-      aggFn,
-      field,
-      groupBy,
-      source,
-      condition,
-    }: {
-      aggFn: AggregateFunction;
-      field: string;
-      groupBy: string[];
-      source?: TSource;
-      condition?: string;
-    }) =>
-      buildChartUrl({
-        aggFn,
-        valueExpression: field,
-        groupBy,
-        source,
-        condition,
-        searchedConfig: {
-          where: searchedConfig.where,
-          whereLanguage: searchedConfig.whereLanguage,
-          filters: searchedConfig.filters,
-        },
-        searchedSourceId: searchedSource?.id,
-        searchedTimeRange,
-      }),
-    [
-      searchedConfig.filters,
-      searchedConfig.where,
-      searchedConfig.whereLanguage,
-      searchedSource?.id,
-      searchedTimeRange,
-    ],
-  );
+  const generateChartUrl = useChartUrlGenerator({
+    searchConfig: chartSearchConfig,
+    luceneRenderContext: chartConfig ?? undefined,
+    searchedSourceId: searchedSource?.id,
+    searchedTimeRange,
+  });
 
   const handleTableError = useCallback(
     (error: Error | ClickHouseQueryError) => {

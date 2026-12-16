@@ -31,7 +31,7 @@ describe('DBRowJsonViewer', () => {
   const mockGenerateSearchUrl = jest.fn();
   const mockOnPropertyAddClick = jest.fn();
   const mockToggleColumn = jest.fn();
-  const mockGenerateChartUrl = jest.fn();
+  const mockGenerateChartUrl = jest.fn(async () => '/chart?mock');
 
   const defaultContext = {
     generateSearchUrl: mockGenerateSearchUrl,
@@ -218,8 +218,7 @@ describe('DBRowJsonViewer', () => {
       });
     };
 
-    it('opens a chart of the event count grouped by the property', () => {
-      mockGenerateChartUrl.mockReturnValue('/chart?config=mock');
+    it('opens a chart of the event count grouped by the property', async () => {
       renderComponent(logData);
       clickLineButton('field1', 'Group By');
 
@@ -228,7 +227,9 @@ describe('DBRowJsonViewer', () => {
         field: '',
         groupBy: ["LogAttributes['field1']"],
       });
-      expect(router.push).toHaveBeenCalledWith('/chart?config=mock');
+      await waitFor(() =>
+        expect(router.push).toHaveBeenCalledWith('/chart?mock'),
+      );
     });
 
     it('groups by a JSON column subpath as a string', () => {

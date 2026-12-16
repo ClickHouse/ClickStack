@@ -6,13 +6,17 @@ describe('deriveRowSidePanelContextForSource', () => {
   const traces = makeTraceSource({ id: 'traces' });
 
   it("charts against the row's source", () => {
-    const generateChartUrl = jest.fn(() => '/chart?mock');
+    const generateChartUrl = jest.fn(async () => '/chart?mock');
     const context = deriveRowSidePanelContextForSource(
       { source: traces, generateChartUrl },
       logs,
     );
 
-    context.generateChartUrl?.({ aggFn: 'count', field: '', groupBy: ['x'] });
+    void context.generateChartUrl?.({
+      aggFn: 'count',
+      field: '',
+      groupBy: ['x'],
+    });
 
     expect(generateChartUrl).toHaveBeenCalledWith({
       aggFn: 'count',
@@ -23,13 +27,13 @@ describe('deriveRowSidePanelContextForSource', () => {
   });
 
   it('keeps a source the caller names', () => {
-    const generateChartUrl = jest.fn(() => '/chart?mock');
+    const generateChartUrl = jest.fn(async () => '/chart?mock');
     const context = deriveRowSidePanelContextForSource(
       { source: traces, generateChartUrl },
       logs,
     );
 
-    context.generateChartUrl?.({
+    void context.generateChartUrl?.({
       aggFn: 'avg',
       field: 'Duration',
       groupBy: [],

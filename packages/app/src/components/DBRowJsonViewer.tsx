@@ -696,13 +696,11 @@ export function DBRowJsonViewer({
           label: <IconChartBar size={14} />,
           title: `Chart count grouped by ${fieldPath}`,
           onClick: () => {
-            router.push(
-              generateChartUrl({
-                aggFn: 'count',
-                field: '',
-                groupBy: [getTypedFieldPath()],
-              }),
-            );
+            void generateChartUrl({
+              aggFn: 'count',
+              field: '',
+              groupBy: [getTypedFieldPath()],
+            }).then(url => router.push(url));
           },
         });
       }
@@ -736,16 +734,14 @@ export function DBRowJsonViewer({
             } else if (isNumericString || isJsonColumn) {
               numericText = field;
             }
-            router.push(
-              generateChartUrl({
-                aggFn: 'avg',
-                field,
-                groupBy: [],
-                condition: numericText
-                  ? `toFloat64OrNull(${numericText}) IS NOT NULL`
-                  : undefined,
-              }),
-            );
+            void generateChartUrl({
+              aggFn: 'avg',
+              field,
+              groupBy: [],
+              condition: numericText
+                ? `toFloat64OrNull(${numericText}) IS NOT NULL`
+                : undefined,
+            }).then(url => router.push(url));
           },
         });
       }
