@@ -639,8 +639,21 @@ describe('RawLogTable', () => {
         th.getAttribute('data-column-id'),
       );
 
-    it('shows the level as text by default', async () => {
+    it('shows the level as a color bar by default', async () => {
       const { container } = renderTable();
+
+      expect(
+        await screen.findByRole('img', { name: 'error' }),
+      ).toBeInTheDocument();
+      expect(getHeaderOrder(container)).toEqual([
+        'SeverityText',
+        'ServiceName',
+        'Body',
+      ]);
+    });
+
+    it('shows the level as text when picked', async () => {
+      const { container } = renderTable('text');
 
       expect(await screen.findByText('error')).toBeInTheDocument();
       expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
@@ -653,7 +666,7 @@ describe('RawLogTable', () => {
     });
 
     it('toggles the color bar from the table controls', async () => {
-      renderTable();
+      renderTable('text');
       await screen.findByText('error');
 
       const showBarButton = screen.getByRole('button', {

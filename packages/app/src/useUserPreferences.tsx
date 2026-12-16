@@ -21,7 +21,7 @@ export const DEFAULT_ROW_CLICK_ACTION: RowClickAction = 'sidePanel';
 /** How the severity column of a log table shows each row's level. */
 export type SeverityDisplay = 'text' | 'bar';
 
-export const DEFAULT_SEVERITY_DISPLAY: SeverityDisplay = 'text';
+export const DEFAULT_SEVERITY_DISPLAY: SeverityDisplay = 'bar';
 
 export type UserPreferences = {
   /**
