@@ -101,6 +101,28 @@ describe('UserPreferencesModal', () => {
     });
   });
 
+  describe('Severity', () => {
+    it('shows text for users with no stored preference', () => {
+      renderModal();
+
+      expect(screen.getByTestId('severity-display-select')).toHaveValue('Text');
+    });
+
+    it('stores the color bar option', async () => {
+      renderModal();
+
+      await userEvent.click(screen.getByTestId('severity-display-select'));
+      await userEvent.click(
+        await screen.findByRole('option', { name: 'Color bar', hidden: true }),
+      );
+
+      expect(screen.getByTestId('severity-display-select')).toHaveValue(
+        'Color bar',
+      );
+      expect(readStoredPreferences().severityDisplay).toBe('bar');
+    });
+  });
+
   describe('CRT mode', () => {
     const KONAMI =
       '{ArrowUp}{ArrowUp}{ArrowDown}{ArrowDown}{ArrowLeft}{ArrowRight}{ArrowLeft}{ArrowRight}ba';

@@ -536,6 +536,136 @@ describe('RawLogTable', () => {
     });
   });
 
+  describe('Severity display', () => {
+    const VIEWPORT_HEIGHT = 900;
+
+    // jsdom does no layout, so without a viewport height the virtualizer
+    // renders no rows.
+    let rectSpy: jest.SpyInstance;
+    let clientHeightSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const height =
+            this.dataset.testid === 'search-results-table'
+              ? VIEWPORT_HEIGHT
+              : 23;
+          return {
+            width: 580,
+            height,
+            top: 0,
+            left: 0,
+            right: 580,
+            bottom: height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientHeightSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockReturnValue(VIEWPORT_HEIGHT);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+    });
+
+    const baseProps = {
+      tableId: 'severity',
+      displayedColumns: ['SeverityText', 'Body'],
+      rows: [
+        { SeverityText: 'error', Body: 'boom' },
+        { SeverityText: 'info', Body: 'ok' },
+      ],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: (row: Record<string, any>) => ({
+        where: `Body = '${row.Body}'`,
+        aliasWith: [],
+      }),
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    const renderTable = (
+      severityDisplay?: UserPreferences['severityDisplay'],
+      columnSizes?: Record<string, number>,
+    ) => {
+      window.localStorage.clear();
+      window.localStorage.setItem(
+        'hdx-user-preferences',
+        JSON.stringify({
+          colorMode: 'dark',
+          severityDisplay,
+        } satisfies Partial<UserPreferences>),
+      );
+      if (columnSizes) {
+        window.localStorage.setItem(
+          'severity-column-sizes',
+          JSON.stringify(columnSizes),
+        );
+      }
+      return renderWithMantine(
+        <Provider>
+          <RawLogTable {...baseProps} />
+        </Provider>,
+      );
+    };
+
+    const getSeverityHeader = (container: HTMLElement) => {
+      const header = container.querySelector(
+        'th[data-column-id="SeverityText"]',
+      );
+      if (!(header instanceof HTMLElement)) {
+        throw new Error('No SeverityText header');
+      }
+      return header;
+    };
+
+    it('shows the level as text by default', async () => {
+      const { container } = renderTable();
+
+      expect(await screen.findByText('error')).toBeInTheDocument();
+      expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      expect(getSeverityHeader(container)).toHaveTextContent('SeverityText');
+    });
+
+    it('shows the level as a labelled color bar when picked', async () => {
+      const { container } = renderTable('bar');
+
+      expect(await screen.findByRole('img', { name: 'error' })).toHaveAttribute(
+        'title',
+        'error',
+      );
+      expect(screen.getByRole('img', { name: 'info' })).toBeInTheDocument();
+      expect(screen.queryByText('error')).not.toBeInTheDocument();
+
+      const header = getSeverityHeader(container);
+      expect(header.style.width).toBe('24px');
+      expect(header).toHaveTextContent('SeverityText');
+      expect(
+        within(header).queryByTestId('column-resize-handle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('ignores a stored width for the bar column but keeps it for text', async () => {
+      const { container, unmount } = renderTable('bar', { SeverityText: 300 });
+      await screen.findByRole('img', { name: 'error' });
+      expect(getSeverityHeader(container).style.width).toBe('24px');
+      unmount();
+
+      const text = renderTable('text', { SeverityText: 300 });
+      await screen.findByText('error');
+      expect(getSeverityHeader(text.container).style.width).toBe('300px');
+    });
+  });
+
   describe('Row click behavior', () => {
     const ROW_ID = 'Timestamp = 1';
     const VIEWPORT_HEIGHT = 900;

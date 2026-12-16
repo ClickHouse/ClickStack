@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 import cx from 'classnames';
 import { formatDistance } from 'date-fns';
-import { isString } from 'lodash';
+import { isString, omit } from 'lodash';
 import curry from 'lodash/curry';
 import { useHotkeys } from 'react-hotkeys-hook';
 import {
@@ -48,6 +48,7 @@ import {
   Modal,
   Text,
   Tooltip as MantineTooltip,
+  VisuallyHidden,
 } from '@mantine/core';
 import {
   IconCode,
@@ -108,6 +109,7 @@ import { useDisplayTimeZone } from '@/useDisplayTimeZone';
 import { FormatTime } from '@/useFormatTime';
 import {
   DEFAULT_ROW_CLICK_ACTION,
+  DEFAULT_SEVERITY_DISPLAY,
   useContentFontSize,
   useUserPreferences,
 } from '@/useUserPreferences';
@@ -151,7 +153,7 @@ import {
   ExpandedLogRow,
   useExpandableRows,
 } from './ExpandableRowTable';
-import LogLevel from './LogLevel';
+import LogLevel, { LogLevelBar } from './LogLevel';
 
 import styles from '@styles/LogTable.module.scss';
 
@@ -171,6 +173,7 @@ const MAX_SCROLL_FETCH_LINES = 1000;
 const EXPAND_COLUMN_SIZE = 32;
 const MAX_CELL_LENGTH = 500;
 const MAX_CELL_LENGTH_WRAPPED = 50_000;
+const SEVERITY_BAR_COLUMN_WIDTH = 24;
 
 function retrieveColumnValue(column: string, row: Row): any {
   const accessor = ACCESSOR_MAP[column] ?? ACCESSOR_MAP.default;
@@ -183,6 +186,8 @@ function getResolvedColumnSize(
     aliasMap?: Record<string, string>;
     columnTypeMap: Map<string, { _type: JSDataType | null }>;
     logLevelColumn?: string;
+    /** The level column shows a fixed-width pill, so a stored width is ignored. */
+    showSeverityBar: boolean;
     columnSizeStorage: Record<string, number>;
     /**
      * Content font size ratio. Only the defaults scale — a width the user
@@ -191,6 +196,9 @@ function getResolvedColumnSize(
     contentFontScale: number;
   },
 ): number {
+  if (opts.showSeverityBar && column === opts.logLevelColumn) {
+    return SEVERITY_BAR_COLUMN_WIDTH;
+  }
   const columnId = opts.aliasMap?.[column] ? `"${column}"` : column;
   const stored = opts.columnSizeStorage[columnId];
   if (stored != null) return stored;
@@ -488,7 +496,7 @@ export const RawLogTable = memo(
     );
 
     const {
-      userPreferences: { rowClickAction },
+      userPreferences: { rowClickAction, severityDisplay },
     } = useUserPreferences();
     const timeZone = useDisplayTimeZone();
     const { scale: contentFontScale } = useContentFontSize();
@@ -580,6 +588,14 @@ export const RawLogTable = memo(
     const logLevelColumn = useMemo(() => {
       return inferLogLevelColumn(dedupedRows);
     }, [dedupedRows]);
+    const showSeverityBar =
+      (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar';
+    const severityBarColumnId =
+      showSeverityBar && logLevelColumn != null
+        ? aliasMap?.[logLevelColumn]
+          ? `"${logLevelColumn}"`
+          : logLevelColumn
+        : undefined;
 
     const csvColumns = useMemo<CsvColumn[]>(
       () =>
@@ -627,6 +643,7 @@ export const RawLogTable = memo(
         aliasMap,
         columnTypeMap,
         logLevelColumn,
+        showSeverityBar,
         columnSizeStorage,
         contentFontScale,
       }),
@@ -634,6 +651,7 @@ export const RawLogTable = memo(
         aliasMap,
         columnTypeMap,
         logLevelColumn,
+        showSeverityBar,
         columnSizeStorage,
         contentFontScale,
       ],
@@ -688,6 +706,8 @@ export const RawLogTable = memo(
         ...(displayedColumns.map((column, i) => {
           const jsColumnType = columnTypeMap.get(column)?._type;
           const isDate = jsColumnType === JSDataType.Date;
+          const isSeverityBar = showSeverityBar && column === logLevelColumn;
+          const headerText = `${columnNameMap?.[column] ?? column}${isDate ? ` (${timeZone ? getTimeZoneShortName(timeZone) : 'Local'})` : ''}`;
           return {
             meta: {
               column,
@@ -698,7 +718,13 @@ export const RawLogTable = memo(
             // TODO: add support for sorting on Dynamic JSON fields
             enableSorting: jsColumnType !== JSDataType.Dynamic,
             accessorFn: curry(retrieveColumnValue)(column), // Columns can contain '.' and will not work with accessorKey
-            header: `${columnNameMap?.[column] ?? column}${isDate ? ` (${timeZone ? getTimeZoneShortName(timeZone) : 'Local'})` : ''}`,
+            header: isSeverityBar
+              ? () => <VisuallyHidden>{headerText}</VisuallyHidden>
+              : headerText,
+            ...(isSeverityBar && {
+              enableResizing: false,
+              minSize: SEVERITY_BAR_COLUMN_WIDTH,
+            }),
             cell: info => {
               const value = info.getValue<any>(); // This can be any type realistically (numbers, strings, etc.)
 
@@ -726,7 +752,11 @@ export const RawLogTable = memo(
               const strValue = typeof value === 'string' ? value : `${value}`;
 
               if (column === logLevelColumn) {
-                return <LogLevel level={strValue} />;
+                return isSeverityBar ? (
+                  <LogLevelBar level={strValue} />
+                ) : (
+                  <LogLevel level={strValue} />
+                );
               }
 
               const maxLen = wrapLinesEnabled
@@ -776,6 +806,7 @@ export const RawLogTable = memo(
         columnNameMap,
         columnTypeMap,
         logLevelColumn,
+        showSeverityBar,
         expandedRows,
         toggleRowExpansion,
         showExpandButton,
@@ -845,7 +876,10 @@ export const RawLogTable = memo(
       const columnSizeProps = {
         state: {
           ...initReactTableProps.state,
-          columnSizing: columnSizeStorage,
+          // Kept in storage so switching back to text restores the width.
+          columnSizing: severityBarColumnId
+            ? omit(columnSizeStorage, severityBarColumnId)
+            : columnSizeStorage,
         },
         onColumnSizingChange: onColumnSizingChange,
       };
@@ -862,6 +896,7 @@ export const RawLogTable = memo(
       onSortingChange,
       columnSizeStorage,
       setColumnSizeStorage,
+      severityBarColumnId,
     ]);
 
     const table = useReactTable(reactTableProps);
