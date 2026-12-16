@@ -98,9 +98,8 @@ describe('buildSearchUrl', () => {
 describe('buildChartUrl', () => {
   const base = {
     searchedConfig: {
-      where: 'level:error',
-      whereLanguage: 'lucene' as const,
-      filters: [{ type: 'sql' as const, condition: "ServiceName = 'api'" }],
+      where: "SeverityText = 'error'",
+      whereLanguage: 'sql' as const,
     },
     searchedSourceId: 'logs',
     searchedTimeRange: [new Date(1000), new Date(2000)] as [Date, Date],
@@ -110,7 +109,7 @@ describe('buildChartUrl', () => {
   const chartConfig = (url: string) =>
     JSON.parse(decodeURIComponent(params(url).get('config')!));
 
-  it('charts a count grouped by the property over the searched range', () => {
+  it('charts a count grouped by the property within the search', () => {
     const url = buildChartUrl({
       ...base,
       aggFn: 'count',
@@ -127,14 +126,13 @@ describe('buildChartUrl', () => {
       select: [
         {
           aggFn: 'count',
-          aggCondition: '',
-          aggConditionLanguage: 'lucene',
+          aggCondition: "SeverityText = 'error'",
+          aggConditionLanguage: 'sql',
           valueExpression: '',
         },
       ],
-      where: 'level:error',
+      where: '',
       whereLanguage: 'lucene',
-      filters: base.searchedConfig.filters,
       groupBy: "LogAttributes['http.method']",
       displayType: 'line',
       granularity: 'auto',
@@ -172,7 +170,7 @@ describe('buildChartUrl', () => {
     expect(url).not.toMatch(/[{}[\]"+ ]/);
   });
 
-  it('drops the where clause and filters when charting another source', () => {
+  it('drops the where clause when charting another source', () => {
     const config = chartConfig(
       buildChartUrl({
         ...base,
@@ -184,12 +182,13 @@ describe('buildChartUrl', () => {
     );
 
     expect(config.source).toBe('traces');
-    expect(config.where).toBe('');
-    expect(config.whereLanguage).toBe('lucene');
-    expect(config.filters).toBeUndefined();
+    expect(config.select[0]).toMatchObject({
+      aggCondition: '',
+      aggConditionLanguage: 'lucene',
+    });
   });
 
-  it('keeps the where clause and filters for the searched source', () => {
+  it('keeps the where clause for the searched source', () => {
     const config = chartConfig(
       buildChartUrl({
         ...base,
@@ -200,7 +199,23 @@ describe('buildChartUrl', () => {
       }),
     );
 
-    expect(config.where).toBe('level:error');
-    expect(config.filters).toEqual(base.searchedConfig.filters);
+    expect(config.select[0].aggCondition).toBe("SeverityText = 'error'");
+  });
+
+  it('defaults the condition language to Lucene', () => {
+    const config = chartConfig(
+      buildChartUrl({
+        ...base,
+        searchedConfig: { where: null, whereLanguage: null },
+        aggFn: 'count',
+        valueExpression: '',
+        groupBy: ['ServiceName'],
+      }),
+    );
+
+    expect(config.select[0]).toMatchObject({
+      aggCondition: '',
+      aggConditionLanguage: 'lucene',
+    });
   });
 });

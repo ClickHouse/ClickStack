@@ -161,31 +161,29 @@ export function buildChartUrl({
   groupBy: string[];
   /** The source to chart. Defaults to the searched one. */
   source?: Pick<TSource, 'id'>;
-  searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage' | 'filters'>;
+  searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage'>;
   searchedSourceId: string | undefined;
   searchedTimeRange: [Date, Date];
 }) {
+  // As in buildSearchUrl, the where clause only carries over to a chart on the
+  // searched source. It goes on the series because the editor shows a series
+  // chart's condition there and hides the chart-level `where`. Filters don't
+  // carry over: the chart explorer doesn't apply `filters`.
+  const isSearchedSource = source == null || source.id === searchedSourceId;
   const config: BuilderSavedChartConfig = {
     ...DEFAULT_CHART_CONFIG,
     source: source?.id ?? searchedSourceId ?? '',
     select: [
       {
         aggFn,
-        aggCondition: '',
-        aggConditionLanguage: 'lucene',
+        aggCondition: isSearchedSource ? (searchedConfig.where ?? '') : '',
+        aggConditionLanguage:
+          (isSearchedSource && searchedConfig.whereLanguage) || 'lucene',
         valueExpression,
       },
     ],
     groupBy: groupBy.join(', '),
   };
-
-  // As in buildSearchUrl, the where clause and filters only carry over to a
-  // chart on the searched source.
-  if (source == null || source.id === searchedSourceId) {
-    config.where = searchedConfig.where ?? '';
-    config.whereLanguage = searchedConfig.whereLanguage ?? 'lucene';
-    config.filters = searchedConfig.filters ?? [];
-  }
 
   // `config` carries its parser's own encoding layer under the query
   // string's, matching what the chart explorer writes back (see
