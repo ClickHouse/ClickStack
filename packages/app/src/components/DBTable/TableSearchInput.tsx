@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { escapeRegExp } from 'lodash';
 import {
   Box,
   Group,
@@ -8,7 +9,6 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconX } from '@tabler/icons-react';
-import { escapeRegExp } from 'lodash';
 
 import { isElementClickable } from '@/utils';
 
@@ -55,12 +55,15 @@ export const highlightText = (
   const parts = text.split(pattern);
   if (parts.length === 1) return text;
 
+  let offset = 0;
   return (
     <>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
+      {parts.map((part, i) => {
+        const start = offset;
+        offset += part.length;
+        return i % 2 === 1 ? (
           <mark
-            key={i}
+            key={start}
             style={{
               backgroundColor,
               color: settings.textColor || 'var(--color-text-inverted)',
@@ -71,8 +74,8 @@ export const highlightText = (
           </mark>
         ) : (
           part
-        ),
-      )}
+        );
+      })}
     </>
   );
 };
