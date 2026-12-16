@@ -1,6 +1,9 @@
 <p align="center">
   <a href="https://clickhouse.com/clickstack">
-    <img alt="ClickStack logo" src="./packages/app/public/favicons/clickstack/favicon.svg" width="128">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="./brand/logos/icon/clickstack-icon-dark.svg">
+      <img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-yellow.svg" width="128">
+    </picture>
   </a>
 </p>
 
@@ -23,7 +26,7 @@ search & visualize logs and traces on top of any ClickHouse cluster (imagine
 Kibana, for ClickHouse).
 
 <p align="center">
-  <a href="https://clickhouse.com/docs/use-cases/observability/clickstack/overview">Documentation</a> • <a href="https://hyperdx.io/discord">Chat on Discord</a>  • <a href="https://play-clickstack.clickhouse.com/">Live Demo</a>  • <a href="https://github.com/ClickHouse/ClickStack/issues/new">Bug Reports</a> • <a href="./CONTRIBUTING.md">Contributing</a> • <a href="https://clickhouse.com/clickstack">Website</a>
+  <a href="https://clickhouse.com/docs/use-cases/observability/clickstack/overview">Documentation</a> • <a href="https://hyperdx.io/discord">Chat on Discord</a>  • <a href="https://play-clickstack.clickhouse.com/">Live Demo</a>  • <a href="https://github.com/ClickHouse/ClickStack/issues/new">Bug Reports</a> • <a href="./CONTRIBUTING.md">Contributing</a> • <a href="https://clickhouse.com/clickstack">Website</a> • <a href="./brand/README.md">Brand Kit</a>
 </p>
 
 - 🕵️ Correlate/search logs, metrics, session replays and traces all in one place
