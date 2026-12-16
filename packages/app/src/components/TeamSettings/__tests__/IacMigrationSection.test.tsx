@@ -1,4 +1,5 @@
 import React from 'react';
+import { providerEndpoint } from '@hyperdx/common-utils/dist/iac';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -7,6 +8,7 @@ import IacMigrationSection, {
   RESOURCE_TYPE_OPTIONS,
   RESOURCE_TYPE_ORDER,
 } from '@/components/TeamSettings/IacMigrationSection';
+import { BASE_PATH } from '@/config';
 
 // Indirected through a module-scope jest.fn so individual tests can vary the
 // hook result; `jest.mock` factories are hoisted above module initialisers, so
@@ -184,6 +186,9 @@ describe('IacMigrationSection', () => {
     expect(
       screen.getByText(/Save the file in your Pulumi project/),
     ).toHaveTextContent('CLICKSTACK_ENDPOINT');
+    expect(
+      screen.getByText(providerEndpoint(window.location.origin, BASE_PATH)),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Before you run pulumi import' }),
     ).toBeInTheDocument();
