@@ -576,10 +576,10 @@ describe('RawLogTable', () => {
 
     const baseProps = {
       tableId: 'severity',
-      displayedColumns: ['SeverityText', 'Body'],
+      displayedColumns: ['ServiceName', 'SeverityText', 'Body'],
       rows: [
-        { SeverityText: 'error', Body: 'boom' },
-        { SeverityText: 'info', Body: 'ok' },
+        { ServiceName: 'api', SeverityText: 'error', Body: 'boom' },
+        { ServiceName: 'web', SeverityText: 'info', Body: 'ok' },
       ],
       isLoading: false,
       dedupRows: false,
@@ -628,15 +628,65 @@ describe('RawLogTable', () => {
       return header;
     };
 
+    const getHeaderOrder = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('th[data-column-id]')).map(th =>
+        th.getAttribute('data-column-id'),
+      );
+
     it('shows the level as text by default', async () => {
       const { container } = renderTable();
 
       expect(await screen.findByText('error')).toBeInTheDocument();
       expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
       expect(getSeverityHeader(container)).toHaveTextContent('SeverityText');
+      expect(getHeaderOrder(container)).toEqual([
+        'ServiceName',
+        'SeverityText',
+        'Body',
+      ]);
     });
 
-    it('shows the level as a labelled color bar when picked', async () => {
+    it('toggles the color bar from the table controls', async () => {
+      renderTable();
+      await screen.findByText('error');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Show severity as color bar' }),
+      );
+
+      expect(
+        await screen.findByRole('img', { name: 'error' }),
+      ).toBeInTheDocument();
+      expect(
+        JSON.parse(window.localStorage.getItem('hdx-user-preferences') ?? '{}')
+          .severityDisplay,
+      ).toBe('bar');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Show severity as text' }),
+      );
+
+      expect(await screen.findByText('error')).toBeInTheDocument();
+    });
+
+    it('offers no toggle when the table has no severity column', async () => {
+      renderWithMantine(
+        <Provider>
+          <RawLogTable
+            {...baseProps}
+            displayedColumns={['Body']}
+            rows={[{ Body: 'boom' }]}
+          />
+        </Provider>,
+      );
+      await screen.findByText('boom');
+
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows the level as a labelled color bar in the first column when picked', async () => {
       const { container } = renderTable('bar');
 
       expect(await screen.findByRole('img', { name: 'error' })).toHaveAttribute(
@@ -646,6 +696,11 @@ describe('RawLogTable', () => {
       expect(screen.getByRole('img', { name: 'info' })).toBeInTheDocument();
       expect(screen.queryByText('error')).not.toBeInTheDocument();
 
+      expect(getHeaderOrder(container)).toEqual([
+        'SeverityText',
+        'ServiceName',
+        'Body',
+      ]);
       const header = getSeverityHeader(container);
       expect(header.style.width).toBe('24px');
       expect(header).toHaveTextContent('SeverityText');

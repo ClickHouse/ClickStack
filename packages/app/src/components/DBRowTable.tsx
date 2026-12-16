@@ -53,6 +53,8 @@ import {
 import {
   IconCode,
   IconDownload,
+  IconLetterCase,
+  IconPalette,
   IconRefresh,
   IconRotateClockwise,
   IconSettings,
@@ -497,6 +499,7 @@ export const RawLogTable = memo(
 
     const {
       userPreferences: { rowClickAction, severityDisplay },
+      setUserPreference,
     } = useUserPreferences();
     const timeZone = useDisplayTimeZone();
     const { scale: contentFontScale } = useContentFontSize();
@@ -596,6 +599,19 @@ export const RawLogTable = memo(
           ? `"${logLevelColumn}"`
           : logLevelColumn
         : undefined;
+    // The bar marks the row's edge, so it leads whatever the select order.
+    const tableColumns = useMemo(
+      () =>
+        showSeverityBar &&
+        logLevelColumn != null &&
+        displayedColumns.includes(logLevelColumn)
+          ? [
+              logLevelColumn,
+              ...displayedColumns.filter(c => c !== logLevelColumn),
+            ]
+          : displayedColumns,
+      [showSeverityBar, logLevelColumn, displayedColumns],
+    );
 
     const csvColumns = useMemo<CsvColumn[]>(
       () =>
@@ -662,9 +678,9 @@ export const RawLogTable = memo(
       (enableRowSelection ? ROW_SELECTION_COLUMN_WIDTH : 0);
 
     const lastColumnWidth = useMemo(() => {
-      if (displayedColumns.length === 0) return MIN_LAST_COLUMN_WIDTH;
+      if (tableColumns.length === 0) return MIN_LAST_COLUMN_WIDTH;
 
-      const lastCol = displayedColumns[displayedColumns.length - 1];
+      const lastCol = tableColumns[tableColumns.length - 1];
       const lastColId = columnSizeOpts.aliasMap?.[lastCol]
         ? `"${lastCol}"`
         : lastCol;
@@ -674,7 +690,7 @@ export const RawLogTable = memo(
         return Math.max(MIN_LAST_COLUMN_WIDTH, storedLast);
       }
 
-      const nonLastSum = displayedColumns
+      const nonLastSum = tableColumns
         .slice(0, -1)
         .reduce(
           (total, column) =>
@@ -685,7 +701,7 @@ export const RawLogTable = memo(
         MIN_LAST_COLUMN_WIDTH,
         containerWidth - nonLastSum - leadingColumnsWidth,
       );
-    }, [displayedColumns, columnSizeOpts, leadingColumnsWidth, containerWidth]);
+    }, [tableColumns, columnSizeOpts, leadingColumnsWidth, containerWidth]);
 
     const [wrapLinesEnabled, setWrapLinesEnabled] = useLocalStorage<boolean>(
       `${tableId}-wrap-lines`,
@@ -703,7 +719,7 @@ export const RawLogTable = memo(
               ),
             ]
           : []),
-        ...(displayedColumns.map((column, i) => {
+        ...(tableColumns.map((column, i) => {
           const jsColumnType = columnTypeMap.get(column)?._type;
           const isDate = jsColumnType === JSDataType.Date;
           const isSeverityBar = showSeverityBar && column === logLevelColumn;
@@ -792,7 +808,7 @@ export const RawLogTable = memo(
               );
             },
             size:
-              i === displayedColumns.length - 1
+              i === tableColumns.length - 1
                 ? lastColumnWidth
                 : getResolvedColumnSize(column, columnSizeOpts),
           };
@@ -801,7 +817,7 @@ export const RawLogTable = memo(
       [
         timeZone,
         highlightedLineId,
-        displayedColumns,
+        tableColumns,
         columnSizeOpts,
         columnNameMap,
         columnTypeMap,
@@ -928,15 +944,15 @@ export const RawLogTable = memo(
     const tableMinWidth = useMemo(() => {
       return (
         leadingColumnsWidth +
-        displayedColumns.reduce((total, column, i) => {
+        tableColumns.reduce((total, column, i) => {
           const size = getResolvedColumnSize(column, columnSizeOpts);
-          if (i === displayedColumns.length - 1) {
+          if (i === tableColumns.length - 1) {
             return total + Math.max(MIN_LAST_COLUMN_WIDTH, size);
           }
           return total + size;
         }, 0)
       );
-    }, [displayedColumns, columnSizeOpts, leadingColumnsWidth]);
+    }, [tableColumns, columnSizeOpts, leadingColumnsWidth]);
 
     const { rows: _rows } = table.getRowModel();
 
@@ -1112,6 +1128,9 @@ export const RawLogTable = memo(
     // can't scroll these out of view.
     const controlsAboveTable = toolbarLeading != null;
     const wrapLinesLabel = wrapLinesEnabled ? 'Unwrap lines' : 'Wrap lines';
+    const severityDisplayLabel = showSeverityBar
+      ? 'Show severity as text'
+      : 'Show severity as color bar';
     const csvLabel = `Download as CSV (max ${maxRows.toLocaleString()} rows)${isLimited ? ', data truncated' : ''}`;
     const rowSelectionMenu = enableRowSelection ? (
       <RowSelectionMenu
@@ -1133,6 +1152,27 @@ export const RawLogTable = memo(
               aria-label="Reset column widths"
             >
               <IconRotateClockwise size={16} />
+            </ActionIcon>
+          </MantineTooltip>
+        )}
+        {logLevelColumn != null && (
+          <MantineTooltip label={severityDisplayLabel}>
+            <ActionIcon
+              variant="subtle"
+              size="sm"
+              onClick={() =>
+                setUserPreference({
+                  severityDisplay: showSeverityBar ? 'text' : 'bar',
+                })
+              }
+              aria-label={severityDisplayLabel}
+              data-testid="severity-display-toggle"
+            >
+              {showSeverityBar ? (
+                <IconLetterCase size={16} />
+              ) : (
+                <IconPalette size={16} />
+              )}
             </ActionIcon>
           </MantineTooltip>
         )}

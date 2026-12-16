@@ -2,4 +2,4 @@
 '@hyperdx/app': minor
 ---
 
-feat: add a "Severity" preference that shows the log table's severity column as a colored bar instead of text
+feat: show log severity as a colored bar in the first column of log tables, toggled from the table controls or the "Severity" preference
