@@ -47,12 +47,12 @@ describe('TableOptionsMenu', () => {
     expect(wrap).not.toBeChecked();
     await userEvent.click(wrap);
     expect(onWrapChange).toHaveBeenCalledWith(true);
-    expect(
-      within(dialog).getByRole('button', {
-        name: /Download as CSV/,
-        hidden: true,
-      }),
-    ).toBeDisabled();
+    const download = within(dialog).getByRole('button', {
+      name: /Download as CSV/,
+      hidden: true,
+    });
+    expect(download).toBeDisabled();
+    expect(download).toHaveTextContent('no data to export');
   });
 
   it('shows the CSV row cap', async () => {
