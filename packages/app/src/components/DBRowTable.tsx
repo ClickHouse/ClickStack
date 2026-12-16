@@ -598,9 +598,12 @@ export const RawLogTable = memo(
         ? source.severityTextExpression?.trim()
         : undefined;
     const severityBarColumn =
-      configuredSeverityColumn != null &&
-      displayedColumns.includes(configuredSeverityColumn)
-        ? configuredSeverityColumn
+      configuredSeverityColumn != null
+        ? displayedColumns.find(
+            c =>
+              c === configuredSeverityColumn ||
+              aliasMap?.[c]?.trim() === configuredSeverityColumn,
+          )
         : undefined;
     const activeSeverityBarColumn =
       (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar'

@@ -743,6 +743,34 @@ describe('RawLogTable', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('shows the bar for an aliased severity column', async () => {
+      jest
+        .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
+        .mockReturnValue(
+          fromPartial({
+            data: { level: 'SeverityText' },
+            isLoading: false,
+            error: null,
+          }),
+        );
+      const { container } = renderTable('bar', undefined, {
+        displayedColumns: ['ServiceName', 'level', 'Body'],
+        rows: [
+          { ServiceName: 'api', level: 'error', Body: 'boom' },
+          { ServiceName: 'web', level: 'info', Body: 'ok' },
+        ],
+      });
+
+      expect(
+        await screen.findByRole('img', { name: 'error' }),
+      ).toBeInTheDocument();
+      expect(getHeaderOrder(container)).toEqual([
+        '"level"',
+        'ServiceName',
+        'Body',
+      ]);
+    });
+
     it('labels an empty severity and leaves it out of the flyout', async () => {
       renderTable('bar', undefined, {
         rows: [
