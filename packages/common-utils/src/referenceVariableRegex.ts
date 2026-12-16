@@ -64,7 +64,7 @@ export type OptionRegexUnavailableVariable = {
 };
 
 const UNSAFE_REGEX_MESSAGE =
-  'Nested quantifiers, such as (a+)+, can make matching hang. Simplify the regex.';
+  'This regex could take too long to match. Avoid nested quantifiers such as (a+)+ and long runs of repeated parts.';
 
 const getRegexReferences = (pattern: string) =>
   getVariableReferences(pattern, { skipSqlComments: false }).filter(
@@ -179,6 +179,13 @@ export function resolveOptionRegex(
   if (!pattern) return NO_OPTION_REGEX;
   const parsed = parseOptionRegex(pattern);
   if ('error' in parsed) return { kind: 'invalid', message: parsed.error };
+  const unknown = getUnknownVariables(parsed.source, variables);
+  if (unknown.length > 0) {
+    return {
+      kind: 'invalid',
+      message: `${unknown.map(name => `$${name}`).join(', ')} isn't a variable on this dashboard.`,
+    };
+  }
   const { pending, loading, failed } = getWaitingVariables(
     parsed.source,
     variables,
@@ -195,7 +202,7 @@ export function resolveOptionRegex(
   if (loading.length > 0) return { kind: 'loading', variables: loading };
   let substituted: string;
   try {
-    substituted = substituteVariables(parsed.source, {
+    substituted = substituteVariables(groupRegexReferences(parsed.source), {
       variables,
       inputLanguage: 'regex',
     });
@@ -206,6 +213,36 @@ export function resolveOptionRegex(
   return 'regex' in compiled
     ? { kind: 'ready', regex: compiled.regex }
     : { kind: 'invalid', message: compiled.error };
+}
+
+const scanRegexTokens = (source: string) =>
+  scanTemplateTokens(source, VARIABLE_MACRO_NAMES, {
+    onMalformed: 'skip',
+    skipSqlComments: false,
+  });
+
+/**
+ * Wrap each `regex`-format reference in a group, so a quantifier after it
+ * applies to the whole value: `$env?` makes all of `prod` optional, not `d`.
+ */
+function groupRegexReferences(source: string): string {
+  return scanRegexTokens(source)
+    .map(token => {
+      if (token.kind === 'text') return token.text;
+      if (token.kind === 'macro') return token.raw;
+      const format = token.kind === 'braced' ? token.format : undefined;
+      return (format ?? 'regex') === 'regex' ? `(?:${token.raw})` : token.raw;
+    })
+    .join('');
+}
+
+/** The variables a regex references that aren't in `variables`. */
+function getUnknownVariables(
+  source: string,
+  variables: ChartVariable[],
+): string[] {
+  const names = new Set(variables.map(({ name }) => name));
+  return getOptionRegexVariables(source).filter(name => !names.has(name));
 }
 
 /** Whether a variable's resolved regex offers the option named `name`. */
@@ -228,17 +265,15 @@ export function isOfferedByOptionRegex(
 /**
  * Why a regex can't be used whatever the referenced variables select, or
  * undefined when it can. It's checked twice: with each reference as an empty
- * group, and with each `regex`-format reference as `.*`, how an empty value
- * renders. Every other rendering of the `regex` format is a single atom. Other
- * formats insert values unescaped, so only the dashboard can check those.
+ * group, and with each `regex`-format reference as `(?:.*)`, how an empty
+ * value renders. `regex`-format references are always grouped
+ * (`groupRegexReferences`). Other formats insert values unescaped, so only the
+ * dashboard can check those.
  */
 export function getOptionRegexError(pattern: string): string | undefined {
   const parsed = parseOptionRegex(pattern);
   if ('error' in parsed) return parsed.error;
-  const tokens = scanTemplateTokens(parsed.source, VARIABLE_MACRO_NAMES, {
-    onMalformed: 'skip',
-    skipSqlComments: false,
-  });
+  const tokens = scanRegexTokens(parsed.source);
   let atomProbe = '';
   let emptyProbe = '';
   for (const token of tokens) {
@@ -257,7 +292,7 @@ export function getOptionRegexError(pattern: string): string | undefined {
       return `${token.raw} uses an unknown format. Expected one of: ${VARIABLE_FORMATS.join(', ')}.`;
     }
     atomProbe += '(?:)';
-    emptyProbe += (format ?? 'regex') === 'regex' ? '.*' : '(?:)';
+    emptyProbe += (format ?? 'regex') === 'regex' ? '(?:.*)' : '(?:)';
   }
   for (const probe of [atomProbe, emptyProbe]) {
     const compiled = compileOptionRegex(probe);

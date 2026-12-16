@@ -576,8 +576,9 @@ function getReferenceOccurrences(
  * filters with references it no longer satisfies, which the dashboard shows
  * as errors when it's viewed.
  *
- * Data source and connection variable regexes are always checked, whatever
- * `existing` holds.
+ * Data source and connection variable regexes are always checked for syntax,
+ * safety and cycles. The variables they reference are only checked for
+ * regexes the update adds or changes, as with other references.
  *
  * Issues raised:
  * - An unknown variable, or one of the wrong type (path `<tilesPath>[i].config.<field>` or `<filtersPath>[i].<field>[j]`).
@@ -658,15 +659,26 @@ export function validateDashboardVariableReferences(
     }
   }
 
-  validateReferenceVariableRegexes(filters, ctx, filtersPath);
+  validateReferenceVariableRegexes(
+    filters,
+    ctx,
+    filtersPath,
+    options?.existing?.filters,
+  );
 }
 
 function validateReferenceVariableRegexes(
   filters: DashboardFilter[],
   ctx: z.RefinementCtx,
   filtersPath: (string | number)[],
+  existingFilters: DashboardFilter[] | undefined,
 ): void {
   const variables = getEmptyDashboardVariables(filters);
+  const storedRegexById = new Map(
+    (existingFilters ?? []).flatMap(filter =>
+      'regex' in filter && filter.regex ? [[filter.id, filter.regex]] : [],
+    ),
+  );
   filters.forEach((filter, filterIdx) => {
     if (filter.type !== 'DATA_SOURCE' && filter.type !== 'CONNECTION') return;
     if (!filter.regex) return;
@@ -680,6 +692,9 @@ function validateReferenceVariableRegexes(
       });
       return;
     }
+    // A stored regex can be left reading a variable an update deleted or
+    // renamed; the dashboard flags it when viewed.
+    if (storedRegexById.get(filter.id) === filter.regex) return;
     // An unknown name would be matched as literal text, so nothing would match
     const { errors, warnings } = validateVariableReferencesInTemplate(
       filter.regex,

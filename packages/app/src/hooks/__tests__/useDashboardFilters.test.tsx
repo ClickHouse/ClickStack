@@ -1903,7 +1903,7 @@ describe('useDashboardFilters', () => {
         expect(result.referenceVariableValues.get('logs')).toBe('prod-logs');
         expect(result.optionRegexByFilterId.get('ds')).toEqual({
           kind: 'ready',
-          regex: /^prod /i,
+          regex: /^(?:prod) /i,
         });
       });
 
@@ -1957,7 +1957,7 @@ describe('useDashboardFilters', () => {
         );
         expect(result.optionRegexByFilterId.get('ds')).toEqual({
           kind: 'ready',
-          regex: /^prod cluster/i,
+          regex: /^(?:prod cluster)/i,
         });
         expect(result.referenceVariableValues.get('logs')).toBeUndefined();
       });
@@ -2066,7 +2066,7 @@ describe('useDashboardFilters', () => {
           const result = renderWithAll(new Map([['env', ['prod']]]));
           expect(result.optionRegexByFilterId.get('ds')).toEqual({
             kind: 'ready',
-            regex: /^prod /i,
+            regex: /^(?:prod) /i,
           });
           expect(result.referenceVariableValues.get('logs')).toBeUndefined();
         });

@@ -1484,7 +1484,9 @@ export function validateVariableReferencesInTemplate(
         ? `${macros} has no meaning in a PromQL expression — it is left as written and sent to Prometheus verbatim. Reference the variable directly, as in {<label>=~"$${name}"}.`
         : language === 'markdown'
           ? `${macros} has no meaning in markdown — it is left as written. Reference the variable directly, as in $${name}.`
-          : `${macros} has no meaning in a Lucene expression — it is left as written and matched as literal text. Switch this input to SQL, or reference the variable directly, as in <field>:$${name}.`,
+          : language === 'regex'
+            ? `${macros} has no meaning in a regex — it is matched as literal text. Reference the variable directly, as in ^$${name}.`
+            : `${macros} has no meaning in a Lucene expression — it is left as written and matched as literal text. Switch this input to SQL, or reference the variable directly, as in <field>:$${name}.`,
     );
   }
 

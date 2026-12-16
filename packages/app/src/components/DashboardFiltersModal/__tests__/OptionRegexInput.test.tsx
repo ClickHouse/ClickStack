@@ -92,7 +92,9 @@ const preview = () => screen.getByTestId('filter-option-regex-preview');
 
 describe('OptionRegexInput', () => {
   it('accepts a regex referencing other variables', async () => {
-    renderWithMantine(<Harness />);
+    renderWithMantine(
+      <Harness variables={[{ name: 'env', values: ['prod'] }]} />,
+    );
     await typeAndValidate('^$env-');
 
     expect(screen.queryByText(/Invalid regex/)).not.toBeInTheDocument();

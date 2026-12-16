@@ -121,7 +121,7 @@ describe('resolveOptionRegex', () => {
     const resolved = resolveOptionRegex('^$env-logs$', [
       valueVariable('env', ['prod.us']),
     ]);
-    expect(regexSource(resolved)).toBe('^prod\\.us-logs$');
+    expect(regexSource(resolved)).toBe('^(?:prod\\.us)-logs$');
     expect(isOfferedByOptionRegex('prod.us-logs', resolved)).toBe(true);
     expect(isOfferedByOptionRegex('prodXus-logs', resolved)).toBe(false);
   });
@@ -179,9 +179,24 @@ describe('resolveOptionRegex', () => {
     expect(resolved).toEqual({ kind: 'pending', variables: ['conn'] });
   });
 
-  it('leaves unknown references and end anchors as written', () => {
+  it('leaves end anchors as written', () => {
     const resolved = resolveOptionRegex('logs$', []);
     expect(regexSource(resolved)).toBe('logs$');
+  });
+
+  it('flags a reference to a variable that no longer exists', () => {
+    expect(resolveOptionRegex('^$env', [])).toEqual({
+      kind: 'invalid',
+      message: "$env isn't a variable on this dashboard.",
+    });
+  });
+
+  it('quantifies a whole referenced value, not its last character', () => {
+    const resolved = resolveOptionRegex('^x-$env?-logs$', [
+      valueVariable('env', ['prod']),
+    ]);
+    expect(isOfferedByOptionRegex('x--logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('x-pro-logs', resolved)).toBe(false);
   });
 
   it('reports a regex that does not compile once substituted', () => {
@@ -198,7 +213,7 @@ describe('resolveOptionRegex', () => {
     ]);
     expect(resolved).toEqual({
       kind: 'invalid',
-      message: expect.stringContaining('Nested quantifiers'),
+      message: expect.stringContaining('could take too long'),
     });
   });
 
@@ -312,9 +327,9 @@ describe('getOptionRegexError', () => {
   });
 
   it('rejects nested quantifiers', () => {
-    expect(getOptionRegexError('^(a+)+$')).toContain('Nested quantifiers');
+    expect(getOptionRegexError('^(a+)+$')).toContain('could take too long');
     // (.*)+ once $env is empty
-    expect(getOptionRegexError('^($env)+$')).toContain('Nested quantifiers');
+    expect(getOptionRegexError('^($env)+$')).toContain('could take too long');
   });
 
   it('rejects invalid syntax', () => {
@@ -454,6 +469,33 @@ describe('validateDashboardVariableReferences regex checks', () => {
         message: expect.stringContaining('invalid regex'),
       }),
     ]);
+  });
+
+  it('allows saving a stored regex left reading a deleted variable', () => {
+    const regexFilter = dataSourceFilter({ regex: '^$env' });
+    const env: DashboardFilter = {
+      id: 'env',
+      type: 'STATIC_LIST',
+      name: 'Env',
+      variableName: 'env',
+      options: ['prod'],
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const issues = collectRefinementIssues(ctx =>
+      validateDashboardVariableReferences([], [regexFilter], ctx, {
+        existing: { tiles: [], filters: [env, regexFilter] },
+      }),
+    );
+    expect(issues).toEqual([]);
+  });
+
+  it('flags a macro in a regex with a regex-specific message', () => {
+    expect(
+      collectIssues([dataSourceFilter({ regex: '$__filter(x, env)' })]).map(
+        issue => issue.message,
+      ),
+    ).toContainEqual(expect.stringContaining('no meaning in a regex'));
   });
 
   it('rejects references to unknown variables and fields', () => {

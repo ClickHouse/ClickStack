@@ -9,6 +9,7 @@ import {
   Code,
   Popover,
   Stack,
+  Table,
   Text,
   TextInput,
 } from '@mantine/core';
@@ -32,11 +33,11 @@ interface OptionRegexInputProps {
 }
 
 const EXAMPLES = [
-  { regex: '^prod', meaning: 'starts with "prod", "Prod" or "PROD"' },
-  { regex: 'logs$', meaning: 'ends with "logs"' },
-  { regex: 'prod|staging', meaning: 'contains "prod" or "staging"' },
-  { regex: '^$env', meaning: 'starts with the value selected in $env' },
-  { regex: '/^Prod/', meaning: 'starts with "Prod", matching case' },
+  { regex: '^prod', meaning: 'Start with "prod", in any case' },
+  { regex: 'logs$', meaning: 'End with "logs"' },
+  { regex: 'prod|staging', meaning: 'Contain "prod" or "staging"' },
+  { regex: '^$env', meaning: 'Start with the value selected in $env' },
+  { regex: '/^Prod/', meaning: 'Start with "Prod", matching case' },
 ];
 
 /** The case note and examples, behind a help button inside the input. */
@@ -53,16 +54,34 @@ function OptionRegexExamples() {
           <IconHelpCircle size={16} />
         </ActionIcon>
       </Popover.Target>
-      <Popover.Dropdown maw={360}>
-        <Stack gap={4} data-testid="filter-option-regex-examples">
-          <Text size="xs">
+      <Popover.Dropdown>
+        <Stack gap="xs" data-testid="filter-option-regex-examples">
+          <Table
+            fz="xs"
+            verticalSpacing={4}
+            horizontalSpacing="xs"
+            withRowBorders={false}
+          >
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Regex</Table.Th>
+                <Table.Th>Matches names that</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {EXAMPLES.map(({ regex, meaning }) => (
+                <Table.Tr key={regex}>
+                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                    <Code>{regex}</Code>
+                  </Table.Td>
+                  <Table.Td>{meaning}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          <Text size="xs" c="dimmed">
             Matching ignores case. Wrap the regex in slashes to match case.
           </Text>
-          {EXAMPLES.map(({ regex, meaning }) => (
-            <Text key={regex} size="xs">
-              <Code>{regex}</Code> {meaning}
-            </Text>
-          ))}
         </Stack>
       </Popover.Dropdown>
     </Popover>
@@ -88,6 +107,8 @@ export const OptionRegexInput = ({
       <Stack gap={4}>
         <TextInput
           rightSection={<OptionRegexExamples />}
+          // Mantine passes clicks in the right section to the input by default
+          rightSectionPointerEvents="all"
           placeholder={`Regex on ${target === 'sources' ? 'source' : 'connection'} names, e.g. ^prod`}
           data-testid="filter-option-regex-input"
           {...control.register('regex', {
