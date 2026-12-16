@@ -114,12 +114,13 @@ export function TableOptionsMenu({
           leftSection={<IconDownload size={14} />}
           rightSection={
             <Text size="xs" c="var(--color-text-muted)">
-              max {csv.maxRows.toLocaleString()} rows
+              {csv.isLimited
+                ? `first ${csv.maxRows.toLocaleString()} rows only`
+                : `max ${csv.maxRows.toLocaleString()} rows`}
             </Text>
           }
           disabled={csv.onDownload == null}
           onClick={csv.onDownload}
-          title={csv.isLimited ? 'Data truncated' : undefined}
         >
           Download as CSV
         </Menu.Item>
