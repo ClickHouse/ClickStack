@@ -8,8 +8,74 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconX } from '@tabler/icons-react';
+import { escapeRegExp } from 'lodash';
 
 import { isElementClickable } from '@/utils';
+
+interface HighlightTextSettings {
+  isCurrentMatch: boolean;
+  textColor: string;
+  backgroundColor: string;
+  currentMatchBackgroundColor: string;
+}
+
+/**
+ * Helper function to highlight text matching a search query within the text of
+ * a TextNode.
+ *
+ * @param text - The text (part of the TextNode) to highlight within
+ * @param query - The query, or several terms, to highlight (case-insensitive)
+ * @param isCurrentMatch - Whether the text is the current match. Current match is
+ * highlighted with an orange background.
+ * @returns The text node with the matching query highlighted.
+ */
+export const highlightText = (
+  text: string,
+  query: string | string[],
+  settings: Partial<HighlightTextSettings> = {},
+): React.ReactNode => {
+  const terms = (Array.isArray(query) ? query : [query]).filter(term =>
+    term.trim(),
+  );
+  if (terms.length === 0) return text;
+
+  const backgroundColor = settings.isCurrentMatch
+    ? settings.currentMatchBackgroundColor || 'var(--mantine-color-orange-5)'
+    : settings.backgroundColor || 'var(--mantine-color-yellow-3)';
+
+  // Longest first, so where terms overlap the longer one is marked. The
+  // capture group makes split() return the matches at the odd indices.
+  const pattern = new RegExp(
+    `(${[...terms]
+      .sort((a, b) => b.length - a.length)
+      .map(escapeRegExp)
+      .join('|')})`,
+    'gi',
+  );
+  const parts = text.split(pattern);
+  if (parts.length === 1) return text;
+
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark
+            key={i}
+            style={{
+              backgroundColor,
+              color: settings.textColor || 'var(--color-text-inverted)',
+              padding: 0,
+            }}
+          >
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+};
 
 interface TableSearchInputProps {
   searchQuery: string;

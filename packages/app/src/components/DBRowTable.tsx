@@ -134,13 +134,6 @@ import {
 import DBRowTableFieldWithPopover from './DBTable/DBRowTableFieldWithPopover';
 import DBRowTableRowButtons from './DBTable/DBRowTableRowButtons';
 import {
-  FIND_CURRENT_HIGHLIGHT,
-  FIND_HIGHLIGHT,
-  HighlightGroup,
-  highlightTerms,
-  QUERY_HIGHLIGHT,
-} from './DBTable/highlightText';
-import {
   ROW_SELECTION_COLUMN_WIDTH,
   RowSelectionCell,
   RowSelectionHeaderCell,
@@ -148,6 +141,7 @@ import {
 import { RowSelectionMenu } from './DBTable/RowSelectionMenu';
 import TableHeader from './DBTable/TableHeader';
 import {
+  highlightText,
   TableSearchInput,
   TableSearchMatchIndicator,
 } from './DBTable/TableSearchInput';
@@ -182,6 +176,12 @@ const MAX_CELL_LENGTH = 500;
 const MAX_CELL_LENGTH_WRAPPED = 50_000;
 /** Shared across tables: the preference is about the query, not one table. */
 const HIGHLIGHT_QUERY_STORAGE_KEY = 'hdx-highlight-query-terms';
+// A translucent wash with no text color of its own, so a highlighted log level
+// keeps its severity color
+const QUERY_HIGHLIGHT_SETTINGS = {
+  backgroundColor: 'var(--color-bg-highlight-query)',
+  textColor: 'inherit',
+};
 
 function retrieveColumnValue(column: string, row: Row): any {
   const accessor = ACCESSOR_MAP[column] ?? ACCESSOR_MAP.default;
@@ -764,24 +764,22 @@ export const RawLogTable = memo(
                 tableSearch.matchIndices[tableSearch.currentMatchIndex] ===
                   info.row.index;
 
-              // Listed first, so the find box wins where the two overlap
-              const highlightGroups: HighlightGroup[] = [];
-              if (tableSearch.searchQuery) {
-                highlightGroups.push({
-                  ...(isCurrentMatch ? FIND_CURRENT_HIGHLIGHT : FIND_HIGHLIGHT),
-                  terms: [tableSearch.searchQuery],
-                });
-              }
-              if (highlightQueryEnabled && queryHighlightTerms[column]) {
-                highlightGroups.push({
-                  ...QUERY_HIGHLIGHT,
-                  terms: queryHighlightTerms[column],
-                });
-              }
-
-              const displayValue = highlightGroups.length
-                ? highlightTerms(truncatedStrValue, highlightGroups)
-                : truncatedStrValue;
+              // The find box is a deliberate, transient action, so while it has
+              // a query it replaces the query-term highlights
+              const columnQueryTerms = highlightQueryEnabled
+                ? queryHighlightTerms[column]
+                : undefined;
+              const displayValue = tableSearch.searchQuery
+                ? highlightText(truncatedStrValue, tableSearch.searchQuery, {
+                    isCurrentMatch,
+                  })
+                : columnQueryTerms
+                  ? highlightText(
+                      truncatedStrValue,
+                      columnQueryTerms,
+                      QUERY_HIGHLIGHT_SETTINGS,
+                    )
+                  : truncatedStrValue;
 
               if (column === logLevelColumn) {
                 return <LogLevel level={strValue}>{displayValue}</LogLevel>;

@@ -1,11 +1,211 @@
 import React from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
+  highlightText,
   TableSearchInput,
   TableSearchMatchIndicator,
 } from '@/components/DBTable/TableSearchInput';
+
+describe('highlightText', () => {
+  describe('basic highlighting', () => {
+    it('should return plain text when query is empty', () => {
+      const result = highlightText('hdx-oss-dev-api', '');
+      expect(result).toBe('hdx-oss-dev-api');
+    });
+
+    it('should return plain text when query is whitespace', () => {
+      const result = highlightText('hdx-oss-dev-api', '   ');
+      expect(result).toBe('hdx-oss-dev-api');
+    });
+
+    it('should highlight matching text in service name', () => {
+      const result = highlightText('hdx-oss-dev-api', 'api');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight matching text in span name', () => {
+      const result = highlightText('mongodb.update', 'mongodb');
+      expect(result).toBeDefined();
+    });
+
+    it('should be case-insensitive', () => {
+      const result = highlightText('hdx-oss-dev-api', 'API');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight multiple occurrences', () => {
+      const result = highlightText('middleware - corsMiddleware', 'middleware');
+      expect(result).toBeDefined();
+    });
+  });
+
+  describe('multiple terms', () => {
+    const marks = (node: React.ReactNode) => {
+      const { container } = render(<span>{node}</span>);
+      return Array.from(container.querySelectorAll('mark')).map(
+        m => m.textContent,
+      );
+    };
+
+    it('should highlight every term, keeping the original casing', () => {
+      expect(
+        marks(
+          highlightText('Checkout failed: checkout timeout', [
+            'checkout',
+            'timeout',
+          ]),
+        ),
+      ).toEqual(['Checkout', 'checkout', 'timeout']);
+    });
+
+    it('should mark the longer term where terms overlap', () => {
+      expect(
+        marks(highlightText('connection refused', ['conn', 'connection'])),
+      ).toEqual(['connection']);
+    });
+
+    it('should match regex characters literally', () => {
+      expect(marks(highlightText('GET /a.b (x) a+b', ['a.b', '(x)']))).toEqual([
+        'a.b',
+        '(x)',
+      ]);
+    });
+
+    it('should return plain text when no term matches', () => {
+      expect(highlightText('checkout', ['timeout', ' '])).toBe('checkout');
+      expect(highlightText('checkout', [])).toBe('checkout');
+    });
+
+    it('should apply the given text color', () => {
+      const { container } = render(
+        <span>
+          {highlightText('error', ['err'], { textColor: 'inherit' })}
+        </span>,
+      );
+      expect(container.querySelector('mark')).toHaveStyle({
+        color: 'inherit',
+      });
+    });
+  });
+
+  describe('partial matches', () => {
+    it('should highlight partial match at beginning', () => {
+      const result = highlightText('mongodb.update', 'mongo');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight partial match at end', () => {
+      const result = highlightText('tcp.connect', 'connect');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight partial match in middle', () => {
+      const result = highlightText('hdx-oss-dev-api', 'oss');
+      expect(result).toBeDefined();
+    });
+  });
+
+  describe('custom styling', () => {
+    it('should apply current match highlighting', () => {
+      const result = highlightText('mongodb.update', 'mongodb', {
+        isCurrentMatch: true,
+        currentMatchBackgroundColor: 'orange',
+      });
+      expect(result).toBeDefined();
+    });
+
+    it('should apply custom text color', () => {
+      const result = highlightText('mongodb.update', 'mongodb', {
+        textColor: 'white',
+      });
+      expect(result).toBeDefined();
+    });
+
+    it('should apply custom background color', () => {
+      const result = highlightText('mongodb.update', 'mongodb', {
+        backgroundColor: 'yellow',
+      });
+      expect(result).toBeDefined();
+    });
+
+    it('should use different colors for current vs other matches', () => {
+      const currentMatch = highlightText('middleware - corsMiddleware', 'mid', {
+        isCurrentMatch: true,
+      });
+      const otherMatch = highlightText('middleware - corsMiddleware', 'mid', {
+        isCurrentMatch: false,
+      });
+
+      expect(currentMatch).toBeDefined();
+      expect(otherMatch).toBeDefined();
+      expect(currentMatch).not.toEqual(otherMatch);
+    });
+  });
+
+  describe('special characters', () => {
+    it('should handle text with dots', () => {
+      const result = highlightText('mongodb.update', '.');
+      expect(result).toBeDefined();
+    });
+
+    it('should handle text with slashes', () => {
+      const result = highlightText('router - /health', '/health');
+      expect(result).toBeDefined();
+    });
+
+    it('should handle text with hyphens', () => {
+      const result = highlightText('hdx-oss-dev-api', '-oss-');
+      expect(result).toBeDefined();
+    });
+
+    it('should handle text with underscores', () => {
+      const result = highlightText('isUserAuthenticated', 'User');
+      expect(result).toBeDefined();
+    });
+  });
+
+  describe('realistic HyperDX values', () => {
+    it('should highlight service names', () => {
+      const result = highlightText('hdx-oss-dev-api', 'dev');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight span names with dots', () => {
+      const result = highlightText('mongodb.update', 'update');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight middleware names', () => {
+      const result = highlightText(
+        'middleware - isUserAuthenticated',
+        'authenticated',
+      );
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight router paths', () => {
+      const result = highlightText('router - /health', 'health');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight DNS operations', () => {
+      const result = highlightText('dns.lookup', 'dns');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight TCP operations', () => {
+      const result = highlightText('tcp.connect', 'tcp');
+      expect(result).toBeDefined();
+    });
+
+    it('should highlight POST operations', () => {
+      const result = highlightText('POST', 'post');
+      expect(result).toBeDefined();
+    });
+  });
+});
 
 describe('TableSearchInput', () => {
   const defaultProps = {

@@ -1,9 +1,5 @@
 import React from 'react';
 
-import {
-  highlightTerms,
-  QUERY_HIGHLIGHT,
-} from '@/components/DBTable/highlightText';
 import LogLevel from '@/components/LogLevel';
 
 describe('LogLevel', () => {
@@ -12,19 +8,13 @@ describe('LogLevel', () => {
     expect(container).toHaveTextContent('error');
   });
 
-  // The wash is translucent and sets no colour, so a highlighted level still
-  // reads as its own severity rather than as body text.
-  it('renders highlighted children, leaving them the severity colour', () => {
+  it('renders children in place of the level', () => {
     const { container } = renderWithMantine(
       <LogLevel level="error">
-        {highlightTerms('error', [{ ...QUERY_HIGHLIGHT, terms: ['err'] }])}
+        <mark>err</mark>or
       </LogLevel>,
     );
-
     expect(container).toHaveTextContent('error');
-    expect(container.querySelector('mark')).toHaveStyle({
-      backgroundColor: QUERY_HIGHLIGHT.backgroundColor,
-      color: 'inherit',
-    });
+    expect(container.querySelector('mark')).toHaveTextContent('err');
   });
 });
