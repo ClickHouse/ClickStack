@@ -228,7 +228,7 @@ export default function IacMigrationSection({
         IMPORT_FILES.Terraform,
       );
     } catch (e) {
-      console.error(`Failed to build the ${format} import file`, e);
+      console.error(`Failed to build the ${format} export file`, e);
       setDownloadError('failed');
     } finally {
       downloadingRef.current = false;
@@ -309,7 +309,7 @@ export default function IacMigrationSection({
         )}
         {downloadError === 'failed' && (
           <Alert variant="danger" title="Couldn't build the file" mb="sm">
-            Something went wrong generating the import file. Nothing was
+            Something went wrong generating the export file. Nothing was
             downloaded. Reload the page and try again.
           </Alert>
         )}

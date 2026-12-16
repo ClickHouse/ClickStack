@@ -75,7 +75,7 @@ export function IacFormatPicker({
   return (
     <SegmentedControl<ExportFormat>
       style={{ alignSelf: 'flex-start' }}
-      aria-label="Import format"
+      aria-label="Export format"
       value={format}
       onChange={onChange}
       disabled={disabled}
