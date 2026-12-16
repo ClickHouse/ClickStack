@@ -737,8 +737,11 @@ export const RawLogTable = memo(
             header: isSeverityBar
               ? () => <VisuallyHidden>{headerText}</VisuallyHidden>
               : headerText,
+            // Too narrow for header actions: the sort arrow is clipped and the
+            // remove button would take the click.
             ...(isSeverityBar && {
               enableResizing: false,
+              enableSorting: false,
               minSize: SEVERITY_BAR_COLUMN_WIDTH,
             }),
             cell: info => {
@@ -1320,7 +1323,8 @@ export const RawLogTable = memo(
                             }
                             onRemoveColumn={
                               onRemoveColumn &&
-                              (header.column.columnDef.meta as any)?.column
+                              (header.column.columnDef.meta as any)?.column &&
+                              header.column.id !== severityBarColumnId
                                 ? () => {
                                     onRemoveColumn(
                                       (header.column.columnDef.meta as any)

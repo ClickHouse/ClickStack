@@ -709,6 +709,44 @@ describe('RawLogTable', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('drops the sort and remove actions from the narrow bar header', async () => {
+      window.localStorage.setItem(
+        'hdx-user-preferences',
+        JSON.stringify({
+          colorMode: 'dark',
+          severityDisplay: 'bar',
+        } satisfies Partial<UserPreferences>),
+      );
+      const { container } = renderWithMantine(
+        <Provider>
+          <RawLogTable
+            {...baseProps}
+            enableSorting
+            onRemoveColumn={jest.fn()}
+          />
+        </Provider>,
+      );
+      await screen.findByRole('img', { name: 'error' });
+
+      const severityHeader = getSeverityHeader(container);
+      expect(
+        within(severityHeader).queryByTestId('raw-log-table-sort-button'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(severityHeader).queryByRole('button', { name: 'Remove column' }),
+      ).not.toBeInTheDocument();
+
+      const bodyHeader = container.querySelector('th[data-column-id="Body"]');
+      if (!(bodyHeader instanceof HTMLElement))
+        throw new Error('No Body header');
+      expect(
+        within(bodyHeader).getByTestId('raw-log-table-sort-button'),
+      ).toBeInTheDocument();
+      expect(
+        within(bodyHeader).getByRole('button', { name: 'Remove column' }),
+      ).toBeInTheDocument();
+    });
+
     it('ignores a stored width for the bar column but keeps it for text', async () => {
       const { container, unmount } = renderTable('bar', { SeverityText: 300 });
       await screen.findByRole('img', { name: 'error' });
