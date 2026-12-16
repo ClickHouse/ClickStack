@@ -53,11 +53,19 @@ const ToggleRow = ({
     checked={toggle.checked}
     onChange={e => toggle.onChange(e.currentTarget.checked)}
     data-testid={testId}
-    className={classes.row}
+    className={classes.toggleRow}
     styles={{
-      body: { justifyContent: 'space-between', alignItems: 'center' },
+      body: {
+        width: '100%',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+      },
       labelWrapper: { flex: 1 },
-      label: { paddingInlineStart: 0, fontSize: 'inherit', cursor: 'pointer' },
+      label: {
+        paddingInline: 0,
+        fontSize: 'inherit',
+        cursor: 'pointer',
+      },
     }}
   />
 );

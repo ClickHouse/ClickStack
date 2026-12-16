@@ -3,10 +3,8 @@
   color: var(--color-text-muted);
 }
 
+.toggleRow,
 .row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   width: 100%;
   padding: 6px 12px;
   border-radius: var(--mantine-radius-sm);
@@ -15,6 +13,13 @@
   &:hover:not(:disabled) {
     background: var(--color-bg-hover);
   }
+}
+
+// The Switch lays out its own body, so its root stays a block
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 
   &:disabled {
     opacity: 0.5;
