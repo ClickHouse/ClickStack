@@ -96,7 +96,11 @@ function ReferenceVariableSelect({
     [items],
   );
   useAutoSelectOnlyOption({
-    options: autoSelectOnlyOption ? offeredIds : undefined,
+    // A loading regex offers everything until it resolves
+    options:
+      autoSelectOnlyOption && optionRegex?.kind !== 'loading'
+        ? offeredIds
+        : undefined,
     selected: selected ? [selected] : NO_SELECTION,
     onSelect: onChange,
   });

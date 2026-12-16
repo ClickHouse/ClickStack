@@ -280,6 +280,13 @@ describe('autoSelectOnlyOption', () => {
       'its regex is waiting on a variable',
       { optionRegex: { kind: 'pending', variables: ['env'] } },
     ],
+    [
+      'its regex is waiting on "All" options, with one source on the connection',
+      {
+        filter: { ...filter, connection: 'conn-b' },
+        optionRegex: { kind: 'loading', variables: ['env'] },
+      },
+    ],
   ])('does not select when %s', (_case, props) => {
     expect(
       renderAutoSelect({ optionRegex: onlyLogsB, ...props }),

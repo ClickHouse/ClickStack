@@ -76,6 +76,9 @@ test.describe(
 
       await dashboardPage.openFilterDropdown('Environment');
       await dashboardPage.getFilterOption('dev').click();
+      await dashboardPage.openFilterDropdown('Region');
+      await expect(dashboardPage.getFilterOption('ap-south')).toBeVisible();
+      await expect(dashboardPage.getFilterOption('ap-east')).toBeVisible();
       await expectFiltersParam(page, [
         { type: 'variable', name: 'env', values: ['dev'] },
         { type: 'variable', name: 'region', values: ['eu-west'] },

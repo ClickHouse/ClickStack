@@ -95,13 +95,12 @@ describe('DashboardFilterSelect', () => {
 });
 
 describe('autoSelectOnlyOption', () => {
-  const autoSelectFilter = { ...filter, autoSelectOnlyOption: true };
   const renderAutoSelect = (
     props: Partial<React.ComponentProps<typeof DashboardFilterSelect>> = {},
   ) => {
     const onChange = jest.fn();
     renderSelect({
-      filter: autoSelectFilter,
+      autoSelectOnlyOption: true,
       values: ['prod'],
       onChange,
       ...props,
@@ -122,7 +121,7 @@ describe('autoSelectOnlyOption', () => {
   it.each<
     [string, Partial<React.ComponentProps<typeof DashboardFilterSelect>>]
   >([
-    ['the filter has not opted in', { filter }],
+    ['auto-select is off', { autoSelectOnlyOption: false }],
     ['there are several options', { values: ['prod', 'staging'] }],
     ['the option is already selected', { value: ['prod'] }],
     ['"All" is selected', { isAllSelected: true }],

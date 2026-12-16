@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
-import { FilterSelection } from '@hyperdx/common-utils/dist/dashboardFilterValues';
+import {
+  FilterSelection,
+  filterSelectionKey,
+} from '@hyperdx/common-utils/dist/dashboardFilterValues';
 import {
   filterSupportsAllValue,
   getFilterBroadcastTarget,
@@ -69,6 +72,8 @@ interface DashboardFilterSelectProps {
   isValuesCutOff?: boolean;
   /** `values` are a previous query's, shown until the current one answers. */
   isValuesPlaceholder?: boolean;
+  /** Whether to select the only offered option by itself. */
+  autoSelectOnlyOption?: boolean;
   /** Replaces `getFilterEffect` in the label's help tooltip. */
   effect?: FilterEffect;
   /** Locks the dropdown and explains why in a caution icon. */
@@ -124,6 +129,31 @@ export const getFilterEffect = (filter: DashboardFilter): FilterEffect => {
   return { hasEffect: true, tooltip: parts.join(', ') };
 };
 
+/**
+ * The filters that select their only option by themselves. Filters that share
+ * a selection are left out: each would overwrite what the other picked.
+ */
+export const getAutoSelectFilterIds = (
+  filters: DashboardFilter[],
+): ReadonlySet<string> => {
+  const keyOf = (filter: DashboardFilter) =>
+    JSON.stringify(filterSelectionKey(filter));
+  const keyCounts = new Map<string, number>();
+  for (const filter of filters) {
+    const key = keyOf(filter);
+    keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+  }
+  return new Set(
+    filters
+      .filter(
+        filter =>
+          isFilterAutoSelectEnabled(filter) &&
+          keyCounts.get(keyOf(filter)) === 1,
+      )
+      .map(({ id }) => id),
+  );
+};
+
 export const DashboardFilterSelect = ({
   filter,
   onChange,
@@ -136,6 +166,7 @@ export const DashboardFilterSelect = ({
   pendingVariables,
   isValuesCutOff,
   isValuesPlaceholder,
+  autoSelectOnlyOption,
   effect: effectOverride,
   disabledReason,
   canSelectAll = true,
@@ -156,7 +187,7 @@ export const DashboardFilterSelect = ({
     !disabledReason;
   useAutoSelectOnlyOption({
     options:
-      isFilterAutoSelectEnabled(filter) && isValuesSettled && !isAllSelected
+      autoSelectOnlyOption && isValuesSettled && !isAllSelected
         ? values
         : undefined,
     selected: value,
@@ -325,6 +356,11 @@ const DashboardFilters = ({
     [variables],
   );
 
+  const autoSelectFilterIds = useMemo(
+    () => getAutoSelectFilterIds(filters),
+    [filters],
+  );
+
   // Linking narrows queried dropdowns by sibling selections; a static
   // list can neither constrain nor be constrained, so it doesn't count.
   const linkableFiltersCount = useMemo(
@@ -354,7 +390,7 @@ const DashboardFilters = ({
             effect: getFilterEffect(filter),
             requiredTooltip: getRequiredFilterTooltip(filter),
             optionRegex: optionRegexByFilterId?.get(filter.id),
-            autoSelectOnlyOption: isFilterAutoSelectEnabled(filter),
+            autoSelectOnlyOption: autoSelectFilterIds.has(filter.id),
           };
           return isDataSourceFilter(filter) ? (
             <DataSourceDashboardFilter
@@ -438,6 +474,7 @@ const DashboardFilters = ({
             pendingVariables={pendingVariables}
             isValuesCutOff={queriedFilterValues?.isCutOff}
             isValuesPlaceholder={queriedFilterValues?.isPlaceholder}
+            autoSelectOnlyOption={autoSelectFilterIds.has(filter.id)}
             onChange={selection => onSetFilterValue(filter.id, selection)}
             values={queriedFilterValues?.values}
             value={selectedValues}

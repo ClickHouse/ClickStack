@@ -1,7 +1,11 @@
 import { DashboardFilter } from '@hyperdx/common-utils/dist/types';
 
 import { getPendingVariablesTooltip } from '@/components/DashboardFilterLabel';
-import { getFilterEffect, getRequiredFilterTooltip } from '@/DashboardFilters';
+import {
+  getAutoSelectFilterIds,
+  getFilterEffect,
+  getRequiredFilterTooltip,
+} from '@/DashboardFilters';
 
 const baseFilter: DashboardFilter = {
   id: 'filter1',
@@ -169,5 +173,42 @@ describe('getRequiredFilterTooltip', () => {
         isGlobalRequirement: true,
       }),
     ).toContain('No tile on this dashboard loads');
+  });
+});
+
+describe('getAutoSelectFilterIds', () => {
+  const autoSelect = { ...baseFilter, autoSelectOnlyOption: true };
+
+  it('includes only the filters that opt in', () => {
+    expect(
+      getAutoSelectFilterIds([
+        autoSelect,
+        { ...baseFilter, id: 'filter2', expression: 'SeverityText' },
+      ]),
+    ).toEqual(new Set(['filter1']));
+  });
+
+  it('leaves out filters that share a selection with another filter', () => {
+    expect(
+      getAutoSelectFilterIds([
+        autoSelect,
+        { ...autoSelect, id: 'filter2', source: 'traces' },
+        { ...autoSelect, id: 'filter3', expression: 'SeverityText' },
+      ]),
+    ).toEqual(new Set(['filter3']));
+  });
+
+  it('keeps filters that share an expression under different variable names', () => {
+    expect(
+      getAutoSelectFilterIds([
+        { ...autoSelect, isVariableEnabled: true, variableName: 'a' },
+        {
+          ...autoSelect,
+          id: 'filter2',
+          isVariableEnabled: true,
+          variableName: 'b',
+        },
+      ]),
+    ).toEqual(new Set(['filter1', 'filter2']));
   });
 });
