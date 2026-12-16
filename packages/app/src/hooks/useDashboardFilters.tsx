@@ -32,6 +32,7 @@ import {
   mergeAdhocConditions,
 } from '@hyperdx/common-utils/dist/filters';
 import {
+  getOptionRegexPattern,
   isOfferedByOptionRegex,
   ResolvedOptionRegex,
   resolveOptionRegex,
@@ -405,7 +406,7 @@ const useDashboardFilters = (
     );
     for (const { filter, name } of sortReferenceVariableFilters(filters)) {
       const optionRegex = resolveOptionRegex(
-        filter.regex,
+        getOptionRegexPattern(filter),
         [
           ...expandAllSelections(variables, allOptions ?? NO_ALL_OPTIONS),
           ...buildReferenceChartVariables(filters, {

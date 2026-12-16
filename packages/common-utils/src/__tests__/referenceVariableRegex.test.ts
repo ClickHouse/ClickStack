@@ -20,8 +20,22 @@ import {
   SourceKind,
 } from '@/types';
 
+type RegexShorthand = { regex?: string };
+
+const withOptionsFilter = <T extends RegexShorthand>({ regex, ...rest }: T) =>
+  regex == null
+    ? rest
+    : {
+        ...rest,
+        optionsFilter: {
+          type: 'regex' as const,
+          pattern: regex,
+          target: 'label' as const,
+        },
+      };
+
 const dataSourceFilter = (
-  overrides: Partial<DataSourceDashboardFilter> = {},
+  overrides: Partial<DataSourceDashboardFilter> & RegexShorthand = {},
 ): DataSourceDashboardFilter => ({
   id: 'ds',
   type: 'DATA_SOURCE',
@@ -32,11 +46,11 @@ const dataSourceFilter = (
   maxSelections: 1,
   isBroadcastEnabled: false,
   isVariableEnabled: true,
-  ...overrides,
+  ...withOptionsFilter(overrides),
 });
 
 const connectionFilter = (
-  overrides: Partial<ConnectionDashboardFilter> = {},
+  overrides: Partial<ConnectionDashboardFilter> & RegexShorthand = {},
 ): ConnectionDashboardFilter => ({
   id: 'conn',
   type: 'CONNECTION',
@@ -46,7 +60,7 @@ const connectionFilter = (
   maxSelections: 1,
   isBroadcastEnabled: false,
   isVariableEnabled: true,
-  ...overrides,
+  ...withOptionsFilter(overrides),
 });
 
 const valueVariable = (
@@ -465,7 +479,7 @@ describe('validateDashboardVariableReferences regex checks', () => {
   it('rejects an invalid regex', () => {
     expect(collectIssues([connectionFilter({ regex: '[a-' })])).toEqual([
       expect.objectContaining({
-        path: ['filters', 0, 'regex'],
+        path: ['filters', 0, 'optionsFilter', 'pattern'],
         message: expect.stringContaining('invalid regex'),
       }),
     ]);
@@ -518,8 +532,8 @@ describe('validateDashboardVariableReferences regex checks', () => {
       connectionFilter({ regex: '${logs.name}' }),
     ]);
     expect(issues.map(issue => issue.path)).toEqual([
-      ['filters', 0, 'regex'],
-      ['filters', 1, 'regex'],
+      ['filters', 0, 'optionsFilter'],
+      ['filters', 1, 'optionsFilter'],
     ]);
   });
 });

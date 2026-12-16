@@ -31,7 +31,7 @@ const connectionFilter: DashboardFilter = {
   type: 'CONNECTION',
   name: 'Cluster',
   variableName: 'cluster',
-  regex: '${logs.name}',
+  optionsFilter: { type: 'regex', pattern: '${logs.name}', target: 'label' },
   minSelections: 1,
   maxSelections: 1,
   isBroadcastEnabled: false,
@@ -100,13 +100,14 @@ describe('OptionRegexInput', () => {
     expect(screen.queryByText(/Invalid regex/)).not.toBeInTheDocument();
   });
 
-  it('rejects a regex that does not compile', async () => {
+  it('rejects a regex that does not compile, saying so once', async () => {
     renderWithMantine(<Harness />);
     await typeAndValidate('^(prod');
 
+    expect(await screen.findAllByText(/Invalid regex/)).toHaveLength(1);
     expect(
-      (await screen.findAllByText(/Invalid regex/)).length,
-    ).toBeGreaterThan(0);
+      screen.queryByTestId('filter-option-regex-preview'),
+    ).not.toBeInTheDocument();
   });
 
   it('rejects a regex that makes the variable depend on itself', async () => {

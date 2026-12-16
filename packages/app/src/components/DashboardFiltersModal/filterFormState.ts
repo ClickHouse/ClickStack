@@ -7,6 +7,7 @@ import {
   isFilterVariableEnabled,
   isReferenceVariableFilterType,
 } from '@hyperdx/common-utils/dist/filters';
+import { getOptionRegexPattern } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   AdhocDashboardFilter,
   DashboardFilter,
@@ -57,11 +58,10 @@ export type FilterFormValues = {
     | 'maxSelections'
   > &
   Pick<AdhocDashboardFilter, 'sourceType' | 'sources'> &
-  Pick<
-    DataSourceDashboardFilter,
-    'allowedSourceKinds' | 'connection' | 'regex'
-  > &
-  Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
+  Pick<DataSourceDashboardFilter, 'allowedSourceKinds' | 'connection'> & {
+    /** A data source or connection variable's options filter regex; empty for none. */
+    regex?: string;
+  } & Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
 
 export type FilterFormControl = Control<FilterFormValues>;
 
@@ -127,7 +127,7 @@ export const toFormValues = (
     connection: dataSource?.connection ?? sqlQuery?.connection ?? '',
 
     // DATA_SOURCE and CONNECTION fields
-    regex: dataSource?.regex ?? connection?.regex ?? '',
+    regex: getOptionRegexPattern(dataSource ?? connection ?? {}) ?? '',
 
     // SQL_QUERY fields
     sqlTemplate: sqlQuery?.sqlTemplate ?? '',
@@ -203,7 +203,9 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
           }
         : {}),
       // Spaces can be part of the pattern, so only a blank regex is dropped
-      regex: values.regex?.trim() ? values.regex : undefined,
+      optionsFilter: values.regex?.trim()
+        ? { type: 'regex', pattern: values.regex, target: 'label' }
+        : undefined,
       minSelections: 1,
       maxSelections: 1,
       ...(isGlobalRequirement ? { isGlobalRequirement: true } : {}),

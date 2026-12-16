@@ -116,12 +116,15 @@ export const OptionRegexInput = ({
               validateOptionRegex(value, values, { otherFilters, variables }),
           })}
         />
-        <OptionRegexMatches
-          control={control}
-          target={target}
-          variables={variables}
-          unavailableVariables={unavailableVariables}
-        />
+        {/* The field's error above already says why it can't be used */}
+        {!errors.regex && (
+          <OptionRegexMatches
+            control={control}
+            target={target}
+            variables={variables}
+            unavailableVariables={unavailableVariables}
+          />
+        )}
       </Stack>
     </CustomInputWrapper>
   );

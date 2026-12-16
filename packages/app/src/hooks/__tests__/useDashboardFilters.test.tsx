@@ -5,6 +5,7 @@ import {
   BroadcastFilter,
   ChartVariable,
   DashboardFilter,
+  DashboardFilterOptionsFilter,
   DashboardFilterValue,
   QueryExpressionDashboardFilter,
   SourceKind,
@@ -14,6 +15,12 @@ import { substituteVariables } from '@hyperdx/common-utils/dist/variables';
 import { act, renderHook } from '@testing-library/react';
 
 import useDashboardFilters from '@/hooks/useDashboardFilters';
+
+const regexOptionsFilter = (pattern: string): DashboardFilterOptionsFilter => ({
+  type: 'regex',
+  pattern,
+  target: 'label',
+});
 
 // Mock nuqs useQueryState with a simple useState-like implementation
 let mockState: DashboardFilterValue[] | null = null;
@@ -1897,7 +1904,13 @@ describe('useDashboardFilters', () => {
 
       it('keeps a source whose name matches with the other variables substituted', () => {
         const result = render(
-          [envFilter, { ...dataSourceFilter, regex: '^$env ' }],
+          [
+            envFilter,
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^$env '),
+            },
+          ],
           { env: 'prod', logs: 'prod-logs' },
         );
         expect(result.referenceVariableValues.get('logs')).toBe('prod-logs');
@@ -1909,7 +1922,13 @@ describe('useDashboardFilters', () => {
 
       it("drops a source whose name doesn't match", () => {
         const result = render(
-          [envFilter, { ...dataSourceFilter, regex: '^$env ' }],
+          [
+            envFilter,
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^$env '),
+            },
+          ],
           { env: 'prod', logs: 'dev-logs' },
         );
         expect(result.referenceVariableValues.get('logs')).toBeUndefined();
@@ -1921,7 +1940,12 @@ describe('useDashboardFilters', () => {
       it('matches case only when the variable asks to', () => {
         const filters = (matchCase: boolean) => [
           envFilter,
-          { ...dataSourceFilter, regex: matchCase ? '/^PROD /' : '^PROD ' },
+          {
+            ...dataSourceFilter,
+            optionsFilter: regexOptionsFilter(
+              matchCase ? '/^PROD /' : '^PROD ',
+            ),
+          },
         ];
         const selections = { env: 'prod', logs: 'prod-logs' };
         expect(
@@ -1938,7 +1962,10 @@ describe('useDashboardFilters', () => {
         const result = render(
           [
             envFilter,
-            { ...connectionFilter, regex: '^$env ' },
+            {
+              ...connectionFilter,
+              optionsFilter: regexOptionsFilter('^$env '),
+            },
             { ...dataSourceFilter, connection: '$cluster' },
           ],
           { env: 'dev', cluster: 'conn-prod', logs: 'prod-logs' },
@@ -1950,7 +1977,10 @@ describe('useDashboardFilters', () => {
       it('reads a variable declared after it', () => {
         const result = render(
           [
-            { ...dataSourceFilter, regex: '^${cluster.name}' },
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^${cluster.name}'),
+            },
             connectionFilter,
           ],
           { cluster: 'conn-prod', logs: 'dev-logs' },
@@ -1966,7 +1996,10 @@ describe('useDashboardFilters', () => {
         const result = render(
           [
             connectionFilter,
-            { ...dataSourceFilter, regex: '^${cluster.name}' },
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^${cluster.name}'),
+            },
           ],
           { logs: 'prod-logs' },
         );
@@ -1980,7 +2013,10 @@ describe('useDashboardFilters', () => {
       it('restores the selection once the variable it reads is selected', () => {
         const filters = [
           envFilter,
-          { ...dataSourceFilter, regex: '^${env:csv} ' },
+          {
+            ...dataSourceFilter,
+            optionsFilter: regexOptionsFilter('^${env:csv} '),
+          },
         ];
         mockState = [{ type: 'variable', name: 'logs', values: ['dev-logs'] }];
         const { result, rerender } = renderHook(() =>
@@ -2014,7 +2050,7 @@ describe('useDashboardFilters', () => {
         };
         const filters = [
           sqlEnvFilter,
-          { ...dataSourceFilter, regex: '^$env ' },
+          { ...dataSourceFilter, optionsFilter: regexOptionsFilter('^$env ') },
         ];
         const renderWithAll = (
           allOptions?: ReadonlyMap<string, string[]>,

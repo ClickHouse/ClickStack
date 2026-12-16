@@ -18,6 +18,7 @@ import {
   ChartVariable,
   ConnectionDashboardFilter,
   DashboardFilter,
+  DashboardFilterOptionsFilter,
   DataSourceDashboardFilter,
 } from '@/types';
 import {
@@ -92,6 +93,15 @@ function compileOptionRegex(
     return { error: getErrorMessage(error) };
   }
   return isSafeRegex(regex) ? { regex } : { error: UNSAFE_REGEX_MESSAGE };
+}
+
+/** The regex a filter's options filter matches labels with, if it has one. */
+export function getOptionRegexPattern(filter: {
+  optionsFilter?: DashboardFilterOptionsFilter;
+}): string | undefined {
+  return filter.optionsFilter?.type === 'regex'
+    ? filter.optionsFilter.pattern
+    : undefined;
 }
 
 /** The variables a regex references, deduplicated. */
@@ -321,7 +331,7 @@ function getReferenceVariableDependencies(
       : undefined;
   return uniq([
     ...(connection != null ? [connection] : []),
-    ...getOptionRegexVariables(filter.regex),
+    ...getOptionRegexVariables(getOptionRegexPattern(filter)),
   ]).filter(name => referenceNames.has(name));
 }
 
@@ -376,7 +386,7 @@ function getFilterVariableReads(filter: DashboardFilter): string[] {
         : undefined;
     return uniq([
       ...(connection != null ? [connection] : []),
-      ...getOptionRegexVariables(filter.regex),
+      ...getOptionRegexVariables(getOptionRegexPattern(filter)),
     ]);
   }
   const fieldReads = getFilterReferenceFields(filter)

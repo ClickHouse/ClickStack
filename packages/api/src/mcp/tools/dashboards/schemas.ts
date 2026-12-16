@@ -2048,18 +2048,32 @@ const mcpReferenceVariableBaseShape = {
     'Block EVERY tile on the dashboard until a value is selected, not just ' +
       'the ones that reference this variable.',
   ),
-  regex: z
-    .string()
-    .min(1)
-    .max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH)
+  optionsFilter: z
+    .object({
+      type: z
+        .literal('regex')
+        .describe('How options are matched. Only "regex" is supported.'),
+      pattern: z
+        .string()
+        .min(1)
+        .max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH)
+        .describe(
+          'JavaScript regex; the dropdown only offers options whose target it ' +
+            'matches (partial match, ignoring case; write it as /regex/ to match case). ' +
+            'May reference other variables: `$env` inserts their values regex-escaped, ' +
+            '`${env:csv}` raw, and `${src.name}` the name a DATA_SOURCE or CONNECTION ' +
+            'variable selects. Variables must not depend on themselves through ' +
+            'patterns or connectionId.',
+        ),
+      target: z
+        .literal('label')
+        .describe(
+          'What each option is compared on: "label", the source or connection name.',
+        ),
+    })
+    .strict()
     .optional()
-    .describe(
-      'Optional JavaScript regex; the dropdown only offers options whose name it ' +
-        'matches (partial match, ignoring case; write it as /regex/ to match case). May reference other variables: ' +
-        '`$env` inserts their values regex-escaped, `${env:csv}` raw, and ' +
-        '`${src.name}` the name a DATA_SOURCE or CONNECTION variable selects. ' +
-        'Variables must not depend on themselves through regexes or connectionId.',
-    ),
+    .describe('Optional filter narrowing the options the dropdown offers.'),
 };
 
 const mcpDataSourceFilterSchema = z

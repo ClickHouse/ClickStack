@@ -9071,8 +9071,18 @@ describe('External API v2 Dashboards - new format', () => {
 
     it('round-trips option regexes and rejects ones that cannot be used', async () => {
       const filters = [
-        { ...connectionFilter, regex: '/^Prod/' },
-        { ...dataSourceFilter, regex: '^${conn.name}-' },
+        {
+          ...connectionFilter,
+          optionsFilter: { type: 'regex', pattern: '/^Prod/', target: 'label' },
+        },
+        {
+          ...dataSourceFilter,
+          optionsFilter: {
+            type: 'regex',
+            pattern: '^${conn.name}-',
+            target: 'label',
+          },
+        },
       ];
       const created = await authRequest('post', BASE_URL)
         .send({
@@ -9091,8 +9101,27 @@ describe('External API v2 Dashboards - new format', () => {
       );
 
       for (const invalid of [
-        [{ ...connectionFilter, regex: '^(a+)+$' }],
-        [{ ...connectionFilter, regex: '${traces.name}' }, dataSourceFilter],
+        [
+          {
+            ...connectionFilter,
+            optionsFilter: {
+              type: 'regex',
+              pattern: '^(a+)+$',
+              target: 'label',
+            },
+          },
+        ],
+        [
+          {
+            ...connectionFilter,
+            optionsFilter: {
+              type: 'regex',
+              pattern: '${traces.name}',
+              target: 'label',
+            },
+          },
+          dataSourceFilter,
+        ],
       ]) {
         await authRequest('post', BASE_URL)
           .send({

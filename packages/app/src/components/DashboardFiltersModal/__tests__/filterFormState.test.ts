@@ -371,8 +371,12 @@ describe('toSavedFilter', () => {
       formValues({ type: 'CONNECTION', name: 'Cluster', regex: '^prod' }),
     );
 
-    expect(dataSource).toMatchObject({ regex: '  ^$env-  ' });
-    expect(connection).toMatchObject({ regex: '^prod' });
+    expect(dataSource).toMatchObject({
+      optionsFilter: { type: 'regex', pattern: '  ^$env-  ', target: 'label' },
+    });
+    expect(connection).toMatchObject({
+      optionsFilter: { type: 'regex', pattern: '^prod', target: 'label' },
+    });
     expect(toFormValues(dataSource).regex).toBe('  ^$env-  ');
     expect(toFormValues(connection).regex).toBe('^prod');
   });
@@ -382,7 +386,7 @@ describe('toSavedFilter', () => {
       toSavedFilter(
         formValues({ type: 'CONNECTION', name: 'Cluster', regex: '  ' }),
       ),
-    ).toMatchObject({ regex: undefined });
+    ).toMatchObject({ optionsFilter: undefined });
     expect(
       toSavedFilter(
         formValues({
@@ -392,7 +396,7 @@ describe('toSavedFilter', () => {
           regex: '^prod',
         }),
       ),
-    ).not.toHaveProperty('regex');
+    ).not.toHaveProperty('optionsFilter');
   });
 
   it('saves a connection filter as single-select and required', () => {

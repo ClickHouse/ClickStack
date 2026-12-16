@@ -60,7 +60,11 @@ describe('DataSourceFilterEditForm', () => {
       type: 'CONNECTION',
       name: 'Cluster',
       variableName: 'cluster',
-      regex: '${logs.name}',
+      optionsFilter: {
+        type: 'regex',
+        pattern: '${logs.name}',
+        target: 'label',
+      },
       minSelections: 1,
       maxSelections: 1,
       isBroadcastEnabled: false,
