@@ -21,6 +21,8 @@ type ErrorPattern = 'ongoing' | 'spread' | 'burst';
 
 const pct = (s: WindowStats | null) =>
   s && s.requests > 0 ? `${((s.errors / s.requests) * 100).toFixed(2)}%` : '0%';
+const errorCount = (s: WindowStats | null) =>
+  `${s?.errors ?? 0}/${s?.requests ?? 0} (${pct(s)})`;
 const fmtMs = (v: number | null | undefined) => (v == null ? 'n/a' : `${v}ms`);
 const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
@@ -93,22 +95,32 @@ export function serviceSummary(args: {
   if (f.has('traffic_drop'))
     parts.push(`requests ${current?.requests} vs ${comparison?.requests}`);
 
+  const lowVolume = f.has('low_volume');
   const head =
     parts.length > 0
       ? `Crossed thresholds: ${parts.join('; ')}.`
       : comparison === undefined
         ? `No absolute threshold crossed (no comparison window): error rate ${pct(current)}, p95 ${fmtMs(current?.p95Ms)}.`
-        : `No metric crossed a threshold vs ${args.comparisonMode}: ` +
-          `error rate ${pct(current)} vs ${pct(comparison)}, ` +
-          `p95 ${fmtMs(current?.p95Ms)} vs ${fmtMs(comparison?.p95Ms)}, ` +
-          `requests ${current?.requests ?? 0} vs ${comparison?.requests ?? 0}.`;
+        : lowVolume
+          ? // "No metric crossed a threshold" here reads as all clear, but
+            // the thresholds were never applied.
+            `Too few requests to apply thresholds vs ${args.comparisonMode}: ` +
+            `errors ${errorCount(current)} vs ${errorCount(comparison)}, ` +
+            `p95 ${fmtMs(current?.p95Ms)} vs ${fmtMs(comparison?.p95Ms)}.`
+          : `No metric crossed a threshold vs ${args.comparisonMode}: ` +
+            `error rate ${pct(current)} vs ${pct(comparison)}, ` +
+            `p95 ${fmtMs(current?.p95Ms)} vs ${fmtMs(comparison?.p95Ms)}, ` +
+            `requests ${current?.requests ?? 0} vs ${comparison?.requests ?? 0}.`;
 
   const context: string[] = [];
   if (f.has('new_service'))
     context.push('No traffic in the comparison window.');
   if (f.has('traffic_spike'))
     context.push('Traffic is well above the comparison window.');
-  if (f.has('low_volume')) context.push('Too few requests to judge.');
+  if (lowVolume && parts.length > 0)
+    context.push('Few requests, but the error jump is beyond chance.');
+  else if (lowVolume && comparison === undefined)
+    context.push('Too few requests to judge.');
   if (f.has('latency_up') || f.has('error_rate_up'))
     context.push(
       "Before blaming dependencies, check this service's runtime metrics " +

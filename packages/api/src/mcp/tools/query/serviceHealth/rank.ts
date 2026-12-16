@@ -18,6 +18,13 @@ export const HEALTH_THRESHOLDS = {
   trafficDropRatio: 0.5,
   /** traffic_spike (informational): requests at least this multiple. */
   trafficSpikeRatio: 3,
+  /**
+   * Under minRequests, the error rules still apply when the current window
+   * has at least this many errors...
+   */
+  smallSampleMinErrors: 5,
+  /** ...and a two-proportion z-score vs the comparison of at least this. */
+  smallSampleMinZ: 3,
 } as const;
 
 export type WindowStats = {
@@ -65,6 +72,15 @@ export type ServiceAssessment = {
 
 const errorRate = (s: WindowStats) =>
   s.requests > 0 ? s.errors / s.requests : 0;
+
+/** Two-proportion z-score of the current error rate over the comparison's. */
+function errorRateZ(cur: WindowStats, cmp: WindowStats): number {
+  const pooled = (cur.errors + cmp.errors) / (cur.requests + cmp.requests);
+  const se = Math.sqrt(
+    pooled * (1 - pooled) * (1 / cur.requests + 1 / cmp.requests),
+  );
+  return se > 0 ? (errorRate(cur) - errorRate(cmp)) / se : 0;
+}
 
 const round = (n: number, places = 4) => {
   const f = 10 ** places;
@@ -116,17 +132,30 @@ export function assessService(
     flags.push('missing_service');
   }
 
+  // Rates on a few dozen requests are noisy, but 0/44 -> 9/34 errors right
+  // after a release is not chance. Below minRequests the error rules still
+  // apply to a jump that clears a significance test.
+  const significantErrorJump =
+    !!cmp &&
+    cur.requests > 0 &&
+    cmp.requests > 0 &&
+    cur.errors >= HEALTH_THRESHOLDS.smallSampleMinErrors &&
+    errorRateZ(cur, cmp) >= HEALTH_THRESHOLDS.smallSampleMinZ;
+
+  if (
+    (curEnough || significantErrorJump) &&
+    curRate >= HEALTH_THRESHOLDS.highErrorRate
+  )
+    flags.push('high_error_rate');
+  if (
+    ((curEnough && cmpEnough) || significantErrorJump) &&
+    cmpRate != null &&
+    curRate >= cmpRate * HEALTH_THRESHOLDS.errorRateRatio &&
+    (errorRateDeltaPp ?? 0) >= HEALTH_THRESHOLDS.errorRateMinDeltaPp
+  ) {
+    flags.push('error_rate_up');
+  }
   if (curEnough) {
-    if (curRate >= HEALTH_THRESHOLDS.highErrorRate)
-      flags.push('high_error_rate');
-    if (
-      cmpEnough &&
-      cmpRate != null &&
-      curRate >= cmpRate * HEALTH_THRESHOLDS.errorRateRatio &&
-      (errorRateDeltaPp ?? 0) >= HEALTH_THRESHOLDS.errorRateMinDeltaPp
-    ) {
-      flags.push('error_rate_up');
-    }
     if (
       cmpEnough &&
       p95Ratio != null &&
@@ -155,9 +184,10 @@ export function assessService(
   return {
     flags,
     // Too few requests to judge, so it should not outrank real services.
-    score: flags.includes('low_volume')
-      ? 0
-      : severityScore(cur, cmp, { curRate, cmpRate, p95Ratio }),
+    score:
+      flags.includes('low_volume') && !crossedThreshold(flags)
+        ? 0
+        : severityScore(cur, cmp, { curRate, cmpRate, p95Ratio }),
     deltas: { throughputRatio, errorRateDeltaPp, p95Ratio, p95DeltaMs },
   };
 }
