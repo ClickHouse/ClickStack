@@ -26,7 +26,7 @@ export default function LogLevel({
   );
 }
 
-export function getLogLevelBarColor(level: string) {
+function getLogLevelBarColor(level: string) {
   const levelClass = getLogLevelClass(level);
   if (levelClass === 'error') return 'var(--color-chart-error)';
   if (levelClass === 'warn') return 'var(--color-chart-warning)';
