@@ -29,7 +29,8 @@ export function registerGetAlert({
       annotations: READ_ONLY_TOOL,
       description:
         'Without an ID: list all alerts as a high-level summary ' +
-        '(id, name, displayName, tags, state, source, interval). Optionally ' +
+        '(id, name, displayName, tags, state, source, interval, silenced when ' +
+        'set). Optionally ' +
         'filter by state ' +
         '(e.g. state="ALERT" for firing alerts). ' +
         'With an ID: get full alert detail including configuration, ' +
@@ -79,6 +80,7 @@ export function registerGetAlert({
             name: alert.name,
             displayName,
             tags,
+            silenced: alert.silenced,
             state: alert.state,
             source: alert.source,
             interval: alert.interval,

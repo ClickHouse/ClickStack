@@ -159,6 +159,26 @@ describe('MCP Alert Tools', () => {
         expect(output[0]).not.toHaveProperty('teamId');
       });
 
+      it('includes silenced only on silenced alerts', async () => {
+        const silenced = await createTestAlert({ name: 'Silenced' });
+        const other = await createTestAlert({ name: 'Other' });
+        const mutedUntil = new Date(Date.now() + 3600_000).toISOString();
+        await callTool(client, 'clickstack_silence_alert', {
+          id: silenced._id.toString(),
+          mutedUntil,
+        });
+
+        const result = await callTool(client, 'clickstack_get_alert', {});
+
+        expect(result.isError).toBeFalsy();
+        const output = JSON.parse(getFirstText(result));
+        const byId = (id: string) => output.find((a: any) => a.id === id);
+        expect(
+          new Date(byId(silenced._id.toString()).silenced.until).toISOString(),
+        ).toBe(mutedUntil);
+        expect(byId(other._id.toString())).not.toHaveProperty('silenced');
+      });
+
       it('should return empty array when no alerts exist', async () => {
         const result = await callTool(client, 'clickstack_get_alert', {});
 
