@@ -122,16 +122,23 @@ export const AppNavUserMenu = ({
   return (
     <Menu position="top-start" transitionProps={{ transition: 'fade-up' }}>
       <Menu.Target>
+        {/* A real <button> so keyboard users can reach and open the menu; a
+            <div> trigger is skipped by Tab and ignores Enter and Space. */}
         <Paper
+          component="button"
+          type="button"
           data-testid="user-menu-trigger"
           className={cx(styles.userMenu, {
             [styles.userMenuCollapsed]: isCollapsed,
           })}
         >
           <Group gap="xs" wrap="nowrap" miw={0}>
-            <Avatar size="sm" radius="xl" color="gray">
+            {/* The initials repeat the name, so screen readers skip them. */}
+            <Avatar size="sm" radius="xl" color="gray" aria-hidden>
               {initials}
             </Avatar>
+            {/* Collapsed, only the initials show; name the button in full. */}
+            {isCollapsed && <VisuallyHidden>{displayName}</VisuallyHidden>}
             {!isCollapsed && (
               <>
                 <Tooltip
