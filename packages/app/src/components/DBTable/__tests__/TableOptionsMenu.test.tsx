@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { TableOptionsMenu } from '@/components/DBTable/TableOptionsMenu';
@@ -17,6 +17,44 @@ const openMenu = async () => {
 };
 
 describe('TableOptionsMenu', () => {
+  it('opens a dialog whose switches report their state', async () => {
+    const onWrapChange = jest.fn();
+    renderWithMantine(
+      <TableOptionsMenu
+        severityBar={{ checked: true, onChange: () => {} }}
+        wrapLines={{ checked: false, onChange: onWrapChange }}
+        csv={{ maxRows: 4000, isLimited: false }}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Options' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await openMenu();
+
+    // Labelled by the Options button; jsdom doesn't resolve that name
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveAttribute('aria-labelledby', button.id);
+    expect(
+      within(dialog).getByRole('switch', {
+        name: 'Show severity as color bar',
+        hidden: true,
+      }),
+    ).toBeChecked();
+    const wrap = within(dialog).getByRole('switch', {
+      name: 'Wrap lines',
+      hidden: true,
+    });
+    expect(wrap).not.toBeChecked();
+    await userEvent.click(wrap);
+    expect(onWrapChange).toHaveBeenCalledWith(true);
+    expect(
+      within(dialog).getByRole('button', {
+        name: /Download as CSV/,
+        hidden: true,
+      }),
+    ).toBeDisabled();
+  });
+
   it('shows the CSV row cap', async () => {
     renderMenu(false);
     const menu = await openMenu();
