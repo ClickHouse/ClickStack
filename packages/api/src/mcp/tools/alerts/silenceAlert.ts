@@ -7,7 +7,7 @@ import {
   silenceAlert,
   unsilenceAlert,
 } from '@/controllers/alerts';
-import { IDEMPOTENT_TOOL } from '@/mcp/tools/annotations';
+import { IDEMPOTENT_DESTRUCTIVE_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { translateAlertDocumentToExternalAlertWithChartConfig } from '@/routers/external-api/v2/utils/alertChartConfig';
@@ -44,7 +44,7 @@ export function registerSilenceAlert({
     'clickstack_silence_alert',
     {
       title: 'Silence Alert',
-      annotations: IDEMPOTENT_TOOL,
+      annotations: IDEMPOTENT_DESTRUCTIVE_TOOL,
       description:
         'Silence an alert until a future time. The alert keeps evaluating ' +
         'but sends no notifications while silenced. Calling again replaces ' +
@@ -86,7 +86,7 @@ export function registerUnsilenceAlert({
     'clickstack_unsilence_alert',
     {
       title: 'Unsilence Alert',
-      annotations: IDEMPOTENT_TOOL,
+      annotations: IDEMPOTENT_DESTRUCTIVE_TOOL,
       description:
         'Lift the silence on an alert so it notifies again. Does nothing ' +
         'if the alert is not silenced. Use clickstack_silence_alert to ' +
