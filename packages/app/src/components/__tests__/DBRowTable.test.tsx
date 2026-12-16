@@ -1,6 +1,7 @@
 import { Provider } from 'jotai';
 import type { ReactElement } from 'react';
 import type { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   fireEvent,
   renderHook,
@@ -795,6 +796,81 @@ describe('RawLogTable', () => {
       expect(
         screen.queryByTestId(`expanded-row-${ROW_ID}`),
       ).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Query term highlight toggle', () => {
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      rows: [{ col1: 'value1', col2: 'value2' }],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    // Passing a config brings in the generated-SQL modal, which needs a client
+    const renderWithConfig = (
+      where: string,
+      whereLanguage: 'lucene' | 'sql' = 'lucene',
+    ) =>
+      renderWithMantine(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <RawLogTable
+            {...baseProps}
+            config={fromPartial<BuilderChartConfigWithDateRange>({
+              where,
+              whereLanguage,
+              select: 'col1, col2',
+              from: { databaseName: 'default', tableName: 'logs' },
+              timestampValueExpression: 'Timestamp',
+              connection: 'local',
+              dateRange: [new Date(0), new Date(1)],
+            })}
+          />
+        </QueryClientProvider>,
+      );
+
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    it('offers the toggle when the Lucene query has terms to highlight', async () => {
+      renderWithConfig('timeout');
+
+      expect(
+        await screen.findByLabelText('Hide search term highlights'),
+      ).toBeInTheDocument();
+    });
+
+    it('hides the toggle when there is nothing to highlight', () => {
+      renderWithConfig('NOT timeout');
+      renderWithConfig("col1 LIKE '%timeout%'", 'sql');
+      renderWithMantine(<RawLogTable {...baseProps} />);
+
+      expect(
+        screen.queryByLabelText('Hide search term highlights'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('remembers the preference across tables', async () => {
+      const { unmount } = renderWithConfig('timeout');
+      await userEvent.click(
+        await screen.findByLabelText('Hide search term highlights'),
+      );
+      unmount();
+
+      renderWithConfig('timeout');
+      expect(
+        await screen.findByLabelText('Highlight search terms'),
+      ).toBeInTheDocument();
     });
   });
 

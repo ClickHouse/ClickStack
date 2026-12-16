@@ -1,5 +1,5 @@
 import React from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -38,6 +38,55 @@ describe('highlightText', () => {
     it('should highlight multiple occurrences', () => {
       const result = highlightText('middleware - corsMiddleware', 'middleware');
       expect(result).toBeDefined();
+    });
+  });
+
+  describe('multiple terms', () => {
+    const marks = (node: React.ReactNode) => {
+      const { container } = render(<span>{node}</span>);
+      return Array.from(container.querySelectorAll('mark')).map(
+        m => m.textContent,
+      );
+    };
+
+    it('should highlight every term, keeping the original casing', () => {
+      expect(
+        marks(
+          highlightText('Checkout failed: checkout timeout', [
+            'checkout',
+            'timeout',
+          ]),
+        ),
+      ).toEqual(['Checkout', 'checkout', 'timeout']);
+    });
+
+    it('should mark the longer term where terms overlap', () => {
+      expect(
+        marks(highlightText('connection refused', ['conn', 'connection'])),
+      ).toEqual(['connection']);
+    });
+
+    it('should match regex characters literally', () => {
+      expect(marks(highlightText('GET /a.b (x) a+b', ['a.b', '(x)']))).toEqual([
+        'a.b',
+        '(x)',
+      ]);
+    });
+
+    it('should return plain text when no term matches', () => {
+      expect(highlightText('checkout', ['timeout', ' '])).toBe('checkout');
+      expect(highlightText('checkout', [])).toBe('checkout');
+    });
+
+    it('should apply the given text color', () => {
+      const { container } = render(
+        <span>
+          {highlightText('error', ['err'], { textColor: 'inherit' })}
+        </span>,
+      );
+      expect(container.querySelector('mark')).toHaveStyle({
+        color: 'inherit',
+      });
     });
   });
 

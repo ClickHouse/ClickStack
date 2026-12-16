@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { escapeRegExp } from 'lodash';
 import {
   Box,
   Group,
@@ -23,56 +24,60 @@ interface HighlightTextSettings {
  * a TextNode.
  *
  * @param text - The text (part of the TextNode) to highlight within
- * @param query - The query to highlight
+ * @param query - The query, or several terms, to highlight (case-insensitive)
  * @param isCurrentMatch - Whether the text is the current match. Current match is
  * highlighted with an orange background.
  * @returns The text node with the matching query highlighted.
  */
 export const highlightText = (
   text: string,
-  query: string,
+  query: string | string[],
   settings: Partial<HighlightTextSettings> = {},
 ): React.ReactNode => {
-  if (!query.trim()) return text;
+  const terms = (Array.isArray(query) ? query : [query]).filter(term =>
+    term.trim(),
+  );
+  if (terms.length === 0) return text;
 
   const backgroundColor = settings.isCurrentMatch
     ? settings.currentMatchBackgroundColor || 'var(--mantine-color-orange-5)'
     : settings.backgroundColor || 'var(--mantine-color-yellow-3)';
 
-  const lowerText = text.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  const parts: React.ReactNode[] = [];
-  let lastIndex = 0;
-  let index = lowerText.indexOf(lowerQuery);
+  // Longest first, so where terms overlap the longer one is marked. The
+  // capture group makes split() return the matches at the odd indices.
+  const pattern = new RegExp(
+    `(${[...terms]
+      .sort((a, b) => b.length - a.length)
+      .map(escapeRegExp)
+      .join('|')})`,
+    'gi',
+  );
+  const parts = text.split(pattern);
+  if (parts.length === 1) return text;
 
-  while (index !== -1) {
-    // Add text before match
-    if (index > lastIndex) {
-      parts.push(text.slice(lastIndex, index));
-    }
-    // Add highlighted match - use orange for current match, yellow for others
-    parts.push(
-      <mark
-        key={`${index}-${lastIndex}`}
-        style={{
-          backgroundColor,
-          color: settings.textColor || 'var(--color-text-inverted)',
-          padding: 0,
-        }}
-      >
-        {text.slice(index, index + query.length)}
-      </mark>,
-    );
-    lastIndex = index + query.length;
-    index = lowerText.indexOf(lowerQuery, lastIndex);
-  }
-
-  // Add remaining text
-  if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
-  }
-
-  return parts.length > 0 ? <>{parts}</> : text;
+  let offset = 0;
+  return (
+    <>
+      {parts.map((part, i) => {
+        const start = offset;
+        offset += part.length;
+        return i % 2 === 1 ? (
+          <mark
+            key={start}
+            style={{
+              backgroundColor,
+              color: settings.textColor || 'var(--color-text-inverted)',
+              padding: 0,
+            }}
+          >
+            {part}
+          </mark>
+        ) : (
+          part
+        );
+      })}
+    </>
+  );
 };
 
 interface TableSearchInputProps {

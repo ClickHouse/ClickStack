@@ -27,6 +27,7 @@ export const semanticColorsGrouped = {
     'color-bg-modal',
     'color-bg-code',
     'color-bg-kbd',
+    'color-bg-highlight-query',
   ],
   borders: [
     'color-border',

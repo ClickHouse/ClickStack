@@ -2352,6 +2352,121 @@ async function serialize(
   return '';
 }
 
+/** A literal substring from a lucene query, and the field it applies to. */
+export type LuceneHighlightTerm = {
+  /** Decoded, wildcard-stripped text to look for in a value */
+  term: string;
+  /** Field the term is scoped to, or `undefined` for bare (implicit-field) terms */
+  field?: string;
+};
+
+/**
+ * The literal substring a term node matched on, or `undefined` when the node
+ * has no single substring that explains the match (negations, comparisons,
+ * regexes, bare `*`).
+ */
+function highlightTermFromNode(
+  node: lucene.NodeTerm,
+  inheritedField: string | undefined,
+): LuceneHighlightTerm | undefined {
+  const isImplicitField = node.field === IMPLICIT_FIELD;
+  // `-field:foo`, `-foo` and `!foo` exclude the term; `level:-5` searches for
+  // the literal `-5`
+  const isNegated =
+    node.field.startsWith('-') ||
+    (isImplicitField && (node.prefix === '-' || node.prefix === '!'));
+  if (node.regex || isNegated) {
+    return undefined;
+  }
+
+  let term = decodeSpecialTokens(node.term);
+  if (!isImplicitField && node.prefix === '-') {
+    term = `-${term}`;
+  }
+
+  if (!node.quoted) {
+    // `*` alone is an existence check, and `>5`/`<=5` match a range of values
+    if (term === RANGE_UNBOUNDED || /^[<>]/.test(term)) {
+      return undefined;
+    }
+    // Leading/trailing `*` widen an already-substring match, so drop them and
+    // highlight the literal part. Interior `*` is matched literally.
+    term = term.replace(/^\*|\*$/g, '');
+  }
+
+  if (!term) {
+    return undefined;
+  }
+
+  return {
+    term,
+    field: isImplicitField ? inheritedField : decodeLuceneField(node.field),
+  };
+}
+
+function collectHighlightTerms(
+  node: lucene.AST | lucene.Node,
+  inheritedField: string | undefined,
+  terms: LuceneHighlightTerm[],
+): void {
+  if (isNodeTerm(node)) {
+    const term = highlightTermFromNode(node, inheritedField);
+    if (term) {
+      terms.push(term);
+    }
+    return;
+  }
+
+  // Blank AST, ranged terms (a span of values, not a substring), or
+  // `-foo:(bar baz)`
+  if (
+    !(isBinaryAST(node) || isLeftOnlyAST(node)) ||
+    isNegatedAndParenthesized(node)
+  ) {
+    return;
+  }
+
+  // `foo:(bar baz)` scopes the group's bare terms to `foo`
+  const childField =
+    node.parenthesized && node.field && node.field !== IMPLICIT_FIELD
+      ? decodeLuceneField(node.field)
+      : inheritedField;
+
+  // `start` is the leading `NOT` in ex. `NOT foo AND bar`, which negates `foo`
+  if (!('start' in node && node.start === 'NOT')) {
+    collectHighlightTerms(node.left, childField, terms);
+  }
+
+  // `NOT`, `AND NOT` and `OR NOT` all negate the right-hand side
+  if (isBinaryAST(node) && !node.operator.includes('NOT')) {
+    collectHighlightTerms(node.right, childField, terms);
+  }
+}
+
+/**
+ * Terms from a lucene query that can be highlighted in matching rows, so it is
+ * visible why a row matched. Only positive literal matches survive; anything
+ * without a substring to point at (negations, ranges, regexes) is dropped.
+ *
+ * Returns an empty list for unparseable queries — highlighting is decorative,
+ * and the query itself will surface the error elsewhere.
+ */
+export function extractLuceneHighlightTerms(
+  query: string,
+): LuceneHighlightTerm[] {
+  if (!query?.trim()) {
+    return [];
+  }
+
+  const terms: LuceneHighlightTerm[] = [];
+  try {
+    collectHighlightTerms(parse(query), undefined, terms);
+  } catch {
+    return [];
+  }
+  return terms;
+}
+
 // TODO: can just inline this within getSearchQuery
 export async function genWhereSQL(
   ast: lucene.AST,

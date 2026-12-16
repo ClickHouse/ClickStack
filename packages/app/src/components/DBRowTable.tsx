@@ -52,6 +52,8 @@ import {
 import {
   IconCode,
   IconDownload,
+  IconHighlight,
+  IconHighlightOff,
   IconRefresh,
   IconRotateClockwise,
   IconSettings,
@@ -89,6 +91,7 @@ import {
   useTableMetadata,
 } from '@/hooks/useMetadata';
 import useOffsetPaginatedQuery from '@/hooks/useOffsetPaginatedQuery';
+import { useQueryHighlightTerms } from '@/hooks/useQueryHighlightTerms';
 import { useRowSelection } from '@/hooks/useRowSelection';
 import useRowWhere, {
   getRowId,
@@ -171,6 +174,14 @@ const MAX_SCROLL_FETCH_LINES = 1000;
 const EXPAND_COLUMN_SIZE = 32;
 const MAX_CELL_LENGTH = 500;
 const MAX_CELL_LENGTH_WRAPPED = 50_000;
+/** Shared across tables: the preference is about the query, not one table. */
+const HIGHLIGHT_QUERY_STORAGE_KEY = 'hdx-highlight-query-terms';
+// A translucent wash with no text color of its own, so a highlighted log level
+// keeps its severity color
+const QUERY_HIGHLIGHT_SETTINGS = {
+  backgroundColor: 'var(--color-bg-highlight-query)',
+  textColor: 'inherit',
+};
 
 function retrieveColumnValue(column: string, row: Row): any {
   const accessor = ACCESSOR_MAP[column] ?? ACCESSOR_MAP.default;
@@ -674,6 +685,18 @@ export const RawLogTable = memo(
       wrapLines ?? false,
     );
 
+    const [highlightQueryEnabled, setHighlightQueryEnabled] =
+      useLocalStorage<boolean>(HIGHLIGHT_QUERY_STORAGE_KEY, true);
+
+    const queryHighlightTerms = useQueryHighlightTerms(
+      config,
+      displayedColumns,
+    );
+    const hasQueryHighlightTerms = Object.keys(queryHighlightTerms).length > 0;
+    const highlightQueryLabel = highlightQueryEnabled
+      ? 'Hide search term highlights'
+      : 'Highlight search terms';
+
     const columns = useMemo<ColumnDef<any>[]>(
       () => [
         ...(showExpandButton
@@ -725,10 +748,6 @@ export const RawLogTable = memo(
 
               const strValue = typeof value === 'string' ? value : `${value}`;
 
-              if (column === logLevelColumn) {
-                return <LogLevel level={strValue} />;
-              }
-
               const maxLen = wrapLinesEnabled
                 ? MAX_CELL_LENGTH_WRAPPED
                 : MAX_CELL_LENGTH;
@@ -745,11 +764,26 @@ export const RawLogTable = memo(
                 tableSearch.matchIndices[tableSearch.currentMatchIndex] ===
                   info.row.index;
 
+              // The find box is a deliberate, transient action, so while it has
+              // a query it replaces the query-term highlights
+              const columnQueryTerms = highlightQueryEnabled
+                ? queryHighlightTerms[column]
+                : undefined;
               const displayValue = tableSearch.searchQuery
                 ? highlightText(truncatedStrValue, tableSearch.searchQuery, {
                     isCurrentMatch,
                   })
-                : truncatedStrValue;
+                : columnQueryTerms
+                  ? highlightText(
+                      truncatedStrValue,
+                      columnQueryTerms,
+                      QUERY_HIGHLIGHT_SETTINGS,
+                    )
+                  : truncatedStrValue;
+
+              if (column === logLevelColumn) {
+                return <LogLevel level={strValue}>{displayValue}</LogLevel>;
+              }
 
               return (
                 <span
@@ -785,6 +819,8 @@ export const RawLogTable = memo(
         tableSearch.searchQuery,
         tableSearch.matchIndices,
         tableSearch.currentMatchIndex,
+        queryHighlightTerms,
+        highlightQueryEnabled,
       ],
     );
 
@@ -1115,6 +1151,22 @@ export const RawLogTable = memo(
             )}
           </ActionIcon>
         </MantineTooltip>
+        {hasQueryHighlightTerms && (
+          <MantineTooltip label={highlightQueryLabel}>
+            <ActionIcon
+              variant="subtle"
+              size="sm"
+              onClick={() => setHighlightQueryEnabled(prev => !prev)}
+              aria-label={highlightQueryLabel}
+            >
+              {highlightQueryEnabled ? (
+                <IconHighlightOff size={16} />
+              ) : (
+                <IconHighlight size={16} />
+              )}
+            </ActionIcon>
+          </MantineTooltip>
+        )}
         {config && (
           <MantineTooltip label="Show generated SQL">
             <ActionIcon
