@@ -1537,6 +1537,28 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
       expect(stored?.tiles[0].config).toMatchObject({ source: '$traces' });
     });
 
+    it('refuses to point an alerted tile at a data source variable', async () => {
+      const dashboard = await createDashboard();
+      const alert = await createTileAlert({
+        teamId: ctx.team._id.toString(),
+        dashboardId: dashboard._id.toString(),
+        tileId: 'tile',
+      });
+
+      const result = await patchSource(dashboard._id.toString(), '$traces');
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(alert._id.toString());
+      expect(getFirstText(result)).toContain(
+        'data source or connection variable',
+      );
+      const stored = await Dashboard.findById(dashboard._id).lean();
+      expect(stored?.tiles[0].config).toMatchObject({
+        source: ctx.traceSource._id.toString(),
+      });
+      expect(await Alert.findById(alert._id)).not.toBeNull();
+    });
+
     it('rejects a patch referencing an undeclared variable', async () => {
       const dashboard = await createDashboard();
 
