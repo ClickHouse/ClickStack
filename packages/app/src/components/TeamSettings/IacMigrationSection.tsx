@@ -30,6 +30,7 @@ import {
   IacFormatPicker,
   IacImportInstructions,
   IMPORT_FILES,
+  PulumiExportLimitations,
 } from './IacExportFormat';
 
 // Keyed by IacResourceType rather than a plain array, so adding a seventh
@@ -315,6 +316,7 @@ export default function IacMigrationSection({
             {text}
           </Text>
         ))}
+        {pulumi && <PulumiExportLimitations />}
         <Button
           variant="primary"
           leftSection={<IconDownload size={16} />}

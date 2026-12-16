@@ -1,4 +1,5 @@
 import {
+  IAC_MANIFEST_LIMIT,
   type IacImportManifest,
   isImportableConnection,
   providerEndpoint,
@@ -6,6 +7,7 @@ import {
 } from '@hyperdx/common-utils/dist/iac';
 import {
   Code,
+  Divider,
   Group,
   List,
   SegmentedControl,
@@ -113,6 +115,22 @@ export function IacFormatPicker({
         },
       ]}
     />
+  );
+}
+
+export function PulumiExportLimitations() {
+  return (
+    <Stack gap={3} mb="sm" role="note">
+      <Divider mb="xs" />
+      <Title order={3} size="sm" fw={600}>
+        Export limitations
+      </Title>
+      <Text size="sm" c="var(--color-text-muted)">
+        ClickStack exports up to {IAC_MANIFEST_LIMIT.toLocaleString()} resources
+        per type. Unsupported resources are skipped. The downloaded JSON file
+        does not include warnings about omitted resources.
+      </Text>
+    </Stack>
   );
 }
 

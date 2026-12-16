@@ -118,6 +118,18 @@ describe('IacMigrationSection', () => {
     expect(screen.getByText(/1 alert will be skipped/)).toBeInTheDocument();
   });
 
+  it('shows the Pulumi export limitations even when nothing will be skipped', () => {
+    renderSection();
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    expect(screen.queryByText('Export limitations')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByText('Export limitations')).toBeInTheDocument();
+    expect(screen.getByText(/resources per type/)).toHaveTextContent(
+      'The downloaded JSON file does not include warnings about omitted resources.',
+    );
+  });
+
   it('downloads a .tf import file for the selected types', async () => {
     renderSection();
 
