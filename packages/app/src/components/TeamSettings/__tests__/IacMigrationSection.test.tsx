@@ -175,13 +175,19 @@ describe('IacMigrationSection', () => {
   it('keeps selections across formats and exports only fresh, eligible Pulumi resources', async () => {
     refetch.mockResolvedValue({
       isSuccess: true,
-      data: { ...MANIFEST, dashboards: [{ id: '9'.repeat(24) }] },
+      data: {
+        ...MANIFEST,
+        dashboards: [{ id: '9'.repeat(24) }],
+        connections: [{ id: '8'.repeat(24), platformProvisioned: false }],
+      },
     });
     renderSection();
     expect(screen.getByText('5 selected')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/Saved searches/));
     fireEvent.click(screen.getByLabelText(/Connections/));
     fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByLabelText(/Connections/)).toBeDisabled();
+    expect(screen.getByLabelText(/Connections/)).not.toBeChecked();
     expect(screen.getByText('4 selected')).toBeInTheDocument();
     expect(
       screen.getByText(/Save the file in your Pulumi project/),
@@ -341,6 +347,32 @@ describe('IacMigrationSection', () => {
     const [content] = downloadTextFile.mock.calls[0];
     expect(content).toContain('9'.repeat(24));
     expect(content).not.toContain('1'.repeat(24));
+  });
+
+  it('exports only Terraform connection references even if dashboards appear on refresh', async () => {
+    useIacImportManifest.mockReturnValue({
+      data: { ...MANIFEST, dashboards: [] },
+      refetch,
+    });
+    renderSection();
+    expect(screen.getByLabelText(/Dashboards/)).toBeDisabled();
+    expect(screen.getByLabelText(/Dashboards/)).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content, filename] = downloadTextFile.mock.calls[0];
+    expect(filename).toBe('hyperdx-import.tf');
+    expect(content).toContain(
+      `connection_${'6'.repeat(24)}_id = "${'6'.repeat(24)}"`,
+    );
+    expect(content).not.toMatch(/^import \{/m);
+    expect(
+      screen.queryByText('No resources left to export'),
+    ).not.toBeInTheDocument();
   });
 
   // TanStack keeps the last successful payload in `data` when a refetch

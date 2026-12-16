@@ -151,12 +151,25 @@ export default function IacMigrationSection({
   const teamId = api.useMe().data?.team.id;
   const [format, setFormat] = useState<ExportFormat>('Terraform');
   const pulumi = format === 'Pulumi';
-  const [selected, setSelected] = useState<IacResourceType[]>([
+  const [requested, setRequested] = useState<IacResourceType[]>([
     'dashboard',
     'alert',
     'saved_search',
   ]);
 
+  // Keep choices across formats, but don't let a refresh add unchecked types.
+  const connections = connectionOptions(format, manifest?.connections);
+  const { available, selected } = useMemo(() => {
+    const available = RESOURCE_TYPE_ORDER.filter(type =>
+      type === 'connection'
+        ? connections?.available
+        : manifest?.[RESOURCE_TYPE_OPTIONS[type].key].length,
+    );
+    return {
+      available,
+      selected: requested.filter(type => available.includes(type)),
+    };
+  }, [manifest, connections?.available, requested]);
   const selection = useMemo(
     () => manifest && collectImportableResources(manifest, selected),
     [manifest, selected],
@@ -256,23 +269,19 @@ export default function IacMigrationSection({
           {RESOURCE_TYPE_ORDER.map(type => {
             const opt = RESOURCE_TYPE_OPTIONS[type];
             const total = manifest?.[opt.key].length ?? 0;
-            const connection =
-              type === 'connection'
-                ? connectionOptions(format, manifest?.connections)
-                : undefined;
-            const available = connection?.available ?? total;
+            const connection = type === 'connection' ? connections : undefined;
             return (
               <Checkbox
                 key={type}
                 label={`${opt.label} (${total})`}
                 aria-describedby={connection && 'iac-connections'}
                 description={connection?.description}
-                disabled={!available || isRefetching}
-                checked={available > 0 && selected.includes(type)}
+                disabled={!available.includes(type) || isRefetching}
+                checked={selected.includes(type)}
                 onChange={e => {
                   setDownloadError(undefined);
                   const checked = e.currentTarget.checked;
-                  setSelected(s =>
+                  setRequested(s =>
                     checked ? [...s, type] : s.filter(t => t !== type),
                   );
                 }}
