@@ -123,23 +123,22 @@ export function assessService(
   const curEnough = cur.requests >= minRequests;
   const cmpEnough = (cmp?.requests ?? 0) >= minRequests;
 
+  // A near-empty baseline can make even a handful of failures look significant.
+  const significantErrorJump =
+    (!curEnough || !cmpEnough) &&
+    !!cmp &&
+    cur.requests > 0 &&
+    cmp.requests >= minRequests / 2 &&
+    cur.errors >= HEALTH_THRESHOLDS.smallSampleMinErrors &&
+    errorRateZ(cur, cmp) >= HEALTH_THRESHOLDS.smallSampleMinZ;
+
   if (!curEnough && !cmpEnough) {
     flags.push('low_volume');
-  } else if (comparing && !cmpEnough && curEnough) {
-    // A handful of prior requests is not a baseline; treat it like none.
+  } else if (comparing && !cmpEnough && !significantErrorJump) {
     flags.push('new_service');
   } else if (comparing && cmp && cur.requests === 0) {
     flags.push('missing_service');
   }
-
-  // Only relax the current window's volume gate. A new service lacks a baseline.
-  const significantErrorJump =
-    !curEnough &&
-    !!cmp &&
-    cur.requests > 0 &&
-    cmp.requests > 0 &&
-    cur.errors >= HEALTH_THRESHOLDS.smallSampleMinErrors &&
-    errorRateZ(cur, cmp) >= HEALTH_THRESHOLDS.smallSampleMinZ;
 
   if (
     (curEnough || significantErrorJump) &&

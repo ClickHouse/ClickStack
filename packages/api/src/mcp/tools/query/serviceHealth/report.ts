@@ -152,9 +152,9 @@ const USAGE =
   `traffic_drop: requests <= ${HEALTH_THRESHOLDS.trafficDropRatio * 100}% of the comparison. ` +
   'missing_service: served requests in the comparison window but none now. ' +
   'Context flags: traffic_spike, new_service, low_volume (under ' +
-  'minRequests in both windows; only an error jump beyond chance, ' +
-  `>= ${HEALTH_THRESHOLDS.smallSampleMinErrors} errors and z >= ${HEALTH_THRESHOLDS.smallSampleMinZ}, ` +
-  'is threshold-flagged) and new_errors. ' +
+  'minRequests in both windows) and new_errors. Below minRequests, ' +
+  'error rules can still apply with at least minRequests/2 prior requests, ' +
+  `>= ${HEALTH_THRESHOLDS.smallSampleMinErrors} current errors and z >= ${HEALTH_THRESHOLDS.smallSampleMinZ}. ` +
   'Moves below the thresholds are usually normal variance. The tool sees ' +
   'service-wide totals only: a regression confined to one endpoint, pod, ' +
   'version or attribute segment can stay under every threshold, so break ' +

@@ -103,13 +103,22 @@ describe('assessService', () => {
     expect(crossedThreshold(a.flags)).toBe(false);
   });
 
-  it('only flags the absolute error rate for a new service', () => {
+  it('keeps a significant comparison when current traffic exceeds the minimum', () => {
     const a = assessService(
       stats({ requests: 200, errors: 60 }),
       stats({ requests: 40, errors: 0 }),
       50,
     );
-    expect(a.flags).toEqual(['new_service', 'high_error_rate']);
+    expect(a.flags).toEqual(['high_error_rate', 'error_rate_up']);
+  });
+
+  it('does not infer a baseline from four prior requests', () => {
+    const a = assessService(
+      stats({ requests: 5, errors: 5 }),
+      stats({ requests: 4, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toEqual(['low_volume']);
   });
 
   it('does not flag noisy rates under minRequests in both windows', () => {
@@ -521,6 +530,16 @@ describe('buildReport', () => {
       /^Too few requests to apply thresholds vs previous_period: errors 3\/34 \(8\.82%\) vs 0\/44 \(0\.00%\)/,
     );
     expect(svc.summary).not.toMatch(/No metric crossed a threshold/);
+  });
+
+  it('keeps error novelty as current traffic grows past minRequests', () => {
+    const svc = reportFor(
+      stats({ requests: 60, errors: 20 }),
+      stats({ requests: 44, errors: 0 }),
+    );
+    expect(svc.flags).toContain('new_errors');
+    expect(svc.flags).not.toContain('new_service');
+    expect(svc.topErrors[0].status).toBe('new');
   });
 
   it('does not call errors new when the service has no baseline', () => {
