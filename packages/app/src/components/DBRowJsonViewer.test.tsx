@@ -84,8 +84,8 @@ describe('DBRowJsonViewer', () => {
     );
   };
 
-  // Line action buttons are now icon-only; locate them by their `title`
-  // tooltip. Maps the friendly action name to a unique title substring.
+  // Line action buttons are icon-only; locate them by their accessible name.
+  // Maps the friendly action name to a unique name substring.
   const ACTION_TITLE: Record<string, string> = {
     Search: 'search for this value only',
     'Add to Filters': 'add to filters',
@@ -98,9 +98,9 @@ describe('DBRowJsonViewer', () => {
 
   const findActionButton = (line: HTMLElement, buttonText: string) => {
     const needle = (ACTION_TITLE[buttonText] ?? buttonText).toLowerCase();
-    return within(line).getByTitle((content: string) =>
-      (content ?? '').toLowerCase().includes(needle),
-    );
+    return within(line).getByRole('button', {
+      name: name => name.toLowerCase().includes(needle),
+    });
   };
 
   // Helper to click a button on a line
@@ -190,6 +190,17 @@ describe('DBRowJsonViewer', () => {
     );
   });
 
+  it('shows a line action tooltip soon after hovering the button', async () => {
+    renderComponent(logData);
+    const line = screen.getByText('field1').closest('.line')! as HTMLElement;
+    fireEvent.mouseEnter(line);
+    fireEvent.mouseEnter(findActionButton(line, 'Add to Filters'));
+
+    expect(
+      await screen.findByRole('tooltip', {}, { timeout: 300 }),
+    ).toHaveTextContent('Add to Filters');
+  });
+
   it('toggles columns with correct path formatting', () => {
     renderComponent(logData);
     clickLineButton('field1', 'Column');
@@ -201,11 +212,10 @@ describe('DBRowJsonViewer', () => {
     const queryActionButton = (fieldText: string, buttonText: string) => {
       const line = screen.getByText(fieldText).closest('.line')! as HTMLElement;
       fireEvent.mouseEnter(line);
-      return within(line).queryByTitle((content: string) =>
-        (content ?? '')
-          .toLowerCase()
-          .includes(ACTION_TITLE[buttonText].toLowerCase()),
-      );
+      return within(line).queryByRole('button', {
+        name: name =>
+          name.toLowerCase().includes(ACTION_TITLE[buttonText].toLowerCase()),
+      });
     };
 
     it('opens a chart of the event count grouped by the property', () => {
