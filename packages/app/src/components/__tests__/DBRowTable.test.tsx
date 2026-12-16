@@ -595,7 +595,11 @@ describe('RawLogTable', () => {
       }),
       columnTypeMap: new Map(),
       showExpandButton: false,
-      source: fromPartial<TSource>({ id: 'logs', kind: SourceKind.Log }),
+      source: fromPartial<TSource>({
+        id: 'logs',
+        kind: SourceKind.Log,
+        severityTextExpression: 'SeverityText',
+      }),
     };
 
     const renderTable = (
@@ -718,6 +722,43 @@ describe('RawLogTable', () => {
       expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
       expect(
         screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('leaves a message column that reads like levels as text', async () => {
+      renderTable('bar', undefined, {
+        displayedColumns: ['ServiceName', 'Body'],
+        rows: [
+          { ServiceName: 'api', Body: 'Error connecting to db' },
+          { ServiceName: 'web', Body: 'INFO request served' },
+        ],
+      });
+
+      expect(
+        await screen.findByText('Error connecting to db'),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('labels an empty severity and leaves it out of the flyout', async () => {
+      renderTable('bar', undefined, {
+        rows: [
+          { ServiceName: 'api', SeverityText: 'error', Body: 'boom' },
+          { ServiceName: 'web', SeverityText: '', Body: 'quiet' },
+        ],
+      });
+
+      const emptyBar = await screen.findByRole('img', { name: 'No severity' });
+      await userEvent.hover(emptyBar);
+      await screen.findAllByRole('button', {
+        name: 'Copy field value',
+        hidden: true,
+      });
+      expect(
+        screen.queryByTestId('field-popover-label'),
       ).not.toBeInTheDocument();
     });
 

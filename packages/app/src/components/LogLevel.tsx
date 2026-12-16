@@ -76,7 +76,7 @@ export function LogLevelBar({ level }: { level: string }) {
     <Box
       component="span"
       role="img"
-      aria-label={level}
+      aria-label={level.trim() || 'No severity'}
       data-testid="log-level-bar"
       display="inline-block"
       w={4}

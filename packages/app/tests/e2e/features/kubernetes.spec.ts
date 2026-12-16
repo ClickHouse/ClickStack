@@ -33,10 +33,7 @@ test.describe('Kubernetes Dashboard', { tag: ['@kubernetes'] }, () => {
     const warningEventsTable = k8sPage.page.locator(
       '[data-testid="k8s-warning-events-table"] table',
     );
-    // Severity shows as a color bar, labelled with the level
-    await expect(
-      warningEventsTable.getByRole('img', { name: 'Warning' }).first(),
-    ).toBeVisible();
+    await expect(warningEventsTable).toContainText('Warning');
     await expect(warningEventsTable).toContainText('Node');
 
     // Click first pod row

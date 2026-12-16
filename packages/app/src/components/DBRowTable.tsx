@@ -188,8 +188,8 @@ function getResolvedColumnSize(
     aliasMap?: Record<string, string>;
     columnTypeMap: Map<string, { _type: JSDataType | null }>;
     logLevelColumn?: string;
-    /** The level column shows a fixed-width pill, so a stored width is ignored. */
-    showSeverityBar: boolean;
+    /** Shows a fixed-width pill, so a stored width is ignored. */
+    severityBarColumn?: string;
     columnSizeStorage: Record<string, number>;
     /**
      * Content font size ratio. Only the defaults scale — a width the user
@@ -198,7 +198,7 @@ function getResolvedColumnSize(
     contentFontScale: number;
   },
 ): number {
-  if (opts.showSeverityBar && column === opts.logLevelColumn) {
+  if (column === opts.severityBarColumn) {
     return SEVERITY_BAR_COLUMN_WIDTH;
   }
   const columnId = opts.aliasMap?.[column] ? `"${column}"` : column;
@@ -591,34 +591,38 @@ export const RawLogTable = memo(
     const logLevelColumn = useMemo(() => {
       return inferLogLevelColumn(dedupedRows);
     }, [dedupedRows]);
-    // The level inference also matches trace span statuses (Unset/Ok/Error),
-    // which aren't a severity.
-    const supportsSeverityBar = source != null && isLogSource(source);
-    const showSeverityBar =
-      supportsSeverityBar &&
-      (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar';
-    // Rows also carry hidden key columns, so the inferred level column may not
-    // be one the user sees.
-    const displayedLogLevelColumn =
-      logLevelColumn != null && displayedColumns.includes(logLevelColumn)
-        ? logLevelColumn
+    // Only the source's own severity column becomes a bar: the inference above
+    // can also pick a message column or a trace status that reads like levels.
+    const configuredSeverityColumn =
+      source != null && isLogSource(source)
+        ? source.severityTextExpression?.trim()
         : undefined;
+    const severityBarColumn =
+      configuredSeverityColumn != null &&
+      displayedColumns.includes(configuredSeverityColumn)
+        ? configuredSeverityColumn
+        : undefined;
+    const activeSeverityBarColumn =
+      (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar'
+        ? severityBarColumn
+        : undefined;
+    const showSeverityBar = activeSeverityBarColumn != null;
     const severityBarColumnId =
-      showSeverityBar && displayedLogLevelColumn != null
-        ? aliasMap?.[displayedLogLevelColumn]
-          ? `"${displayedLogLevelColumn}"`
-          : displayedLogLevelColumn
+      activeSeverityBarColumn != null
+        ? aliasMap?.[activeSeverityBarColumn]
+          ? `"${activeSeverityBarColumn}"`
+          : activeSeverityBarColumn
         : undefined;
     // The bar marks the row's edge, so it leads whatever the select order.
     const tableColumns = useMemo(
       () =>
-        showSeverityBar && displayedLogLevelColumn != null
+        activeSeverityBarColumn != null
           ? [
-              displayedLogLevelColumn,
-              ...displayedColumns.filter(c => c !== displayedLogLevelColumn),
+              activeSeverityBarColumn,
+              ...displayedColumns.filter(c => c !== activeSeverityBarColumn),
             ]
           : displayedColumns,
-      [showSeverityBar, displayedLogLevelColumn, displayedColumns],
+      [activeSeverityBarColumn, displayedColumns],
     );
     const isSeverityBarSorted =
       severityBarColumnId != null &&
@@ -670,7 +674,7 @@ export const RawLogTable = memo(
         aliasMap,
         columnTypeMap,
         logLevelColumn,
-        showSeverityBar,
+        severityBarColumn: activeSeverityBarColumn,
         columnSizeStorage,
         contentFontScale,
       }),
@@ -678,7 +682,7 @@ export const RawLogTable = memo(
         aliasMap,
         columnTypeMap,
         logLevelColumn,
-        showSeverityBar,
+        activeSeverityBarColumn,
         columnSizeStorage,
         contentFontScale,
       ],
@@ -734,7 +738,7 @@ export const RawLogTable = memo(
         ...(tableColumns.map((column, i) => {
           const jsColumnType = columnTypeMap.get(column)?._type;
           const isDate = jsColumnType === JSDataType.Date;
-          const isSeverityBar = showSeverityBar && column === logLevelColumn;
+          const isSeverityBar = column === activeSeverityBarColumn;
           const headerText = `${columnNameMap?.[column] ?? column}${isDate ? ` (${timeZone ? getTimeZoneShortName(timeZone) : 'Local'})` : ''}`;
           return {
             meta: {
@@ -782,12 +786,12 @@ export const RawLogTable = memo(
 
               const strValue = typeof value === 'string' ? value : `${value}`;
 
+              if (isSeverityBar) {
+                return <LogLevelBar level={value == null ? '' : strValue} />;
+              }
+
               if (column === logLevelColumn) {
-                return isSeverityBar ? (
-                  <LogLevelBar level={strValue} />
-                ) : (
-                  <LogLevel level={strValue} />
-                );
+                return <LogLevel level={strValue} />;
               }
 
               const maxLen = wrapLinesEnabled
@@ -837,7 +841,7 @@ export const RawLogTable = memo(
         columnNameMap,
         columnTypeMap,
         logLevelColumn,
-        showSeverityBar,
+        activeSeverityBarColumn,
         severityBarColumnId,
         isSeverityBarSorted,
         expandedRows,
@@ -1172,7 +1176,7 @@ export const RawLogTable = memo(
             </ActionIcon>
           </MantineTooltip>
         )}
-        {supportsSeverityBar && displayedLogLevelColumn != null && (
+        {severityBarColumn != null && (
           <MantineTooltip label={severityDisplayLabel}>
             <ActionIcon
               variant="subtle"
@@ -1494,7 +1498,8 @@ export const RawLogTable = memo(
                                       popoverLabel={
                                         cell.column.id ===
                                           severityBarColumnId &&
-                                        cellValue != null ? (
+                                        cellValue != null &&
+                                        `${cellValue}`.trim() !== '' ? (
                                           <LogLevel level={`${cellValue}`} />
                                         ) : undefined
                                       }
