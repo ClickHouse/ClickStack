@@ -1,11 +1,11 @@
 import { Fragment, useMemo, useState } from 'react';
 import { HTTPError } from 'ky';
-import { Separator } from '@clickhouse/click-ui';
+import { Separator, Title } from '@clickhouse/click-ui';
 import {
   WebhookApiData,
   WebhookService,
 } from '@hyperdx/common-utils/dist/types';
-import { Button, Group, Stack, Text, Title } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconPencil, IconX } from '@tabler/icons-react';
@@ -120,7 +120,7 @@ export default function WebhooksSection() {
                 {/* Service type header with icon */}
                 <Group gap="xs" mt="md" mb="xs">
                   {config?.icon}
-                  <Title order={6} c="dimmed">
+                  <Title type="h6" size="sm" color="muted">
                     {getWebhookServiceName(serviceType)}
                   </Title>
                 </Group>

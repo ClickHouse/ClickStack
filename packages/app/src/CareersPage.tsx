@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import Head from 'next/head';
+import { Spacer, Title } from '@clickhouse/click-ui';
 import {
   Anchor,
   Avatar,
@@ -9,7 +10,6 @@ import {
   Loader,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 
@@ -98,7 +98,7 @@ export default function CareersPage() {
         <title>{title}</title>
       </Head>
       <Stack gap="lg">
-        <Title order={1}>
+        <Title type="h1" family="brand" size="md">
           ClickHouse Careers: Help Build the Future of Observability
         </Title>
         <Text c="dimmed">
@@ -149,7 +149,8 @@ export default function CareersPage() {
           </Anchor>
         ))}
 
-        <Title order={3} mt="xl">
+        <Spacer size="sm" />
+        <Title type="h3" size="xl">
           Recent Activity
         </Title>
         <Text c="dimmed" size="sm">
