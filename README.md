@@ -147,6 +147,9 @@ including but not limited to:
 - Voting on [open issues](https://github.com/ClickHouse/ClickStack/issues) or
   contributing use cases to a feature request
 
+**Design guidelines.** UI changes follow the
+[Click UI design guidelines](https://clickhouse.design/click-ui).
+
 **Pull requests.** Issues, bug reports and discussion stay open to everyone. For
 code we now use [Vouch](https://github.com/mitchellh/vouch): a maintainer has to
 vouch for you before your first pull request gets reviewed. AI tools make it

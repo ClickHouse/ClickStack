@@ -60,14 +60,6 @@ yellow.
 | Paper             | `#F6F6F2` | Light surface. Use the Dark logo                      |
 | White             | `#FFFFFF` | Text on dark, light surface                           |
 
-Ecosystem colours appear only inside partner marks, such as the OpenTelemetry
-layer of the stack diagram. Never use them as ClickStack brand colours.
-
-| Ecosystem   | Hex       |
-| ----------- | --------- |
-| OTel Orange | `#F5A800` |
-| OTel Blue   | `#425CC7` |
-
 ### Contrast
 
 | Pairing            | Contrast | Use                   |
@@ -77,22 +69,6 @@ layer of the stack diagram. Never use them as ClickStack brand colours.
 | Ink on Yellow      | 15.4:1   | AAA. Button labels    |
 | White on Ink       | 16.5:1   | AAA. Body text        |
 | Yellow on White    | 1.1:1    | Fails. Never use      |
-
-## Typography
-
-- **Inter** is the primary typeface for UI, headlines, and body copy. Use
-  Regular 400, Medium 500, Semi Bold 600, and Bold 700.
-- **Inconsolata** is the monospace typeface for queries, data, labels, trace
-  IDs, and attributes. Use Regular 400 and Medium 500.
-
-Both are open source and match the ClickHouse design system.
-
-| Style     | Font            | Size / line height / tracking |
-| --------- | --------------- | ----------------------------- |
-| Display   | Inter Semi Bold | 72 / 100% / -3%               |
-| Heading 1 | Inter Semi Bold | 48 / 110% / -2%               |
-| Heading 2 | Inter Semi Bold | 28 / 120% / -1%               |
-| Body      | Inter Regular   | 16 / 150% / 0%                |
 
 ## Assets
 
