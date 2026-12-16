@@ -2597,6 +2597,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           example: "$conn"
  *         optionsFilter:
  *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the sources the dropdown offers.
  *
  *     DashboardFilterOptionsFilter:
  *       type: object
@@ -2667,6 +2668,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           example: true
  *         optionsFilter:
  *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the connections the dropdown offers.
  *         minSelections:
  *           type: integer
  *           enum: [1]
