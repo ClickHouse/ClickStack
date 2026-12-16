@@ -125,7 +125,7 @@ function attachPeaks(
 }
 
 /** One evaluation window, trimmed for the model. */
-export function compactEvaluation(entry: AlertEvaluationEntry) {
+function compactEvaluation(entry: AlertEvaluationEntry) {
   const { notification, evaluation } = splitErrors(entry.errors);
   const newest = entry.lastValues.at(-1);
   const groups = entry.groups ?? [];
@@ -180,7 +180,8 @@ export async function getAlertRangeHistory(
     getFirings(target, range),
     collectEvaluations(target, range),
   ]);
-  attachPeaks(firings, windows, target.thresholdType, range.endTime);
+  const visibleFirings = firings.slice(0, MAX_FIRINGS);
+  attachPeaks(visibleFirings, windows, target.thresholdType, range.endTime);
 
   const notificationErrors = windows.flatMap(w =>
     splitErrors(w.errors).notification.map(e => ({
@@ -195,7 +196,7 @@ export async function getAlertRangeHistory(
 
   return {
     ...summarizeFirings(firings),
-    firings: firings.slice(0, MAX_FIRINGS),
+    firings: visibleFirings,
     ...(firings.length > MAX_FIRINGS && {
       firingsTruncated: true,
       firingsHint: `Showing the first ${MAX_FIRINGS} of ${firings.length} firings. Narrow startTime/endTime to see the rest.`,

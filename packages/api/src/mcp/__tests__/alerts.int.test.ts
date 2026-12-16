@@ -514,6 +514,21 @@ describe('MCP Alert Tools', () => {
         ]);
       });
 
+      it('distinguishes a new firing at startTime from a carry-in', async () => {
+        const alert = await createTestAlert({ interval: '1m' });
+        await writeWindows(alert._id, 9, 12, { 10: 150 });
+        const result = await callTool(client, 'clickstack_get_alert', {
+          id: alert.id,
+          startTime: iso(10),
+          endTime: iso(11),
+        });
+        const output = JSON.parse(getFirstText(result));
+        expect(output.firingAtStart).toBeUndefined();
+        expect(output.firings).toEqual([
+          { firedAt: iso(10), clearedAt: iso(11), peakValue: 150 },
+        ]);
+      });
+
       it('marks a firing carried in from before the range and one still open at the end', async () => {
         const alert = await createTestAlert({ interval: '1m' });
         await writeWindows(alert._id, 0, 30, {

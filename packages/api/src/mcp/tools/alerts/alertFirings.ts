@@ -2,7 +2,6 @@ import PQueue from '@esm2cjs/p-queue';
 import {
   type AlertInterval,
   AlertThresholdType,
-  type AlertTransition,
 } from '@hyperdx/common-utils/dist/types';
 import { ObjectId } from 'mongodb';
 
@@ -43,25 +42,24 @@ export type FiringSummary = {
  * Pair ALERT/OK transitions into firings. getAlertTransitionsInRange ignores
  * ERROR rows, so a failed notification never splits or ends a firing.
  */
-export function buildFirings(
-  transitions: AlertTransition[],
-  startTime: Date,
-): Firing[] {
-  const startIso = startTime.toISOString();
+export async function getFirings(
+  { alertId, interval }: AlertHistoryTarget,
+  range: AlertHistoryRange,
+): Promise<Firing[]> {
+  const transitions = await getAlertTransitionsInRange({
+    alertId,
+    interval,
+    ...range,
+    markCarryIn: true,
+  });
   const firings: Firing[] = [];
   for (const t of transitions) {
     const open = firings.at(-1);
     if (t.state === AlertState.ALERT) {
-      // The carry-in marker is the only transition pinned to the range start
-      // with a bucketStart equal to its createdAt.
-      const carriedIn =
-        firings.length === 0 &&
-        t.createdAt === startIso &&
-        t.bucketStart === startIso;
       firings.push({
         firedAt: t.createdAt,
         clearedAt: null,
-        ...(carriedIn && { alreadyFiringAtStart: true as const }),
+        ...(t.carriedIn && { alreadyFiringAtStart: true as const }),
       });
     } else if (open != null && open.clearedAt == null) {
       open.clearedAt = t.createdAt;
@@ -82,18 +80,6 @@ export function summarizeFirings(firings: Firing[]): FiringSummary {
     ...(last != null &&
       last.clearedAt == null && { firingAtEnd: true as const }),
   };
-}
-
-export async function getFirings(
-  { alertId, interval }: AlertHistoryTarget,
-  range: AlertHistoryRange,
-): Promise<Firing[]> {
-  const transitions = await getAlertTransitionsInRange({
-    alertId,
-    interval,
-    ...range,
-  });
-  return buildFirings(transitions, range.startTime);
 }
 
 /** Firing summaries for many alerts, keyed by alert ID. */

@@ -50,10 +50,12 @@ export function registerGetAlert({
         'displayName, tags, and recent evaluation history. ' +
         'For questions about a time window ("which alerts fired between X ' +
         'and Y", "when did it fire and clear"), pass that window as ' +
-        'startTime/endTime: list mode then adds firedInRange, firingCount, ' +
+        'startTime/endTime: list mode then returns {range, alerts} with firedInRange, firingCount, ' +
         'firstFiredAt and lastClearedAt per alert, and detail mode adds ' +
         'firings[] (firedAt, clearedAt, peakValue) over the whole window. ' +
-        'Without a window, history covers only the newest 20 evaluations. ' +
+        'Peak is the minimum for below-threshold alerts and the maximum otherwise. ' +
+        'alreadyFiringAtStart means firedAt is clipped to startTime; clearedAt is null if still firing at endTime. ' +
+        'History shows up to 20 newest evaluations (createdAt, state, value or groups, and any errors). ' +
         'History is kept for 30 days. Evaluation state is the alert ' +
         "condition's state; a failed notification is reported as " +
         'notificationError and never changes the state or ends a firing.',

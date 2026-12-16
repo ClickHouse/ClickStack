@@ -497,12 +497,14 @@ export async function getAlertTransitionsInRange({
   interval,
   startTime,
   endTime,
+  markCarryIn = false,
 }: {
   alertId: ObjectId;
   interval: AlertInterval;
   startTime: Date;
   endTime: Date;
-}): Promise<AlertTransition[]> {
+  markCarryIn?: boolean;
+}) {
   const intervalMs = intervalToMs(interval);
   const lookbackStart = new Date(startTime.getTime() - intervalMs);
 
@@ -552,7 +554,7 @@ export async function getAlertTransitionsInRange({
         null,
       );
 
-  const transitions: AlertTransition[] = [];
+  const transitions: (AlertTransition & { carriedIn?: boolean })[] = [];
   // Assume "not firing" before the earliest known window, so an alert whose
   // history begins already in ALERT still yields a firing marker.
   let prevIsAlert = false;
@@ -567,6 +569,7 @@ export async function getAlertTransitionsInRange({
         createdAt: startTime.toISOString(),
         state: AlertState.ALERT,
         bucketStart: startTime.toISOString(),
+        ...(markCarryIn && { carriedIn: true }),
       });
     }
   };
