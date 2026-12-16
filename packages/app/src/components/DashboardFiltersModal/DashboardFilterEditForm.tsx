@@ -240,6 +240,17 @@ export const DashboardFilterEditForm = ({
     />
   );
 
+  const autoSelectCheckbox = (
+    <CheckBoxControlled
+      control={control}
+      name="autoSelectOnlyOption"
+      size="xs"
+      label="Select the only option automatically"
+      description="When the dropdown offers exactly one option, it is selected for you."
+      data-testid="filter-auto-select-checkbox"
+    />
+  );
+
   return (
     <Modal
       title={isNew ? 'Add filter' : 'Edit filter'}
@@ -381,6 +392,7 @@ export const DashboardFilterEditForm = ({
                   filterType={formFilterType}
                 />
               )}
+              {autoSelectCheckbox}
               <CheckBoxControlled
                 control={control}
                 name="isRequired"
@@ -397,6 +409,7 @@ export const DashboardFilterEditForm = ({
           {isReferenceVariable && showGlobalRequirementOption && (
             <Stack gap="xs">
               <Separator size="md" />
+              {autoSelectCheckbox}
               {globalRequirementCheckbox}
             </Stack>
           )}

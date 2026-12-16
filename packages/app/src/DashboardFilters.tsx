@@ -7,6 +7,7 @@ import {
   getPendingFilterValuesVariables,
   isAdhocFilter,
   isDataSourceFilter,
+  isFilterAutoSelectEnabled,
   isFilterGlobalRequirement,
   isFilterReferenceableVariable,
   isFilterRequired,
@@ -45,6 +46,7 @@ import {
 } from './components/ReferenceVariableDashboardFilter';
 import { VirtualMultiSelect } from './components/VirtualMultiSelect/VirtualMultiSelect';
 import { UnavailableVariable } from './hooks/allOptionsOutcomes';
+import { useAutoSelectOnlyOption } from './hooks/useAutoSelectOnlyOption';
 import { useDashboardFilterValues } from './hooks/useDashboardFilterValues';
 
 interface DashboardFilterSelectProps {
@@ -65,6 +67,8 @@ interface DashboardFilterSelectProps {
   pendingVariables?: string[];
   /** The values query was cut off at its time limit, so `values` may be incomplete. */
   isValuesCutOff?: boolean;
+  /** `values` are a previous query's, shown until the current one answers. */
+  isValuesPlaceholder?: boolean;
   /** Replaces `getFilterEffect` in the label's help tooltip. */
   effect?: FilterEffect;
   /** Locks the dropdown and explains why in a caution icon. */
@@ -131,6 +135,7 @@ export const DashboardFilterSelect = ({
   errorMessage,
   pendingVariables,
   isValuesCutOff,
+  isValuesPlaceholder,
   effect: effectOverride,
   disabledReason,
   canSelectAll = true,
@@ -140,6 +145,23 @@ export const DashboardFilterSelect = ({
   const effect = effectOverride ?? getFilterEffect(filter);
   const hasSelection = isAllSelected || value.length > 0;
   const isMissingRequiredValue = isFilterRequired(filter) && !hasSelection;
+
+  // Only a complete, current list can say that an option is the only one
+  const isValuesSettled =
+    values != null &&
+    !isLoading &&
+    !isError &&
+    !isValuesCutOff &&
+    !isValuesPlaceholder &&
+    !disabledReason;
+  useAutoSelectOnlyOption({
+    options:
+      isFilterAutoSelectEnabled(filter) && isValuesSettled && !isAllSelected
+        ? values
+        : undefined,
+    selected: value,
+    onSelect: option => onChange([option]),
+  });
 
   return (
     <Stack gap={2}>
@@ -332,6 +354,7 @@ const DashboardFilters = ({
             effect: getFilterEffect(filter),
             requiredTooltip: getRequiredFilterTooltip(filter),
             optionRegex: optionRegexByFilterId?.get(filter.id),
+            autoSelectOnlyOption: isFilterAutoSelectEnabled(filter),
           };
           return isDataSourceFilter(filter) ? (
             <DataSourceDashboardFilter
@@ -414,6 +437,7 @@ const DashboardFilters = ({
             }
             pendingVariables={pendingVariables}
             isValuesCutOff={queriedFilterValues?.isCutOff}
+            isValuesPlaceholder={queriedFilterValues?.isPlaceholder}
             onChange={selection => onSetFilterValue(filter.id, selection)}
             values={queriedFilterValues?.values}
             value={selectedValues}

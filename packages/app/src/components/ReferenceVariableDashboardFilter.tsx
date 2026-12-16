@@ -31,6 +31,7 @@ import {
   useFilteredSortedSourceItems,
   useSourceKindMap,
 } from '@/components/sourceSelectUtils';
+import { useAutoSelectOnlyOption } from '@/hooks/useAutoSelectOnlyOption';
 import { useConnectionItems } from '@/hooks/useConnectionItems';
 import { useSources } from '@/source';
 
@@ -44,6 +45,7 @@ import {
 import sourceSelectStyles from '@styles/SourceSelectControlled.module.scss';
 
 const NO_PENDING_VARIABLES: string[] = [];
+const NO_SELECTION: string[] = [];
 
 type ReferenceVariableFilterProps = {
   value: string | undefined;
@@ -52,6 +54,8 @@ type ReferenceVariableFilterProps = {
   requiredTooltip: string;
   /** The variable's regex with the other variables' selections substituted. */
   optionRegex?: ResolvedOptionRegex;
+  /** Whether to select the only offered option by itself. */
+  autoSelectOnlyOption?: boolean;
 };
 
 /**
@@ -67,6 +71,7 @@ function ReferenceVariableSelect({
   requiredTooltip,
   pendingVariables = NO_PENDING_VARIABLES,
   optionRegex,
+  autoSelectOnlyOption,
   placeholder,
   renderIcon,
 }: ReferenceVariableFilterProps & {
@@ -83,6 +88,18 @@ function ReferenceVariableSelect({
     [items, value],
   );
   const selected = value && isOffered ? value : null;
+  const offeredIds = useMemo(
+    () =>
+      items.flatMap(item =>
+        'items' in item ? item.items.map(({ value }) => value) : item.value,
+      ),
+    [items],
+  );
+  useAutoSelectOnlyOption({
+    options: autoSelectOnlyOption ? offeredIds : undefined,
+    selected: selected ? [selected] : NO_SELECTION,
+    onSelect: onChange,
+  });
   const allPendingVariables = useMemo(
     () =>
       optionRegex?.kind === 'pending'

@@ -1761,6 +1761,15 @@ const mcpDashboardFilterBaseShape = {
         'one expands to an escaped regex (for {job=~"$job"}). Omit for the normal ' +
         'multi-select behavior.',
     ),
+  autoSelectOnlyOption: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set true to have the dashboard select the only option by itself whenever ' +
+        'the dropdown offers exactly one, replacing a selection it no longer ' +
+        'offers. Useful for cascading filters, where the selections made in other ' +
+        'filters can narrow this one to a single option.',
+    ),
 };
 
 const mcpQueryExpressionFilterSchema = z
@@ -2048,6 +2057,7 @@ const mcpReferenceVariableBaseShape = {
     'Block EVERY tile on the dashboard until a value is selected, not just ' +
       'the ones that reference this variable.',
   ),
+  autoSelectOnlyOption: mcpDashboardFilterBaseShape.autoSelectOnlyOption,
   optionsFilter: z
     .object({
       type: z
