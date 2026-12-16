@@ -174,7 +174,8 @@ const MAX_SCROLL_FETCH_LINES = 1000;
 const EXPAND_COLUMN_SIZE = 32;
 const MAX_CELL_LENGTH = 500;
 const MAX_CELL_LENGTH_WRAPPED = 50_000;
-const SEVERITY_BAR_COLUMN_WIDTH = 24;
+// The 4px pill plus the cell's 4px padding on each side
+const SEVERITY_BAR_COLUMN_WIDTH = 12;
 
 function retrieveColumnValue(column: string, row: Row): any {
   const accessor = ACCESSOR_MAP[column] ?? ACCESSOR_MAP.default;

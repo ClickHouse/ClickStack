@@ -710,7 +710,7 @@ describe('RawLogTable', () => {
         'Body',
       ]);
       const header = getSeverityHeader(container);
-      expect(header.style.width).toBe('24px');
+      expect(header.style.width).toBe('12px');
       expect(header).toHaveTextContent('SeverityText');
       expect(
         within(header).queryByTestId('column-resize-handle'),
@@ -777,7 +777,7 @@ describe('RawLogTable', () => {
     it('ignores a stored width for the bar column but keeps it for text', async () => {
       const { container, unmount } = renderTable('bar', { SeverityText: 300 });
       await screen.findByRole('img', { name: 'error' });
-      expect(getSeverityHeader(container).style.width).toBe('24px');
+      expect(getSeverityHeader(container).style.width).toBe('12px');
       unmount();
 
       const text = renderTable('text', { SeverityText: 300 });
