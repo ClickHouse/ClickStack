@@ -10,6 +10,7 @@ import {
   type IacResourceType,
   isAddressableTile,
   isImportableAlert,
+  isImportableConnection,
   isImportableDashboard,
   isImportableSource,
   isTileAlertUnaddressable,
@@ -355,6 +356,18 @@ describe('dashboard tile exportability', () => {
     expect(
       isImportableDashboard({ provisioned: true, unexportableTiles: false }),
     ).toBe(false);
+  });
+});
+
+describe('isImportableConnection', () => {
+  it('requires an explicit self-managed connection', () => {
+    expect(isImportableConnection({ id: ID, platformProvisioned: false })).toBe(
+      true,
+    );
+    expect(isImportableConnection({ id: ID, platformProvisioned: true })).toBe(
+      false,
+    );
+    expect(isImportableConnection({ id: ID })).toBe(false);
   });
 });
 
