@@ -464,6 +464,23 @@ function HyperJsonMenu({
 // numeric Map attribute, whose values are always strings.
 const NUMERIC_STRING = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
+// Conditions that a sub-value of a native Map or Array column exists in the
+// row: a missing key or an out-of-range index reads as the type's default,
+// e.g. 0. Segments are read the way mergePath renders them.
+function nestedValuePresenceConditions(
+  keyPath: string[],
+  mapColumns: string[],
+): string[] {
+  const isMapColumn = mapColumns.includes(keyPath[0]);
+  return keyPath.slice(1).map((segment, i) => {
+    const parent = mergePath(keyPath.slice(0, i + 1), [], mapColumns);
+    const index = Number(segment);
+    return !isMapColumn && Number.isInteger(index) && index >= 0
+      ? `length(${parent}) > ${index}`
+      : `mapContains(${parent}, '${escapeSqlString(segment)}')`;
+  });
+}
+
 function parseJsonString(value: string): unknown {
   try {
     return JSON.parse(value);
@@ -715,11 +732,12 @@ export function DBRowJsonViewer({
           title: `Chart average of ${fieldPath}`,
           onClick: () => {
             const field = getTypedFieldPath();
-            // The chart casts anything that isn't a number to 0, and
-            // JSONExtractFloat reads a missing key as 0, which would pull the
-            // average down for rows without a number here. Only a native
-            // numeric column always has one.
+            // The chart casts anything that isn't a number to 0, and a missing
+            // JSON key, Map key or Array element also reads as 0, which would
+            // pull the average down for rows without a number here. Only a
+            // top-level native numeric column always has one.
             let numericText: string | null = null;
+            let condition: string | undefined;
             if (isInParsedJson && parsedJsonRootPath) {
               numericText = isNumericString
                 ? field
@@ -733,14 +751,20 @@ export function DBRowJsonViewer({
                   );
             } else if (isNumericString || isJsonColumn) {
               numericText = field;
+            } else if (keyPath.length > 1) {
+              condition = nestedValuePresenceConditions(
+                keyPath,
+                mapColumns ?? [],
+              ).join(' AND ');
+            }
+            if (numericText) {
+              condition = `toFloat64OrNull(${numericText}) IS NOT NULL`;
             }
             void generateChartUrl({
               aggFn: 'avg',
               field,
               groupBy: [],
-              condition: numericText
-                ? `toFloat64OrNull(${numericText}) IS NOT NULL`
-                : undefined,
+              condition,
             }).then(url => router.push(url));
           },
         });

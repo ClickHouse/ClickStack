@@ -291,6 +291,37 @@ describe('DBRowJsonViewer', () => {
       );
     });
 
+    it('skips rows without the key when averaging a numeric Map value', () => {
+      renderWithMantine(
+        <RowSidePanelContext value={defaultContext}>
+          <DBRowJsonViewer
+            data={{ Scores: { p99: 12.5 } }}
+            mapColumns={['Scores']}
+          />
+        </RowSidePanelContext>,
+      );
+      clickLineButton('p99', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: "Scores['p99']",
+          condition: "mapContains(Scores, 'p99')",
+        }),
+      );
+    });
+
+    it('skips rows without the element when averaging a numeric array element', () => {
+      renderComponent({ Values: [1.5, 2.5] });
+      clickLineButton('1', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: 'Values[2]',
+          condition: 'length(Values) > 1',
+        }),
+      );
+    });
+
     it('averages a native numeric column without a condition', () => {
       renderComponent({ SeverityNumber: 9 });
       clickLineButton('SeverityNumber', 'Average');
