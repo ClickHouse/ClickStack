@@ -266,6 +266,38 @@ describe('DBRowJsonViewer', () => {
         aggFn: 'avg',
         field: "JSONExtractFloat(Body, 'latency')",
         groupBy: [],
+        condition:
+          "toFloat64OrNull(JSONExtractRaw(Body, 'latency')) IS NOT NULL",
+      });
+    });
+
+    it('skips rows without the number when averaging a JSON column subpath', () => {
+      renderWithMantine(
+        <RowSidePanelContext value={defaultContext}>
+          <DBRowJsonViewer
+            data={{ message: { latency: 12.5 } }}
+            jsonColumns={['message']}
+          />
+        </RowSidePanelContext>,
+      );
+      clickLineButton('latency', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: 'toString(message.`latency`)',
+          condition: 'toFloat64OrNull(toString(message.`latency`)) IS NOT NULL',
+        }),
+      );
+    });
+
+    it('averages a native numeric column without a condition', () => {
+      renderComponent({ SeverityNumber: 9 });
+      clickLineButton('SeverityNumber', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'avg',
+        field: 'SeverityNumber',
+        groupBy: [],
         condition: undefined,
       });
     });

@@ -50,7 +50,8 @@ import {
 type JSONExtractFn =
   | 'JSONExtractString'
   | 'JSONExtractFloat'
-  | 'JSONExtractBool';
+  | 'JSONExtractBool'
+  | 'JSONExtractRaw';
 
 export function buildJSONExtractQuery(
   keyPath: string[],
@@ -716,15 +717,32 @@ export function DBRowJsonViewer({
           title: `Chart average of ${fieldPath}`,
           onClick: () => {
             const field = getTypedFieldPath();
+            // The chart casts anything that isn't a number to 0, and
+            // JSONExtractFloat reads a missing key as 0, which would pull the
+            // average down for rows without a number here. Only a native
+            // numeric column always has one.
+            let numericText: string | null = null;
+            if (isInParsedJson && parsedJsonRootPath) {
+              numericText = isNumericString
+                ? field
+                : buildJSONExtractQuery(
+                    keyPath,
+                    parsedJsonRootPath,
+                    jsonColumns,
+                    'JSONExtractRaw',
+                    mapColumns,
+                    arrayIndexes,
+                  );
+            } else if (isNumericString || isJsonColumn) {
+              numericText = field;
+            }
             router.push(
               generateChartUrl({
                 aggFn: 'avg',
                 field,
                 groupBy: [],
-                // The chart casts a non-numeric string to 0, which would pull
-                // the average down for rows without a number here.
-                condition: isNumericString
-                  ? `toFloat64OrNull(${field}) IS NOT NULL`
+                condition: numericText
+                  ? `toFloat64OrNull(${numericText}) IS NOT NULL`
                   : undefined,
               }),
             );
