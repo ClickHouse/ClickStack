@@ -141,6 +141,12 @@ export function buildSearchUrl({
   return `/search?${qParams.toString()}`;
 }
 
+function joinConditions(conditions: string[]) {
+  return conditions.length > 1
+    ? conditions.map(c => `(${c})`).join(' AND ')
+    : (conditions[0] ?? '');
+}
+
 /**
  * A chart explorer URL for `aggFn(valueExpression)` grouped by `groupBy` over
  * the searched time range, as the row side panel's chart actions use.
@@ -161,29 +167,64 @@ export function buildChartUrl({
   groupBy: string[];
   /** The source to chart. Defaults to the searched one. */
   source?: Pick<TSource, 'id'>;
-  searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage'>;
+  searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage' | 'filters'>;
   searchedSourceId: string | undefined;
   searchedTimeRange: [Date, Date];
 }) {
-  // As in buildSearchUrl, the where clause only carries over to a chart on the
-  // searched source. It goes on the series because the editor shows a series
-  // chart's condition there and hides the chart-level `where`. Filters don't
-  // carry over: the chart explorer doesn't apply `filters`.
+  // As in buildSearchUrl, the where clause and filters only carry over to a
+  // chart on the searched source. They go on the series condition, which the
+  // editor shows for a series chart; it hides the chart-level `where`, and the
+  // chart explorer doesn't apply `filters` at all. One condition can't mix
+  // Lucene and SQL, so conditions in the other language than the where clause
+  // fall back to the chart-level `where`.
+  const conditions: Record<'lucene' | 'sql', string[]> = {
+    lucene: [],
+    sql: [],
+  };
   const isSearchedSource = source == null || source.id === searchedSourceId;
+  const whereLanguage =
+    isSearchedSource && searchedConfig.whereLanguage === 'sql'
+      ? 'sql'
+      : 'lucene';
+  if (isSearchedSource) {
+    if (searchedConfig.where) {
+      conditions[whereLanguage].push(searchedConfig.where);
+    }
+    for (const filter of searchedConfig.filters ?? []) {
+      if (filter.type === 'sql_ast') {
+        conditions.sql.push(
+          `${filter.left} ${filter.operator} ${filter.right}`,
+        );
+      } else if (filter.condition.trim()) {
+        conditions[filter.type].push(filter.condition);
+      }
+    }
+  }
+  const otherLanguage = whereLanguage === 'sql' ? 'lucene' : 'sql';
+  const seriesLanguage =
+    conditions[whereLanguage].length === 0 &&
+    conditions[otherLanguage].length > 0
+      ? otherLanguage
+      : whereLanguage;
+  const chartLanguage = seriesLanguage === 'sql' ? 'lucene' : 'sql';
+
   const config: BuilderSavedChartConfig = {
     ...DEFAULT_CHART_CONFIG,
     source: source?.id ?? searchedSourceId ?? '',
     select: [
       {
         aggFn,
-        aggCondition: isSearchedSource ? (searchedConfig.where ?? '') : '',
-        aggConditionLanguage:
-          (isSearchedSource && searchedConfig.whereLanguage) || 'lucene',
+        aggCondition: joinConditions(conditions[seriesLanguage]),
+        aggConditionLanguage: seriesLanguage,
         valueExpression,
       },
     ],
     groupBy: groupBy.join(', '),
   };
+  if (conditions[chartLanguage].length > 0) {
+    config.where = joinConditions(conditions[chartLanguage]);
+    config.whereLanguage = chartLanguage;
+  }
 
   // `config` carries its parser's own encoding layer under the query
   // string's, matching what the chart explorer writes back (see

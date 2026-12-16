@@ -202,6 +202,88 @@ describe('buildChartUrl', () => {
     expect(config.select[0].aggCondition).toBe("SeverityText = 'error'");
   });
 
+  describe('sidebar filters', () => {
+    const chartWith = (
+      searchedConfig: Parameters<typeof buildChartUrl>[0]['searchedConfig'],
+    ) =>
+      chartConfig(
+        buildChartUrl({
+          ...base,
+          searchedConfig,
+          aggFn: 'count',
+          valueExpression: '',
+          groupBy: ['ServiceName'],
+        }),
+      );
+    const serviceFilter = {
+      type: 'sql' as const,
+      condition: "ServiceName IN ('checkout')",
+    };
+
+    it('folds SQL filters into a SQL where clause on the series', () => {
+      const config = chartWith({
+        where: "SeverityText = 'error'",
+        whereLanguage: 'sql',
+        filters: [
+          serviceFilter,
+          { type: 'sql_ast', operator: '>', left: 'Duration', right: '100' },
+        ],
+      });
+
+      expect(config.select[0]).toMatchObject({
+        aggCondition:
+          "(SeverityText = 'error') AND (ServiceName IN ('checkout')) AND (Duration > 100)",
+        aggConditionLanguage: 'sql',
+      });
+      expect(config.where).toBe('');
+    });
+
+    it('puts SQL filters on the series as SQL when there is no where clause', () => {
+      const config = chartWith({
+        where: '',
+        whereLanguage: 'lucene',
+        filters: [serviceFilter],
+      });
+
+      expect(config.select[0]).toMatchObject({
+        aggCondition: "ServiceName IN ('checkout')",
+        aggConditionLanguage: 'sql',
+      });
+      expect(config.where).toBe('');
+    });
+
+    it('keeps a Lucene where clause on the series and SQL filters on the chart', () => {
+      const config = chartWith({
+        where: 'level:error',
+        whereLanguage: 'lucene',
+        filters: [serviceFilter, { type: 'sql', condition: '  ' }],
+      });
+
+      expect(config.select[0]).toMatchObject({
+        aggCondition: 'level:error',
+        aggConditionLanguage: 'lucene',
+      });
+      expect(config.where).toBe("ServiceName IN ('checkout')");
+      expect(config.whereLanguage).toBe('sql');
+    });
+
+    it('drops filters when charting another source', () => {
+      const config = chartConfig(
+        buildChartUrl({
+          ...base,
+          searchedConfig: { ...base.searchedConfig, filters: [serviceFilter] },
+          aggFn: 'count',
+          valueExpression: '',
+          groupBy: ['ServiceName'],
+          source: { id: 'traces' },
+        }),
+      );
+
+      expect(config.select[0].aggCondition).toBe('');
+      expect(config.where).toBe('');
+    });
+  });
+
   it('defaults the condition language to Lucene', () => {
     const config = chartConfig(
       buildChartUrl({

@@ -856,11 +856,13 @@ function DBSearchPageContent() {
         searchedConfig: {
           where: searchedConfig.where,
           whereLanguage: searchedConfig.whereLanguage,
+          filters: searchedConfig.filters,
         },
         searchedSourceId: searchedSource?.id,
         searchedTimeRange,
       }),
     [
+      searchedConfig.filters,
       searchedConfig.where,
       searchedConfig.whereLanguage,
       searchedSource?.id,
