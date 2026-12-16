@@ -6,7 +6,7 @@ The nav is a list of destinations. A badge on each unfinished item crowds that l
 
 ## Mark the page
 
-Use the click-ui `Badge`. Do not add a second beta pill component.
+Use the click-ui `Badge` (not Mantine's `Badge`). Do not add a second beta pill component.
 
 ```tsx
 import { Badge } from '@clickhouse/click-ui';
@@ -44,6 +44,31 @@ Do not set `title` when the sticky bar has inputs. Put the page name and the bad
   leading={sourceSelect}
   actions={headerActions}
   content={/* ... */}
+/>
+```
+
+### Detail page with an editable name (breadcrumb in `leading`)
+
+Use this for a detail page whose sticky header keeps its controls on one row, such as a time picker and refresh button. Put the parent link, the object name, and the Beta badge in a single `<Breadcrumbs fz="sm">` inside `PageHeader`'s `leading` slot. Do not repeat the object name in both `breadcrumbs` and `leading`.
+
+This is the exception to the `breadcrumbs` rule for pages with inputs in the sticky header. `breadcrumbs` renders as its own row above the toolbar, so a trail there splits the controls onto two lines. The trail in `leading` keeps the name, badge, and actions on one row.
+
+```tsx
+<PageHeader
+  leading={
+    <Breadcrumbs fz="sm">
+      <Anchor component={Link} href="/dashboards" fz="sm" c="dimmed">
+        Dashboards
+      </Anchor>
+      <Group gap="xs" wrap="nowrap" miw={0}>
+        <Text fz="sm" fw={500}>
+          {name}
+        </Text>
+        <Badge size="sm" text="Beta" state="info" />
+      </Group>
+    </Breadcrumbs>
+  }
+  actions={headerActions}
 />
 ```
 

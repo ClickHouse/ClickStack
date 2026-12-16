@@ -90,6 +90,23 @@ export const EXTERNAL_API_SEARCH_MAX_RESULTS = (() => {
     : 2000;
 })();
 
+/**
+ * How many alert queries can run on one ClickHouse connection at once (the
+ * alert client's `max_open_connections`). All alerts of a connection share one
+ * client, and `--concurrency` doesn't raise this. Unset or invalid keeps the
+ * client's default of 10; values above 1024, the most `--concurrency` allows,
+ * use 1024.
+ */
+export const parseAlertsMaxOpenConnections = (raw: string | undefined) => {
+  const value = raw?.trim();
+  if (!value || !/^[1-9]\d*$/.test(value)) return undefined;
+  return Math.min(Number(value), 1024);
+};
+
+export const CHECK_ALERTS_MAX_OPEN_CONNECTIONS = parseAlertsMaxOpenConnections(
+  env.CHECK_ALERTS_MAX_OPEN_CONNECTIONS,
+);
+
 // FOR CI ONLY
 export const CLICKHOUSE_HOST = env.CLICKHOUSE_HOST as string;
 export const CLICKHOUSE_USER = env.CLICKHOUSE_USER as string;

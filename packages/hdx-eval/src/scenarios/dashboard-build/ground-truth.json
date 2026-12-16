@@ -164,7 +164,7 @@
         {
           "id": "tile_correctness",
           "weight": 4,
-          "description": "Evaluate each tile's configuration in the DASHBOARD ARTIFACT. Key checks: (1) Latency tiles must use quantile on Duration with proper numberFormat (nanoseconds need factor 0.000000001). (2) Error tiles must filter to STATUS_CODE_ERROR. (3) Error rate percentage must use asRatio or a computed expression — not just a raw count. (4) Log tiles must use the log source (different sourceId). (5) SQL tiles must use proper time filtering. (6) Heatmap must use Duration. (7) Pie chart should have computed groupBy for latency buckets. Score 0-5."
+          "description": "Evaluate each tile's configuration in the DASHBOARD ARTIFACT. Key checks: (1) Latency tiles must use quantile on Duration with proper numberFormat (nanoseconds need factor 0.000000001). (2) Error tiles must filter to errored spans (StatusCode Error or STATUS_CODE_ERROR; Lucene StatusCode:Error matches both). (3) Error rate percentage must use asRatio or a computed expression — not just a raw count. (4) Log tiles must use the log source (different sourceId). (5) SQL tiles must use proper time filtering. (6) Heatmap must use Duration. (7) Pie chart should have computed groupBy for latency buckets. Score 0-5."
         },
         {
           "id": "data_awareness",
