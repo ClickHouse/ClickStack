@@ -181,7 +181,13 @@ export function TableOptionsMenu({
         <ActionRow
           label="Download as CSV"
           icon={<IconDownload size={14} />}
-          hint={csv.isLimited ? `first ${rows} rows only` : `max ${rows} rows`}
+          hint={
+            csv.onDownload == null
+              ? 'no data to export'
+              : csv.isLimited
+                ? `first ${rows} rows only`
+                : `max ${rows} rows`
+          }
           disabled={csv.onDownload == null}
           onClick={runAndClose(csv.onDownload)}
         />
