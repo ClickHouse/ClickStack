@@ -323,9 +323,7 @@ export default function IacMigrationSection({
           disabled={isLoading || isError || !teamId || count === 0}
           data-testid="iac-download-button"
         >
-          {count
-            ? `Download ${IMPORT_FILES[format]}`
-            : 'Select resources to download'}
+          Download {IMPORT_FILES[format]}
         </Button>
       </Card>
       <IacImportInstructions format={format} />

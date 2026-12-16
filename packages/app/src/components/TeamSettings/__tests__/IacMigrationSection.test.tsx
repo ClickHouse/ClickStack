@@ -239,7 +239,9 @@ describe('IacMigrationSection', () => {
     }
     expect(screen.getByTestId('iac-download-button')).toBeEnabled();
     fireEvent.click(screen.getByText('Pulumi'));
-    expect(screen.getByTestId('iac-download-button')).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Download clickstack-import.json' }),
+    ).toBeDisabled();
     expect(screen.getByLabelText(/Connections/)).toBeDisabled();
     expect(screen.getByLabelText(/Connections/)).toHaveAccessibleDescription(
       /hasn’t marked any connections for export.*sources still reference them by ID/i,
@@ -478,6 +480,8 @@ describe('IacMigrationSection', () => {
     renderSection();
 
     expect(screen.getByText("Couldn't load resources")).toBeInTheDocument();
-    expect(screen.getByTestId('iac-download-button')).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Download hyperdx-import.tf' }),
+    ).toBeDisabled();
   });
 });
