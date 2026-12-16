@@ -1,5 +1,5 @@
 import { Provider } from 'jotai';
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import type { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
 import {
   fireEvent,
@@ -596,6 +596,7 @@ describe('RawLogTable', () => {
     const renderTable = (
       severityDisplay?: UserPreferences['severityDisplay'],
       columnSizes?: Record<string, number>,
+      extraProps: Partial<ComponentProps<typeof RawLogTable>> = {},
     ) => {
       window.localStorage.clear();
       window.localStorage.setItem(
@@ -613,7 +614,7 @@ describe('RawLogTable', () => {
       }
       return renderWithMantine(
         <Provider>
-          <RawLogTable {...baseProps} />
+          <RawLogTable {...baseProps} {...extraProps} />
         </Provider>,
       );
     };
@@ -752,6 +753,25 @@ describe('RawLogTable', () => {
       expect(
         within(bodyHeader).getByRole('button', { name: 'Remove column' }),
       ).toBeInTheDocument();
+    });
+
+    it('drops the separator after the expand caret only when the bar leads', async () => {
+      const countSeparators = (container: HTMLElement) =>
+        container.querySelectorAll('[class*="expandButtonSeparator"]').length;
+
+      const text = renderTable('text', undefined, { showExpandButton: true });
+      await screen.findAllByRole('button', { name: 'Expand log details' });
+      const textRows = text.container.querySelectorAll(
+        '[data-testid^="table-row-"]',
+      ).length;
+      expect(textRows).toBeGreaterThan(0);
+      expect(countSeparators(text.container)).toBe(textRows);
+      text.unmount();
+
+      const bar = renderTable('bar', undefined, { showExpandButton: true });
+      await screen.findByRole('img', { name: 'error' });
+      await screen.findAllByRole('button', { name: 'Expand log details' });
+      expect(countSeparators(bar.container)).toBe(0);
     });
 
     it('ignores a stored width for the bar column but keeps it for text', async () => {

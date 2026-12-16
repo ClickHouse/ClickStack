@@ -715,6 +715,11 @@ export const RawLogTable = memo(
                 expandedRows,
                 toggleRowExpansion,
                 highlightedLineId,
+                !(
+                  showSeverityBar &&
+                  logLevelColumn != null &&
+                  tableColumns[0] === logLevelColumn
+                ),
               ),
             ]
           : []),
