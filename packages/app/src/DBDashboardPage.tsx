@@ -217,10 +217,11 @@ import SearchWhereInput, {
 } from './components/SearchInput/SearchWhereInput';
 import { Tags } from './components/Tags';
 import {
-  getLoadedAllOptions,
+  AllSelectionOutcomes,
+  getAllSelectionOutcomes,
   getUnavailableVariablesMessage,
   getVariableWarningsMessage,
-  sameOptions,
+  sameAllSelectionOutcomes,
   UnavailableVariable,
 } from './hooks/allOptionsOutcomes';
 import useDashboardFilters from './hooks/useDashboardFilters';
@@ -2203,9 +2204,11 @@ function DBDashboardPage({
   const filters = useMemo(() => dashboard?.filters ?? [], [dashboard?.filters]);
   // Fed back from the "All" expansion below, a render later, so data source
   // and connection variable regexes match an "All" selection's options
-  const [loadedAllOptions, setLoadedAllOptions] = useState<
-    ReadonlyMap<string, string[]>
-  >(() => new Map());
+  const [allSelectionOutcomes, setAllSelectionOutcomes] =
+    useState<AllSelectionOutcomes>(() => ({
+      options: new Map(),
+      failures: new Map(),
+    }));
   const {
     selectionByFilterId,
     setFilterValue,
@@ -2228,7 +2231,8 @@ function DBDashboardPage({
   } = useDashboardFilters(filters, {
     sources,
     connections,
-    allOptions: loadedAllOptions,
+    allOptions: allSelectionOutcomes.options,
+    allFailures: allSelectionOutcomes.failures,
   });
   // Tiles as they query, by ID: source and connection variable references
   // replaced by the selections. Edits and saves read `dashboard.tiles`, so the
@@ -2402,12 +2406,14 @@ function DBDashboardPage({
     getDashboardFilters: getFilterQueriesForSource,
   });
   // Set during render, as useExpandedSqlQueryVariables does with its options
-  const nextLoadedAllOptions = getLoadedAllOptions(
+  const nextAllSelectionOutcomes = getAllSelectionOutcomes(
     expandedVariables,
     unavailableVariables,
   );
-  if (!sameOptions(nextLoadedAllOptions, loadedAllOptions)) {
-    setLoadedAllOptions(nextLoadedAllOptions);
+  if (
+    !sameAllSelectionOutcomes(nextAllSelectionOutcomes, allSelectionOutcomes)
+  ) {
+    setAllSelectionOutcomes(nextAllSelectionOutcomes);
   }
 
   const {

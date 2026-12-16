@@ -1,4 +1,5 @@
 import { Controller, useFormState, useWatch } from 'react-hook-form';
+import { OptionRegexUnavailableVariable } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   ChartVariable,
   DashboardFilter,
@@ -29,8 +30,8 @@ interface DataSourceFilterEditFormProps {
   otherFilters: DashboardFilter[];
   /** The dashboard's other variables, with their current selections. */
   variables?: ChartVariable[];
-  /** Variables on "All" whose options haven't loaded. */
-  loadingVariables?: ReadonlySet<string>;
+  /** Variables on "All" whose options are loading or can't be loaded. */
+  unavailableVariables?: ReadonlyMap<string, OptionRegexUnavailableVariable>;
 }
 
 /** Form for editing a variable whose value is a source. */
@@ -38,7 +39,7 @@ export const DataSourceFilterEditForm = ({
   control,
   otherFilters,
   variables,
-  loadingVariables,
+  unavailableVariables,
 }: DataSourceFilterEditFormProps) => {
   const { errors } = useFormState({ control });
   const allowedSourceKinds = useWatch({ control, name: 'allowedSourceKinds' });
@@ -117,7 +118,7 @@ export const DataSourceFilterEditForm = ({
         otherFilters={otherFilters}
         target="sources"
         variables={variables}
-        loadingVariables={loadingVariables}
+        unavailableVariables={unavailableVariables}
       />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />

@@ -50,8 +50,8 @@ export function validateOptionRegex(
     variables,
   }: { otherFilters: DashboardFilter[]; variables?: ChartVariable[] },
 ): string | true {
-  const regex = value?.trim();
-  if (!regex) return true;
+  if (!value?.trim()) return true;
+  const regex = value;
   const error = getOptionRegexError(regex);
   if (error != null) return `Invalid regex: ${error}`;
   if (variables != null) {

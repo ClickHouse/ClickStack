@@ -358,7 +358,7 @@ describe('toSavedFilter', () => {
     ).toMatchObject({ connection: '$conn' });
   });
 
-  it('saves a trimmed regex on data source and connection filters', () => {
+  it('saves the regex as typed, spaces included', () => {
     const dataSource = toSavedFilter(
       formValues({
         type: 'DATA_SOURCE',
@@ -371,9 +371,9 @@ describe('toSavedFilter', () => {
       formValues({ type: 'CONNECTION', name: 'Cluster', regex: '^prod' }),
     );
 
-    expect(dataSource).toMatchObject({ regex: '^$env-' });
+    expect(dataSource).toMatchObject({ regex: '  ^$env-  ' });
     expect(connection).toMatchObject({ regex: '^prod' });
-    expect(toFormValues(dataSource).regex).toBe('^$env-');
+    expect(toFormValues(dataSource).regex).toBe('  ^$env-  ');
     expect(toFormValues(connection).regex).toBe('^prod');
   });
 

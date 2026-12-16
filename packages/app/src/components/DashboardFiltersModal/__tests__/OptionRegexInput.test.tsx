@@ -44,12 +44,15 @@ function Harness({
   otherFilters = NO_FILTERS,
   connection = '',
   variables,
-  loadingVariables,
+  unavailableVariables,
 }: {
   otherFilters?: DashboardFilter[];
   connection?: string;
   variables?: ChartVariable[];
-  loadingVariables?: ReadonlySet<string>;
+  unavailableVariables?: ReadonlyMap<
+    string,
+    { isLoading: boolean; message: string }
+  >;
 }) {
   const { control, trigger } = useForm<FilterFormValues>({
     defaultValues: {
@@ -68,7 +71,7 @@ function Harness({
         otherFilters={otherFilters}
         target="sources"
         variables={variables}
-        loadingVariables={loadingVariables}
+        unavailableVariables={unavailableVariables}
       />
       <button type="button" onClick={() => trigger('regex')}>
         Validate
@@ -129,7 +132,9 @@ describe('OptionRegexInput', () => {
     renderWithMantine(
       <Harness
         variables={[{ name: 'env', values: [], all: true }]}
-        loadingVariables={new Set(['env'])}
+        unavailableVariables={
+          new Map([['env', { isLoading: true, message: '' }]])
+        }
       />,
     );
     await typeRegex('^$env');

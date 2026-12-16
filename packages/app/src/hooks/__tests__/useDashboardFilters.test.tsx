@@ -2016,15 +2016,34 @@ describe('useDashboardFilters', () => {
           sqlEnvFilter,
           { ...dataSourceFilter, regex: '^$env ' },
         ];
-        const renderWithAll = (allOptions?: ReadonlyMap<string, string[]>) => {
+        const renderWithAll = (
+          allOptions?: ReadonlyMap<string, string[]>,
+          allFailures?: ReadonlyMap<string, string>,
+        ) => {
           mockState = [
             { type: 'variable', name: 'env', values: [], all: true },
             { type: 'variable', name: 'logs', values: ['dev-logs'] },
           ];
           return renderHook(() =>
-            useDashboardFilters(filters, { sources, connections, allOptions }),
+            useDashboardFilters(filters, {
+              sources,
+              connections,
+              allOptions,
+              allFailures,
+            }),
           ).result.current;
         };
+
+        it('offers nothing when the options fail to load', () => {
+          const result = renderWithAll(
+            undefined,
+            new Map([['env', 'Too many options.']]),
+          );
+          expect(result.optionRegexByFilterId.get('ds')).toMatchObject({
+            kind: 'unavailable',
+          });
+          expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+        });
 
         it('keeps the selection while the options load', () => {
           const result = renderWithAll();

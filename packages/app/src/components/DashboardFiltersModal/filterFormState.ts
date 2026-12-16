@@ -202,7 +202,8 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
             connection: values.connection || undefined,
           }
         : {}),
-      regex: values.regex?.trim() || undefined,
+      // Spaces can be part of the pattern, so only a blank regex is dropped
+      regex: values.regex?.trim() ? values.regex : undefined,
       minSelections: 1,
       maxSelections: 1,
       ...(isGlobalRequirement ? { isGlobalRequirement: true } : {}),

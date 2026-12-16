@@ -206,7 +206,11 @@ describe('resolveOptionRegex', () => {
     const resolved = resolveOptionRegex(
       '^$env-',
       [valueVariable('env', [], { all: true })],
-      { loadingVariables: new Set(['env']) },
+      {
+        unavailableVariables: new Map([
+          ['env', { isLoading: true, message: '' }],
+        ]),
+      },
     );
     expect(resolved).toEqual({ kind: 'loading', variables: ['env'] });
     // Not narrowed yet, so a selection survives the load
@@ -228,9 +232,47 @@ describe('resolveOptionRegex', () => {
         valueVariable('env', [], { all: true }),
         ...buildReferenceChartVariables([connectionFilter()]),
       ],
-      { loadingVariables: new Set(['env']) },
+      {
+        unavailableVariables: new Map([
+          ['env', { isLoading: true, message: '' }],
+        ]),
+      },
     );
     expect(resolved).toEqual({ kind: 'pending', variables: ['conn'] });
+  });
+
+  it('offers nothing when "All" options fail to load', () => {
+    const resolved = resolveOptionRegex(
+      '^$env-',
+      [valueVariable('env', [], { all: true })],
+      {
+        unavailableVariables: new Map([
+          ['env', { isLoading: false, message: 'Too many options.' }],
+        ]),
+      },
+    );
+    expect(resolved).toEqual({
+      kind: 'unavailable',
+      variables: ['env'],
+      message: 'Too many options.',
+    });
+    expect(isOfferedByOptionRegex('prod-logs', resolved)).toBe(false);
+  });
+
+  it('waits on a raw reference to "All" that loaded no options', () => {
+    // As if no value were picked: an empty raw value would match every name
+    const resolved = resolveOptionRegex('^${env:csv}', [
+      valueVariable('env', [], { all: true }),
+    ]);
+    expect(resolved).toEqual({ kind: 'pending', variables: ['env'] });
+  });
+
+  it('keeps spaces that are part of the pattern', () => {
+    const resolved = resolveOptionRegex('^$env ', [
+      valueVariable('env', ['prod']),
+    ]);
+    expect(isOfferedByOptionRegex('prod logs', resolved)).toBe(true);
+    expect(isOfferedByOptionRegex('production logs', resolved)).toBe(false);
   });
 
   it('matches any of the options "All" expanded to', () => {

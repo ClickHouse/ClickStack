@@ -1,15 +1,19 @@
-import { getLoadedAllOptions } from '@/hooks/allOptionsOutcomes';
+import { getAllSelectionOutcomes } from '@/hooks/allOptionsOutcomes';
 
-describe('getLoadedAllOptions', () => {
-  it('keeps loaded "All" selections, including ones with no options', () => {
-    const options = getLoadedAllOptions(
+describe('getAllSelectionOutcomes', () => {
+  it('splits "All" selections into loaded, failed and loading', () => {
+    const { options, failures } = getAllSelectionOutcomes(
       [
         { name: 'env', values: ['dev', 'prod'], all: true },
         { name: 'empty', values: [], all: true },
         { name: 'loading', values: [], all: true },
+        { name: 'failed', values: [], all: true },
         { name: 'picked', values: ['a'] },
       ],
-      new Map([['loading', { isLoading: true, message: 'Loading' }]]),
+      new Map([
+        ['loading', { isLoading: true, message: 'Loading' }],
+        ['failed', { isLoading: false, message: 'Too many options.' }],
+      ]),
     );
 
     expect(options).toEqual(
@@ -18,5 +22,6 @@ describe('getLoadedAllOptions', () => {
         ['empty', []],
       ]),
     );
+    expect(failures).toEqual(new Map([['failed', 'Too many options.']]));
   });
 });

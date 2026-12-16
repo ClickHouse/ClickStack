@@ -178,6 +178,29 @@ describe('option regex', () => {
     ).toBeInTheDocument();
   });
 
+  it('flags "All" options it waits on as loading, not unselected', () => {
+    renderWithRegex({ kind: 'loading', variables: ['env'] });
+
+    expect(
+      screen.getByTestId('dashboard-filter-loading-variable-Logs source'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('dashboard-filter-pending-variable-Logs source'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('flags "All" options that failed to load', () => {
+    renderWithRegex({
+      kind: 'unavailable',
+      variables: ['env'],
+      message: 'Too many options.',
+    });
+
+    expect(
+      screen.getByTestId('dashboard-filter-unavailable-variable-Logs source'),
+    ).toBeInTheDocument();
+  });
+
   it('flags a regex that does not compile', () => {
     renderWithRegex({ kind: 'invalid', message: 'Unterminated group' });
 

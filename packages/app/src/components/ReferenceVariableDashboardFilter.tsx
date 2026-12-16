@@ -3,7 +3,10 @@ import {
   isOfferedByOptionRegex,
   ResolvedOptionRegex,
 } from '@hyperdx/common-utils/dist/referenceVariableRegex';
-import { isSourceOfferedByVariable } from '@hyperdx/common-utils/dist/referenceVariables';
+import {
+  isSourceOfferedByVariable,
+  toVariableReference,
+} from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   ConnectionDashboardFilter as ConnectionFilter,
   DataSourceDashboardFilter as DataSourceFilter,
@@ -82,7 +85,7 @@ function ReferenceVariableSelect({
   const selected = value && isOffered ? value : null;
   const allPendingVariables = useMemo(
     () =>
-      optionRegex?.kind === 'pending' || optionRegex?.kind === 'loading'
+      optionRegex?.kind === 'pending'
         ? [...new Set([...pendingVariables, ...optionRegex.variables])]
         : pendingVariables,
     [pendingVariables, optionRegex],
@@ -117,6 +120,19 @@ function ReferenceVariableSelect({
           <FilterCaution
             label={getPendingVariablesTooltip(allPendingVariables)}
             testId={`dashboard-filter-pending-variable-${name}`}
+          />
+        )}
+        {optionRegex?.kind === 'loading' && (
+          <FilterCaution
+            label={`Waiting for the options of ${optionRegex.variables.map(toVariableReference).join(', ')} to load.`}
+            testId={`dashboard-filter-loading-variable-${name}`}
+          />
+        )}
+        {optionRegex?.kind === 'unavailable' && (
+          <FilterCaution
+            label={optionRegex.message}
+            testId={`dashboard-filter-unavailable-variable-${name}`}
+            variant="danger"
           />
         )}
         {optionRegex?.kind === 'invalid' && (

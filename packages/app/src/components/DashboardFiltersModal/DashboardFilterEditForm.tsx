@@ -216,11 +216,6 @@ export const DashboardFilterEditForm = ({
     return variables?.filter(variable => variable.name !== ownName);
   }, [variables, filter]);
 
-  const loadingVariables = useMemo(
-    () => new Set(unavailableVariables?.keys()),
-    [unavailableVariables],
-  );
-
   // Ad hoc conditions and reference variables have fixed selection rules.
   // Reference variables are always required, so only the global choice is left.
   const isReferenceVariable = isReferenceVariableFilterType(formFilterType);
@@ -311,7 +306,7 @@ export const DashboardFilterEditForm = ({
                   otherFilters={otherFilters}
                   target="connections"
                   variables={otherVariables}
-                  loadingVariables={loadingVariables}
+                  unavailableVariables={unavailableVariables}
                 />
                 <VariableNameInput
                   control={control}
@@ -323,7 +318,7 @@ export const DashboardFilterEditForm = ({
                 control={control}
                 otherFilters={otherFilters}
                 variables={otherVariables}
-                loadingVariables={loadingVariables}
+                unavailableVariables={unavailableVariables}
               />
             ) : formFilterType === 'STATIC_LIST' ? (
               <StaticListFilterEditForm

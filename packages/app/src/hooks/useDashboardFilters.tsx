@@ -180,6 +180,7 @@ const useDashboardFilters = (
     sources,
     connections,
     allOptions,
+    allFailures,
   }: {
     /**
      * The team's sources. While given, a data source variable's selection
@@ -200,6 +201,11 @@ const useDashboardFilters = (
      * selection wait for them; static lists expand here regardless.
      */
     allOptions?: ReadonlyMap<string, readonly string[]>;
+    /**
+     * Why each "All" selection that can't load its options can't, by
+     * variable name. A regex reading one offers nothing.
+     */
+    allFailures?: ReadonlyMap<string, string>;
   } = {},
 ) => {
   const [filterValueEntries, setFilterValueEntries] = useQueryState(
@@ -385,10 +391,17 @@ const useDashboardFilters = (
     // offers given theirs. A selection it doesn't offer counts as none.
     const checkedValues = new Map<string, string | undefined>();
     const optionRegexByFilterId = new Map<string, ResolvedOptionRegex>();
-    const loadingVariables = new Set(
+    // "All" not yet expanded is loading, unless it failed to load
+    const unavailableAllVariables = new Map(
       variables
         .filter(variable => variable.all && !allOptions?.has(variable.name))
-        .map(({ name }) => name),
+        .map(({ name }) => {
+          const message = allFailures?.get(name);
+          return [
+            name,
+            { isLoading: message == null, message: message ?? '' },
+          ] as const;
+        }),
     );
     for (const { filter, name } of sortReferenceVariableFilters(filters)) {
       const optionRegex = resolveOptionRegex(
@@ -401,7 +414,7 @@ const useDashboardFilters = (
             connections,
           }),
         ],
-        { loadingVariables },
+        { unavailableVariables: unavailableAllVariables },
       );
       optionRegexByFilterId.set(filter.id, optionRegex);
       const value = selectedId(filter.id);
@@ -464,7 +477,14 @@ const useDashboardFilters = (
       ignoredExpressions,
       ignoredVariableNames,
     };
-  }, [filterValueEntries, filters, sources, connections, allOptions]);
+  }, [
+    filterValueEntries,
+    filters,
+    sources,
+    connections,
+    allOptions,
+    allFailures,
+  ]);
 
   /**
    * Drop every URL `filters=` entry that corresponds to no declared filter —

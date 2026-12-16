@@ -41,6 +41,11 @@ export type ResolvedOptionRegex =
   /** Variables the regex reads have no selection yet, so nothing is offered. */
   | { kind: 'pending'; variables: string[] }
   /**
+   * Variables the regex reads are on "All" but their options can't be used,
+   * e.g. their query failed or returned too many, so nothing is offered.
+   */
+  | { kind: 'unavailable'; variables: string[]; message: string }
+  /**
    * Variables the regex reads are on "All" and their options haven't loaded.
    * Options aren't narrowed until they do, so a selection isn't dropped while
    * they load. Unlike `pending`, no one needs to act.
@@ -50,6 +55,13 @@ export type ResolvedOptionRegex =
   | { kind: 'invalid'; message: string };
 
 const NO_OPTION_REGEX: ResolvedOptionRegex = { kind: 'none' };
+
+/** Why an "All" selection's options aren't available yet, or at all. */
+export type OptionRegexUnavailableVariable = {
+  /** True while the options load; otherwise they can't be loaded. */
+  isLoading: boolean;
+  message: string;
+};
 
 const UNSAFE_REGEX_MESSAGE =
   'Nested quantifiers, such as (a+)+, can make matching hang. Simplify the regex.';
@@ -93,22 +105,28 @@ export function getOptionRegexVariables(pattern: string | undefined): string[] {
  * The variables a regex waits on before it can apply. A value variable in the
  * default `regex` format renders `.*` while empty, so it never waits. A data
  * source or connection variable renders nothing until selected. "All" stands
- * for its options, so it waits while they load; once loaded, even to none, it
- * renders like any other selection.
+ * for its options: it waits while they load, offers nothing when they can't
+ * be loaded, and once loaded renders like the same values picked by hand.
  */
 function getWaitingVariables(
   pattern: string,
   variables: ChartVariable[],
-  loadingVariables: ReadonlySet<string>,
-): { pending: string[]; loading: string[] } {
+  unavailableVariables: ReadonlyMap<string, OptionRegexUnavailableVariable>,
+) {
   const byName = new Map(variables.map(variable => [variable.name, variable]));
   const pending: string[] = [];
   const loading: string[] = [];
+  const failed: { name: string; message: string }[] = [];
   for (const reference of getRegexReferences(pattern)) {
     const variable = byName.get(reference.name);
     if (variable == null || hasSelection(variable)) continue;
-    if (variable.all) {
-      if (loadingVariables.has(variable.name)) loading.push(variable.name);
+    const unavailable = variable.all
+      ? unavailableVariables.get(variable.name)
+      : undefined;
+    if (unavailable?.isLoading) {
+      loading.push(variable.name);
+    } else if (unavailable) {
+      failed.push({ name: variable.name, message: unavailable.message });
     } else if (
       variable.reference != null ||
       (reference.format ?? 'regex') !== 'regex'
@@ -116,10 +134,13 @@ function getWaitingVariables(
       pending.push(variable.name);
     }
   }
-  return { pending: uniq(pending), loading: uniq(loading) };
+  return { pending: uniq(pending), loading: uniq(loading), failed };
 }
 
-const NO_LOADING_VARIABLES: ReadonlySet<string> = new Set();
+const NO_UNAVAILABLE_VARIABLES: ReadonlyMap<
+  string,
+  OptionRegexUnavailableVariable
+> = new Map();
 
 // `/source/flags`, as written in JavaScript
 const DELIMITED_REGEX = /^\/(.+)\/([a-z]*)$/s;
@@ -142,28 +163,35 @@ export function parseOptionRegex(
 
 /**
  * Substitute `variables` into a variable's regex and compile it. "All" must
- * already be expanded to its options (`expandAllSelections`); those still
- * loading are named in `loadingVariables`.
+ * already be expanded to its options (`expandAllSelections`); those that
+ * aren't are in `unavailableVariables`.
  */
 export function resolveOptionRegex(
   pattern: string | undefined,
   variables: ChartVariable[],
   {
-    loadingVariables = NO_LOADING_VARIABLES,
+    unavailableVariables = NO_UNAVAILABLE_VARIABLES,
   }: {
-    /** Variables on "All" whose options haven't loaded. */
-    loadingVariables?: ReadonlySet<string>;
+    /** Variables on "All" whose options are loading or can't be loaded. */
+    unavailableVariables?: ReadonlyMap<string, OptionRegexUnavailableVariable>;
   } = {},
 ): ResolvedOptionRegex {
   if (!pattern) return NO_OPTION_REGEX;
   const parsed = parseOptionRegex(pattern);
   if ('error' in parsed) return { kind: 'invalid', message: parsed.error };
-  const { pending, loading } = getWaitingVariables(
+  const { pending, loading, failed } = getWaitingVariables(
     parsed.source,
     variables,
-    loadingVariables,
+    unavailableVariables,
   );
   if (pending.length > 0) return { kind: 'pending', variables: pending };
+  if (failed.length > 0) {
+    return {
+      kind: 'unavailable',
+      variables: failed.map(({ name }) => name),
+      message: failed.map(({ message }) => message).join(' '),
+    };
+  }
   if (loading.length > 0) return { kind: 'loading', variables: loading };
   let substituted: string;
   try {

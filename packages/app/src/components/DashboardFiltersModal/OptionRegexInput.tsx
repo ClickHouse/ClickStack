@@ -1,4 +1,5 @@
 import { useFormState } from 'react-hook-form';
+import { OptionRegexUnavailableVariable } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   ChartVariable,
   DashboardFilter,
@@ -18,15 +19,15 @@ interface OptionRegexInputProps {
   target: OptionRegexTarget;
   /** The dashboard's other variables, with their current selections, for the preview. */
   variables?: ChartVariable[];
-  /** Variables on "All" whose options haven't loaded. */
-  loadingVariables?: ReadonlySet<string>;
+  /** Variables on "All" whose options are loading or can't be loaded. */
+  unavailableVariables?: ReadonlyMap<string, OptionRegexUnavailableVariable>;
 }
 
 const EXAMPLES = [
   { regex: '^prod', meaning: 'starts with "prod", "Prod" or "PROD"' },
   { regex: 'logs$', meaning: 'ends with "logs"' },
   { regex: 'prod|staging', meaning: 'contains "prod" or "staging"' },
-  { regex: '^$env-', meaning: 'starts with the value selected in $env' },
+  { regex: '^$env', meaning: 'starts with the value selected in $env' },
   { regex: '/^Prod/', meaning: 'starts with "Prod", matching case' },
 ];
 
@@ -37,7 +38,7 @@ function OptionRegexExamples() {
         Matching ignores case. Wrap the regex in slashes to match case.
       </Text>
       <Text size="xs" c="dimmed">
-        Examples, matching names that:
+        Regex examples, matching names that:
       </Text>
       {EXAMPLES.map(({ regex, meaning }) => (
         <Text key={regex} size="xs" c="dimmed">
@@ -54,19 +55,19 @@ export const OptionRegexInput = ({
   otherFilters,
   target,
   variables,
-  loadingVariables,
+  unavailableVariables,
 }: OptionRegexInputProps) => {
   const { errors } = useFormState({ control });
 
   return (
     <CustomInputWrapper
-      label="Name regex"
-      tooltipText={`Only offers ${target} whose name matches, ignoring case; write it as /regex/ to match case. Reference other variables as $name or \${name.field}. Values are matched literally; use \${name:csv} to insert one as regex.`}
+      label="Dropdown values filter"
+      tooltipText={`Optional regex. The dropdown only offers ${target} whose name matches. May reference the dashboard's other variables as $name or \${name.field}; their values are matched literally, or as regex with \${name:csv}.`}
       error={errors.regex}
     >
       <Stack gap="xs">
         <TextInput
-          placeholder="Leave empty to offer them all"
+          placeholder={`Regex on ${target === 'sources' ? 'source' : 'connection'} names, e.g. ^prod`}
           data-testid="filter-option-regex-input"
           {...control.register('regex', {
             validate: (value, values) =>
@@ -77,7 +78,7 @@ export const OptionRegexInput = ({
           control={control}
           target={target}
           variables={variables}
-          loadingVariables={loadingVariables}
+          unavailableVariables={unavailableVariables}
         />
         <OptionRegexExamples />
       </Stack>

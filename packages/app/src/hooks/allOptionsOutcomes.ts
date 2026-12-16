@@ -78,23 +78,43 @@ export const sameOptions = (
   a.size === b.size &&
   [...a].every(([name, options]) => sameValues(options, b.get(name)));
 
+/** What "All" selections expanded to, for regexes that read them. */
+export type AllSelectionOutcomes = {
+  /** The options each loaded "All" selection expanded to, by variable name. */
+  options: ReadonlyMap<string, string[]>;
+  /** Why each "All" selection that can't load its options can't, by variable name. */
+  failures: ReadonlyMap<string, string>;
+};
+
 /**
- * The options each loaded "All" selection expanded to, by variable name.
- * Variables still in `unavailableVariables` are left out, since their empty
- * values mean "not loaded" rather than "no options".
+ * Each "All" selection's options, or why they can't be loaded. One still
+ * loading is in neither, since its empty values mean "not loaded" rather
+ * than "no options".
  */
-export function getLoadedAllOptions(
+export function getAllSelectionOutcomes(
   variables: ChartVariable[] | undefined,
   unavailableVariables: ReadonlyMap<string, UnavailableVariable>,
-): ReadonlyMap<string, string[]> {
-  return new Map(
-    (variables ?? []).flatMap(variable =>
-      variable.all && !unavailableVariables.has(variable.name)
-        ? [[variable.name, variable.values] as const]
-        : [],
-    ),
-  );
+): AllSelectionOutcomes {
+  const options = new Map<string, string[]>();
+  const failures = new Map<string, string>();
+  for (const variable of variables ?? []) {
+    if (!variable.all) continue;
+    const unavailable = unavailableVariables.get(variable.name);
+    if (unavailable == null) options.set(variable.name, variable.values);
+    else if (!unavailable.isLoading) {
+      failures.set(variable.name, unavailable.message);
+    }
+  }
+  return { options, failures };
 }
+
+export const sameAllSelectionOutcomes = (
+  a: AllSelectionOutcomes,
+  b: AllSelectionOutcomes,
+) =>
+  sameOptions(a.options, b.options) &&
+  a.failures.size === b.failures.size &&
+  [...a.failures].every(([name, message]) => b.failures.get(name) === message);
 
 const unavailable = (
   isLoading: boolean,

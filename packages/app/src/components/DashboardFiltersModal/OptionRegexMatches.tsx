@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useWatch } from 'react-hook-form';
 import {
   isOfferedByOptionRegex,
+  OptionRegexUnavailableVariable,
   ResolvedOptionRegex,
   resolveOptionRegex,
 } from '@hyperdx/common-utils/dist/referenceVariableRegex';
@@ -36,6 +37,7 @@ function getSelectedId(
 type Preview =
   | { kind: 'pending'; variables: string[] }
   | { kind: 'loading'; variables: string[] }
+  | { kind: 'unavailable'; variables: string[]; message: string }
   | { kind: 'invalid'; message: string }
   | { kind: 'ready'; matched: string[]; total: number };
 
@@ -50,6 +52,7 @@ function getOptionRegexPreview(
   if (
     optionRegex.kind === 'pending' ||
     optionRegex.kind === 'loading' ||
+    optionRegex.kind === 'unavailable' ||
     optionRegex.kind === 'invalid'
   ) {
     return optionRegex;
@@ -91,6 +94,13 @@ function PreviewText({
         Loading the options of{' '}
         {preview.variables.map(toVariableReference).join(', ')} to preview which{' '}
         {target} match.
+      </Text>
+    );
+  }
+  if (preview.kind === 'unavailable') {
+    return (
+      <Text size="xs" variant="danger" data-testid={testId}>
+        {preview.message}
       </Text>
     );
   }
@@ -167,30 +177,29 @@ export function OptionRegexMatches({
   control,
   target,
   variables,
-  loadingVariables,
+  unavailableVariables,
 }: {
   control: FilterFormControl;
   target: OptionRegexTarget;
   /** The dashboard's other variables, with their current selections. */
   variables: ChartVariable[] | undefined;
-  /** Variables on "All" whose options haven't loaded. */
-  loadingVariables?: ReadonlySet<string>;
+  /** Variables on "All" whose options are loading or can't be loaded. */
+  unavailableVariables?: ReadonlyMap<string, OptionRegexUnavailableVariable>;
 }) {
   const regex = useWatch({ control, name: 'regex' });
   const offered = useOfferedNames(control, target, variables);
   const preview = useMemo((): Preview | undefined => {
-    const pattern = regex?.trim();
-    if (!pattern) return undefined;
+    // Spaces can be part of the pattern, so only a blank regex is skipped
+    if (!regex?.trim()) return undefined;
+    const pattern = regex;
     if (!Array.isArray(offered)) {
       return { kind: 'pending', variables: [offered.pendingVariable] };
     }
     return getOptionRegexPreview(
       offered,
-      resolveOptionRegex(pattern, variables ?? [], {
-        loadingVariables,
-      }),
+      resolveOptionRegex(pattern, variables ?? [], { unavailableVariables }),
     );
-  }, [regex, offered, variables, loadingVariables]);
+  }, [regex, offered, variables, unavailableVariables]);
 
   return preview ? <PreviewText preview={preview} target={target} /> : null;
 }
