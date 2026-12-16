@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { use, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Box, Button } from '@mantine/core';
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
@@ -7,6 +7,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { FormatTime } from '@/useFormatTime';
 
 import { DBRowJsonViewer } from './DBRowJsonViewer';
+import { RowSidePanelContext } from './DBRowSidePanel';
 import { SectionWrapper, useShowMoreRows } from './ExceptionSubpanel';
 import { Table } from './Table';
 
@@ -15,6 +16,25 @@ interface SpanEventData extends Record<string, unknown> {
   Timestamp: string; // DateTime64(9)
   Name: string;
   Attributes: Record<string, string>;
+}
+
+// The viewer's paths are relative to one event's attributes, not a column, so a
+// chart of one would query a column that doesn't exist.
+function SpanEventAttributes({
+  attributes,
+}: {
+  attributes: Record<string, string>;
+}) {
+  const context = use(RowSidePanelContext);
+  const value = useMemo(
+    () => ({ ...context, generateChartUrl: undefined }),
+    [context],
+  );
+  return (
+    <RowSidePanelContext value={value}>
+      <DBRowJsonViewer data={attributes} />
+    </RowSidePanelContext>
+  );
 }
 
 const spanEventColumns: ColumnDef<SpanEventData>[] = [
@@ -50,7 +70,7 @@ const spanEventColumns: ColumnDef<SpanEventData>[] = [
       if (attributes && Object.keys(attributes).length > 0) {
         return (
           <Box>
-            <DBRowJsonViewer data={attributes} />
+            <SpanEventAttributes attributes={attributes} />
           </Box>
         );
       }
