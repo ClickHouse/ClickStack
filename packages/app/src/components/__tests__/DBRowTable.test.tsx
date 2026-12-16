@@ -691,6 +691,36 @@ describe('RawLogTable', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('offers no toggle when the inferred severity column is not displayed', async () => {
+      renderTable(undefined, undefined, { displayedColumns: ['Body'] });
+      await screen.findByText('boom');
+
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps a sort on the bar column visible and clickable', async () => {
+      const onSortingChange = jest.fn();
+      const { container } = renderTable('bar', undefined, {
+        enableSorting: true,
+        onSortingChange,
+        sortOrder: [{ id: 'SeverityText', desc: true }],
+      });
+      await screen.findByRole('img', { name: 'error' });
+      expect(onSortingChange).not.toHaveBeenCalled();
+
+      const severityHeader = getSeverityHeader(container);
+      expect(
+        within(severityHeader).getByTestId('raw-log-table-sort-indicator'),
+      ).toBeInTheDocument();
+
+      await userEvent.click(
+        within(severityHeader).getByTestId('raw-log-table-sort-button'),
+      );
+      expect(onSortingChange).toHaveBeenCalled();
+    });
+
     it('shows the level as a labelled color bar in the first column when picked', async () => {
       const { container } = renderTable('bar');
 

@@ -593,25 +593,32 @@ export const RawLogTable = memo(
     }, [dedupedRows]);
     const showSeverityBar =
       (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar';
+    // Rows also carry hidden key columns, so the inferred level column may not
+    // be one the user sees.
+    const displayedLogLevelColumn =
+      logLevelColumn != null && displayedColumns.includes(logLevelColumn)
+        ? logLevelColumn
+        : undefined;
     const severityBarColumnId =
-      showSeverityBar && logLevelColumn != null
-        ? aliasMap?.[logLevelColumn]
-          ? `"${logLevelColumn}"`
-          : logLevelColumn
+      showSeverityBar && displayedLogLevelColumn != null
+        ? aliasMap?.[displayedLogLevelColumn]
+          ? `"${displayedLogLevelColumn}"`
+          : displayedLogLevelColumn
         : undefined;
     // The bar marks the row's edge, so it leads whatever the select order.
     const tableColumns = useMemo(
       () =>
-        showSeverityBar &&
-        logLevelColumn != null &&
-        displayedColumns.includes(logLevelColumn)
+        showSeverityBar && displayedLogLevelColumn != null
           ? [
-              logLevelColumn,
-              ...displayedColumns.filter(c => c !== logLevelColumn),
+              displayedLogLevelColumn,
+              ...displayedColumns.filter(c => c !== displayedLogLevelColumn),
             ]
           : displayedColumns,
-      [showSeverityBar, logLevelColumn, displayedColumns],
+      [showSeverityBar, displayedLogLevelColumn, displayedColumns],
     );
+    const isSeverityBarSorted =
+      severityBarColumnId != null &&
+      !!sortOrder?.some(s => s.id === severityBarColumnId);
 
     const csvColumns = useMemo<CsvColumn[]>(
       () =>
@@ -716,11 +723,7 @@ export const RawLogTable = memo(
                 expandedRows,
                 toggleRowExpansion,
                 highlightedLineId,
-                !(
-                  showSeverityBar &&
-                  logLevelColumn != null &&
-                  tableColumns[0] === logLevelColumn
-                ),
+                severityBarColumnId == null,
               ),
             ]
           : []),
@@ -742,11 +745,11 @@ export const RawLogTable = memo(
             header: isSeverityBar
               ? () => <VisuallyHidden>{headerText}</VisuallyHidden>
               : headerText,
-            // Too narrow for header actions: the sort arrow is clipped and the
-            // remove button would take the click.
+            // Too narrow for header actions, so the remove button is dropped
+            // and sorting stays on only while sorted, to show and clear it.
             ...(isSeverityBar && {
               enableResizing: false,
-              enableSorting: false,
+              enableSorting: isSeverityBarSorted,
               minSize: SEVERITY_BAR_COLUMN_WIDTH,
             }),
             cell: info => {
@@ -831,6 +834,8 @@ export const RawLogTable = memo(
         columnTypeMap,
         logLevelColumn,
         showSeverityBar,
+        severityBarColumnId,
+        isSeverityBarSorted,
         expandedRows,
         toggleRowExpansion,
         showExpandButton,
@@ -1163,7 +1168,7 @@ export const RawLogTable = memo(
             </ActionIcon>
           </MantineTooltip>
         )}
-        {logLevelColumn != null && (
+        {displayedLogLevelColumn != null && (
           <MantineTooltip label={severityDisplayLabel}>
             <ActionIcon
               variant="subtle"
