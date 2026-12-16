@@ -256,6 +256,7 @@ describe('DBRowJsonViewer', () => {
         aggFn: 'avg',
         field: "JSONExtractFloat(Body, 'latency')",
         groupBy: [],
+        condition: undefined,
       });
     });
 
@@ -265,6 +266,33 @@ describe('DBRowJsonViewer', () => {
       expect(queryActionButton('field1', 'Group By')).not.toBeNull();
       expect(queryActionButton('field1', 'Average')).toBeNull();
     });
+
+    it('averages a string that looks like a number, skipping non-numeric rows', () => {
+      renderComponent({ LogAttributes: { latency: '12.5' } });
+      clickLineButton('latency', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'avg',
+        field: "LogAttributes['latency']",
+        groupBy: [],
+        condition: "toFloat64OrNull(LogAttributes['latency']) IS NOT NULL",
+      });
+    });
+
+    it.each([['1e3'], ['-4'], ['.5']])('treats %s as a number', value => {
+      renderComponent({ LogAttributes: { n: value } });
+
+      expect(queryActionButton('n', 'Average')).not.toBeNull();
+    });
+
+    it.each([['0x1F'], ['1.2.3'], ['12ms'], [' 12']])(
+      'does not treat %s as a number',
+      value => {
+        renderComponent({ LogAttributes: { n: value } });
+
+        expect(queryActionButton('n', 'Average')).toBeNull();
+      },
+    );
 
     it('does not offer to group by the timestamp', () => {
       renderComponent(logData);

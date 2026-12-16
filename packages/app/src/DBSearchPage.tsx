@@ -842,17 +842,20 @@ function DBSearchPageContent() {
       field,
       groupBy,
       source,
+      condition,
     }: {
       aggFn: AggregateFunction;
       field: string;
       groupBy: string[];
       source?: TSource;
+      condition?: string;
     }) =>
       buildChartUrl({
         aggFn,
         valueExpression: field,
         groupBy,
         source,
+        condition,
         searchedConfig: {
           where: searchedConfig.where,
           whereLanguage: searchedConfig.whereLanguage,

@@ -111,6 +111,8 @@ export type RowSidePanelContextProps = {
     field: string;
     groupBy: string[];
     source?: TSource;
+    /** A SQL condition the charted rows must also match. */
+    condition?: string;
   }) => string;
   displayedColumns?: string[];
   toggleColumn?: (column: string) => void;

@@ -284,6 +284,47 @@ describe('buildChartUrl', () => {
     });
   });
 
+  describe('extra condition', () => {
+    const numeric = "toFloat64OrNull(LogAttributes['latency']) IS NOT NULL";
+    const chartWith = (
+      overrides: Partial<Parameters<typeof buildChartUrl>[0]>,
+    ) =>
+      chartConfig(
+        buildChartUrl({
+          ...base,
+          aggFn: 'avg',
+          valueExpression: "LogAttributes['latency']",
+          groupBy: [],
+          condition: numeric,
+          ...overrides,
+        }),
+      );
+
+    it('joins a SQL where clause on the series', () => {
+      expect(chartWith({}).select[0]).toMatchObject({
+        aggCondition: `(SeverityText = 'error') AND (${numeric})`,
+        aggConditionLanguage: 'sql',
+      });
+    });
+
+    it('goes to the chart-level where beside a Lucene where clause', () => {
+      const config = chartWith({
+        searchedConfig: { where: 'level:error', whereLanguage: 'lucene' },
+      });
+
+      expect(config.select[0].aggCondition).toBe('level:error');
+      expect(config.where).toBe(numeric);
+      expect(config.whereLanguage).toBe('sql');
+    });
+
+    it('applies when charting another source', () => {
+      expect(chartWith({ source: { id: 'traces' } }).select[0]).toMatchObject({
+        aggCondition: numeric,
+        aggConditionLanguage: 'sql',
+      });
+    });
+  });
+
   it('defaults the condition language to Lucene', () => {
     const config = chartConfig(
       buildChartUrl({

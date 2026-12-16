@@ -459,6 +459,10 @@ function HyperJsonMenu({
   );
 }
 
+// Decimal and exponent forms ClickHouse's toFloat64OrNull parses, e.g. a
+// numeric Map attribute, whose values are always strings.
+const NUMERIC_STRING = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
 function parseJsonString(value: string): unknown {
   try {
     return JSON.parse(value);
@@ -703,17 +707,25 @@ export function DBRowJsonViewer({
       }
 
       /* TODO: Handle bools properly (they show up as number...) */
-      if (generateChartUrl && typeof value === 'number') {
+      const isNumericString =
+        typeof value === 'string' && NUMERIC_STRING.test(value);
+      if (generateChartUrl && (typeof value === 'number' || isNumericString)) {
         actions.push({
           key: 'chart',
           label: <IconChartLine size={14} />,
           title: `Chart average of ${fieldPath}`,
           onClick: () => {
+            const field = getTypedFieldPath();
             router.push(
               generateChartUrl({
                 aggFn: 'avg',
-                field: getTypedFieldPath(),
+                field,
                 groupBy: [],
+                // The chart casts a non-numeric string to 0, which would pull
+                // the average down for rows without a number here.
+                condition: isNumericString
+                  ? `toFloat64OrNull(${field}) IS NOT NULL`
+                  : undefined,
               }),
             );
           },

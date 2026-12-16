@@ -158,6 +158,7 @@ export function buildChartUrl({
   valueExpression,
   groupBy,
   source,
+  condition,
   searchedConfig,
   searchedSourceId,
   searchedTimeRange,
@@ -167,6 +168,8 @@ export function buildChartUrl({
   groupBy: string[];
   /** The source to chart. Defaults to the searched one. */
   source?: Pick<TSource, 'id'>;
+  /** A SQL condition the charted rows must also match, on any source. */
+  condition?: string;
   searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage' | 'filters'>;
   searchedSourceId: string | undefined;
   searchedTimeRange: [Date, Date];
@@ -199,6 +202,9 @@ export function buildChartUrl({
         conditions[filter.type].push(filter.condition);
       }
     }
+  }
+  if (condition) {
+    conditions.sql.push(condition);
   }
   const otherLanguage = whereLanguage === 'sql' ? 'lucene' : 'sql';
   const seriesLanguage =
