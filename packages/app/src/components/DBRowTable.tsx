@@ -591,7 +591,11 @@ export const RawLogTable = memo(
     const logLevelColumn = useMemo(() => {
       return inferLogLevelColumn(dedupedRows);
     }, [dedupedRows]);
+    // The level inference also matches trace span statuses (Unset/Ok/Error),
+    // which aren't a severity.
+    const supportsSeverityBar = source != null && isLogSource(source);
     const showSeverityBar =
+      supportsSeverityBar &&
       (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar';
     // Rows also carry hidden key columns, so the inferred level column may not
     // be one the user sees.
@@ -1168,7 +1172,7 @@ export const RawLogTable = memo(
             </ActionIcon>
           </MantineTooltip>
         )}
-        {displayedLogLevelColumn != null && (
+        {supportsSeverityBar && displayedLogLevelColumn != null && (
           <MantineTooltip label={severityDisplayLabel}>
             <ActionIcon
               variant="subtle"

@@ -1,6 +1,10 @@
 import { Provider } from 'jotai';
 import type { ComponentProps, ReactElement } from 'react';
-import type { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
+import {
+  type BuilderChartConfigWithDateRange,
+  SourceKind,
+  type TSource,
+} from '@hyperdx/common-utils/dist/types';
 import {
   fireEvent,
   renderHook,
@@ -591,6 +595,7 @@ describe('RawLogTable', () => {
       }),
       columnTypeMap: new Map(),
       showExpandButton: false,
+      source: fromPartial<TSource>({ id: 'logs', kind: SourceKind.Log }),
     };
 
     const renderTable = (
@@ -686,6 +691,18 @@ describe('RawLogTable', () => {
       );
       await screen.findByText('boom');
 
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps trace status text and offers no toggle on a trace source', async () => {
+      renderTable('bar', undefined, {
+        source: fromPartial<TSource>({ id: 'traces', kind: SourceKind.Trace }),
+      });
+
+      expect(await screen.findByText('error')).toBeInTheDocument();
+      expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
       expect(
         screen.queryByTestId('severity-display-toggle'),
       ).not.toBeInTheDocument();
