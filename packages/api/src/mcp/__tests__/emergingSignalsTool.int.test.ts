@@ -196,6 +196,10 @@ describe('MCP Emerging Signals Tool', () => {
       expect(output.summary.currentWindow.sampled).toBeGreaterThan(0);
       expect(output.summary.baselineWindow.sampled).toBeGreaterThan(0);
       expect(output.summary.warning).toBeUndefined();
+      // What ClickHouse read for the call.
+      expect(output.statistics.queries).toBeGreaterThan(0);
+      expect(output.statistics.rows_read).toBeGreaterThan(0);
+      expect(output.statistics.bytes_read).toBeGreaterThan(0);
 
       // The shadow-eval template must appear in the emerging list as "new".
       expect(output.emerging.length).toBeGreaterThan(0);
@@ -216,6 +220,24 @@ describe('MCP Emerging Signals Tool', () => {
           /checkout completed/.test(p.sample),
       );
       expect(checkoutEmerging).toBeUndefined();
+    });
+
+    it('mines only the first maxBodyChars characters of each body', async () => {
+      const result = await callTool(client, 'clickstack_emerging_signals', {
+        sourceId: logSource._id.toString(),
+        currentStartTime: new Date(now - 5 * 60_000).toISOString(),
+        currentEndTime: new Date(now).toISOString(),
+        baselineStartTime: new Date(now - 10 * 60_000).toISOString(),
+        baselineEndTime: new Date(now - 5 * 60_000).toISOString(),
+        sampleSize: 2000,
+        maxBodyChars: 12,
+      });
+
+      expect(result.isError).toBeFalsy();
+      const output = JSON.parse(getFirstText(result));
+      expect(output.summary.bodyColumn).toBe('leftUTF8(Body, 12)');
+      const emerging: EmergingPattern[] = output.emerging;
+      expect(emerging.map(p => p.sample)).toEqual(['shadow-eval ']);
     });
 
     it('reports nothing novel when both windows share the same patterns', async () => {

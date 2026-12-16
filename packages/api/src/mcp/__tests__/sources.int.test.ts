@@ -12,6 +12,7 @@ import {
   DEFAULT_LOGS_TABLE,
   DEFAULT_METRICS_TABLE,
   DEFAULT_TRACES_TABLE,
+  executeSqlCommand,
   getLoggedInAgent,
   getServer,
   seedExponentialHistogramMetric,
@@ -140,6 +141,40 @@ describe('MCP Source Tools', () => {
       expect(output.nextStep).toContain('clickstack_describe_source');
     });
 
+    // clickstack_sql callers need this for FROM. Without it they guess
+    // otel_logs, which only resolves when the tables sit in the
+    // connection's default database.
+    it('includes the database-qualified table each log and trace source reads', async () => {
+      const result = await callTool(client, 'clickstack_list_sources');
+      const output = JSON.parse(getFirstText(result));
+
+      const trace = output.sources.find(
+        (s: any) => s.kind === SourceKind.Trace,
+      );
+      const log = output.sources.find((s: any) => s.kind === SourceKind.Log);
+      expect(trace.table).toBe(`${DEFAULT_DATABASE}.${DEFAULT_TRACES_TABLE}`);
+      expect(log.table).toBe(`${DEFAULT_DATABASE}.${DEFAULT_LOGS_TABLE}`);
+    });
+
+    it('quotes table parts that are not bare identifiers so FROM still parses', async () => {
+      const source = await Source.create({
+        kind: SourceKind.Log,
+        team: team._id,
+        from: { databaseName: 'observability-prod', tableName: 'otel.logs' },
+        timestampValueExpression: 'Timestamp',
+        connection: connection._id,
+        name: 'Quoted logs',
+      });
+
+      const result = await callTool(client, 'clickstack_list_sources');
+      const output = JSON.parse(getFirstText(result));
+
+      const log = output.sources.find(
+        (s: any) => s.id === source._id.toString(),
+      );
+      expect(log.table).toBe('`observability-prod`.`otel.logs`');
+    });
+
     it('should include keyColumns from source config without ClickHouse queries', async () => {
       const result = await callTool(client, 'clickstack_list_sources');
       const output = JSON.parse(getFirstText(result));
@@ -246,6 +281,47 @@ describe('MCP Source Tools', () => {
 
         // Top-level usage note explains direct metric querying.
         expect(output.metricsUsage).toContain('metricType + metricName');
+      });
+
+      it('includes the database its metricTables live in', async () => {
+        const metricSource = await createMetricSource();
+
+        const result = await callTool(client, 'clickstack_list_sources');
+        const output = JSON.parse(getFirstText(result));
+
+        const metric = output.sources.find(
+          (s: any) => s.id === metricSource._id.toString(),
+        );
+        expect(metric.database).toBe(DEFAULT_DATABASE);
+        expect(metric.table).toBeUndefined();
+      });
+
+      // Metric sources may also set from.tableName, but their queryable
+      // tables are still the ones in metricTables.
+      it('includes the database for a metric source that also names a table', async () => {
+        const metricSource = await Source.create({
+          kind: SourceKind.Metric,
+          team: team._id,
+          from: {
+            databaseName: DEFAULT_DATABASE,
+            tableName: 'otel_metrics_gauge',
+          },
+          metricTables: {
+            [MetricsDataType.Gauge.toLowerCase()]: 'otel_metrics_gauge',
+          },
+          timestampValueExpression: 'TimeUnix',
+          connection: connection._id,
+          name: 'Named metrics',
+        });
+
+        const result = await callTool(client, 'clickstack_list_sources');
+        const output = JSON.parse(getFirstText(result));
+
+        const metric = output.sources.find(
+          (s: any) => s.id === metricSource._id.toString(),
+        );
+        expect(metric.database).toBe(DEFAULT_DATABASE);
+        expect(metric.table).toBeUndefined();
       });
 
       it('falls back to a wider lookback when no metrics reported in the last 24h', async () => {
@@ -370,6 +446,10 @@ describe('MCP Source Tools', () => {
       expect(output.source.columns[0]).toHaveProperty('name');
       expect(output.source.columns[0]).toHaveProperty('type');
       expect(output.source.columns[0]).toHaveProperty('jsType');
+      // What ClickHouse read for the call.
+      expect(output.statistics.queries).toBeGreaterThan(0);
+      expect(output.statistics.rows_read).toBeGreaterThan(0);
+      expect(output.statistics.bytes_read).toBeGreaterThan(0);
     });
 
     it('should return full column schema for a log source', async () => {
@@ -728,6 +808,172 @@ describe('MCP Source Tools', () => {
       expect(result.isError).toBe(true);
       expect(getFirstText(result)).toContain('not found');
     });
+
+    describe('column value sampling', () => {
+      const table = 'mcp_describe_sampling_spans';
+      const rollup = `${table}_kv_rollup`;
+      const mv = `${rollup}_mv`;
+
+      beforeAll(async () => {
+        await executeSqlCommand(
+          `CREATE TABLE IF NOT EXISTS ${DEFAULT_DATABASE}.${table} (
+            Timestamp DateTime64(9),
+            TraceId String,
+            SpanId String,
+            SpanName String,
+            Duration UInt64,
+            ServiceName LowCardinality(String),
+            StatusCode LowCardinality(String),
+            SpanAttributes Map(LowCardinality(String), String),
+            TimestampTime DateTime DEFAULT toDateTime(Timestamp),
+            HttpMethod String MATERIALIZED SpanAttributes['http.method'] COMMENT 'HTTP request method'
+          ) ENGINE = MergeTree ORDER BY Timestamp`,
+        );
+        await executeSqlCommand(
+          `CREATE TABLE IF NOT EXISTS ${DEFAULT_DATABASE}.${rollup} (
+            Timestamp DateTime,
+            ColumnIdentifier LowCardinality(String),
+            Key LowCardinality(String),
+            Value String,
+            count UInt64
+          ) ENGINE = SummingMergeTree ORDER BY (ColumnIdentifier, Key, Timestamp, Value)`,
+        );
+        await executeSqlCommand(
+          `CREATE MATERIALIZED VIEW IF NOT EXISTS ${DEFAULT_DATABASE}.${mv} TO ${DEFAULT_DATABASE}.${rollup}
+          AS WITH elements AS (
+            SELECT 'NativeColumn' AS ColumnIdentifier, toStartOfFifteenMinutes(Timestamp) AS Timestamp,
+              'ServiceName' AS Key, CAST(ServiceName AS String) AS Value
+            FROM ${DEFAULT_DATABASE}.${table}
+            UNION ALL
+            SELECT 'NativeColumn' AS ColumnIdentifier, toStartOfFifteenMinutes(Timestamp) AS Timestamp,
+              'StatusCode' AS Key, CAST(StatusCode AS String) AS Value
+            FROM ${DEFAULT_DATABASE}.${table}
+          )
+          SELECT Timestamp, ColumnIdentifier, Key, Value, count() AS count FROM elements
+          GROUP BY Timestamp, ColumnIdentifier, Key, Value`,
+        );
+      });
+
+      beforeEach(async () => {
+        await executeSqlCommand(`TRUNCATE TABLE ${DEFAULT_DATABASE}.${table}`);
+        await executeSqlCommand(`TRUNCATE TABLE ${DEFAULT_DATABASE}.${rollup}`);
+      });
+
+      afterAll(async () => {
+        await executeSqlCommand(
+          `DROP VIEW IF EXISTS ${DEFAULT_DATABASE}.${mv}`,
+        );
+        await executeSqlCommand(
+          `DROP TABLE IF EXISTS ${DEFAULT_DATABASE}.${rollup}`,
+        );
+        await executeSqlCommand(
+          `DROP TABLE IF EXISTS ${DEFAULT_DATABASE}.${table}`,
+        );
+      });
+
+      const insertSpans = () =>
+        executeSqlCommand(
+          `INSERT INTO ${DEFAULT_DATABASE}.${table}
+            (Timestamp, TraceId, SpanId, SpanName, Duration, ServiceName, StatusCode, SpanAttributes)
+          VALUES
+            (now64(9) - INTERVAL 1 MINUTE, 't1', 's1', 'GET /cart', 100, 'checkout', 'STATUS_CODE_ERROR', map('http.method', 'GET')),
+            (now64(9) - INTERVAL 1 MINUTE, 't2', 's2', 'GET /cart', 100, 'checkout', 'STATUS_CODE_OK', map('http.method', 'GET'))`,
+        );
+
+      const createSamplingSource = (withRollup: boolean) =>
+        Source.create({
+          kind: SourceKind.Trace,
+          team: team._id,
+          from: { databaseName: DEFAULT_DATABASE, tableName: table },
+          timestampValueExpression: 'Timestamp',
+          connection: connection._id,
+          name: withRollup ? 'Rollup traces' : 'Raw traces',
+          spanNameExpression: 'SpanName',
+          durationExpression: 'Duration',
+          durationPrecision: 9,
+          traceIdExpression: 'TraceId',
+          spanIdExpression: 'SpanId',
+          statusCodeExpression: 'StatusCode',
+          serviceNameExpression: 'ServiceName',
+          ...(withRollup && {
+            metadataMaterializedViews: {
+              kvRollupTable: rollup,
+              granularity: '15 minute',
+            },
+          }),
+        });
+
+      const describeSampling = async (sourceId: string) => {
+        const result = await callTool(client, 'clickstack_describe_source', {
+          sourceId,
+        });
+        expect(result.isError).toBeFalsy();
+        return JSON.parse(getFirstText(result));
+      };
+
+      it('returns rollup-backed values for a source with a KV rollup table', async () => {
+        await insertSpans();
+        const source = await createSamplingSource(true);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(output.source.lowCardinalityValues.StatusCode).toEqual(
+          expect.arrayContaining(['STATUS_CODE_ERROR', 'STATUS_CODE_OK']),
+        );
+        expect(output.source.lowCardinalityValues.ServiceName).toEqual([
+          'checkout',
+        ]);
+        expect(output.source.samplingWarnings).toBeUndefined();
+        expect(output.usage.lowCardinalityValues).toContain('REAL values');
+      });
+
+      it('returns column comments and materialized expressions', async () => {
+        const source = await createSamplingSource(false);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(
+          output.source.columns.find(
+            (c: { name: string }) => c.name === 'HttpMethod',
+          ),
+        ).toEqual({
+          name: 'HttpMethod',
+          type: 'String',
+          jsType: 'string',
+          defaultKind: 'MATERIALIZED',
+          defaultExpression: "SpanAttributes['http.method']",
+          comment: 'HTTP request method',
+        });
+        expect(output.usage.materializedColumns).toContain(
+          "HttpMethod instead of SpanAttributes['http.method']",
+        );
+      });
+
+      it('returns values from the raw table for a source without a rollup', async () => {
+        await insertSpans();
+        const source = await createSamplingSource(false);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(output.source.lowCardinalityValues.StatusCode).toEqual(
+          expect.arrayContaining(['STATUS_CODE_ERROR', 'STATUS_CODE_OK']),
+        );
+        expect(output.source.samplingWarnings).toBeUndefined();
+      });
+
+      it('reports samplingWarnings when column sampling returns no values', async () => {
+        const source = await createSamplingSource(true);
+
+        const output = await describeSampling(source._id.toString());
+
+        expect(output.source.lowCardinalityValues).toBeUndefined();
+        expect(output.source.partial).toBeUndefined();
+        expect(output.source.samplingWarnings).toEqual([
+          'lowCardinalityValues: no values returned for the last 24 hours',
+        ]);
+        expect(output.usage.lowCardinalityValues).not.toContain('REAL values');
+      });
+    });
   });
 
   // ── clickstack_list_metrics ──────────────────────────────────────────────
@@ -887,12 +1133,70 @@ describe('MCP Source Tools', () => {
       expect(second.isError).toBeFalsy();
       const secondOutput = JSON.parse(getFirstText(second));
       // The second page must not repeat the first page's last name.
-      const firstNames = new Set(
-        (firstOutput.metrics as { name: string }[]).map(m => m.name),
-      );
-      for (const entry of secondOutput.metrics as { name: string }[]) {
+      const firstMetrics: { name: string }[] = firstOutput.metrics;
+      const secondMetrics: { name: string }[] = secondOutput.metrics;
+      const firstNames = new Set(firstMetrics.map(m => m.name));
+      for (const entry of secondMetrics) {
         expect(firstNames.has(entry.name)).toBe(false);
       }
+    });
+
+    it('walks every kind across pages without repeating or dropping names', async () => {
+      const metricSource = await createMetricSource();
+      await seedMetricNames();
+
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const result = await callTool(client, 'clickstack_list_metrics', {
+          sourceId: metricSource._id.toString(),
+          limit: 1,
+          ...(cursor && { cursor }),
+        });
+        expect(result.isError).toBeFalsy();
+        const output: {
+          metrics: { kind: string; name: string }[];
+          nextCursor?: string;
+        } = JSON.parse(getFirstText(result));
+        seen.push(...output.metrics.map(m => `${m.kind}:${m.name}`));
+        cursor = output.nextCursor;
+        if (!cursor) break;
+      }
+      expect(seen).toEqual([
+        'gauge:system.cpu.utilization',
+        'gauge:system.memory.usage',
+        'sum:http.server.request.count',
+        'histogram:http.server.request.duration',
+      ]);
+    });
+
+    it('returns unit and description for each listed metric', async () => {
+      const metricSource = await createMetricSource();
+      await bulkInsertMetricsGauge([
+        {
+          MetricName: 'system.cpu.utilization',
+          MetricUnit: '1',
+          MetricDescription: 'CPU utilization',
+          ResourceAttributes: { 'service.name': 'svc-a' },
+          ServiceName: 'svc-a',
+          TimeUnix: new Date(),
+          Value: 0.42,
+        },
+      ]);
+
+      const result = await callTool(client, 'clickstack_list_metrics', {
+        sourceId: metricSource._id.toString(),
+        kind: 'gauge',
+      });
+      const output = JSON.parse(getFirstText(result));
+      expect(output.metrics).toEqual([
+        {
+          name: 'system.cpu.utilization',
+          kind: 'gauge',
+          unit: '1',
+          description: 'CPU utilization',
+        },
+      ]);
     });
 
     it('rejects a malformed cursor with an actionable error', async () => {
@@ -1318,6 +1622,8 @@ describe('MCP Source Tools', () => {
         // unwritable through save_source).
         useTextIndexForImplicitColumn: 'enabled',
         knownColumnsListExpression: 'TraceId, SpanId',
+        rowKeyExpression:
+          'ServiceName, Timestamp, _block_number, _block_offset',
         sampleRateExpression: 'SampleRate',
         highlightedTraceAttributeExpressions: [
           { sqlExpression: "SpanAttributes['http.method']", alias: 'method' },
@@ -1347,6 +1653,9 @@ describe('MCP Source Tools', () => {
       // Advanced fields surface too.
       expect(config.useTextIndexForImplicitColumn).toBe('enabled');
       expect(config.knownColumnsListExpression).toBe('TraceId, SpanId');
+      expect(config.rowKeyExpression).toBe(
+        'ServiceName, Timestamp, _block_number, _block_offset',
+      );
       expect(config.sampleRateExpression).toBe('SampleRate');
       expect(config.highlightedTraceAttributeExpressions).toEqual([
         { sqlExpression: "SpanAttributes['http.method']", alias: 'method' },
@@ -1381,6 +1690,9 @@ describe('MCP Source Tools', () => {
       );
       expect(stored?.get('useTextIndexForImplicitColumn')).toBe('enabled');
       expect(stored?.get('sampleRateExpression')).toBe('SampleRate');
+      expect(stored?.get('rowKeyExpression')).toBe(
+        'ServiceName, Timestamp, _block_number, _block_offset',
+      );
 
       // 4. describe the clone: advanced config round-trips identically.
       const describedClone = await callTool(

@@ -1,4 +1,6 @@
+import { savedChartConfigSupportsAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import {
+  DashboardFilter,
   DashboardWithoutIdSchema,
   resolveChartPaletteToken,
   SavedChartConfig,
@@ -6,7 +8,7 @@ import {
   walkRawDashboardTileColors,
 } from '@hyperdx/common-utils/dist/types';
 import { map, partition, uniq } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
   createOrUpdateDashboardAlerts,
@@ -20,10 +22,25 @@ import type { AlertDocument, IAlert } from '@/models/alert';
 import Dashboard, { IDashboard } from '@/models/dashboard';
 import { resolveAlertDisplayFields } from '@/utils/alerts';
 
-function pickAlertsByTile(tiles: Tile[]) {
+// Drop alerts on tiles the alert checker cannot evaluate (e.g. PromQL), so
+// they are never stored and any existing ones are deleted on save.
+function getSupportedTileAlert(
+  tile: Tile,
+  filters: DashboardFilter[] | undefined,
+) {
+  return savedChartConfigSupportsAlerts(tile.config, filters)
+    ? tile.config.alert
+    : undefined;
+}
+
+function pickAlertsByTile(
+  tiles: Tile[],
+  filters: DashboardFilter[] | undefined,
+) {
   return tiles.reduce((acc, tile) => {
-    if (tile.config.alert) {
-      acc[tile.id] = tile.config.alert;
+    const alert = getSupportedTileAlert(tile, filters);
+    if (alert) {
+      acc[tile.id] = alert;
     }
     return acc;
   }, {});
@@ -82,7 +99,7 @@ function extractTileAlertData(tiles: TileForAlertSync[]): {
 }
 
 async function syncDashboardAlerts(
-  dashboard: Pick<IDashboard, '_id' | 'name' | 'tags' | 'tiles'>,
+  dashboard: Pick<IDashboard, '_id' | 'name' | 'tags' | 'tiles' | 'filters'>,
   teamId: ObjectId,
   oldTiles: TileForAlertSync[],
   newTiles: Tile[],
@@ -94,13 +111,13 @@ async function syncDashboardAlerts(
 
   const newTilesForAlertSync: TileForAlertSync[] = newTiles.map(t => ({
     id: t.id,
-    config: { alert: t.config.alert },
+    config: { alert: getSupportedTileAlert(t, dashboard.filters) },
   }));
   const { tileIds: newTileIds, tileIdsWithAlerts: newTileIdsWithAlerts } =
     extractTileAlertData(newTilesForAlertSync);
 
   // 1. Create/update alerts for tiles that have alerts
-  const alertsByTile = pickAlertsByTile(newTiles);
+  const alertsByTile = pickAlertsByTile(newTiles, dashboard.filters);
   if (Object.keys(alertsByTile).length > 0) {
     await createOrUpdateDashboardAlerts(
       dashboard,
@@ -214,7 +231,7 @@ export async function createDashboard(
   await createOrUpdateDashboardAlerts(
     newDashboard,
     teamId,
-    pickAlertsByTile(dashboard.tiles),
+    pickAlertsByTile(dashboard.tiles, newDashboard.filters),
     userId,
   );
 
@@ -239,6 +256,19 @@ export async function updateDashboard(
   updates: Partial<z.infer<typeof DashboardWithoutIdSchema>>,
   userId?: ObjectId,
 ) {
+  // Defense-in-depth: callers pass spread objects into the update doc below.
+  // A smuggled `team`/`createdBy` here would move the document between
+  // tenants / forge ownership (the model marks them immutable, but the
+  // write below reaches Mongo directly).
+  const {
+    team: _ignoredTeam,
+    createdBy: _ignoredCreatedBy,
+    ...safeUpdates
+  } = updates as Record<string, unknown>;
+  if (_ignoredTeam !== undefined || _ignoredCreatedBy !== undefined) {
+    throw new Error('updateDashboard: team/createdBy are not updatable');
+  }
+
   const oldDashboard = await getDashboard(dashboardId, teamId);
 
   if (oldDashboard == null) {
@@ -251,7 +281,7 @@ export async function updateDashboard(
       team: teamId,
     },
     {
-      ...updates,
+      ...safeUpdates,
       tags: updates.tags && uniq(updates.tags),
       updatedBy: userId,
     },
@@ -269,6 +299,22 @@ export async function updateDashboard(
       updates.tiles,
       userId,
     );
+  } else if (updates.filters) {
+    // Whether a tile can alert depends on the filters, so a filters-only save
+    // can leave an alert on a tile that now references a data source variable.
+    // Stored tiles don't carry their alerts, so this can only delete.
+    const unsupportedTileIds = updatedDashboard.tiles
+      .filter(
+        tile =>
+          !savedChartConfigSupportsAlerts(
+            tile.config,
+            updatedDashboard.filters,
+          ),
+      )
+      .map(tile => tile.id);
+    if (unsupportedTileIds.length > 0) {
+      await deleteDashboardAlerts(dashboardId, teamId, unsupportedTileIds);
+    }
   }
 
   recordDashboardOnboardingIfHasTiles(userId, updatedDashboard.tiles);

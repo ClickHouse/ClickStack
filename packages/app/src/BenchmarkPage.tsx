@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { parseAsInteger, parseAsJson, useQueryState } from 'nuqs';
 import { useForm } from 'react-hook-form';
+import { Title } from '@clickhouse/click-ui';
 import { DataFormat } from '@hyperdx/common-utils/dist/clickhouse';
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
-import { Button, Code, Grid, Stack, Table, Text, Title } from '@mantine/core';
+import { Button, Code, Grid, Stack, Table, Text } from '@mantine/core';
 import { useQuery, UseQueryOptions } from '@tanstack/react-query';
 
 import { useClickhouseClient } from '@/clickhouse';
@@ -198,7 +199,6 @@ function BenchmarkPage() {
   // Hack to get time range
   useEffect(() => {
     if (_queries.length > 0 && _connections.length > 0) {
-      // eslint-disable-next-line no-restricted-syntax
       setStartTime(new Date(Date.now() - 1000));
     }
   }, [_queries, _connections]);
@@ -207,7 +207,6 @@ function BenchmarkPage() {
     if (queryIds != null && queryIds[0] != null) {
       setEndTime(
         new Date(
-          // eslint-disable-next-line no-restricted-syntax
           Date.now() - 1000 * 9, // minus hard-coded flush interval
         ),
       );
@@ -216,223 +215,229 @@ function BenchmarkPage() {
 
   return (
     <div className="p-4">
-      <Title order={1} fw={400} mb="md">
-        Clickhouse Query Benchmark
-      </Title>
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <Stack gap="md">
-          <Grid>
-            <Grid.Col span={6}>
+      <Stack gap="md">
+        <Title type="h1" size="xl">
+          Clickhouse Query Benchmark
+        </Title>
+        <form onSubmit={handleSubmit(onSubmit)}>
+          <Stack gap="md">
+            <Grid>
+              <Grid.Col span={6}>
+                <Stack>
+                  <Text size="lg">Query 1</Text>
+                  <ConnectionSelectControlled
+                    control={control}
+                    name="connections.0"
+                  />
+                  <SQLEditorControlled control={control} name="queries.0" />
+                </Stack>
+              </Grid.Col>
+              <Grid.Col span={6}>
+                <Stack>
+                  <Text size="lg">Query 2</Text>
+                  <ConnectionSelectControlled
+                    control={control}
+                    name="connections.1"
+                  />
+                  <SQLEditorControlled control={control} name="queries.1" />
+                </Stack>
+              </Grid.Col>
+            </Grid>
+            <Button variant="primary" type="submit" loading={isQueryIdsLoading}>
+              Run Benchmark
+            </Button>
+            {isQueryIdsLoading && (
+              <Text ta="center" c="green" size="xl">
+                Running Benchmark...
+              </Text>
+            )}
+          </Stack>
+          <Grid mt="md">
+            <Grid.Col span={12}>
               <Stack>
-                <Text size="lg">Query 1</Text>
-                <ConnectionSelectControlled
-                  control={control}
-                  name="connections.0"
-                />
-                <SQLEditorControlled control={control} name="queries.0" />
+                <Text size="lg">Query Estimate & Indexes</Text>
+                <Text size="sm">Index utilization of your query</Text>
               </Stack>
             </Grid.Col>
             <Grid.Col span={6}>
               <Stack>
-                <Text size="lg">Query 2</Text>
-                <ConnectionSelectControlled
-                  control={control}
-                  name="connections.1"
-                />
-                <SQLEditorControlled control={control} name="queries.1" />
+                <Table>
+                  <Table.Tbody>
+                    {Object.entries(estimates?.[0].data?.[0] ?? {}).map(
+                      ([key, value]) => (
+                        <Table.Tr key={key}>
+                          <Table.Td>{key}</Table.Td>
+                          <Table.Td>{`${value}`}</Table.Td>
+                        </Table.Tr>
+                      ),
+                    )}
+                  </Table.Tbody>
+                </Table>
+                <Code block style={{ maxHeight: 350, overflow: 'auto' }}>
+                  {JSON.stringify(indexes?.[0] ?? {}, null, 2)
+                    .replace(/\},/g, '')
+                    .replace(/[[\]{}]/g, '')
+                    .replace(/\n\s*\n/g, '\n\n')
+                    .trim()}
+                </Code>
+              </Stack>
+            </Grid.Col>
+            <Grid.Col span={6}>
+              <Stack>
+                <Table>
+                  <Table.Tbody>
+                    {Object.entries(estimates?.[1].data?.[0] ?? {}).map(
+                      ([key, value]) => (
+                        <Table.Tr key={key}>
+                          <Table.Td>{key}</Table.Td>
+                          <Table.Td>{`${value}`}</Table.Td>
+                        </Table.Tr>
+                      ),
+                    )}
+                  </Table.Tbody>
+                </Table>
+                <Code block style={{ maxHeight: 350, overflow: 'auto' }}>
+                  {JSON.stringify(indexes?.[1] ?? {}, null, 2)
+                    .replace(/\},/g, '')
+                    .replace(/[[\]{}]/g, '')
+                    .replace(/\n\s*\n/g, '\n\n')
+                    .trim()}
+                </Code>
+              </Stack>
+            </Grid.Col>
+            <Grid.Col span={12}>
+              <Stack>
+                {queryIds != null &&
+                  queryIds[0] != null &&
+                  startTime != null &&
+                  endTime != null && (
+                    <div
+                      className="flex-grow-1 d-flex flex-column"
+                      style={{ minHeight: 400 }}
+                    >
+                      <DBTimeChart
+                        config={{
+                          select: [
+                            {
+                              aggFn: 'max',
+                              valueExpression: 'query_duration_ms',
+                              aggCondition: `query_id IN [${(
+                                queryIds?.[0] ?? []
+                              )
+                                .map(v => `'${v}'`)
+                                .join(',')}]`,
+                              aggConditionLanguage: 'sql',
+                              alias: `Query 1 Duration`,
+                            },
+                            {
+                              aggFn: 'max',
+                              valueExpression: 'query_duration_ms',
+                              aggCondition: `query_id IN [${(
+                                queryIds?.[1] ?? []
+                              )
+                                .map(v => `'${v}'`)
+                                .join(',')}]`,
+                              aggConditionLanguage: 'sql',
+                              alias: `Query 2 Duration`,
+                            },
+                          ],
+                          displayType: DisplayType.Line,
+                          // dateRange: [new Date(Date.now() - 1000 * 60 * 2), new Date()],
+                          dateRange: [startTime, endTime],
+                          connection: _connections[0],
+                          timestampValueExpression: 'event_time',
+                          from: {
+                            databaseName: 'system',
+                            tableName: 'query_log',
+                          },
+                          granularity: '1 second' as const,
+                          where: '',
+                          fillNulls: false,
+                        }}
+                        showDisplaySwitcher={false}
+                      />
+                    </div>
+                  )}
+                {queryIds != null &&
+                  queryIds[0] != null &&
+                  startTime != null &&
+                  endTime != null && (
+                    <div
+                      className="flex-grow-1 d-flex flex-column"
+                      style={{ minHeight: 400 }}
+                    >
+                      <DBTableChart
+                        config={{
+                          select: [
+                            {
+                              aggFn: 'max',
+                              aggCondition: '',
+                              valueExpression: 'query_duration_ms',
+                              alias: `Max Duration`,
+                            },
+                            {
+                              aggFn: 'avg',
+                              aggCondition: '',
+                              valueExpression: 'query_duration_ms',
+                              alias: `Avg Duration`,
+                            },
+                            {
+                              aggFn: 'min',
+                              aggCondition: '',
+                              valueExpression: 'query_duration_ms',
+                              alias: `Min Duration`,
+                            },
+                            {
+                              aggFn: 'max',
+                              aggCondition: '',
+                              valueExpression: `read_rows`,
+                              alias: `Rows Read`,
+                            },
+                            {
+                              aggFn: 'max',
+                              aggCondition: '',
+                              valueExpression: `ProfileEvents['OSReadBytes']`,
+                              alias: `Disk Bytes Read`,
+                            },
+                            {
+                              aggFn: 'max',
+                              aggCondition: '',
+                              valueExpression: `formatReadableSize(memory_usage)`,
+                              alias: `Memory`,
+                            },
+                            {
+                              aggFn: 'max',
+                              aggCondition: '',
+                              valueExpression: `ProfileEvents['SystemTimeMicroseconds'] / 1000`,
+                              alias: `System Time (ms)`,
+                            },
+                            {
+                              aggFn: 'max',
+                              aggCondition: '',
+                              valueExpression: `ProfileEvents['UserTimeMicroseconds'] / 1000`,
+                              alias: `User Time (ms)`,
+                            },
+                          ],
+                          dateRange: [startTime, endTime],
+                          connection: _connections[0],
+                          timestampValueExpression: 'event_time',
+                          from: {
+                            databaseName: 'system',
+                            tableName: 'query_log',
+                          },
+                          groupBy: `if (query_id IN [${(queryIds?.[0] ?? [])
+                            .map(v => `'${v}'`)
+                            .join(',')}], 'Query 1', 'Query 2') as Query`,
+                          where: '',
+                        }}
+                      />
+                    </div>
+                  )}
               </Stack>
             </Grid.Col>
           </Grid>
-          <Button variant="primary" type="submit" loading={isQueryIdsLoading}>
-            Run Benchmark
-          </Button>
-          {isQueryIdsLoading && (
-            <Text ta="center" c="green" size="xl">
-              Running Benchmark...
-            </Text>
-          )}
-        </Stack>
-        <Grid mt="md">
-          <Grid.Col span={12}>
-            <Stack>
-              <Text size="lg">Query Estimate & Indexes</Text>
-              <Text size="sm">Index utilization of your query</Text>
-            </Stack>
-          </Grid.Col>
-          <Grid.Col span={6}>
-            <Stack>
-              <Table>
-                <Table.Tbody>
-                  {Object.entries(estimates?.[0].data?.[0] ?? {}).map(
-                    ([key, value]) => (
-                      <Table.Tr key={key}>
-                        <Table.Td>{key}</Table.Td>
-                        <Table.Td>{`${value}`}</Table.Td>
-                      </Table.Tr>
-                    ),
-                  )}
-                </Table.Tbody>
-              </Table>
-              <Code block style={{ maxHeight: 350, overflow: 'auto' }}>
-                {JSON.stringify(indexes?.[0] ?? {}, null, 2)
-                  .replace(/\},/g, '')
-                  .replace(/[[\]{}]/g, '')
-                  .replace(/\n\s*\n/g, '\n\n')
-                  .trim()}
-              </Code>
-            </Stack>
-          </Grid.Col>
-          <Grid.Col span={6}>
-            <Stack>
-              <Table>
-                <Table.Tbody>
-                  {Object.entries(estimates?.[1].data?.[0] ?? {}).map(
-                    ([key, value]) => (
-                      <Table.Tr key={key}>
-                        <Table.Td>{key}</Table.Td>
-                        <Table.Td>{`${value}`}</Table.Td>
-                      </Table.Tr>
-                    ),
-                  )}
-                </Table.Tbody>
-              </Table>
-              <Code block style={{ maxHeight: 350, overflow: 'auto' }}>
-                {JSON.stringify(indexes?.[1] ?? {}, null, 2)
-                  .replace(/\},/g, '')
-                  .replace(/[[\]{}]/g, '')
-                  .replace(/\n\s*\n/g, '\n\n')
-                  .trim()}
-              </Code>
-            </Stack>
-          </Grid.Col>
-          <Grid.Col span={12}>
-            <Stack>
-              {queryIds != null &&
-                queryIds[0] != null &&
-                startTime != null &&
-                endTime != null && (
-                  <div
-                    className="flex-grow-1 d-flex flex-column"
-                    style={{ minHeight: 400 }}
-                  >
-                    <DBTimeChart
-                      config={{
-                        select: [
-                          {
-                            aggFn: 'max',
-                            valueExpression: 'query_duration_ms',
-                            aggCondition: `query_id IN [${(queryIds?.[0] ?? [])
-                              .map(v => `'${v}'`)
-                              .join(',')}]`,
-                            aggConditionLanguage: 'sql',
-                            alias: `Query 1 Duration`,
-                          },
-                          {
-                            aggFn: 'max',
-                            valueExpression: 'query_duration_ms',
-                            aggCondition: `query_id IN [${(queryIds?.[1] ?? [])
-                              .map(v => `'${v}'`)
-                              .join(',')}]`,
-                            aggConditionLanguage: 'sql',
-                            alias: `Query 2 Duration`,
-                          },
-                        ],
-                        displayType: DisplayType.Line,
-                        // dateRange: [new Date(Date.now() - 1000 * 60 * 2), new Date()],
-                        dateRange: [startTime, endTime],
-                        connection: _connections[0],
-                        timestampValueExpression: 'event_time',
-                        from: {
-                          databaseName: 'system',
-                          tableName: 'query_log',
-                        },
-                        granularity: '1 second' as const,
-                        where: '',
-                        fillNulls: false,
-                      }}
-                      showDisplaySwitcher={false}
-                    />
-                  </div>
-                )}
-              {queryIds != null &&
-                queryIds[0] != null &&
-                startTime != null &&
-                endTime != null && (
-                  <div
-                    className="flex-grow-1 d-flex flex-column"
-                    style={{ minHeight: 400 }}
-                  >
-                    <DBTableChart
-                      config={{
-                        select: [
-                          {
-                            aggFn: 'max',
-                            aggCondition: '',
-                            valueExpression: 'query_duration_ms',
-                            alias: `Max Duration`,
-                          },
-                          {
-                            aggFn: 'avg',
-                            aggCondition: '',
-                            valueExpression: 'query_duration_ms',
-                            alias: `Avg Duration`,
-                          },
-                          {
-                            aggFn: 'min',
-                            aggCondition: '',
-                            valueExpression: 'query_duration_ms',
-                            alias: `Min Duration`,
-                          },
-                          {
-                            aggFn: 'max',
-                            aggCondition: '',
-                            valueExpression: `read_rows`,
-                            alias: `Rows Read`,
-                          },
-                          {
-                            aggFn: 'max',
-                            aggCondition: '',
-                            valueExpression: `ProfileEvents['OSReadBytes']`,
-                            alias: `Disk Bytes Read`,
-                          },
-                          {
-                            aggFn: 'max',
-                            aggCondition: '',
-                            valueExpression: `formatReadableSize(memory_usage)`,
-                            alias: `Memory`,
-                          },
-                          {
-                            aggFn: 'max',
-                            aggCondition: '',
-                            valueExpression: `ProfileEvents['SystemTimeMicroseconds'] / 1000`,
-                            alias: `System Time (ms)`,
-                          },
-                          {
-                            aggFn: 'max',
-                            aggCondition: '',
-                            valueExpression: `ProfileEvents['UserTimeMicroseconds'] / 1000`,
-                            alias: `User Time (ms)`,
-                          },
-                        ],
-                        dateRange: [startTime, endTime],
-                        connection: _connections[0],
-                        timestampValueExpression: 'event_time',
-                        from: {
-                          databaseName: 'system',
-                          tableName: 'query_log',
-                        },
-                        groupBy: `if (query_id IN [${(queryIds?.[0] ?? [])
-                          .map(v => `'${v}'`)
-                          .join(',')}], 'Query 1', 'Query 2') as Query`,
-                        where: '',
-                      }}
-                    />
-                  </div>
-                )}
-            </Stack>
-          </Grid.Col>
-        </Grid>
-      </form>
+        </form>
+      </Stack>
     </div>
   );
 }

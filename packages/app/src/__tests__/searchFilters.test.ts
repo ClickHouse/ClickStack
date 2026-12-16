@@ -1,5 +1,6 @@
 import { enableMapSet } from 'immer';
 import { filtersToQuery } from '@hyperdx/common-utils/dist/filters';
+import type { Filter } from '@hyperdx/common-utils/dist/types';
 import { act, renderHook } from '@testing-library/react';
 
 import {
@@ -886,7 +887,6 @@ describe('searchFilters', () => {
 
       const query = filtersToQuery(originalFilters, { dateTimeColumns });
       // Sanity: produces the DateTime (non-64) wrapper.
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
       expect((query[0] as ConditionFilter).condition).toBe(
         "TimestampTime IN (parseDateTimeBestEffort('2026-06-17T11:56:41Z'))",
       );
@@ -930,7 +930,6 @@ describe('searchFilters', () => {
       const query = filtersToQuery(originalFilters, {
         dateTimeColumns: aliasColumns,
       });
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
       expect((query[0] as ConditionFilter).condition).toBe(
         "time IN (parseDateTime64BestEffort('2026-06-18T10:33:55Z', 9))",
       );
@@ -957,7 +956,6 @@ describe('searchFilters', () => {
       const query = filtersToQuery(originalFilters, {
         dateTimeColumns: exprColumns,
       });
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
       expect((query[0] as ConditionFilter).condition).toBe(
         "toDate(TimestampTime) IN (toDate('2026-06-18'))",
       );
@@ -965,7 +963,7 @@ describe('searchFilters', () => {
   });
 
   describe('useSearchPageFilterState', () => {
-    const onFilterChange = jest.fn();
+    const onFilterChange = jest.fn<void, [Filter[]]>();
 
     it('adding filter to empty query', () => {
       const { result } = renderHook(() =>
@@ -973,6 +971,7 @@ describe('searchFilters', () => {
           searchQuery: [],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -993,6 +992,263 @@ describe('searchFilters', () => {
       ]);
     });
 
+    it('keeps an existing JSON-column filter in JSON form when another filter is added', () => {
+      onFilterChange.mockClear();
+      const { result } = renderHook(() =>
+        useSearchPageFilterState({
+          // An earlier chip on a key inside the JSON column `message`, as
+          // persisted in the URL.
+          searchQuery: [
+            {
+              type: 'sql',
+              condition: "toString(`message`.`email`) IN ('user@example.test')",
+            },
+          ],
+          onFilterChange,
+          knownColumns: new Set(['message', 'source_name']),
+          jsonColumns: new Set(['message']),
+        }),
+      );
+
+      act(() => {
+        result.current.setFilterValue('source_name', 'EMAIL_SERVICE');
+      });
+
+      const conditions = onFilterChange.mock.lastCall![0].flatMap(f =>
+        f.type === 'sql_ast' ? [] : [f.condition],
+      );
+      // Re-persisting must not rewrite the existing key into Map bracket form
+      // (`message['email']`), which ClickHouse rejects for a JSON column.
+      expect(conditions).toContain(
+        "toString(`message`.`email`) IN ('user@example.test')",
+      );
+      expect(conditions.some(c => c.includes("['"))).toBe(false);
+    });
+
+    it('keeps an existing JSON array-path filter intact when another filter is added', () => {
+      onFilterChange.mockClear();
+      const arrayPathCondition =
+        "toString(`message`.`events`[1].`detail`.`parameters`[2].`value`) IN ('EMAIL_SERVICE')";
+      const { result } = renderHook(() =>
+        useSearchPageFilterState({
+          searchQuery: [{ type: 'sql', condition: arrayPathCondition }],
+          onFilterChange,
+          knownColumns: new Set(['message', 'source_name']),
+          jsonColumns: new Set(['message']),
+        }),
+      );
+
+      act(() => {
+        result.current.setFilterValue('source_name', 'EMAIL_SERVICE');
+      });
+
+      const conditions = onFilterChange.mock.lastCall![0].flatMap(f =>
+        f.type === 'sql_ast' ? [] : [f.condition],
+      );
+      expect(conditions).toContain(arrayPathCondition);
+    });
+
+    describe('dotted keys outside the table columns', () => {
+      const knownColumns = new Set([
+        'Timestamp',
+        'ServiceName',
+        'LogAttributes',
+      ]);
+      const conditionsOf = (filters: Filter[]) =>
+        filters.flatMap(f => (f.type === 'sql_ast' ? [] : [f.condition]));
+
+      it('quotes a dotted alias whole instead of as a Map access', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            onFilterChange,
+            knownColumns,
+            jsonColumns: new Set(),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('user.id', 'user-1');
+          result.current.setFilterValue('LogAttributes.user.id', 'user-2');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "`user.id` IN ('user-1')",
+          "LogAttributes['user.id'] IN ('user-2')",
+        ]);
+      });
+
+      it('keeps an alias filter from the URL quoted when another filter is added', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            searchQuery: [
+              { type: 'sql', condition: "`user.id` IN ('user-1')" },
+            ],
+            onFilterChange,
+            knownColumns,
+            jsonColumns: new Set(),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('ServiceName', 'api');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "`user.id` IN ('user-1')",
+          "ServiceName IN ('api')",
+        ]);
+      });
+
+      it('toggles an alias filter off after it round-trips through the query', () => {
+        onFilterChange.mockClear();
+        const { result, rerender } = renderHook(
+          ({ searchQuery }: { searchQuery: Filter[] }) =>
+            useSearchPageFilterState({
+              searchQuery,
+              onFilterChange,
+              knownColumns,
+              jsonColumns: new Set(),
+            }),
+          { initialProps: { searchQuery: [] as Filter[] } },
+        );
+
+        act(() => {
+          result.current.setFilterValue('svc.name', 'api');
+        });
+        const persisted = onFilterChange.mock.lastCall![0];
+        expect(conditionsOf(persisted)).toEqual(["`svc.name` IN ('api')"]);
+
+        rerender({ searchQuery: persisted });
+        act(() => {
+          result.current.setFilterValue('svc.name', 'api');
+        });
+
+        expect(onFilterChange).toHaveBeenLastCalledWith([]);
+      });
+
+      it('wraps the values of a dotted date alias', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            onFilterChange,
+            dateTimeColumns: new Map([['ts.hour', 'DateTime']]),
+            knownColumns,
+            jsonColumns: new Set(),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('ts.hour', '2026-06-18T10:00:00Z');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "`ts.hour` IN (parseDateTimeBestEffort('2026-06-18T10:00:00Z'))",
+        ]);
+      });
+
+      it('does not date-wrap a JSON path compared as a string', () => {
+        onFilterChange.mockClear();
+        const { result } = renderHook(() =>
+          useSearchPageFilterState({
+            onFilterChange,
+            dateTimeColumns: new Map([['attrs.ts', 'DateTime64(3)']]),
+            knownColumns: new Set(['attrs']),
+            jsonColumns: new Set(['attrs']),
+          }),
+        );
+
+        act(() => {
+          result.current.setFilterValue('attrs.ts', '2026-06-18T10:00:00Z');
+        });
+
+        expect(conditionsOf(onFilterChange.mock.lastCall![0])).toEqual([
+          "toString(`attrs`.`ts`) IN ('2026-06-18T10:00:00Z')",
+        ]);
+      });
+    });
+
+    it('keeps preserved filters through updates until clear all', () => {
+      onFilterChange.mockClear();
+      const pattern = { type: 'sql' as const, condition: "match(Body, '^a$')" };
+      const other = { type: 'sql' as const, condition: "match(Body, '^b$')" };
+      const { result } = renderHook(() =>
+        useSearchPageFilterState({
+          searchQuery: [pattern, other],
+          onFilterChange,
+          knownColumns: new Set(),
+          jsonColumns: new Set(),
+          isPreservedFilter: f => f === pattern,
+        }),
+      );
+
+      act(() => {
+        result.current.setFilterValue('service', 'app');
+      });
+      expect(onFilterChange).toHaveBeenLastCalledWith([
+        { type: 'sql', condition: "service IN ('app')" },
+        pattern,
+      ]);
+
+      act(() => {
+        result.current.clearAllFilters();
+      });
+      expect(onFilterChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it('without isPreservedFilter, still drops other SQL filters on update', () => {
+      onFilterChange.mockClear();
+      const service = { type: 'sql' as const, condition: "service IN ('app')" };
+      const raw = { type: 'sql' as const, condition: "match(Body, '^a$')" };
+      const { result } = renderHook(() =>
+        useSearchPageFilterState({
+          searchQuery: [service, raw],
+          onFilterChange,
+          knownColumns: new Set(),
+          jsonColumns: new Set(),
+        }),
+      );
+
+      act(() => {
+        result.current.setFilterValue('level', 'error');
+      });
+      expect(onFilterChange).toHaveBeenLastCalledWith([
+        service,
+        { type: 'sql', condition: "level IN ('error')" },
+      ]);
+
+      let dropped: string[] = [];
+      act(() => {
+        dropped = result.current.retainFiltersByColumns(
+          new Set(['service', 'level']),
+        );
+      });
+      expect(dropped).toEqual([]);
+    });
+
+    it('drops preserved filters when reconciling to another source', () => {
+      onFilterChange.mockClear();
+      const service = { type: 'sql' as const, condition: "service IN ('app')" };
+      const pattern = { type: 'sql' as const, condition: "match(Body, '^a$')" };
+      const { result } = renderHook(() =>
+        useSearchPageFilterState({
+          searchQuery: [service, pattern],
+          onFilterChange,
+          knownColumns: new Set(),
+          jsonColumns: new Set(),
+          isPreservedFilter: f => f === pattern,
+        }),
+      );
+
+      let dropped: string[] = [];
+      act(() => {
+        dropped = result.current.retainFiltersByColumns(new Set(['service']));
+      });
+      expect(dropped).toEqual([pattern.condition]);
+      expect(onFilterChange).toHaveBeenLastCalledWith([service]);
+    });
+
     it('setOnlyFilters applies all filters in a single onFilterChange emit', () => {
       onFilterChange.mockClear();
       const { result } = renderHook(() =>
@@ -1000,6 +1256,7 @@ describe('searchFilters', () => {
           searchQuery: [],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -1025,6 +1282,7 @@ describe('searchFilters', () => {
           searchQuery: [{ type: 'sql', condition: `level IN ('info', 'ok')` }],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -1047,6 +1305,7 @@ describe('searchFilters', () => {
           ],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -1072,6 +1331,7 @@ describe('searchFilters', () => {
           ],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -1095,6 +1355,7 @@ describe('searchFilters', () => {
           ],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -1120,6 +1381,7 @@ describe('searchFilters', () => {
           ],
           onFilterChange,
           knownColumns: new Set(),
+          jsonColumns: new Set(),
         }),
       );
 
@@ -1141,6 +1403,7 @@ describe('searchFilters', () => {
             searchQuery: [],
             onFilterChange: onFilterChangeLocal,
             knownColumns: new Set(),
+            jsonColumns: new Set(),
           }),
         );
 
@@ -1165,6 +1428,7 @@ describe('searchFilters', () => {
             ],
             onFilterChange: onFilterChangeLocal,
             knownColumns: new Set(),
+            jsonColumns: new Set(),
           }),
         );
 
@@ -1192,6 +1456,7 @@ describe('searchFilters', () => {
             ],
             onFilterChange: onFilterChangeLocal,
             knownColumns: new Set(),
+            jsonColumns: new Set(),
           }),
         );
 
@@ -1216,6 +1481,7 @@ describe('searchFilters', () => {
             ],
             onFilterChange: onFilterChangeLocal,
             knownColumns: new Set(),
+            jsonColumns: new Set(),
           }),
         );
 
@@ -1240,6 +1506,7 @@ describe('searchFilters', () => {
             ],
             onFilterChange: onFilterChangeLocal,
             knownColumns: new Set(),
+            jsonColumns: new Set(),
           }),
         );
 

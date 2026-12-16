@@ -1,12 +1,17 @@
 import React, { act } from 'react';
 import { ClickHouseQueryError } from '@hyperdx/common-utils/dist/clickhouse';
-import { ChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
+import type { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/browser';
+import {
+  ChartConfigWithDateRange,
+  PromqlConfigWithDateRange,
+} from '@hyperdx/common-utils/dist/types';
 import {
   QueryClient,
   QueryClientProvider,
   UseQueryResult,
 } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import useOffsetPaginatedQuery from '@/hooks/useOffsetPaginatedQuery';
 
@@ -58,6 +63,10 @@ jest.mock('@hyperdx/common-utils/dist/core/renderChartConfig', () => ({
   renderChartConfig: jest.fn(),
 }));
 
+jest.mock('@/utils/promqlChartQuery', () => ({
+  queryPromqlChartConfig: jest.fn(),
+}));
+
 // Import mocked modules after jest.mock calls
 import { getClickhouseClient } from '@hyperdx/app/src/clickhouse';
 import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
@@ -68,12 +77,13 @@ import {
   MVOptimizationExplanationResult,
   useMVOptimizationExplanation,
 } from '@/hooks/useMVOptimizationExplanation';
+import { queryPromqlChartConfig } from '@/utils/promqlChartQuery';
 
 // Create a mock ChartConfig based on the Zod schema
 const createMockChartConfig = (
   overrides: Partial<ChartConfigWithDateRange> = {},
 ): ChartConfigWithDateRange =>
-  ({
+  fromPartial({
     timestampValueExpression: 'Timestamp',
     connection: 'foo',
     from: {
@@ -90,7 +100,7 @@ const createMockChartConfig = (
     },
     orderBy: 'Timestamp DESC',
     ...overrides,
-  }) as ChartConfigWithDateRange;
+  });
 
 describe('useOffsetPaginatedQuery', () => {
   // Increase timeout for complex async operations
@@ -132,20 +142,40 @@ describe('useOffsetPaginatedQuery', () => {
 
     mockClickhouseClient = {
       query: jest.fn(() => Promise.resolve({ stream: () => mockStream })),
+      // Mirrors the real method minus the fallback, so the assertions below on
+      // renderChartConfig and query arguments keep seeing the hook's inputs.
+      queryChartConfigResultSet: jest.fn(
+        async ({
+          config,
+          metadata,
+          querySettings,
+          format,
+          opts,
+        }: Parameters<ClickhouseClient['queryChartConfigResultSet']>[0]) => {
+          const query = await renderChartConfig(
+            config,
+            metadata,
+            querySettings,
+          );
+          const resultSet = await mockClickhouseClient.query({
+            query: query.sql,
+            query_params: query.params,
+            format,
+            abort_signal: opts?.abort_signal,
+            connectionId: config.connection,
+            clickhouse_settings: opts?.clickhouse_settings,
+          });
+          return { resultSet, query };
+        },
+      ),
     };
 
     // Reset and set up the mock to return a fresh client each time
-    (
-      getClickhouseClient as jest.MockedFunction<typeof getClickhouseClient>
-    ).mockReset();
-    (
-      getClickhouseClient as jest.MockedFunction<typeof getClickhouseClient>
-    ).mockReturnValue(mockClickhouseClient);
+    jest.mocked(getClickhouseClient).mockReset();
+    jest.mocked(getClickhouseClient).mockReturnValue(mockClickhouseClient);
 
     // Mock renderChartConfig
-    (
-      renderChartConfig as jest.MockedFunction<typeof renderChartConfig>
-    ).mockResolvedValue({
+    jest.mocked(renderChartConfig).mockResolvedValue({
       sql: 'SELECT * FROM traces',
       params: {},
     });
@@ -154,7 +184,9 @@ describe('useOffsetPaginatedQuery', () => {
     mockMetadata = {
       getSetting: jest.fn().mockResolvedValue(null),
     };
-    jest.mocked(useMetadataWithSettings).mockReturnValue(mockMetadata as any);
+    jest
+      .mocked(useMetadataWithSettings)
+      .mockReturnValue(fromPartial(mockMetadata));
   });
 
   describe('Time Window Generation', () => {
@@ -275,6 +307,66 @@ describe('useOffsetPaginatedQuery', () => {
         new Date('2024-01-02T00:00:00Z'), // endDate + 6h
       );
       expect(result.current.data?.window.direction).toEqual('DESC');
+    });
+
+    const renderWithOrderBy = async (orderBy: any) => {
+      const config = createMockChartConfig({
+        dateRange: [
+          new Date('2024-01-01T00:00:00Z'),
+          new Date('2024-01-02T00:00:00Z'),
+        ] as [Date, Date],
+        orderBy,
+      });
+      mockReader.read
+        .mockResolvedValueOnce({
+          done: false,
+          value: [
+            { json: () => ['timestamp', 'message'] },
+            { json: () => ['DateTime', 'String'] },
+          ],
+        })
+        .mockResolvedValueOnce({ done: true });
+      const { result } = renderHook(() => useOffsetPaginatedQuery(config), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      return result;
+    };
+
+    it.each([
+      ['a multi-key string', 'Duration DESC, Timestamp DESC'],
+      [
+        'a multi-key sort folded into one valueExpression',
+        [{ valueExpression: 'Duration DESC, Timestamp', ordering: 'DESC' }],
+      ],
+      [
+        'a tuple whose timestamp is not the leading key',
+        '(Duration, Timestamp) DESC',
+      ],
+    ])(
+      'should not use time windows when the leading key is not the timestamp (%s)',
+      async (_name, orderBy) => {
+        const result = await renderWithOrderBy(orderBy);
+
+        expect(result.current.data?.window.startTime).toEqual(
+          new Date('2024-01-01T00:00:00Z'),
+        );
+        expect(result.current.data?.window.endTime).toEqual(
+          new Date('2024-01-02T00:00:00Z'),
+        );
+        expect(result.current.hasNextPage).toEqual(false);
+      },
+    );
+
+    it('should still use time windows when the timestamp leads a multi-key sort', async () => {
+      const result = await renderWithOrderBy('Timestamp DESC, Duration DESC');
+
+      expect(result.current.data?.window.endTime).toEqual(
+        new Date('2024-01-02T00:00:00Z'),
+      );
+      expect(result.current.data?.window.startTime).not.toEqual(
+        new Date('2024-01-01T00:00:00Z'),
+      );
     });
 
     it('should finish pagination when windowing is not being used', async () => {
@@ -753,6 +845,182 @@ describe('useOffsetPaginatedQuery', () => {
     });
   });
 
+  describe('Refetching for a new date range', () => {
+    // A single, non-windowed page so each query is one read of the stream
+    const rangeA = createMockChartConfig({ orderBy: 'ServiceName' });
+    const rangeB = createMockChartConfig({
+      orderBy: 'ServiceName',
+      dateRange: [
+        new Date('2024-01-01T00:05:00Z'),
+        new Date('2024-01-02T00:05:00Z'),
+      ] as [Date, Date],
+    });
+
+    const page = (service: string) => ({
+      done: false,
+      value: [
+        { json: () => ['ServiceName'] },
+        { json: () => ['String'] },
+        { json: () => [service] },
+      ],
+    });
+
+    // Loads rangeA, then switches to rangeB and holds its response until
+    // the returned `finish` is called, so the refetch can be inspected.
+    const loadThenRefetch = async (options: { keepPreviousData?: boolean }) => {
+      let releaseRangeB!: (value: unknown) => void;
+      mockReader.read
+        .mockResolvedValueOnce(page('from-range-a'))
+        .mockResolvedValueOnce({ done: true })
+        .mockReturnValueOnce(
+          new Promise(resolve => {
+            releaseRangeB = resolve;
+          }),
+        )
+        .mockResolvedValueOnce({ done: true });
+
+      const { result, rerender } = renderHook(
+        ({ config }) => useOffsetPaginatedQuery(config, options),
+        { wrapper, initialProps: { config: rangeA } },
+      );
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-a'),
+      );
+
+      rerender({ config: rangeB });
+      await waitFor(() =>
+        expect(mockClickhouseClient.query).toHaveBeenCalledTimes(2),
+      );
+
+      return {
+        result,
+        finish: () => act(async () => releaseRangeB(page('from-range-b'))),
+      };
+    };
+
+    it('keeps the previous rows as placeholder data when keepPreviousData is set', async () => {
+      const { result, finish } = await loadThenRefetch({
+        keepPreviousData: true,
+      });
+
+      expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-a');
+      expect(result.current.isPlaceholderData).toBe(true);
+      expect(result.current.isFetching).toBe(true);
+
+      await finish();
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-b'),
+      );
+      expect(result.current.isPlaceholderData).toBe(false);
+    });
+
+    it('clears the previous rows by default', async () => {
+      const { result, finish } = await loadThenRefetch({});
+
+      expect(result.current.data).toBeNull();
+      expect(result.current.isPlaceholderData).toBe(false);
+      expect(result.current.isLoading).toBe(true);
+
+      await finish();
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-b'),
+      );
+    });
+
+    it('clears the previous rows when more than the date range changes', async () => {
+      // e.g. a tile edit: rows from the old query would otherwise be rendered
+      // with the new config's columns, formats and colours
+      const edited = { ...rangeB, where: "ServiceName = 'api'" };
+
+      let releaseQuery!: () => void;
+      mockClickhouseClient.query
+        .mockImplementationOnce(() =>
+          Promise.resolve({ stream: () => mockStream }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              releaseQuery = () => resolve({ stream: () => mockStream });
+            }),
+        );
+      mockReader.read
+        .mockResolvedValueOnce(page('from-range-a'))
+        .mockResolvedValueOnce({ done: true })
+        .mockResolvedValueOnce(page('edited'))
+        .mockResolvedValueOnce({ done: true });
+
+      const { result, rerender } = renderHook(
+        ({ config }) =>
+          useOffsetPaginatedQuery(config, { keepPreviousData: true }),
+        { wrapper, initialProps: { config: rangeA } },
+      );
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-a'),
+      );
+
+      rerender({ config: edited });
+      await waitFor(() =>
+        expect(mockClickhouseClient.query).toHaveBeenCalledTimes(2),
+      );
+
+      expect(result.current.data).toBeNull();
+      expect(result.current.isPlaceholderData).toBe(false);
+
+      await act(async () => releaseQuery());
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('edited'),
+      );
+    });
+
+    it('does not offer more pages while showing placeholder rows', async () => {
+      // Ordered by timestamp, so each range is paged through time windows
+      const windowedA = createMockChartConfig();
+      const windowedB = createMockChartConfig({
+        dateRange: rangeB.dateRange,
+      });
+
+      let releaseRangeB!: (value: unknown) => void;
+      mockReader.read
+        .mockResolvedValueOnce(page('from-range-a'))
+        .mockResolvedValueOnce({ done: true })
+        .mockReturnValueOnce(
+          new Promise(resolve => {
+            releaseRangeB = resolve;
+          }),
+        )
+        .mockResolvedValueOnce({ done: true });
+
+      const { result, rerender } = renderHook(
+        ({ config }) =>
+          useOffsetPaginatedQuery(config, { keepPreviousData: true }),
+        { wrapper, initialProps: { config: windowedA } },
+      );
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-a'),
+      );
+      // Range A has later time windows left to load
+      expect(result.current.hasNextPage).toBe(true);
+
+      rerender({ config: windowedB });
+      await waitFor(() =>
+        expect(mockClickhouseClient.query).toHaveBeenCalledTimes(2),
+      );
+
+      // The old rows stay, but the "load more" trigger must not fire for them
+      expect(result.current.isPlaceholderData).toBe(true);
+      expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-a');
+      expect(result.current.hasNextPage).toBe(false);
+
+      await act(async () => releaseRangeB(page('from-range-b')));
+      await waitFor(() =>
+        expect(result.current.data?.data[0]?.ServiceName).toBe('from-range-b'),
+      );
+      expect(result.current.isPlaceholderData).toBe(false);
+      // Paging resumes against the new range
+      expect(result.current.hasNextPage).toBe(true);
+    });
+  });
+
   describe('Query Key Management', () => {
     it('should generate unique query keys for different configurations', async () => {
       const config1 = createMockChartConfig({
@@ -1003,6 +1271,51 @@ describe('useOffsetPaginatedQuery', () => {
 
       // getSetting should not be called for builder configs
       expect(mockMetadata.getSetting).not.toHaveBeenCalled();
+    });
+  });
+
+  // PromQL never reaches ClickHouse: the Prometheus API route answers in one
+  // page, which is also why getNextPageParam refuses to paginate it.
+  describe('PromQL configs', () => {
+    const promqlConfig: PromqlConfigWithDateRange = {
+      configType: 'promql',
+      connection: 'foo',
+      source: 'source-promql',
+      promqlExpression: [{ expression: 'up' }],
+      dateRange: [
+        new Date('2024-01-01T00:00:00Z'),
+        new Date('2024-01-02T00:00:00Z'),
+      ],
+    };
+
+    it('queries Prometheus instead of rendering SQL', async () => {
+      jest.mocked(queryPromqlChartConfig).mockResolvedValue({
+        data: [{ service: 'web', Value: 1 }],
+        meta: [
+          { name: 'service', type: 'String' },
+          { name: 'Value', type: 'Float64' },
+        ],
+        rows: 1,
+        isComplete: true,
+      });
+
+      const { result } = renderHook(
+        () => useOffsetPaginatedQuery(promqlConfig),
+        { wrapper },
+      );
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      expect(queryPromqlChartConfig).toHaveBeenCalledWith(
+        promqlConfig,
+        promqlConfig.dateRange,
+        expect.anything(),
+        {},
+      );
+      expect(renderChartConfig).not.toHaveBeenCalled();
+      expect(mockClickhouseClient.query).not.toHaveBeenCalled();
+      expect(result.current.data?.data).toEqual([{ service: 'web', Value: 1 }]);
+      expect(result.current.hasNextPage).toBe(false);
     });
   });
 

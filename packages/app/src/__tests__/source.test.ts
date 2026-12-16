@@ -1,22 +1,28 @@
 import { ColumnMetaType } from '@hyperdx/common-utils/dist/clickhouse';
+import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   ChartConfigWithOptTimestamp,
   NumberFormat,
+  RawSqlConfigWithDateRange,
   SourceKind,
   TLogSource,
   TTraceSource,
 } from '@hyperdx/common-utils/dist/types';
 import { notifications } from '@mantine/notifications';
 import { renderHook } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import {
   getBuilderValueColumnCount,
   getEventBody,
   getSourceValidationNotificationId,
   getTraceDurationNumberFormat,
+  inferTableSourceConfig,
+  pickTimeSeriesTable,
   useChartNumberFormats,
   useSingleSeriesNumberFormat,
   useSources,
+  useUpdateSource,
 } from '@/source';
 
 jest.mock('../api', () => ({ hdxServer: jest.fn() }));
@@ -30,7 +36,7 @@ jest.mock('@tanstack/react-query', () => ({
   useQueryClient: jest.fn(),
 }));
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { hdxServer } from '@/api';
 
@@ -54,6 +60,119 @@ const TRACE_SOURCE: TTraceSource = {
   defaultTableSelectExpression: 'Timestamp, ServiceName',
 } as TTraceSource;
 
+describe('pickTimeSeriesTable', () => {
+  const table = (databaseName: string, tableName: string) => ({
+    databaseName,
+    tableName,
+  });
+
+  it('prefers metrics_ts in the preferred database', () => {
+    const tables = [
+      table('default', 'metrics_ts'),
+      table('otel', 'metrics_ts'),
+    ];
+    expect(pickTimeSeriesTable(tables, 'otel')).toEqual(
+      table('otel', 'metrics_ts'),
+    );
+  });
+
+  it('prefers prometheus.metrics over metrics_ts', () => {
+    const tables = [
+      table('otel', 'metrics_ts'),
+      table('prometheus', 'metrics'),
+    ];
+    expect(pickTimeSeriesTable(tables, 'otel')).toEqual(
+      table('prometheus', 'metrics'),
+    );
+  });
+
+  it('only treats metrics in the prometheus database as the docs table', () => {
+    const tables = [table('default', 'metrics'), table('otel', 'metrics_ts')];
+    expect(pickTimeSeriesTable(tables, 'otel')).toEqual(
+      table('otel', 'metrics_ts'),
+    );
+  });
+
+  it('falls back to metrics_ts in any database', () => {
+    const tables = [table('a_db', 'custom_ts'), table('b_db', 'metrics_ts')];
+    expect(pickTimeSeriesTable(tables)).toEqual(table('b_db', 'metrics_ts'));
+  });
+
+  it('picks a sole TimeSeries table without the default name', () => {
+    expect(pickTimeSeriesTable([table('otel', 'prom')])).toEqual(
+      table('otel', 'prom'),
+    );
+  });
+
+  it('picks nothing from several tables without the default name', () => {
+    const tables = [table('otel', 'prom_a'), table('otel', 'prom_b')];
+    expect(pickTimeSeriesTable(tables, 'otel')).toBeUndefined();
+  });
+
+  it('picks nothing from no tables', () => {
+    expect(pickTimeSeriesTable([])).toBeUndefined();
+  });
+});
+
+describe('inferTableSourceConfig', () => {
+  const inferOtelLogConfig = (
+    severityNumberType: string,
+    extraColumns: ColumnMetaType[] = [],
+  ) => {
+    const columns = [
+      'Timestamp',
+      'Body',
+      'SeverityText',
+      'TraceId',
+      'SpanId',
+      'ServiceName',
+      'LogAttributes',
+      'ResourceAttributes',
+    ].map(name => ({ name, type: 'String' }));
+    columns.push({ name: 'SeverityNumber', type: severityNumberType });
+    columns.push(...extraColumns);
+
+    return inferTableSourceConfig({
+      databaseName: 'default',
+      tableName: 'otel_logs',
+      connectionId: 'test-connection',
+      kind: SourceKind.Log,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+      metadata: {
+        getColumns: async () => columns,
+        getTableMetadata: async () => undefined,
+      } as unknown as Metadata,
+    });
+  };
+
+  it('sets severityNumberExpression only for an integer SeverityNumber column', async () => {
+    for (const type of ['UInt8', 'Int32', 'LowCardinality(Nullable(UInt8))']) {
+      expect(await inferOtelLogConfig(type)).toHaveProperty(
+        'severityNumberExpression',
+        'SeverityNumber',
+      );
+    }
+    expect(await inferOtelLogConfig('String')).not.toHaveProperty(
+      'severityNumberExpression',
+    );
+  });
+
+  it('sets eventNameExpression only for a string EventName column', async () => {
+    for (const type of [
+      'String',
+      'LowCardinality(String)',
+      'Nullable(String)',
+    ]) {
+      expect(
+        await inferOtelLogConfig('UInt8', [{ name: 'EventName', type }]),
+      ).toHaveProperty('eventNameExpression', 'EventName');
+    }
+    expect(
+      await inferOtelLogConfig('UInt8', [{ name: 'EventName', type: 'UInt8' }]),
+    ).not.toHaveProperty('eventNameExpression');
+  });
+});
+
 describe('getEventBody', () => {
   it('returns spanNameExpression for trace kind source when both bodyExpression and spanNameExpression are present', () => {
     const result = getEventBody(TRACE_SOURCE);
@@ -63,10 +182,10 @@ describe('getEventBody', () => {
 
 describe('getTraceDurationNumberFormat', () => {
   it('returns undefined for non-trace sources', () => {
-    const logSource = {
+    const logSource = fromPartial<TLogSource>({
       kind: SourceKind.Log,
       id: 'log-source',
-    } as TLogSource;
+    });
     const result = getTraceDurationNumberFormat(logSource, {
       valueExpression: 'count()',
     });
@@ -176,20 +295,46 @@ describe('getTraceDurationNumberFormat', () => {
   });
 });
 
+describe('useUpdateSource', () => {
+  it("drops the updated source's cached PromQL lookups", () => {
+    const invalidateQueries = jest.fn();
+    // @ts-expect-error return value type
+    jest.mocked(useQueryClient).mockReturnValue({ invalidateQueries });
+    let onSuccess: ((data: unknown, vars: unknown) => void) | undefined;
+    // @ts-expect-error param type
+    jest.mocked(useMutation).mockImplementation(options => {
+      // @ts-expect-error return value type
+      onSuccess = options.onSuccess;
+    });
+
+    useUpdateSource();
+    onSuccess?.(undefined, { source: { id: 'source-promql' } });
+
+    expect(invalidateQueries.mock.calls.map(([arg]) => arg.queryKey)).toEqual([
+      ['sources'],
+      ['promql-metric-names', 'source-promql'],
+      ['promql-label-names', 'source-promql'],
+      ['dashboard-filter-promql-label-values', 'source-promql'],
+    ]);
+  });
+});
+
 describe('useSources validation notifications', () => {
-  const mockUseQuery = useQuery as jest.Mock;
-  const mockHdxServer = hdxServer as jest.Mock;
-  const mockShow = notifications.show as jest.Mock;
+  const mockUseQuery = jest.mocked(useQuery);
+  const mockHdxServer = jest.mocked(hdxServer);
+  const mockShow = jest.mocked(notifications.show);
 
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it('reuses the same notification id for repeated validation errors', async () => {
-    let capturedQueryFn: (() => Promise<unknown>) | undefined;
+    let capturedQueryFn: (() => unknown) | undefined;
     mockUseQuery.mockImplementation(({ queryFn }) => {
-      capturedQueryFn = queryFn;
-      return { data: [] };
+      if (typeof queryFn === 'function') {
+        capturedQueryFn = () => queryFn(fromPartial({}));
+      }
+      return fromPartial({ data: [] });
     });
 
     const invalidSource = {
@@ -203,9 +348,11 @@ describe('useSources validation notifications', () => {
       serviceNameExpression: 42,
     };
 
-    mockHdxServer.mockReturnValue({
-      json: jest.fn().mockResolvedValue([invalidSource]),
-    });
+    mockHdxServer.mockReturnValue(
+      fromPartial({
+        json: jest.fn().mockResolvedValue([invalidSource]),
+      }),
+    );
 
     useSources();
     expect(capturedQueryFn).toBeDefined();
@@ -247,34 +394,34 @@ const NUMBER_FORMAT: NumberFormat = { output: 'number' };
 function makeBuilderConfig(
   overrides: Partial<ChartConfigWithOptTimestamp> = {},
 ): ChartConfigWithOptTimestamp {
-  return {
+  return fromPartial({
     connection: 'test-connection',
     source: TRACE_SOURCE.id,
     from: { databaseName: 'default', tableName: 'otel_traces' },
     select: [],
     where: '',
     ...overrides,
-  } as unknown as ChartConfigWithOptTimestamp;
+  });
 }
 
 function makeRawSqlConfig(
-  overrides: Partial<ChartConfigWithOptTimestamp> = {},
+  overrides: Partial<RawSqlConfigWithDateRange> = {},
 ): ChartConfigWithOptTimestamp {
-  return {
+  return fromPartial({
     configType: 'sql',
     sqlTemplate: 'SELECT 1',
     connection: 'test-connection',
     source: TRACE_SOURCE.id,
     ...overrides,
-  } as unknown as ChartConfigWithOptTimestamp;
+  });
 }
 
 describe('useSingleSeriesNumberFormat', () => {
-  const mockUseQuery = useQuery as jest.Mock;
+  const mockUseQuery = jest.mocked(useQuery);
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseQuery.mockReturnValue({ data: TRACE_SOURCE });
+    mockUseQuery.mockReturnValue(fromPartial({ data: TRACE_SOURCE }));
   });
 
   it.each<{
@@ -378,14 +525,14 @@ describe('useSingleSeriesNumberFormat', () => {
 });
 
 describe('useChartNumberFormats', () => {
-  const mockUseQuery = useQuery as jest.Mock;
+  const mockUseQuery = jest.mocked(useQuery);
 
   const META_A = { name: 'col_a', type: 'Float64' } as ColumnMetaType;
   const META_B = { name: 'col_b', type: 'Float64' } as ColumnMetaType;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseQuery.mockReturnValue({ data: TRACE_SOURCE });
+    mockUseQuery.mockReturnValue(fromPartial({ data: TRACE_SOURCE }));
   });
 
   // --- chartFormat resolution ---

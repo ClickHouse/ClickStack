@@ -1,6 +1,6 @@
 # Page layout and headers
 
-HyperDX app pages share a sticky top header bar and a scrollable content region below it. Use the shared layout primitives so titles, controls, and spacing stay consistent across Search, list pages, and tool pages (Service Map, Kubernetes, Chart Explorer).
+ClickStack app pages share a sticky top header bar and a scrollable content region below it. Use the shared layout primitives so titles, controls, and spacing stay consistent across Search, list pages, and tool pages (Service Map, Kubernetes, Chart Explorer).
 
 ## Components
 
@@ -73,7 +73,7 @@ Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border
 - Prefer `PageLayout` with `fillViewport` when the main UI should fill remaining height.
 - Put **global** controls in `actions` (time picker, sampling, Run)—not inside the canvas.
 - Put **context** controls in `leading` (source picker, environment).
-- **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. Express location with the **`breadcrumbs` prop** on `PageLayout` / `PageHeader` so the trail stays **inside the sticky header** above the toolbar (see `KubernetesDashboardPage.tsx`). Do **not** repeat the same label as both `title` and the last breadcrumb. Top-level tools (e.g. Service Map) may omit `breadcrumbs` if `<Head><title>` and the sidebar active state are enough.
+- **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. Express location with the **`breadcrumbs` prop** on `PageLayout` / `PageHeader` so the trail stays **inside the sticky header** above the toolbar (see `KubernetesDashboardPage.tsx`). Do **not** repeat the same label as both `title` and the last breadcrumb. Top-level tools may omit `breadcrumbs` if `<Head><title>` and the sidebar active state are enough. A beta tool page is the exception: put the page name and Beta badge in `breadcrumbs`. See [`beta_features.md`](beta_features.md).
 
 ### Search and Chart Explorer (complex query chrome)
 
@@ -103,6 +103,15 @@ Sessions keeps a **single-row** query toolbar (source, where filter, time range,
 // ❌ Title + breadcrumbs repeating the same page name
 <PageLayout title="Kubernetes Dashboard" breadcrumbs={<Breadcrumbs>… Kubernetes</Breadcrumbs>} />
 
+// ❌ Maturity badge on the nav item. See beta_features.md.
+<AppNavLink label="Service map" isBeta />
+
+// ✅ List page: badge in `leading`, immediately after the title
+<PageHeader
+  title="AI notebooks"
+  leading={<Badge size="sm" text="Beta" state="info" />}
+/>
+
 // ❌ Duplicate padding wrapper around the whole page including title
 <Box p="sm">
   <Text size="xl">Alerts</Text>
@@ -127,9 +136,24 @@ Sessions keeps a **single-row** query toolbar (source, where filter, time range,
 
 - Alerts, Dashboards, Saved Searches — `PageHeader` with `title`
 - Team — custom `PageHeader` `children` (editable name)
-- Service Map — `PageLayout` with `fillViewport`, `leading` / `actions` only (no `title`; top-level tool)
+- Service Map — `PageLayout` with `fillViewport`, `breadcrumbs` (page name + Beta badge), `leading` / `actions` (no `title`; top-level tool)
 - Kubernetes Dashboard, Clickhouse Dashboard — `PageLayout` with `breadcrumbs`, `leading`, `actions`, `padded` (no `title`)
 - Client Sessions — `PageLayout` with custom `PageHeader` containing the full single-row query toolbar
+
+## Compact viewports
+
+A viewport under 900px is compact. `useCompactViewport` (`packages/app/src/components/CompactViewport/useCompactViewport.ts`) is the cutoff, and the nav collapses on the same width. Pages that switch layout use this hook.
+
+A page that is a side panel plus a main pane uses `ResponsiveSidePanel` (`packages/app/src/components/CompactViewport/ResponsiveSidePanel.tsx`):
+
+- Wide: the panel sits beside the main pane.
+- Compact: the main pane uses the full width. The panel opens in a drawer and does not take horizontal space. Pass a `title`; the drawer has no default. The panel stays unmounted until the first open, then stays mounted so closing the drawer does not drop its state.
+
+The caller owns whether the panel is open. Keep that state separate from any desktop collapse preference stored in localStorage. A phone session that wrote the desktop preference would hide the panel the next time the same browser opened the page on a desktop.
+
+Give the main pane `flex: 1` and `min-height: 0` inside a full-height column, so it keeps the space under the toolbar and scrolls inside itself. A hard `min-width` on the panel inside `overflow: hidden` clips the main pane on a phone.
+
+Search is the first page on this pattern. Other side-panel pages should adopt it the same way instead of a one-off media query.
 
 ## Knip
 

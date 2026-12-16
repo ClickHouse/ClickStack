@@ -5,6 +5,7 @@ const configState = {
   IS_LOCAL_APP_MODE: false,
   IS_DEV: false,
   INGESTION_API_KEY: '' as string,
+  ENABLE_INGESTION_API_KEY: false,
   IS_PROMQL_ENABLED: false,
   ENABLE_DATADOG_RECEIVER: false,
 };
@@ -21,6 +22,9 @@ jest.mock('@/config', () => ({
   },
   get INGESTION_API_KEY() {
     return configState.INGESTION_API_KEY;
+  },
+  get ENABLE_INGESTION_API_KEY() {
+    return configState.ENABLE_INGESTION_API_KEY;
   },
   get IS_PROMQL_ENABLED() {
     return configState.IS_PROMQL_ENABLED;
@@ -40,6 +44,7 @@ const resetConfig = () => {
   configState.IS_LOCAL_APP_MODE = false;
   configState.IS_DEV = false;
   configState.INGESTION_API_KEY = '';
+  configState.ENABLE_INGESTION_API_KEY = false;
   configState.IS_PROMQL_ENABLED = false;
   configState.ENABLE_DATADOG_RECEIVER = false;
 };
@@ -60,6 +65,64 @@ describe('opampController', () => {
         'clickhouse/rrweb': {
           timeout: '${env:HYPERDX_OTEL_EXPORTER_TIMEOUT:-5s}',
         },
+      });
+    });
+  });
+
+  describe('buildOtelCollectorConfig prometheusremotewrite exporter', () => {
+    it('takes the scheme and TLS mode from the collector environment, defaulting to plain HTTP', () => {
+      configState.IS_PROMQL_ENABLED = true;
+
+      const cfg = buildOtelCollectorConfig([
+        { apiKey: 'k1', collectorAuthenticationEnforced: false },
+      ]);
+
+      // The defaults matter: collector images older than this change don't
+      // export HYPERDX_PROMETHEUS_*, and must keep today's plain-HTTP config.
+      expect(cfg.exporters?.prometheusremotewrite).toMatchObject({
+        endpoint:
+          '${env:HYPERDX_PROMETHEUS_SCHEME:-http}://${env:CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT}/write',
+        tls: { insecure: '${env:HYPERDX_PROMETHEUS_TLS_INSECURE:-true}' },
+      });
+    });
+  });
+
+  describe('buildOtelCollectorConfig prometheus receiver', () => {
+    it('scrapes ClickHouse in its own job so the scheme follows the endpoint', () => {
+      configState.IS_PROMQL_ENABLED = true;
+
+      const cfg = buildOtelCollectorConfig([
+        { apiKey: 'k1', collectorAuthenticationEnforced: false },
+      ]);
+
+      const scrapeConfigs = cfg.receivers.prometheus?.config.scrape_configs;
+      // The collector's own endpoint is always plain HTTP: no scheme here.
+      expect(scrapeConfigs?.[0]).toEqual({
+        job_name: 'otelcol',
+        scrape_interval: '30s',
+        static_configs: [{ targets: ['0.0.0.0:8888'] }],
+      });
+      // The default keeps collector images that predate
+      // HYPERDX_PROMETHEUS_SCHEME on plain HTTP.
+      expect(scrapeConfigs?.[1]).toEqual({
+        job_name: 'clickhouse',
+        scrape_interval: '30s',
+        scheme: '${env:HYPERDX_PROMETHEUS_SCHEME:-http}',
+        static_configs: [
+          { targets: ['${env:CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT}'] },
+        ],
+      });
+    });
+  });
+
+  describe('buildOtelCollectorConfig otlp/hyperdx CORS', () => {
+    it('lets browsers cache preflights for 10 minutes', () => {
+      const cfg = buildOtelCollectorConfig([]);
+
+      expect(cfg.receivers['otlp/hyperdx']?.protocols.http.cors).toEqual({
+        allowed_origins: ['*'],
+        allowed_headers: ['*'],
+        max_age: 600,
       });
     });
   });
@@ -113,6 +176,58 @@ describe('opampController', () => {
       );
     });
 
+    it('ignores INGESTION_API_KEY outside all-in-one and dev unless opted in', () => {
+      configState.INGESTION_API_KEY = 'ingest-key';
+
+      const cfg = buildOtelCollectorConfig([
+        { apiKey: 'k1', collectorAuthenticationEnforced: true },
+      ]);
+
+      const tokens = cfg.extensions['bearertokenauth/hyperdx'].tokens;
+      expect(tokens).toEqual(bearerTokenVariants(['k1']));
+    });
+
+    it('includes INGESTION_API_KEY alongside the team key when ENABLE_INGESTION_API_KEY is set', () => {
+      configState.ENABLE_INGESTION_API_KEY = true;
+      configState.INGESTION_API_KEY = 'ingest-key';
+
+      const cfg = buildOtelCollectorConfig([
+        { apiKey: 'k1', collectorAuthenticationEnforced: true },
+      ]);
+
+      const tokens = cfg.extensions['bearertokenauth/hyperdx'].tokens;
+      expect(tokens).toEqual(bearerTokenVariants(['k1', 'ingest-key']));
+    });
+
+    it('enforces INGESTION_API_KEY before any team exists when ENABLE_INGESTION_API_KEY is set', () => {
+      configState.ENABLE_INGESTION_API_KEY = true;
+      configState.INGESTION_API_KEY = 'ingest-key';
+
+      const cfg = buildOtelCollectorConfig([]);
+
+      expect(cfg.extensions['bearertokenauth/hyperdx'].tokens).toEqual(
+        bearerTokenVariants(['ingest-key']),
+      );
+      expect(cfg.receivers['otlp/hyperdx']?.protocols.grpc.auth).toEqual({
+        authenticator: 'bearertokenauth/hyperdx',
+      });
+      expect(cfg.receivers['otlp/hyperdx']?.protocols.http.auth).toEqual({
+        authenticator: 'bearertokenauth/hyperdx',
+      });
+      expect(cfg.service.extensions).toContain('bearertokenauth/hyperdx');
+    });
+
+    it('adds nothing when ENABLE_INGESTION_API_KEY is set but INGESTION_API_KEY is empty', () => {
+      configState.ENABLE_INGESTION_API_KEY = true;
+
+      const cfg = buildOtelCollectorConfig([
+        { apiKey: 'k1', collectorAuthenticationEnforced: true },
+      ]);
+
+      const tokens = cfg.extensions['bearertokenauth/hyperdx'].tokens;
+      expect(tokens).toEqual(bearerTokenVariants(['k1']));
+    });
+
     it('bearerTokenVariants emits the bare token plus the bearer scheme case variants', () => {
       expect(bearerTokenVariants(['tok'])).toEqual([
         'tok',
@@ -150,6 +265,24 @@ describe('opampController', () => {
       expect(cfg.service.pipelines.traces.receivers).toContain('datadog');
       expect(cfg.service.pipelines.metrics.receivers).toContain('datadog');
       expect(cfg.service.pipelines['logs/in'].receivers).toContain('datadog');
+    });
+
+    it('requires INGESTION_API_KEY on the datadog receiver before any team exists when ENABLE_INGESTION_API_KEY is set', () => {
+      configState.ENABLE_DATADOG_RECEIVER = true;
+      configState.ENABLE_INGESTION_API_KEY = true;
+      configState.INGESTION_API_KEY = 'ingest-key';
+
+      const cfg = buildOtelCollectorConfig([]);
+
+      expect(cfg.extensions['bearertokenauth/datadog']).toEqual({
+        header: 'DD-API-KEY',
+        scheme: '',
+        tokens: ['ingest-key'],
+      });
+      expect(cfg.receivers.datadog?.auth).toEqual({
+        authenticator: 'bearertokenauth/datadog',
+      });
+      expect(cfg.service.extensions).toContain('bearertokenauth/datadog');
     });
 
     it('leaves the datadog receiver unauthenticated when no team API keys exist', () => {

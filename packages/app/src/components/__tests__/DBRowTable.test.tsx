@@ -1,13 +1,60 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { screen, waitFor } from '@testing-library/react';
+import { Provider } from 'jotai';
+import type { ReactElement } from 'react';
+import type { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
+import {
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import {
   appendSelectWithAdditionalKeys,
+  getPersistedBlockColumns,
   RawLogTable,
+  useConfigWithAdditionalSelect,
 } from '@/components/DBRowTable';
 import * as useChartConfigModule from '@/hooks/useChartConfig';
-import { RowWhereResult } from '@/hooks/useRowWhere';
+import { RowWhereResult, WithClause } from '@/hooks/useRowWhere';
+import { RowClickAction, UserPreferences } from '@/useUserPreferences';
+
+const mockSetQueryState = jest.fn();
+
+// useConfigWithAdditionalSelect reads table metadata through react-query
+// hooks that return a large UseQueryResult; the hook only reads `data`.
+// Reading the handles back through `requireMock` keeps them typed as mocks
+// without asserting a complete UseQueryResult.
+jest.mock('@/hooks/useMetadata', () => ({
+  ...jest.requireActual('@/hooks/useMetadata'),
+  useTableMetadata: jest.fn(),
+  useColumns: jest.fn(),
+  useMergeTreeSettings: jest.fn(),
+}));
+
+const {
+  useTableMetadata: mockUseTableMetadata,
+  useColumns: mockUseColumns,
+  useMergeTreeSettings: mockUseMergeTreeSettings,
+} = jest.requireMock<{
+  useTableMetadata: jest.Mock;
+  useColumns: jest.Mock;
+  useMergeTreeSettings: jest.Mock;
+}>('@/hooks/useMetadata');
+
+// The inline expanded row reads the row query params through nuqs, which needs
+// a mounted Next router. Routing every setter through one mock lets tests assert
+// which param the expanded row's side panel button writes.
+jest.mock('nuqs', () => ({
+  ...jest.requireActual('nuqs'),
+  useQueryState: (key: string) => [
+    null,
+    (value: unknown) => mockSetQueryState(key, value),
+  ],
+}));
 
 const mockRowWhereResult: RowWhereResult = { where: '', aliasWith: [] };
 
@@ -16,11 +63,13 @@ describe('RawLogTable', () => {
     jest.clearAllMocks();
     jest
       .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
-      .mockReturnValue({
-        data: {},
-        isLoading: false,
-        error: null,
-      } as any);
+      .mockReturnValue(
+        fromPartial({
+          data: {},
+          isLoading: false,
+          error: null,
+        }),
+      );
 
     // Suppress console errors for expected errors in tests. Keeps the test output clean.
     jest.spyOn(console, 'error').mockImplementation(() => {
@@ -82,6 +131,53 @@ describe('RawLogTable', () => {
 
       expect(
         screen.queryByTestId('row-selection-count'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Toolbar', () => {
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      rows: [{ col1: 'value1', col2: 'value2' }],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    it('keeps the table actions in the last header cell by default', () => {
+      const { container } = renderWithMantine(<RawLogTable {...baseProps} />);
+
+      expect(
+        screen.queryByTestId('results-table-toolbar'),
+      ).not.toBeInTheDocument();
+      const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
+      expect(
+        within(lastHeader).getByRole('button', { name: 'Wrap lines' }),
+      ).toBeInTheDocument();
+    });
+
+    it('moves the table actions into the bar with toolbarLeading', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          toolbarLeading={<button>Columns</button>}
+        />,
+      );
+
+      const toolbar = screen.getByTestId('results-table-toolbar');
+      expect(
+        within(toolbar).getByRole('button', { name: 'Columns' }),
+      ).toBeInTheDocument();
+      expect(
+        within(toolbar).getByRole('button', { name: 'Wrap lines' }),
+      ).toBeInTheDocument();
+      const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
+      expect(
+        within(lastHeader).queryByRole('button', { name: 'Wrap lines' }),
       ).not.toBeInTheDocument();
     });
   });
@@ -156,14 +252,16 @@ describe('RawLogTable', () => {
     it('Should reference alias map when possible', async () => {
       jest
         .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
-        .mockReturnValue({
-          data: {
-            col1: 'col1_alias',
-            col2: 'col2_alias',
-          },
-          isLoading: false,
-          error: null,
-        } as any);
+        .mockReturnValue(
+          fromPartial({
+            data: {
+              col1: 'col1_alias',
+              col2: 'col2_alias',
+            },
+            isLoading: false,
+            error: null,
+          }),
+        );
 
       const callback = jest.fn();
       renderWithMantine(
@@ -237,6 +335,468 @@ describe('RawLogTable', () => {
       expect(headers).toHaveLength(2);
       expect((headers[0] as HTMLElement).style.width).not.toBe('250px');
     });
+
+    it('saves the width a column is dragged to', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable {...baseProps} tableId="t1" />,
+      );
+      const header = container.querySelector('th[data-column-id="col1"]');
+      if (!(header instanceof HTMLElement)) throw new Error('No col1 header');
+
+      // From the default 160px, 40px to the right
+      fireEvent.mouseDown(within(header).getByTestId('column-resize-handle'), {
+        clientX: 100,
+      });
+      fireEvent.mouseMove(document, { clientX: 140 });
+      fireEvent.mouseUp(document, { clientX: 140 });
+
+      expect(
+        JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}'),
+      ).toEqual({ col1: 200 });
+      expect(header.style.width).toBe('200px');
+    });
+  });
+
+  describe('Fit column to content', () => {
+    const CHAR_WIDTH = 8;
+    const VIEWPORT_HEIGHT = 900;
+    const TABLE_WIDTH = 1000;
+
+    // jsdom does no layout. Give the scroll container a screenful of height so
+    // the virtualizer mounts the rows and a 1000px width, and report the
+    // hidden copies the fit measures as 8px per character of text.
+    let rectSpy: jest.SpyInstance;
+    let clientHeightSpy: jest.SpyInstance;
+    let clientWidthSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const width =
+            this.style.visibility === 'hidden'
+              ? (this.textContent ?? '').length * CHAR_WIDTH
+              : 0;
+          const height =
+            this.dataset.testid === 'search-results-table'
+              ? VIEWPORT_HEIGHT
+              : 23;
+          return {
+            width,
+            height,
+            top: 0,
+            left: 0,
+            right: width,
+            bottom: height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientHeightSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockReturnValue(VIEWPORT_HEIGHT);
+      clientWidthSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockReturnValue(TABLE_WIDTH);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+      clientWidthSpy.mockRestore();
+    });
+
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    const getHeaderCell = (container: HTMLElement, columnId: string) => {
+      const header = container.querySelector(
+        `th[data-column-id="${columnId}"]`,
+      );
+      if (!(header instanceof HTMLElement)) {
+        throw new Error(`No header cell for ${columnId}`);
+      }
+      return header;
+    };
+
+    const fitColumn = (container: HTMLElement, columnId: string) =>
+      userEvent.dblClick(
+        within(getHeaderCell(container, columnId)).getByTestId(
+          'column-resize-handle',
+        ),
+      );
+
+    const storedSizes = (): unknown =>
+      JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}');
+
+    it('narrows a column to its widest value when its resize handle is double-clicked', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[
+            { col1: 'abc', col2: 'x' },
+            { col1: 'abcdefghij', col2: 'y' },
+          ]}
+        />,
+      );
+      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
+
+      await fitColumn(container, 'col1');
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe(
+        `${'abcdefghij'.length * CHAR_WIDTH}px`,
+      );
+      expect(storedSizes()).toEqual({ col1: 80 });
+    });
+
+    it('caps a fitted column at half the visible table width', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'x'.repeat(100), col2: 'y' }]}
+        />,
+      );
+
+      await fitColumn(container, 'col1');
+
+      expect(storedSizes()).toEqual({ col1: TABLE_WIDTH / 2 });
+    });
+
+    it('caps a fitted column by the table width at the time of the double-click', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'x'.repeat(100), col2: 'y' }]}
+        />,
+      );
+
+      // The table narrowed after the width the component last recorded.
+      clientWidthSpy.mockReturnValue(600);
+      try {
+        await fitColumn(container, 'col1');
+      } finally {
+        clientWidthSpy.mockReturnValue(TABLE_WIDTH);
+      }
+
+      expect(storedSizes()).toEqual({ col1: 300 });
+    });
+
+    it('returns the last column to filling the table', async () => {
+      window.localStorage.setItem(
+        't1-column-sizes',
+        JSON.stringify({ col1: 200, col2: 300 }),
+      );
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'a', col2: 'y'.repeat(200) }]}
+        />,
+      );
+      expect(getHeaderCell(container, 'col2').style.width).toBe('300px');
+
+      await fitColumn(container, 'col2');
+
+      expect(storedSizes()).toEqual({ col1: 200 });
+      // What col1's 200px leaves of the 1000px table
+      expect(getHeaderCell(container, 'col2').style.width).toBe('800px');
+    });
+
+    it('does not fit columns of a table that does not save its widths', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          rows={[{ col1: 'abcdefghij', col2: 'y' }]}
+        />,
+      );
+      const handle = within(getHeaderCell(container, 'col1')).getByTestId(
+        'column-resize-handle',
+      );
+      expect(handle.getAttribute('title')).toBeNull();
+
+      await fitColumn(container, 'col1');
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
+      expect(getHeaderCell(container, 'col2').style.width).toBe('840px');
+    });
+  });
+
+  describe('Row click behavior', () => {
+    const ROW_ID = 'Timestamp = 1';
+    const VIEWPORT_HEIGHT = 900;
+
+    // The table is virtualized and jsdom performs no layout, so every element
+    // measures 0px and the virtualizer renders no rows at all. Fake just enough
+    // geometry for one screenful. Same approach as the MetricExplorer tests.
+    let rectSpy: jest.SpyInstance;
+    let clientHeightSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const height =
+            this.dataset.testid === 'search-results-table'
+              ? VIEWPORT_HEIGHT
+              : 23;
+          return {
+            width: 580,
+            height,
+            top: 0,
+            left: 0,
+            right: 580,
+            bottom: height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientHeightSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockReturnValue(VIEWPORT_HEIGHT);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+    });
+
+    const baseProps = {
+      displayedColumns: ['col1'],
+      rows: [{ col1: 'value1' }],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      generateRowId: () => ({ where: ROW_ID, aliasWith: [] }),
+      getRowWhere: () => ({ where: ROW_ID, aliasWith: [] }),
+      columnTypeMap: new Map(),
+      renderRowDetails: () => <div>row details</div>,
+    };
+
+    // A fresh jotai store per render keeps the stored preference from leaking
+    // into the next test through the module-level preferences atom.
+    const renderTable = (ui: ReactElement, rowClickAction?: RowClickAction) => {
+      window.localStorage.clear();
+      if (rowClickAction) {
+        window.localStorage.setItem(
+          'hdx-user-preferences',
+          JSON.stringify({
+            colorMode: 'dark',
+            rowClickAction,
+          } satisfies Partial<UserPreferences>),
+        );
+      }
+      return renderWithMantine(<Provider>{ui}</Provider>);
+    };
+
+    it('opens the side panel on row click by default', async () => {
+      const onRowDetailsClick = jest.fn();
+
+      renderTable(
+        <RawLogTable {...baseProps} onRowDetailsClick={onRowDetailsClick} />,
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: 'View details for log entry',
+        }),
+      );
+
+      expect(onRowDetailsClick).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByTestId(`expanded-row-${ROW_ID}`),
+      ).not.toBeInTheDocument();
+      // A row click already opens the panel, so the hover button would be a
+      // second way to do the same thing.
+      expect(
+        screen.queryByRole('button', { name: 'Open in side panel' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('expands the row inline when its body is clicked', async () => {
+      const onRowDetailsClick = jest.fn();
+
+      renderTable(
+        <RawLogTable {...baseProps} onRowDetailsClick={onRowDetailsClick} />,
+        'expand',
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Expand log row' }),
+      );
+
+      const expandedRow = await screen.findByTestId(`expanded-row-${ROW_ID}`);
+      expect(expandedRow).toBeVisible();
+      expect(onRowDetailsClick).not.toHaveBeenCalled();
+
+      // The expanded row keeps the side panel one click away, via URL params
+      // rather than `onRowDetailsClick`.
+      await userEvent.click(
+        within(expandedRow).getByRole('button', {
+          name: 'Open in side panel',
+        }),
+      );
+
+      expect(mockSetQueryState).toHaveBeenCalledWith('rowWhere', ROW_ID);
+    });
+
+    // A table with its own `id` column must not overwrite the WHERE clause the
+    // expanded row queries with (#3370).
+    it('passes the row where clause to row details when the row has an id column', async () => {
+      const aliasWith: WithClause[] = [
+        {
+          name: 'body',
+          sql: { sql: 'Body', params: {} },
+          isSubquery: false,
+        },
+      ];
+      const renderRowDetails = jest.fn(() => <div>row details</div>);
+
+      renderTable(
+        <RawLogTable
+          {...baseProps}
+          rows={[
+            { col1: 'value1', id: 'a5c1334f-9b43-44db-abc3-3412220272dd.0.0' },
+          ]}
+          generateRowId={() => ({ where: ROW_ID, aliasWith })}
+          renderRowDetails={renderRowDetails}
+          onRowDetailsClick={() => {}}
+        />,
+        'expand',
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Expand log row' }),
+      );
+
+      await screen.findByTestId(`expanded-row-${ROW_ID}`);
+      expect(renderRowDetails).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: ROW_ID, aliasWith, col1: 'value1' }),
+      );
+    });
+
+    it('collapses an expanded row when its body is clicked again', async () => {
+      renderTable(
+        <RawLogTable {...baseProps} onRowDetailsClick={() => {}} />,
+        'expand',
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Expand log row' }),
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Collapse log row' }),
+      );
+
+      expect(
+        screen.queryByTestId(`expanded-row-${ROW_ID}`),
+      ).not.toBeInTheDocument();
+    });
+
+    it('opens the side panel from the row hover button', async () => {
+      const onRowDetailsClick = jest.fn();
+
+      renderTable(
+        <RawLogTable {...baseProps} onRowDetailsClick={onRowDetailsClick} />,
+        'expand',
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Open in side panel' }),
+      );
+
+      expect(onRowDetailsClick).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByTestId(`expanded-row-${ROW_ID}`),
+      ).not.toBeInTheDocument();
+    });
+
+    // The expanded row is rendered by the expand-button column, so tables that
+    // hide it have nowhere to put inline details.
+    it('opens the side panel on row click when the expand button is hidden', async () => {
+      const onRowDetailsClick = jest.fn();
+
+      renderTable(
+        <RawLogTable
+          {...baseProps}
+          showExpandButton={false}
+          onRowDetailsClick={onRowDetailsClick}
+        />,
+        'expand',
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: 'View details for log entry',
+        }),
+      );
+
+      expect(onRowDetailsClick).toHaveBeenCalledTimes(1);
+    });
+
+    // The ClickHouse dashboard's slow-query list renders inline details with no
+    // side panel behind them.
+    it('expands inline regardless of the preference when there is no side panel', async () => {
+      renderTable(<RawLogTable {...baseProps} />, 'sidePanel');
+
+      const rowBody = await screen.findByRole('button', {
+        name: 'Expand log row',
+      });
+      expect(
+        screen.queryByRole('button', { name: 'Open in side panel' }),
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(rowBody);
+
+      expect(await screen.findByTestId(`expanded-row-${ROW_ID}`)).toBeVisible();
+      // The expanded row's maximize button would only write URL params nothing
+      // reads, so it stays hidden here too.
+      expect(
+        screen.queryByRole('button', { name: 'Open in side panel' }),
+      ).not.toBeInTheDocument();
+    });
+
+    // With the panel open it stays the active surface, so a row click moves it
+    // rather than expanding rows behind it.
+    it('moves the open side panel on row click instead of expanding', async () => {
+      const onRowDetailsClick = jest.fn();
+
+      renderTable(
+        <RawLogTable
+          {...baseProps}
+          highlightedLineId="some-other-row"
+          onRowDetailsClick={onRowDetailsClick}
+        />,
+        'expand',
+      );
+
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: 'View details for log entry',
+        }),
+      );
+
+      expect(onRowDetailsClick).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByTestId(`expanded-row-${ROW_ID}`),
+      ).not.toBeInTheDocument();
+    });
   });
 
   describe('Query term highlight toggle', () => {
@@ -253,7 +813,10 @@ describe('RawLogTable', () => {
     };
 
     // Passing a config brings in the generated-SQL modal, which needs a client
-    const renderWithConfig = (where: string, whereLanguage = 'lucene') =>
+    const renderWithConfig = (
+      where: string,
+      whereLanguage: 'lucene' | 'sql' = 'lucene',
+    ) =>
       renderWithMantine(
         <QueryClientProvider
           client={
@@ -262,17 +825,15 @@ describe('RawLogTable', () => {
         >
           <RawLogTable
             {...baseProps}
-            config={
-              {
-                where,
-                whereLanguage,
-                select: 'col1, col2',
-                from: { databaseName: 'default', tableName: 'logs' },
-                timestampValueExpression: 'Timestamp',
-                connection: 'local',
-                dateRange: [new Date(0), new Date(1)],
-              } as any
-            }
+            config={fromPartial<BuilderChartConfigWithDateRange>({
+              where,
+              whereLanguage,
+              select: 'col1, col2',
+              from: { databaseName: 'default', tableName: 'logs' },
+              timestampValueExpression: 'Timestamp',
+              connection: 'local',
+              dateRange: [new Date(0), new Date(1)],
+            })}
           />
         </QueryClientProvider>,
       );
@@ -285,7 +846,7 @@ describe('RawLogTable', () => {
       renderWithConfig('timeout');
 
       expect(
-        await screen.findByTitle('Hide search term highlights'),
+        await screen.findByLabelText('Hide search term highlights'),
       ).toBeInTheDocument();
     });
 
@@ -295,20 +856,20 @@ describe('RawLogTable', () => {
       renderWithMantine(<RawLogTable {...baseProps} />);
 
       expect(
-        screen.queryByTitle('Hide search term highlights'),
+        screen.queryByLabelText('Hide search term highlights'),
       ).not.toBeInTheDocument();
     });
 
     it('remembers the preference across tables', async () => {
       const { unmount } = renderWithConfig('timeout');
       await userEvent.click(
-        await screen.findByTitle('Hide search term highlights'),
+        await screen.findByLabelText('Hide search term highlights'),
       );
       unmount();
 
       renderWithConfig('timeout');
       expect(
-        await screen.findByTitle('Highlight search terms'),
+        await screen.findByLabelText('Highlight search terms'),
       ).toBeInTheDocument();
     });
   });
@@ -603,6 +1164,453 @@ describe('appendSelectWithAdditionalKeys', () => {
       additionalKeysLength: 5,
       select:
         'Timestamp,ServiceName,Body,__hdx_id,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_number,_block_offset',
+    });
+  });
+});
+
+describe('getPersistedBlockColumns', () => {
+  const engine = (settings: string) =>
+    `MergeTree PARTITION BY toDate(Timestamp) ORDER BY (ServiceName, Timestamp) SETTINGS index_granularity = 8192${settings}`;
+
+  it('returns both block columns when both are persisted', () => {
+    expect(
+      getPersistedBlockColumns(
+        engine(
+          ', enable_block_number_column = 1, enable_block_offset_column = 1',
+        ),
+      ),
+    ).toEqual(['_block_number', '_block_offset']);
+  });
+
+  it('returns only _block_offset when only enable_block_offset_column is set', () => {
+    expect(
+      getPersistedBlockColumns(engine(', enable_block_offset_column = 1')),
+    ).toEqual(['_block_offset']);
+  });
+
+  it('returns only _block_number when only enable_block_number_column is set', () => {
+    expect(
+      getPersistedBlockColumns(engine(', enable_block_number_column = 1')),
+    ).toEqual(['_block_number']);
+  });
+
+  it('returns nothing when neither setting is present', () => {
+    expect(getPersistedBlockColumns(engine(''))).toEqual([]);
+    expect(getPersistedBlockColumns('')).toEqual([]);
+  });
+
+  it('accepts true as an enabled value', () => {
+    expect(
+      getPersistedBlockColumns(engine(', enable_block_offset_column = true')),
+    ).toEqual(['_block_offset']);
+  });
+
+  it('falls back to the server setting when the table does not set it', () => {
+    const serverSettings = new Map([
+      ['enable_block_number_column', '1'],
+      ['enable_block_offset_column', '1'],
+    ]);
+    expect(getPersistedBlockColumns(engine(''), serverSettings)).toEqual([
+      '_block_number',
+      '_block_offset',
+    ]);
+    expect(
+      getPersistedBlockColumns(
+        engine(', enable_block_number_column = 1'),
+        new Map([['enable_block_offset_column', '1']]),
+      ),
+    ).toEqual(['_block_number', '_block_offset']);
+  });
+
+  it('prefers the table setting over the server setting', () => {
+    expect(
+      getPersistedBlockColumns(
+        engine(', enable_block_number_column = 0'),
+        new Map([
+          ['enable_block_number_column', '1'],
+          ['enable_block_offset_column', '0'],
+        ]),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('useConfigWithAdditionalSelect', () => {
+  const config: BuilderChartConfigWithDateRange = {
+    connection: 'conn',
+    from: { databaseName: 'default', tableName: 'otel_logs' },
+    select: 'Timestamp, ServiceName, Body',
+    where: '',
+    whereLanguage: 'sql',
+    timestampValueExpression: 'Timestamp',
+    dateRange: [new Date(0), new Date(1)],
+  };
+
+  const mockMetadata = ({
+    engine = 'MergeTree',
+    engineFull,
+    columns = [],
+    mergeTreeSettings = new Map(),
+    isMergeTreeSettingsLoading = false,
+  }: {
+    engine?: string;
+    engineFull: string;
+    columns?: { name: string; type: string }[];
+    mergeTreeSettings?: Map<string, string>;
+    isMergeTreeSettingsLoading?: boolean;
+  }) => {
+    mockUseTableMetadata.mockReturnValue({
+      data: {
+        primary_key: 'toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp',
+        partition_key: 'toDate(Timestamp)',
+        engine,
+        engine_full: engineFull,
+      },
+    });
+    mockUseColumns.mockReturnValue({ data: columns });
+    // react-query never reports a disabled query as loading
+    mockUseMergeTreeSettings.mockImplementation(
+      (_connectionId: string, { enabled }: { enabled: boolean }) => ({
+        data: isMergeTreeSettingsLoading ? undefined : mergeTreeSettings,
+        isLoading: enabled && isMergeTreeSettingsLoading,
+      }),
+    );
+  };
+
+  afterEach(() => {
+    mockUseTableMetadata.mockReset();
+    mockUseColumns.mockReset();
+    mockUseMergeTreeSettings.mockReset();
+  });
+
+  it('keeps the full-row lookup, with _block_offset as a tiebreaker, when only the offset column is persisted', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree PARTITION BY toDate(Timestamp) ORDER BY (toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp) SETTINGS index_granularity = 8192, enable_block_offset_column = 1',
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_offset',
+    );
+    expect(result.current?.additionalKeysLength).toBe(3);
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('keeps the full-row lookup, with _block_number as a tiebreaker, when only the number column is persisted', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS enable_block_number_column = 1',
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_number',
+    );
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('restricts the row lookup to PK + both block columns when both are persisted', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1',
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_number,_block_offset',
+    );
+    expect(result.current?.rowKeyColumns).toEqual(
+      new Set([
+        'toDate(Timestamp)',
+        'toStartOfFiveMinutes(Timestamp)',
+        'ServiceName',
+        'Timestamp',
+        '_block_number',
+        '_block_offset',
+      ]),
+    );
+    expect(result.current?.rowKeyColumns?.has('Body')).toBe(false);
+  });
+
+  // The OTel exporter's default otel_logs omits both settings and keys on a
+  // second-precision TimestampTime, so PK + a server-enabled _block_offset is
+  // not unique.
+  it('keeps the full-row lookup when only the server enables _block_offset', () => {
+    mockUseTableMetadata.mockReturnValue({
+      data: {
+        primary_key: 'ServiceName, TimestampTime',
+        partition_key: 'toDate(TimestampTime)',
+        engine: 'SharedMergeTree',
+        engine_full:
+          "SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') PARTITION BY toDate(TimestampTime) PRIMARY KEY (ServiceName, TimestampTime) ORDER BY (ServiceName, TimestampTime, Timestamp) SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1",
+      },
+    });
+    mockUseColumns.mockReturnValue({ data: [] });
+    mockUseMergeTreeSettings.mockReturnValue({
+      data: new Map([
+        ['enable_block_number_column', '0'],
+        ['enable_block_offset_column', '1'],
+      ]),
+      isLoading: false,
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(mockUseMergeTreeSettings).toHaveBeenCalledWith('conn', {
+      enabled: true,
+    });
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,TimestampTime,toDate(TimestampTime),_block_offset',
+    );
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('keeps __hdx_id alongside a lone block column in the full-row lookup', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS enable_block_offset_column = 1',
+      columns: [{ name: '__hdx_id', type: 'String' }],
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_offset,__hdx_id',
+    );
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('does not add __hdx_id when both block columns are persisted', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1',
+      columns: [{ name: '__hdx_id', type: 'String' }],
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_number,_block_offset',
+    );
+    expect(result.current?.rowKeyColumns?.has('__hdx_id')).toBe(false);
+  });
+
+  it('falls back to __hdx_id and the full row when no block column is persisted', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS index_granularity = 8192',
+      columns: [{ name: '__hdx_id', type: 'String' }],
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),__hdx_id',
+    );
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('ignores block columns for aggregate queries without a sourceId', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS enable_block_offset_column = 1',
+    });
+
+    const { result } = renderHook(() => useConfigWithAdditionalSelect(config));
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp)',
+    );
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('uses the server MergeTree settings when the table does not set them', () => {
+    mockMetadata({
+      engine: 'SharedMergeTree',
+      engineFull:
+        'SharedMergeTree ORDER BY Timestamp SETTINGS index_granularity = 8192',
+      mergeTreeSettings: new Map([
+        ['enable_block_number_column', '1'],
+        ['enable_block_offset_column', '1'],
+      ]),
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_number,_block_offset',
+    );
+    expect(result.current?.rowKeyColumns?.has('_block_number')).toBe(true);
+    expect(result.current?.rowKeyColumns?.has('_block_offset')).toBe(true);
+  });
+
+  it('ignores the server MergeTree settings for non-MergeTree engines', () => {
+    mockMetadata({
+      engine: 'Merge',
+      engineFull: "Merge('default', '^otel_logs')",
+      mergeTreeSettings: new Map([['enable_block_number_column', '1']]),
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(mockUseMergeTreeSettings).toHaveBeenCalledWith('conn', {
+      enabled: false,
+    });
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp)',
+    );
+    expect(result.current?.rowKeyColumns).toBeUndefined();
+  });
+
+  it('skips the server MergeTree settings when the table sets both', () => {
+    mockMetadata({
+      engineFull:
+        'MergeTree ORDER BY Timestamp SETTINGS enable_block_number_column = 0, enable_block_offset_column = 0',
+      mergeTreeSettings: new Map([
+        ['enable_block_number_column', '1'],
+        ['enable_block_offset_column', '1'],
+      ]),
+      isMergeTreeSettingsLoading: true,
+    });
+
+    const { result } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(mockUseMergeTreeSettings).toHaveBeenCalledWith('conn', {
+      enabled: false,
+    });
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp)',
+    );
+  });
+
+  it('waits for the server MergeTree settings before returning a config', () => {
+    mockMetadata({
+      engineFull: 'MergeTree ORDER BY Timestamp',
+      isMergeTreeSettingsLoading: true,
+    });
+
+    const { result, rerender } = renderHook(() =>
+      useConfigWithAdditionalSelect(config, 'source-id'),
+    );
+
+    expect(mockUseMergeTreeSettings).toHaveBeenCalledWith('conn', {
+      enabled: true,
+    });
+    expect(result.current).toBeUndefined();
+
+    mockMetadata({
+      engineFull: 'MergeTree ORDER BY Timestamp',
+      mergeTreeSettings: new Map([['enable_block_offset_column', '1']]),
+    });
+    rerender();
+
+    expect(result.current?.select).toBe(
+      'Timestamp,ServiceName,Body,toDate(Timestamp),toStartOfFiveMinutes(Timestamp),_block_offset',
+    );
+  });
+
+  describe('with a row key expression', () => {
+    const metadataLoading = () => {
+      mockUseTableMetadata.mockReturnValue({ data: undefined });
+      mockUseColumns.mockReturnValue({ data: undefined });
+      mockUseMergeTreeSettings.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+      });
+    };
+
+    it('restricts the row lookup to the listed columns', () => {
+      metadataLoading();
+
+      const { result } = renderHook(() =>
+        useConfigWithAdditionalSelect(
+          config,
+          'source-id',
+          'ServiceName, Timestamp, _block_number, _block_offset',
+        ),
+      );
+
+      expect(result.current?.select).toBe(
+        'Timestamp,ServiceName,Body,_block_number,_block_offset',
+      );
+      expect(result.current?.additionalKeysLength).toBe(2);
+      expect(result.current?.rowKeyColumns).toEqual(
+        new Set(['ServiceName', 'Timestamp', '_block_number', '_block_offset']),
+      );
+      expect(result.current?.rowKeyColumns?.has('Body')).toBe(false);
+    });
+
+    it('returns a config without waiting for table metadata or settings', () => {
+      metadataLoading();
+
+      const { result } = renderHook(() =>
+        useConfigWithAdditionalSelect(
+          config,
+          'source-id',
+          'Timestamp, _block_number, _block_offset',
+        ),
+      );
+
+      expect(mockUseTableMetadata).toHaveBeenCalledWith(expect.anything(), {
+        enabled: false,
+      });
+      expect(mockUseColumns).toHaveBeenCalledWith(expect.anything(), {
+        enabled: false,
+      });
+      expect(mockUseMergeTreeSettings).toHaveBeenCalledWith('conn', {
+        enabled: false,
+      });
+      expect(result.current).toBeDefined();
+    });
+
+    it('does not split inside function calls', () => {
+      metadataLoading();
+
+      const { result } = renderHook(() =>
+        useConfigWithAdditionalSelect(
+          config,
+          'source-id',
+          'toYYYYMM(event_date), service, _block_number, _block_offset',
+        ),
+      );
+
+      expect(result.current?.select).toBe(
+        'Timestamp,ServiceName,Body,event_date,service,_block_number,_block_offset,toYYYYMM(event_date)',
+      );
+      expect(result.current?.additionalKeysLength).toBe(5);
+      expect(result.current?.rowKeyColumns).toEqual(
+        new Set([
+          'toYYYYMM(event_date)',
+          'service',
+          '_block_number',
+          '_block_offset',
+          'event_date',
+        ]),
+      );
     });
   });
 });

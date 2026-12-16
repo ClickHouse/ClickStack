@@ -1,16 +1,14 @@
 import ReactMarkdown from 'react-markdown';
+import { Badge, Separator, Title } from '@clickhouse/click-ui';
 import {
   Anchor,
-  Badge,
   Card,
   Center,
-  Divider,
   Drawer,
   Group,
   Loader,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import { IconPackageExport } from '@tabler/icons-react';
 
@@ -106,12 +104,10 @@ export const WhatsNewDrawer = ({
                 data-testid="whats-new-release"
               >
                 <Group gap="xs">
-                  <Title order={4}>v{release.version}</Title>
-                  {idx === 0 && (
-                    <Badge variant="light" color="blue">
-                      Latest
-                    </Badge>
-                  )}
+                  <Title type="h4" size="lg">
+                    v{release.version}
+                  </Title>
+                  {idx === 0 && <Badge text="Latest" state="info" />}
                   {release.date && (
                     <Text size="xs" c="dimmed">
                       {release.date}
@@ -172,7 +168,7 @@ export const WhatsNewDrawer = ({
                   </Anchor>
                 )}
 
-                <Divider />
+                <Separator size="xs" />
               </Stack>
             ))}
 

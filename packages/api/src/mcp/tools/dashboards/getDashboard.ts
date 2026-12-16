@@ -1,14 +1,16 @@
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { getDashboards } from '@/controllers/dashboard';
+import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError, validateObjectId } from '@/mcp/utils/errors';
+import { isPromqlEnabled } from '@/mcp/utils/promql';
 import Dashboard from '@/models/dashboard';
 import { convertToExternalDashboard } from '@/routers/external-api/v2/utils/dashboards';
 
-import { withResolvedFilterVariableNames } from './variables';
+import { toMcpOutputFilters } from './variables';
 
 export function registerGetDashboard({
   context,
@@ -21,7 +23,7 @@ export function registerGetDashboard({
     'clickstack_get_dashboard',
     {
       title: 'Get Dashboard(s)',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_TOOL,
       description:
         'Without an ID: list all dashboards (returns IDs, names, tags). ' +
         'With an ID: get full dashboard detail including all tiles and configuration.',
@@ -59,7 +61,9 @@ export function registerGetDashboard({
       if (!dashboard) {
         return mcpUserError('Dashboard not found');
       }
-      const externalDashboard = convertToExternalDashboard(dashboard);
+      const externalDashboard = convertToExternalDashboard(dashboard, {
+        hidePromql: !isPromqlEnabled(context),
+      });
       return {
         content: [
           {
@@ -67,9 +71,7 @@ export function registerGetDashboard({
             text: JSON.stringify(
               {
                 ...externalDashboard,
-                filters: withResolvedFilterVariableNames(
-                  externalDashboard.filters ?? [],
-                ),
+                filters: toMcpOutputFilters(externalDashboard.filters ?? []),
                 ...(frontendUrl
                   ? { url: `${frontendUrl}/dashboards/${dashboard._id}` }
                   : {}),

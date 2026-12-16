@@ -3,10 +3,12 @@ import {
   ResponseJSON,
   tableExpr,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import { querySettingsToClickHouseSettings } from '@hyperdx/common-utils/dist/core/utils';
 import { SourceKind, TMetricSource } from '@hyperdx/common-utils/dist/types';
 import { useQuery } from '@tanstack/react-query';
 
 import { getClickhouseClient } from '@/clickhouse';
+import { useMetadataQueryAttribution } from '@/queryAttribution';
 import { formatAttributeClause, getMetricTableName } from '@/utils';
 
 const METRIC_FETCH_LIMIT = 10000;
@@ -152,12 +154,14 @@ export const useFetchMetricResourceAttrs = ({
 
   const shouldFetch = Boolean(
     databaseName &&
-      tableName &&
-      metricType &&
-      metricName &&
-      tableSource &&
-      tableSource?.kind === SourceKind.Metric,
+    tableName &&
+    metricType &&
+    metricName &&
+    tableSource &&
+    tableSource?.kind === SourceKind.Metric,
   );
+
+  const attribution = useMetadataQueryAttribution();
 
   return useQuery({
     queryKey: ['metric-attributes', metricType, metricName, isSql, tableSource],
@@ -166,7 +170,7 @@ export const useFetchMetricResourceAttrs = ({
         return [];
       }
 
-      const clickhouseClient = getClickhouseClient();
+      const clickhouseClient = getClickhouseClient({ attribution });
       const sql = chSql`
         SELECT DISTINCT
           ScopeAttributes,
@@ -184,6 +188,9 @@ export const useFetchMetricResourceAttrs = ({
           format: 'JSON',
           abort_signal: signal,
           connectionId: tableSource!.connection,
+          clickhouse_settings: querySettingsToClickHouseSettings(
+            tableSource?.querySettings,
+          ),
         })
         .then(res => res.json())) as ResponseJSON<MetricAttributesResponse>;
 

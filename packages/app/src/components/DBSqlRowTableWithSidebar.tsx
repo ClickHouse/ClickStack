@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { useQueryState } from 'nuqs';
 import {
   ClickHouseQueryError,
@@ -50,6 +50,7 @@ interface Props {
   selectionResetKey?: string;
   onSelectedRowsChange?: (hasSelectedRows: boolean) => void;
   onResolvedColumnsChange?: (meta: ColumnMetaType[]) => void;
+  toolbarLeading?: ReactNode;
   // Clicking outside the row side panel (and outside `keepOpenSelector`) closes
   // it. Enabled by default; pass `false` to opt out.
   closeOnClickOutside?: boolean;
@@ -82,6 +83,7 @@ export default function DBSqlRowTableWithSideBar({
   selectionResetKey,
   onSelectedRowsChange,
   onResolvedColumnsChange,
+  toolbarLeading,
   closeOnClickOutside = true,
   keepOpenSelector = DEFAULT_KEEP_OPEN_SELECTOR,
 }: Props) {
@@ -120,23 +122,30 @@ export default function DBSqlRowTableWithSideBar({
     [sourceData],
   );
 
+  // `rowWhere`/`rowSource` survive a source switch, so a stale `rowWhere` can
+  // outlive the panel it belongs to. Deriving the table's highlight from this
+  // element keeps it from highlighting a row — and from treating the panel as
+  // open, which suppresses inline expansion — while no panel is mounted.
+  const sidePanel =
+    sourceData && (rowSource === sourceId || !rowSource) ? (
+      <DBRowSidePanel
+        source={sourceData}
+        rowId={rowId ?? undefined}
+        aliasWith={aliasWith}
+        onClose={onCloseSidebar}
+        closeOnClickOutside={closeOnClickOutside}
+        keepOpenSelector={keepOpenSelector}
+      />
+    ) : null;
+
   return (
     <RowSidePanelContext value={context ?? {}}>
-      {sourceData && (rowSource === sourceId || !rowSource) && (
-        <DBRowSidePanel
-          source={sourceData}
-          rowId={rowId ?? undefined}
-          aliasWith={aliasWith}
-          onClose={onCloseSidebar}
-          closeOnClickOutside={closeOnClickOutside}
-          keepOpenSelector={keepOpenSelector}
-        />
-      )}
+      {sidePanel}
       <DBSqlRowTable
         config={config}
         sourceId={sourceId}
         onRowDetailsClick={onOpenSidebar}
-        highlightedLineId={rowId ?? undefined}
+        highlightedLineId={sidePanel ? (rowId ?? undefined) : undefined}
         enabled={enabled}
         isLive={isLive ?? true}
         queryKeyPrefix={'dbSqlRowTable'}
@@ -156,6 +165,7 @@ export default function DBSqlRowTableWithSideBar({
         selectionResetKey={selectionResetKey}
         onSelectedRowsChange={onSelectedRowsChange}
         onResolvedColumnsChange={onResolvedColumnsChange}
+        toolbarLeading={toolbarLeading}
       />
     </RowSidePanelContext>
   );

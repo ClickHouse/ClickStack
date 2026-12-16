@@ -7,18 +7,7 @@ import {
   type IacResourceType,
   providerEndpoint,
 } from '@hyperdx/common-utils/dist/iac';
-import {
-  Alert,
-  Badge,
-  Box,
-  Button,
-  Card,
-  Checkbox,
-  Divider,
-  Group,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Box, Button, Card, Checkbox, Stack, Text } from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
 
 import api from '@/api';
@@ -229,13 +218,6 @@ export default function IacMigrationSection({
 
   return (
     <Box id="iac_migration" data-testid="iac-migration-section">
-      <Group gap="xs">
-        <Text size="md">Export to Terraform</Text>
-        <Badge variant="light" fw="normal" size="xs">
-          Experimental
-        </Badge>
-      </Group>
-      <Divider my="md" />
       <Card>
         <Text size="sm" style={{ color: 'var(--color-text-muted)' }} mb="md">
           Download a Terraform import file for this team&apos;s resources. Add

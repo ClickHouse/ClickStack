@@ -1,3 +1,4 @@
+import type { PromqlMacroName } from './core/promql';
 import type { MacroName } from './macros';
 
 /** Thrown for an unterminated macro argument list, e.g. `$__timeFilter(col`. */
@@ -11,11 +12,25 @@ export class MalformedMacroArgsError extends Error {
 /** Thrown when a macro cannot expand, tagged with the macro it came. */
 export class MacroExpansionError extends Error {
   constructor(
-    public readonly macro: MacroName,
+    public readonly macro: MacroName | PromqlMacroName,
     message: string,
   ) {
     super(message);
     this.name = 'MacroExpansionError';
+  }
+}
+
+/**
+ * Thrown when a field reference like `${src.table}` can't render because it
+ * references a field the variable doesn't have.
+ */
+export class VariableFieldReferenceError extends Error {
+  constructor(
+    public readonly variableName: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'VariableFieldReferenceError';
   }
 }
 

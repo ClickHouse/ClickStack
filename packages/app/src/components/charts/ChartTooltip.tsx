@@ -189,17 +189,20 @@ export const ChartTooltipHeader = ({
   previousPeriodOffsetSeconds,
   onClose,
 }: {
-  labelSeconds: number | string;
+  /** Omitted for charts without a time axis, which show only the X. */
+  labelSeconds?: number | string;
   previousPeriodOffsetSeconds?: number;
   /** Pinned only; when omitted the X is rendered but hidden. */
   onClose?: () => void;
 }) => (
   <Group gap={8} wrap="nowrap" justify="space-between" style={{ flex: 1 }}>
     <span>
-      <ChartTooltipTimestamp
-        labelSeconds={labelSeconds}
-        previousPeriodOffsetSeconds={previousPeriodOffsetSeconds}
-      />
+      {labelSeconds != null && (
+        <ChartTooltipTimestamp
+          labelSeconds={labelSeconds}
+          previousPeriodOffsetSeconds={previousPeriodOffsetSeconds}
+        />
+      )}
     </span>
     <ActionIcon
       variant="subtle"

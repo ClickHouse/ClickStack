@@ -14,7 +14,7 @@ docker run --rm \
   -v "$REPO_ROOT:/workspace" \
   -w /workspace \
   -e CI=true \
-  mcr.microsoft.com/playwright:v1.57.0-jammy \
+  mcr.microsoft.com/playwright:v1.61.1-jammy \
   bash -c '
     # Clean all build artifacts and dependencies
     rm -rf packages/app/.next packages/common-utils/dist node_modules packages/*/node_modules .yarn/cache

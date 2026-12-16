@@ -1,13 +1,25 @@
 // Port from ChartUtils + source.ts
+import type { ClickHouseSettings } from '@clickhouse/client-common';
 import { add as fnsAdd, format as fnsFormat } from 'date-fns';
-import { formatInTimeZone } from 'date-fns-tz';
+import { formatInTimeZone, zonedTimeToUtc } from 'date-fns-tz';
 import { omit } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export { default as objectHash } from 'object-hash';
 
-import { isQueryExpressionFilter, isStaticListFilter } from '@/filters';
-import { isBuilderSavedChartConfig, isRawSqlSavedChartConfig } from '@/guards';
+import {
+  isAdhocFilter,
+  isConnectionFilter,
+  isDataSourceFilter,
+  isQueryExpressionFilter,
+  isSqlQueryFilter,
+  isStaticListFilter,
+} from '@/filters';
+import {
+  isBuilderSavedChartConfig,
+  isPromqlSavedChartConfig,
+  isRawSqlSavedChartConfig,
+} from '@/guards';
 import { MacroExpansionError, MalformedMacroArgsError } from '@/macroErrors';
 import {
   getSourceDependentMacrosUsed,
@@ -19,6 +31,13 @@ import {
 } from '@/macros';
 import { QUERY_PARAMS, RawSqlQueryParam } from '@/rawSqlParams';
 import {
+  buildReferenceChartVariables,
+  configUsesReferenceVariable,
+  getObjectName,
+  getReferenceVariableFilters,
+  ReferenceVariableFilter,
+} from '@/referenceVariables';
+import {
   BuilderChartConfig,
   BuilderChartConfigWithDateRange,
   BuilderChartConfigWithOptTimestamp,
@@ -29,6 +48,8 @@ import {
   DashboardTemplateSchema,
   DashboardWithoutId,
   DisplayType,
+  PERCENTILE_AGG_FN_LEVELS,
+  PercentileAggregateFunctionSchema,
   QuerySettings,
   RawSqlChartConfig,
   SavedChartConfig,
@@ -38,12 +59,79 @@ import {
   TileTemplateSchema,
   TSource,
 } from '@/types';
-import { validateVariableReferencesInTemplate } from '@/variables';
+import {
+  configReferencesReferenceVariable,
+  validateVariableReferencesInTemplate,
+} from '@/variables';
 
 import { SkipIndexMetadata, TableMetadata } from './metadata';
 
+/** Source `querySettings` in the shape the ClickHouse client expects. */
+export function querySettingsToClickHouseSettings(
+  querySettings: QuerySettings | undefined,
+): ClickHouseSettings {
+  return Object.fromEntries(
+    (querySettings ?? []).map(({ setting, value }) => [setting, value]),
+  );
+}
+
 /** The default maximum number of buckets setting when determining a bucket duration for 'auto' granularity */
 export const DEFAULT_AUTO_GRANULARITY_MAX_BUCKETS = 60;
+
+/** The bucket count a time chart sizes an 'auto' granularity for. */
+export const TIME_CHART_AUTO_GRANULARITY_BUCKETS = 80;
+
+/** The bucket count a heatmap sizes an 'auto' granularity for. */
+export const HEATMAP_AUTO_GRANULARITY_BUCKETS = 245;
+
+/**
+ * The most rows a table tile shows. Arbitrary limit to prevent OOM crashes for
+ * very large result sets. Most result sets should be paginated anyway.
+ */
+export const MAX_TABLE_ROWS = 10_000;
+
+/** Code-point limit for row-lookup string hashes (matches ClickHouse leftUTF8). */
+export const LEFT_UTF8_HASH_CODE_POINTS = 1000;
+
+/** First `limit` Unicode code points, matching ClickHouse leftUTF8(s, limit). */
+export function leftUtf8Prefix(value: string, limit: number): string {
+  let prefix = '';
+  let n = 0;
+  for (const ch of value) {
+    if (n++ === limit) break;
+    prefix += ch;
+  }
+  return prefix;
+}
+
+/**
+ * Returns the quantile level of a percentile shorthand aggFn (`p95` -> 0.95),
+ * or undefined for any other aggFn.
+ */
+export function getPercentileAggFnLevel(
+  aggFn: string | undefined,
+): number | undefined {
+  const parsed = PercentileAggregateFunctionSchema.safeParse(aggFn);
+  return parsed.success ? PERCENTILE_AGG_FN_LEVELS[parsed.data] : undefined;
+}
+
+/** A select item rewritten by `resolvePercentileAggFn` as `quantile` at a level. */
+export type QuantileResolvedSelect<T> = Omit<T, 'aggFn' | 'level'> & {
+  aggFn: 'quantile';
+  level: number;
+};
+
+/**
+ * Rewrites a select item with a percentile shorthand aggFn (`p50`, `p90`,
+ * `p95`, `p99`) as `quantile` with the matching level. Any other select item
+ * is returned unchanged.
+ */
+export function resolvePercentileAggFn<T extends { aggFn?: string }>(
+  select: T,
+): T | QuantileResolvedSelect<T> {
+  const level = getPercentileAggFnLevel(select.aggFn);
+  return level == null ? select : { ...select, aggFn: 'quantile', level };
+}
 
 /**
  * Whether a tile's `seriesLimit` should apply an actual limit. Per the schema
@@ -82,6 +170,30 @@ export function splitAndTrimCSV(input: string): string[] {
 export const escapeSqlString = (value: string) =>
   value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 
+/** Escape a value for embedding in a double-quoted Lucene phrase. */
+export const escapeLucenePhrase = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/**
+ * Escape a string for use as a Lucene field name. The grammar has no escape
+ * for tabs or newlines, so those become escaped spaces.
+ */
+export const escapeLuceneField = (field: string) =>
+  field
+    .replace(/[\\ :(){}[\]"^~]/g, '\\$&')
+    .replace(/[\t\r\n\f\v]/g, '\\ ')
+    .replace(/^[-+!]/, '\\$&');
+
+/** Backtick-quote a ClickHouse identifier, escaping `\` and `` ` ``. */
+export const quoteSqlIdentifier = (value: string) =>
+  `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
+
+const QUOTED_SQL_IDENTIFIER = /^`(?:[^`\\]|\\.|``)*`$/;
+
+/** Keep a well-formed backtick-quoted identifier as is, otherwise quote it. */
+export const ensureQuotedSqlIdentifier = (value: string) =>
+  QUOTED_SQL_IDENTIFIER.test(value) ? value : quoteSqlIdentifier(value);
+
 export function isQuoteEscapedByBackslash(
   input: string,
   index: number,
@@ -99,11 +211,28 @@ export function splitAndTrimWithBracket(input: string): string[] {
   let squareCount: number = 0;
   let inSingleQuote: boolean = false;
   let inDoubleQuote: boolean = false;
+  let inBacktick: boolean = false;
 
   const res: string[] = [];
   let cur: string = '';
   for (let i = 0; i <= input.length; i++) {
     const c = i === input.length ? ',' : input[i];
+
+    if (
+      c === '`' &&
+      !inSingleQuote &&
+      !inDoubleQuote &&
+      !isQuoteEscapedByBackslash(input, i)
+    ) {
+      inBacktick = !inBacktick;
+      cur += c;
+      continue;
+    }
+
+    if (inBacktick) {
+      cur += c;
+      continue;
+    }
 
     if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
       inDoubleQuote = !inDoubleQuote;
@@ -142,6 +271,12 @@ export function splitAndTrimWithBracket(input: string): string[] {
     } else {
       cur += c;
     }
+  }
+  // An unclosed quote swallows the closing ','; keep its text so a half-typed
+  // name survives. Unclosed brackets still drop it, as parseToStartOfFunction expects.
+  if (inBacktick || inSingleQuote || inDoubleQuote) {
+    const rest = cur.slice(0, -1).trim();
+    if (rest) res.push(rest);
   }
   return res;
 }
@@ -539,6 +674,22 @@ export function hashCode(str: string) {
   return hash;
 }
 
+/** A chart's granularity, with 'auto' (or none) resolved for its date range. */
+export function getTimeChartGranularity<T extends string>(
+  granularity: T | 'auto' | undefined,
+  dateRange: [Date, Date],
+  minGranularitySeconds?: number,
+  maxBuckets = TIME_CHART_AUTO_GRANULARITY_BUCKETS,
+) {
+  return granularity === 'auto' || granularity == null
+    ? convertDateRangeToGranularityString(
+        dateRange,
+        maxBuckets,
+        minGranularitySeconds,
+      )
+    : granularity;
+}
+
 export function convertDateRangeToGranularityString(
   dateRange: [Date, Date],
   maxNumBuckets: number = DEFAULT_AUTO_GRANULARITY_MAX_BUCKETS,
@@ -723,26 +874,55 @@ const TIME_TOKENS = {
     '12h': 'h:mm:ss a',
     '24h': 'HH:mm:ss',
   },
+  date: {
+    '12h': 'MMM d',
+    '24h': 'MMM d',
+  },
 };
 
+export const UTC_TIME_ZONE = 'Etc/UTC';
+
+/** Formats `date` in `timeZone` (an IANA name), or the local zone if unset. */
 export const formatDate = (
   date: Date,
   {
-    isUTC = false,
+    timeZone,
     format = 'normal',
     clock = '12h',
   }: {
-    isUTC?: boolean;
-    format?: 'normal' | 'short' | 'withMs' | 'time' | 'withYear';
+    timeZone?: string;
+    format?: 'normal' | 'short' | 'withMs' | 'time' | 'withYear' | 'date';
     clock?: '12h' | '24h';
   },
 ) => {
   const formatStr = TIME_TOKENS[format][clock];
 
-  return isUTC
-    ? formatInTimeZone(date, 'Etc/UTC', formatStr)
+  return timeZone
+    ? formatInTimeZone(date, timeZone, formatStr)
     : fnsFormat(date, formatStr);
 };
+
+/**
+ * The clock reading of `date` in `timeZone`, as a Date whose UTC fields hold
+ * that reading. Lets date maths and parsing run in a zone other than the
+ * runtime's own, using the UTC getters and setters.
+ */
+export function toWallClock(date: Date, timeZone: string): Date {
+  // Not getTimezoneOffset: it takes a clock reading, so for instants near a
+  // DST change it returns the offset from the other side of the change.
+  return new Date(
+    formatInTimeZone(date, timeZone, "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"),
+  );
+}
+
+/**
+ * Inverse of `toWallClock`, using the zone's offset on that date. A reading in
+ * the hour repeated when clocks go back maps to its first occurrence.
+ */
+export function fromWallClock(wallClock: Date, timeZone: string): Date {
+  // An ISO string without an offset is read as a clock reading in `timeZone`.
+  return zonedTimeToUtc(wallClock.toISOString().slice(0, 23), timeZone);
+}
 
 type Dashboard = z.infer<typeof DashboardSchema>;
 type DashboardTemplate = z.infer<typeof DashboardTemplateSchema>;
@@ -785,67 +965,73 @@ export function convertToDashboardTemplate(
     };
   };
 
+  // A variable reference is portable as written; '' marks a missing object
+  const getSourceName = (id: string) => getObjectName(id, sources) ?? '';
+  const getConnectionName = (id: string) =>
+    getObjectName(id, connections) ?? '';
+
   const convertToTileTemplate = (
     input: Dashboard['tiles'][0],
-    sources: TSource[],
-    connections: Connection[],
   ): TileTemplate => {
     const tile = TileTemplateSchema.strip().parse(structuredClone(input));
     // Extract name from source/connection or default to '' if not found
     const tileConfig = tile.config;
     if (isBuilderSavedChartConfig(tileConfig)) {
-      tileConfig.source = (
-        sources.find(source => source.id === tileConfig.source) ?? { name: '' }
-      ).name;
+      tileConfig.source = getSourceName(tileConfig.source);
     } else if (isRawSqlSavedChartConfig(tileConfig)) {
-      tileConfig.connection = (
-        connections.find(conn => conn.id === tileConfig.connection) ?? {
-          name: '',
-        }
-      ).name;
+      tileConfig.connection = getConnectionName(tileConfig.connection);
       if (tileConfig.source) {
-        tileConfig.source =
-          sources.find(source => source.id === tileConfig.source)?.name ?? '';
+        tileConfig.source = getSourceName(tileConfig.source);
       }
     }
     convertOnClickTargetIdToName(tileConfig);
     return tile;
   };
 
-  const convertToFilterTemplate = (
-    input: DashboardFilter,
-    sources: TSource[],
-  ): DashboardFilter => {
+  const convertToFilterTemplate = (input: DashboardFilter): DashboardFilter => {
     const filter = DashboardFilterSchema.parse(structuredClone(input));
 
-    // A static filter references nothing in the workspace
-    if (isStaticListFilter(filter)) return filter;
-
-    // Extract name from source or default to '' if not found
-    filter.source =
-      sources.find(source => source.id === filter.source)?.name ?? '';
-
-    if (isQueryExpressionFilter(filter)) {
-      if (filter.appliesToSourceIds?.length) {
-        const remapped = filter.appliesToSourceIds
-          .map(id => sources.find(source => source.id === id)?.name)
-          .filter((name): name is string => !!name && name.length > 0);
-        filter.appliesToSourceIds = remapped.length > 0 ? remapped : undefined;
-      } else {
-        filter.appliesToSourceIds = undefined;
+    // These reference nothing in the workspace
+    if (isStaticListFilter(filter) || isConnectionFilter(filter)) return filter;
+    if (isSqlQueryFilter(filter)) {
+      filter.connection = getConnectionName(filter.connection);
+      // The source is optional, so drop it rather than export an empty name
+      // the template schema would reject.
+      if (filter.source) {
+        filter.source = getSourceName(filter.source) || undefined;
       }
+      return filter;
+    }
+    if (isDataSourceFilter(filter)) {
+      if (filter.connection) {
+        filter.connection = getConnectionName(filter.connection) || undefined;
+      }
+      return filter;
+    }
+
+    if (isAdhocFilter(filter)) {
+      filter.sources = filter.sources.map(getSourceName);
+    } else {
+      filter.source = getSourceName(filter.source);
+    }
+
+    if (isQueryExpressionFilter(filter) || isAdhocFilter(filter)) {
+      const remapped = (filter.appliesToSourceIds ?? [])
+        .map(getSourceName)
+        .filter(name => name.length > 0);
+      filter.appliesToSourceIds = remapped.length > 0 ? remapped : undefined;
     }
     return filter;
   };
 
   for (const tile of input.tiles) {
-    output.tiles.push(convertToTileTemplate(tile, sources, connections));
+    output.tiles.push(convertToTileTemplate(tile));
   }
 
   if (input.filters) {
     output.filters = [];
     for (const filter of input.filters ?? []) {
-      output.filters.push(convertToFilterTemplate(filter, sources));
+      output.filters.push(convertToFilterTemplate(filter));
     }
   }
 
@@ -858,8 +1044,16 @@ export function convertToDashboardTemplate(
     output.savedQueryLanguage = input.savedQueryLanguage ?? null;
   }
 
-  if (input.savedFilterValues && input.savedFilterValues.length > 0) {
-    output.savedFilterValues = structuredClone(input.savedFilterValues);
+  // A reference variable's saved value is an ID from this workspace
+  const referenceVariableNames = new Set(
+    getReferenceVariableFilters(input.filters).map(({ name }) => name),
+  );
+  const savedFilterValues = (input.savedFilterValues ?? []).filter(
+    value =>
+      !(value.type === 'variable' && referenceVariableNames.has(value.name)),
+  );
+  if (savedFilterValues.length > 0) {
+    output.savedFilterValues = structuredClone(savedFilterValues);
   }
 
   return output;
@@ -1067,6 +1261,54 @@ export const removeTrailingDirection = (s: string) => {
   return s;
 };
 
+/**
+ * Index of the `)` closing the `(` at `start`, or -1 when it is unclosed.
+ *
+ * Quote-aware: parens inside single- or double-quoted strings don't count, so
+ * `$__conditionalAll(col = 'a)b', $name)` terminates where it should.
+ */
+export function findBalancedParens(input: string, start: number): number {
+  let depth = 0;
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+
+  for (let i = start; i < input.length; i++) {
+    const c = input.charAt(i);
+
+    if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
+      inDoubleQuote = !inDoubleQuote;
+      continue;
+    }
+    if (c === "'" && !inDoubleQuote && !isQuoteEscapedByBackslash(input, i)) {
+      inSingleQuote = !inSingleQuote;
+      continue;
+    }
+    if (inSingleQuote || inDoubleQuote) continue;
+
+    if (c === '(') {
+      depth++;
+    } else if (c === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+
+  return -1;
+}
+
+// A sort expression can hold several keys ("a DESC, b DESC") or a tuple
+// ("(a, b) DESC"); only the first key decides the leading sort.
+const getLeadingSortKey = (expression: string): string => {
+  let key = splitAndTrimWithBracket(expression)[0] ?? '';
+  key = removeTrailingDirection(key);
+
+  if (key.startsWith('(') && findBalancedParens(key, 0) === key.length - 1) {
+    key = splitAndTrimWithBracket(key.slice(1, -1))[0] ?? '';
+  }
+
+  return key;
+};
+
 export const isTimestampExpressionInFirstOrderBy = (
   config: BuilderChartConfigWithOptTimestamp,
 ) => {
@@ -1083,9 +1325,9 @@ export const isTimestampExpressionInFirstOrderBy = (
     config.timestampValueExpression,
   );
 
-  return timestampValueExpressions.some(tve =>
-    firstOrderingExpression.includes(tve),
-  );
+  const leadingKey = getLeadingSortKey(firstOrderingExpression);
+
+  return timestampValueExpressions.some(tve => leadingKey.includes(tve));
 };
 
 export const isFirstOrderByAscending = (
@@ -1209,6 +1451,44 @@ export function isDateRangeEqual(range1: [Date, Date], range2: [Date, Date]) {
   );
 }
 
+/**
+ * Index of the first standalone SETTINGS keyword, or -1. Occurrences inside
+ * quoted strings, comments or identifiers (e.g. `'app.settings.reloads'`,
+ * `AppSettings`, `LogAttributes.settings`) are not the clause and must not
+ * split the query.
+ */
+function findSettingsKeyword(sql: string): number {
+  const isWordChar = (c: string) => /\w/.test(c);
+  const nextNonSpace = (from: number) => sql.slice(from).trimStart().charAt(0);
+  let quote: string | undefined;
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql.charAt(i);
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = undefined;
+    } else if (c === "'" || c === '"' || c === '`') {
+      quote = c;
+    } else if (c === '-' && sql.charAt(i + 1) === '-') {
+      const lineEnd = sql.indexOf('\n', i + 2);
+      if (lineEnd === -1) break;
+      i = lineEnd;
+    } else if (c === '/' && sql.charAt(i + 1) === '*') {
+      const blockEnd = sql.indexOf('*/', i + 2);
+      if (blockEnd === -1) break;
+      i = blockEnd + 1;
+    } else if (
+      sql.substring(i, i + 8).toUpperCase() === 'SETTINGS' &&
+      !isWordChar(sql.charAt(i - 1)) &&
+      !isWordChar(sql.charAt(i + 8)) &&
+      sql.slice(0, i).trimEnd().slice(-1) !== '.' &&
+      !['.', '['].includes(nextNonSpace(i + 8))
+    ) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /*
   This function extracts the SETTINGS clause from the end(!) of the sql string.
 */
@@ -1219,7 +1499,7 @@ export function extractSettingsClauseFromEnd(
     ? sqlInput.trim().slice(0, -1)
     : sqlInput.trim();
 
-  const settingsIndex = sql.toUpperCase().indexOf('SETTINGS');
+  const settingsIndex = findSettingsKeyword(sql);
 
   if (settingsIndex === -1) {
     return [sql, undefined] as const;
@@ -1274,6 +1554,41 @@ export type TextIndexTokenizer =
       minCutoffLength?: number;
     }
   | { type: 'array' };
+
+/** Reads a setting from `system.tables.engine_full`, which ends with the SETTINGS clause. */
+export function getEngineSetting(engineFull: string, name: string) {
+  const settingsClause = engineFull.match(/ SETTINGS (.*)$/)?.[1] ?? '';
+  return splitAndTrimWithBracket(settingsClause)
+    .map(setting => setting.split(' = '))
+    .find(([key]) => key === name)?.[1];
+}
+
+const DEFAULT_TEXT_INDEX_DICTIONARY_BLOCK_SIZE = 512;
+
+/**
+ * A text index's dictionary block size: the index argument, else the table's
+ * `text_index_dictionary_block_size`, else the server's, else ClickHouse's 512.
+ */
+export function getTextIndexDictionaryBlockSize({
+  typeFull,
+  engineFull,
+  serverMergeTreeSettings,
+}: {
+  typeFull?: string;
+  engineFull?: string;
+  serverMergeTreeSettings?: Map<string, string>;
+}): number {
+  const value =
+    typeFull?.match(/\bdictionary_block_size\s*=\s*(\d+)/)?.[1] ??
+    (engineFull
+      ? getEngineSetting(engineFull, 'text_index_dictionary_block_size')
+      : undefined) ??
+    serverMergeTreeSettings?.get('text_index_dictionary_block_size');
+  const size = Number(value);
+  return Number.isInteger(size) && size > 0
+    ? size
+    : DEFAULT_TEXT_INDEX_DICTIONARY_BLOCK_SIZE;
+}
 
 /**
  * Parses the tokenizer and any associated tokenizer parameters from a text index type definition.
@@ -1472,14 +1787,55 @@ export function aliasMapToWithClauses(
   return withClauses.length > 0 ? withClauses : undefined;
 }
 
+/**
+ * Keeps only the WITH clauses that `texts` reference, directly or through
+ * another kept clause. Lets a query that doesn't select a config's columns
+ * (e.g. a count histogram) skip the aliases it never uses, so adding or
+ * removing a column doesn't change its query key.
+ */
+export function getReferencedWithClauses(
+  withClauses: BuilderChartConfig['with'],
+  texts: string[],
+): BuilderChartConfig['with'] {
+  if (!withClauses) return undefined;
+
+  const kept = new Set<string>();
+  let haystack = texts.join('\n');
+  let added = true;
+  while (added) {
+    added = false;
+    for (const clause of withClauses) {
+      // Substring match over-includes (e.g. `svc` in `svc_name`), which only
+      // costs a refetch; under-including would break the query.
+      if (!kept.has(clause.name) && haystack.includes(clause.name)) {
+        kept.add(clause.name);
+        haystack += `\n${clause.sql?.sql ?? ''}`;
+        added = true;
+      }
+    }
+  }
+
+  const referenced = withClauses.filter(clause => kept.has(clause.name));
+  return referenced.length > 0 ? referenced : undefined;
+}
+
 const stripQuotes = (s: string) => s.replace(/^["'`]|["'`]$/g, '');
 
 /** Parses and returns the cluster, database, and table from the given distributed table metadata */
 export function getDistributedTableArgs(
   tableMetadata: TableMetadata,
 ): { cluster: string; database: string; table: string } | undefined {
-  const args = tableMetadata.engine_full.match(/Distributed\((.+)\)$/)?.[1];
-  const splitArgs = splitAndTrimWithBracket(args ?? '');
+  const engineFull = tableMetadata.engine_full;
+  // engine_full can continue past the closing paren (e.g. a SETTINGS clause),
+  // so find the matching paren instead of assuming it is the last character.
+  const engineStart = engineFull.indexOf('Distributed(');
+  const openParen =
+    engineStart === -1 ? -1 : engineStart + 'Distributed'.length;
+  const closeParen =
+    openParen === -1 ? -1 : findBalancedParens(engineFull, openParen);
+  const args =
+    closeParen === -1 ? '' : engineFull.slice(openParen + 1, closeParen);
+  const splitArgs = splitAndTrimWithBracket(args);
 
   if (splitArgs.length < 3) {
     console.error(
@@ -1499,9 +1855,7 @@ export function displayTypeSupportsRawSqlAlerts(
   displayType: DisplayType | undefined,
 ): boolean {
   return (
-    displayType === DisplayType.Line ||
-    displayType === DisplayType.StackedBar ||
-    displayType === DisplayType.Number
+    isTimeSeriesDisplayType(displayType) || displayType === DisplayType.Number
   );
 }
 
@@ -1509,9 +1863,7 @@ export function displayTypeSupportsBuilderAlerts(
   displayType: DisplayType | undefined,
 ): boolean {
   return (
-    displayType === DisplayType.Line ||
-    displayType === DisplayType.StackedBar ||
-    displayType === DisplayType.Number
+    isTimeSeriesDisplayType(displayType) || displayType === DisplayType.Number
   );
 }
 
@@ -1526,10 +1878,12 @@ export const isFormulaDisplayType = (
 ): displayType is
   | DisplayType.Line
   | DisplayType.StackedBar
+  | DisplayType.StackedLine
   | DisplayType.Table
   | DisplayType.Number =>
   displayType === DisplayType.Line ||
   displayType === DisplayType.StackedBar ||
+  displayType === DisplayType.StackedLine ||
   displayType === DisplayType.Table ||
   displayType === DisplayType.Number;
 
@@ -1553,6 +1907,45 @@ export function displayTypeSupportsPromQLAlerts(
   // TODO: Support alerts for PromQL (HDX-4636)
   // This looks funky, just doing it to satisfy knip
   return displayType ? false : false;
+}
+
+/**
+ * Whether a config depends on a data source or connection variable: in its
+ * source or connection, or in text (SQL, expressions, markdown) referencing
+ * one that `filters` declare. Alerts run with every variable unselected, so
+ * such a config can't carry one.
+ */
+export function configDependsOnReferenceVariable(
+  config: SavedChartConfig,
+  filters: ReferenceVariableFilter[] | undefined,
+): boolean {
+  return (
+    configUsesReferenceVariable(config) ||
+    configReferencesReferenceVariable(
+      config,
+      buildReferenceChartVariables(filters),
+    )
+  );
+}
+
+/**
+ * Whether the alert checker can evaluate an alert on a tile with this config.
+ * Shared by every save path so alerts are never stored where they cannot run.
+ */
+export function savedChartConfigSupportsAlerts(
+  config: SavedChartConfig,
+  /** The dashboard's filters, so text references to its variables count. */
+  filters?: ReferenceVariableFilter[],
+): boolean {
+  // An alert must query one fixed source, not the viewer's current selection.
+  if (configDependsOnReferenceVariable(config, filters)) return false;
+  if (isPromqlSavedChartConfig(config)) {
+    return displayTypeSupportsPromQLAlerts(config.displayType);
+  }
+  if (isRawSqlSavedChartConfig(config)) {
+    return displayTypeSupportsRawSqlAlerts(config.displayType);
+  }
+  return displayTypeSupportsBuilderAlerts(config.displayType);
 }
 
 /** Expand the chart's macros, returning failures instead of throwing. */
@@ -1647,7 +2040,7 @@ export function validateRawSqlChartConfig(
   }
 
   // Track macros this function has already described with an error, to avoid repetition.
-  const reportedMacros = new Set<MacroName>();
+  const reportedMacros = new Set<MacroExpansionError['macro']>();
   const pushError = (message: string, macro?: MacroName) => {
     errors.push(message);
     if (macro != null) reportedMacros.add(macro);
@@ -1762,11 +2155,20 @@ export function validateRawSqlChartConfig(
   return { errors, warnings };
 }
 
+/** Maps the time-series display type names used by the external API and v1 chart configs. */
+export const TIME_SERIES_DISPLAY_TYPE_BY_NAME = {
+  line: DisplayType.Line,
+  stacked_bar: DisplayType.StackedBar,
+  stacked_line: DisplayType.StackedLine,
+} as const satisfies Record<string, DisplayType>;
+
 export const isTimeSeriesDisplayType = (
   displayType: DisplayType | undefined,
 ): boolean => {
   return (
-    displayType === DisplayType.Line || displayType === DisplayType.StackedBar
+    displayType === DisplayType.Line ||
+    displayType === DisplayType.StackedBar ||
+    displayType === DisplayType.StackedLine
   );
 };
 
