@@ -89,6 +89,20 @@ describe('useChartUrlGenerator', () => {
     });
   });
 
+  it('renders Lucene filters as SQL to share the series with a SQL where clause', async () => {
+    const config = await generate({
+      where: "SeverityText = 'error'",
+      whereLanguage: 'sql',
+      filters: [{ type: 'lucene', condition: 'env:prod' }],
+    });
+
+    expect(config.select[0]).toMatchObject({
+      aggCondition: "(SeverityText = 'error') AND (SQL[env:prod])",
+      aggConditionLanguage: 'sql',
+    });
+    expect(config.where).toBe('');
+  });
+
   it('renders a Lucene where clause to share the series with an extra condition', async () => {
     const config = await generate(
       { where: 'level:error', whereLanguage: 'lucene', filters: [] },

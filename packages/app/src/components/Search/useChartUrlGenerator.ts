@@ -39,10 +39,13 @@ async function toSqlWhenMixed(
   metadata: Metadata,
 ): Promise<ChartSearchConfig> {
   const filters = searchConfig.filters ?? [];
-  const isLuceneWhere =
-    searchConfig.whereLanguage !== 'sql' && !!searchConfig.where?.trim();
+  const hasWhere = !!searchConfig.where?.trim();
+  const isLuceneWhere = hasWhere && searchConfig.whereLanguage !== 'sql';
   const hasLucene = isLuceneWhere || filters.some(f => f.type === 'lucene');
-  const hasSql = !!extraSqlCondition || filters.some(f => f.type !== 'lucene');
+  const hasSql =
+    (hasWhere && !isLuceneWhere) ||
+    !!extraSqlCondition ||
+    filters.some(f => f.type !== 'lucene');
   if (!hasLucene || !hasSql) {
     return searchConfig;
   }
