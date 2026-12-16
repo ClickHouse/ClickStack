@@ -1,4 +1,5 @@
-import { Group, InputLabel, Tooltip } from '@mantine/core';
+import { Label } from '@clickhouse/click-ui';
+import { Group, Tooltip } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 
 export function InputLabelWithTooltip({
@@ -10,7 +11,7 @@ export function InputLabelWithTooltip({
 }) {
   return (
     <Group gap="xs" align="center" mb={4}>
-      <InputLabel mb={0}>{label}</InputLabel>
+      <Label>{label}</Label>
       <Tooltip label={tooltip}>
         <IconHelpCircle size={16} className="cursor-pointer" />
       </Tooltip>
