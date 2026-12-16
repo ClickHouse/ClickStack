@@ -693,12 +693,15 @@ describe('RawLogTable', () => {
     it('shows the level as a labelled color bar in the first column when picked', async () => {
       const { container } = renderTable('bar');
 
-      expect(await screen.findByRole('img', { name: 'error' })).toHaveAttribute(
-        'title',
-        'error',
-      );
+      const errorBar = await screen.findByRole('img', { name: 'error' });
       expect(screen.getByRole('img', { name: 'info' })).toBeInTheDocument();
       expect(screen.queryByText('error')).not.toBeInTheDocument();
+
+      await userEvent.hover(errorBar);
+      expect(
+        await screen.findByTestId('field-popover-label'),
+      ).toHaveTextContent('error');
+      await userEvent.unhover(errorBar);
 
       expect(getHeaderOrder(container)).toEqual([
         'SeverityText',

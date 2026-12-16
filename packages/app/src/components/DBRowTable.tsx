@@ -1476,6 +1476,13 @@ export const RawLogTable = memo(
                                         (cell.column.columnDef.meta as any)
                                           ?.column === '__hdx_pattern_trend'
                                       }
+                                      popoverLabel={
+                                        cell.column.id ===
+                                          severityBarColumnId &&
+                                        cellValue != null ? (
+                                          <LogLevel level={`${cellValue}`} />
+                                        ) : undefined
+                                      }
                                     >
                                       {flexRender(
                                         cell.column.columnDef.cell,

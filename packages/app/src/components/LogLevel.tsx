@@ -42,7 +42,7 @@ function getLogLevelBarColor(level: string) {
 const SEVERITY_ICON_COLORS = [
   'var(--color-chart-error)',
   'var(--color-chart-warning)',
-  'var(--color-chart-success)',
+  'var(--color-chart-info)',
 ];
 
 /** Three level-colored bars, for the control that turns the bars on. */
@@ -77,7 +77,6 @@ export function LogLevelBar({ level }: { level: string }) {
       component="span"
       role="img"
       aria-label={level}
-      title={level}
       data-testid="log-level-bar"
       display="inline-block"
       w={4}
