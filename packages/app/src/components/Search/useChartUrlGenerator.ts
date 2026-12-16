@@ -32,7 +32,7 @@ type LuceneRenderContext = Pick<
  * otherwise have to split them from SQL ones: a series condition takes one
  * language. Returns the search unchanged when there's nothing to merge.
  */
-export async function toSqlWhenMixed(
+async function toSqlWhenMixed(
   searchConfig: ChartSearchConfig,
   extraSqlCondition: string | undefined,
   context: LuceneRenderContext,
