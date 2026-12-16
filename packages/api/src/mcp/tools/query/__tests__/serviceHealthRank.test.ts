@@ -103,6 +103,15 @@ describe('assessService', () => {
     expect(crossedThreshold(a.flags)).toBe(false);
   });
 
+  it('only flags the absolute error rate for a new service', () => {
+    const a = assessService(
+      stats({ requests: 200, errors: 60 }),
+      stats({ requests: 40, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toEqual(['new_service', 'high_error_rate']);
+  });
+
   it('does not flag noisy rates under minRequests in both windows', () => {
     const a = assessService(
       stats({ requests: 10, errors: 3, p95Ms: 900 }),

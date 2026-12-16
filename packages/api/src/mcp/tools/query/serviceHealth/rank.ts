@@ -132,10 +132,9 @@ export function assessService(
     flags.push('missing_service');
   }
 
-  // Rates on a few dozen requests are noisy, but 0/44 -> 9/34 errors right
-  // after a release is not chance. Below minRequests the error rules still
-  // apply to a jump that clears a significance test.
+  // Only relax the current window's volume gate. A new service lacks a baseline.
   const significantErrorJump =
+    !curEnough &&
     !!cmp &&
     cur.requests > 0 &&
     cmp.requests > 0 &&
