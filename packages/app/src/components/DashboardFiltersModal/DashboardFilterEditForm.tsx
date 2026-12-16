@@ -245,7 +245,7 @@ export const DashboardFilterEditForm = ({
       control={control}
       name="autoSelectOnlyOption"
       size="xs"
-      label="Select the only option automatically"
+      label="Auto-select when there's only one option"
       description="When the dropdown offers exactly one option, it is selected for you."
       data-testid="filter-auto-select-checkbox"
     />

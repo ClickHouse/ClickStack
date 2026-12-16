@@ -1,5 +1,5 @@
 /**
- * A filter with "Select the only option automatically" takes the option its
+ * A filter with "Auto-select when there's only one option" takes the option its
  * dropdown offers whenever there is exactly one, so a cascade of filters needs
  * no click once a parent narrows a child to one option.
  */
