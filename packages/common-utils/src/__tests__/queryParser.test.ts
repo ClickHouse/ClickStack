@@ -3945,6 +3945,16 @@ describe('extractLuceneHighlightTerms', () => {
     ]);
   });
 
+  it('decodes escaped field names', () => {
+    const field = `LogAttributes.${escapeLuceneField('a b')}`;
+    expect(extractLuceneHighlightTerms(`${field}:web`)).toEqual([
+      { term: 'web', field: 'LogAttributes.a b' },
+    ]);
+    expect(extractLuceneHighlightTerms(`${field}:(web)`)).toEqual([
+      { term: 'web', field: 'LogAttributes.a b' },
+    ]);
+  });
+
   it('inherits the group field for parenthesized field searches', () => {
     expect(extractLuceneHighlightTerms('ServiceName:(api OR web)')).toEqual([
       { term: 'api', field: 'ServiceName' },

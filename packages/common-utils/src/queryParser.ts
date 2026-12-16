@@ -2360,28 +2360,22 @@ export type LuceneHighlightTerm = {
   field?: string;
 };
 
-function stripFieldNegation(field: string) {
-  return field.startsWith('-')
-    ? { field: field.slice(1), isNegated: true }
-    : { field, isNegated: false };
-}
-
 /**
  * The literal substring a term node matched on, or `undefined` when the node
- * has no single substring that explains the match (negations, ranges,
- * comparisons, regexes, bare `*`).
+ * has no single substring that explains the match (negations, comparisons,
+ * regexes, bare `*`).
  */
 function highlightTermFromNode(
   node: lucene.NodeTerm,
   inheritedField: string | undefined,
 ): LuceneHighlightTerm | undefined {
   const isImplicitField = node.field === IMPLICIT_FIELD;
-  const { field, isNegated } = stripFieldNegation(node.field);
-
-  // `-foo`/`!foo` exclude the term; `level:-5` searches for the literal `-5`.
-  const isNegatedTerm =
-    isImplicitField && (node.prefix === '-' || node.prefix === '!');
-  if (node.regex || isNegated || isNegatedTerm) {
+  // `-field:foo`, `-foo` and `!foo` exclude the term; `level:-5` searches for
+  // the literal `-5`
+  const isNegated =
+    node.field.startsWith('-') ||
+    (isImplicitField && (node.prefix === '-' || node.prefix === '!'));
+  if (node.regex || isNegated) {
     return undefined;
   }
 
@@ -2404,7 +2398,10 @@ function highlightTermFromNode(
     return undefined;
   }
 
-  return { term, field: isImplicitField ? inheritedField : field };
+  return {
+    term,
+    field: isImplicitField ? inheritedField : decodeLuceneField(node.field),
+  };
 }
 
 function collectHighlightTerms(
@@ -2420,37 +2417,29 @@ function collectHighlightTerms(
     return;
   }
 
-  // Ranged terms match a span of values, not a substring
-  if (isNodeRangedTerm(node)) {
-    return;
-  }
-
-  const ast: lucene.BinaryAST | lucene.LeftOnlyAST | undefined = isBinaryAST(
-    node,
-  )
-    ? node
-    : isLeftOnlyAST(node)
-      ? node
-      : undefined;
-  // Blank AST, or `-foo:(bar baz)`
-  if (ast == null || isNegatedAndParenthesized(ast)) {
+  // Blank AST, ranged terms (a span of values, not a substring), or
+  // `-foo:(bar baz)`
+  if (
+    !(isBinaryAST(node) || isLeftOnlyAST(node)) ||
+    isNegatedAndParenthesized(node)
+  ) {
     return;
   }
 
   // `foo:(bar baz)` scopes the group's bare terms to `foo`
   const childField =
-    ast.parenthesized && ast.field && ast.field !== IMPLICIT_FIELD
-      ? stripFieldNegation(ast.field).field
+    node.parenthesized && node.field && node.field !== IMPLICIT_FIELD
+      ? decodeLuceneField(node.field)
       : inheritedField;
 
   // `start` is the leading `NOT` in ex. `NOT foo AND bar`, which negates `foo`
-  if (!('start' in ast && ast.start === 'NOT')) {
-    collectHighlightTerms(ast.left, childField, terms);
+  if (!('start' in node && node.start === 'NOT')) {
+    collectHighlightTerms(node.left, childField, terms);
   }
 
   // `NOT`, `AND NOT` and `OR NOT` all negate the right-hand side
-  if (isBinaryAST(ast) && !ast.operator.includes('NOT')) {
-    collectHighlightTerms(ast.right, childField, terms);
+  if (isBinaryAST(node) && !node.operator.includes('NOT')) {
+    collectHighlightTerms(node.right, childField, terms);
   }
 }
 
