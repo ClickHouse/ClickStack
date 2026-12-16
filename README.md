@@ -1,8 +1,8 @@
 <p align="center">
   <a href="https://clickhouse.com/clickstack">
     <picture>
-      <source media="(prefers-color-scheme: light)" srcset="./brand/logos/icon/clickstack-icon-dark.svg">
-      <img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-yellow.svg" width="128">
+      <source media="(prefers-color-scheme: light)" srcset="./brand/logos/icon/clickstack-icon-on-light.svg">
+      <img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-on-dark.svg" width="128">
     </picture>
   </a>
 </p>

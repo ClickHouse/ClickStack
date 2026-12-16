@@ -10,27 +10,27 @@ investigation.
 
 ![ClickStack logos on dark backgrounds](./previews/on-dark.png)
 
-| Asset                             | Files                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Icon, yellow (primary)            | [SVG](./logos/icon/clickstack-icon-yellow.svg) · [PNG @2x](./logos/icon/clickstack-icon-yellow@2x.png)                   |
-| Icon, white (monochrome)          | [SVG](./logos/icon/clickstack-icon-white.svg) · [PNG @2x](./logos/icon/clickstack-icon-white@2x.png)                     |
-| Lockup                            | [SVG](./logos/lockup/clickstack-lockup-dark.svg) · [PNG @2x](./logos/lockup/clickstack-lockup-dark@2x.png)               |
-| Lockup, monochrome                | [SVG](./logos/lockup/clickstack-lockup-dark-mono.svg) · [PNG @2x](./logos/lockup/clickstack-lockup-dark-mono@2x.png)     |
-| Lockup by ClickHouse, small       | [SVG](./logos/lockup-by-clickhouse/small-dark.svg) · [PNG @2x](./logos/lockup-by-clickhouse/small-dark@2x.png)           |
-| Lockup by ClickHouse, small, mono | [SVG](./logos/lockup-by-clickhouse/small-dark-mono.svg) · [PNG @2x](./logos/lockup-by-clickhouse/small-dark-mono@2x.png) |
-| Lockup by ClickHouse, large       | [SVG](./logos/lockup-by-clickhouse/large-dark.svg) · [PNG @2x](./logos/lockup-by-clickhouse/large-dark@2x.png)           |
-| Lockup by ClickHouse, large, mono | [SVG](./logos/lockup-by-clickhouse/large-dark-mono.svg) · [PNG @2x](./logos/lockup-by-clickhouse/large-dark-mono@2x.png) |
+| Asset                             | Files                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Icon, yellow (primary)            | [SVG](./logos/icon/clickstack-icon-on-dark.svg) · [PNG @2x](./logos/icon/clickstack-icon-on-dark@2x.png)                       |
+| Icon, white (monochrome)          | [SVG](./logos/icon/clickstack-icon-on-dark-mono.svg) · [PNG @2x](./logos/icon/clickstack-icon-on-dark-mono@2x.png)             |
+| Lockup                            | [SVG](./logos/lockup/clickstack-lockup-on-dark.svg) · [PNG @2x](./logos/lockup/clickstack-lockup-on-dark@2x.png)               |
+| Lockup, monochrome                | [SVG](./logos/lockup/clickstack-lockup-on-dark-mono.svg) · [PNG @2x](./logos/lockup/clickstack-lockup-on-dark-mono@2x.png)     |
+| Lockup by ClickHouse, small       | [SVG](./logos/lockup-by-clickhouse/small-on-dark.svg) · [PNG @2x](./logos/lockup-by-clickhouse/small-on-dark@2x.png)           |
+| Lockup by ClickHouse, small, mono | [SVG](./logos/lockup-by-clickhouse/small-on-dark-mono.svg) · [PNG @2x](./logos/lockup-by-clickhouse/small-on-dark-mono@2x.png) |
+| Lockup by ClickHouse, large       | [SVG](./logos/lockup-by-clickhouse/large-on-dark.svg) · [PNG @2x](./logos/lockup-by-clickhouse/large-on-dark@2x.png)           |
+| Lockup by ClickHouse, large, mono | [SVG](./logos/lockup-by-clickhouse/large-on-dark-mono.svg) · [PNG @2x](./logos/lockup-by-clickhouse/large-on-dark-mono@2x.png) |
 
 ### On light
 
 ![ClickStack logos on light backgrounds](./previews/on-light.png)
 
-| Asset                       | Files                                                                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Icon, dark                  | [SVG](./logos/icon/clickstack-icon-dark.svg) · [PNG @2x](./logos/icon/clickstack-icon-dark@2x.png)               |
-| Lockup                      | [SVG](./logos/lockup/clickstack-lockup-light.svg) · [PNG @2x](./logos/lockup/clickstack-lockup-light@2x.png)     |
-| Lockup by ClickHouse, small | [SVG](./logos/lockup-by-clickhouse/small-light.svg) · [PNG @2x](./logos/lockup-by-clickhouse/small-light@2x.png) |
-| Lockup by ClickHouse, large | [SVG](./logos/lockup-by-clickhouse/large-light.svg) · [PNG @2x](./logos/lockup-by-clickhouse/large-light@2x.png) |
+| Asset                       | Files                                                                                                                  |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Icon, dark                  | [SVG](./logos/icon/clickstack-icon-on-light.svg) · [PNG @2x](./logos/icon/clickstack-icon-on-light@2x.png)             |
+| Lockup                      | [SVG](./logos/lockup/clickstack-lockup-on-light.svg) · [PNG @2x](./logos/lockup/clickstack-lockup-on-light@2x.png)     |
+| Lockup by ClickHouse, small | [SVG](./logos/lockup-by-clickhouse/small-on-light.svg) · [PNG @2x](./logos/lockup-by-clickhouse/small-on-light@2x.png) |
+| Lockup by ClickHouse, large | [SVG](./logos/lockup-by-clickhouse/large-on-light.svg) · [PNG @2x](./logos/lockup-by-clickhouse/large-on-light@2x.png) |
 
 ### The Yellow Rule
 
