@@ -133,6 +133,10 @@ describe('IacMigrationSection', () => {
   it('downloads a .tf import file for the selected types', async () => {
     renderSection();
 
+    expect(screen.getByText(/terraform init/)).toHaveTextContent(
+      'terraform init terraform plan -generate-config-out=generated.tf',
+    );
+    expect(screen.queryByText(/pulumi import/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('iac-download-button'));
 
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
