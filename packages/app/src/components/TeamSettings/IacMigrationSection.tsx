@@ -78,7 +78,11 @@ const truncatedLabels = (
       truncatedTypes.includes(RESOURCE_TYPE_OPTIONS[type].key),
   ).map(type => RESOURCE_TYPE_OPTIONS[type].label.toLowerCase());
 
-type SkipCounts = ReturnType<typeof collectImportableResources>;
+type SkipCounts = {
+  skippedAlerts: number;
+  skippedDashboards: number;
+  skippedSources: number;
+};
 
 // One table, two renderings: the banner says "will be skipped", the header of
 // the generated file does not. The reasons lived in both places and had to be
