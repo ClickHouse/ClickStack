@@ -537,6 +537,10 @@ $transition-slow: 0.2s ease;
   }
 }
 
+.userMenuAvatar {
+  flex-shrink: 0;
+}
+
 .userMenuInfo {
   flex: 1;
   overflow: hidden;
