@@ -264,6 +264,17 @@ describe('IacMigrationSection', () => {
     );
   });
 
+  it('locks the format and resource selection while refreshing', () => {
+    useIacImportManifest.mockReturnValue({
+      data: MANIFEST,
+      isRefetching: true,
+    });
+    renderSection();
+
+    expect(screen.getByLabelText('Pulumi')).toBeDisabled();
+    expect(screen.getByLabelText(/Dashboards/)).toBeDisabled();
+  });
+
   it('does not download if the last selected dashboard disappeared before the refetch', async () => {
     refetch.mockResolvedValue({
       isSuccess: true,
