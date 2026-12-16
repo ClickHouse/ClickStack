@@ -173,9 +173,17 @@ describe('MCP Alert Tools', () => {
         expect(result.isError).toBeFalsy();
         const output = JSON.parse(getFirstText(result));
         const byId = (id: string) => output.find((a: any) => a.id === id);
-        expect(
-          new Date(byId(silenced._id.toString()).silenced.until).toISOString(),
-        ).toBe(mutedUntil);
+        const silencedEntry = byId(silenced._id.toString());
+        expect(silencedEntry.silenced).toEqual({
+          by: user._id.toString(),
+          at: expect.any(String),
+          until: mutedUntil,
+        });
+        expect(Object.keys(silencedEntry.silenced).sort()).toEqual([
+          'at',
+          'by',
+          'until',
+        ]);
         expect(byId(other._id.toString())).not.toHaveProperty('silenced');
       });
 

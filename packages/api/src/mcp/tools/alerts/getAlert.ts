@@ -14,6 +14,7 @@ import type { IDashboard } from '@/models/dashboard';
 import type { ISavedSearch } from '@/models/savedSearch';
 import { translateAlertDocumentToExternalAlertWithChartConfig } from '@/routers/external-api/v2/utils/alertChartConfig';
 import { resolveAlertDisplayFields } from '@/utils/alerts';
+import { transformSilencedToExternalSilenced } from '@/utils/externalApi';
 
 export function registerGetAlert({
   context,
@@ -80,7 +81,7 @@ export function registerGetAlert({
             name: alert.name,
             displayName,
             tags,
-            silenced: alert.silenced,
+            silenced: transformSilencedToExternalSilenced(alert.silenced),
             state: alert.state,
             source: alert.source,
             interval: alert.interval,
