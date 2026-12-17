@@ -57,7 +57,6 @@
     "jest": "^30.2.0",
     "numbro": "^2.5.0",
     "react": "^19.0.0",
-    "react-devtools-core": "^7.0.1",
     "sqlstring": "^2.3.3",
     "ts-jest": "^29.4.11",
     "tsup": "^8.4.0",
