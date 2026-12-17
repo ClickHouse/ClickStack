@@ -28,12 +28,14 @@ so it waits for the explicit save.
 
 Sizes go from `xs` to `md`. Don't add larger ones.
 
-- `size="md"`: the page title, top-left of the page body under the breadcrumbs.
-  Pass `headingLevel` so the name is still the page heading for screen readers
-  and `getByRole('heading')`. Use `headingLevel={3}` to match the existing
-  dashboard and saved search pages.
-- `size="sm"` (default): editor headers, next to the close button and before the
-  editor's actions.
+- `size="sm"` (default): nested detail page headers inside `PageHeader`'s
+  `leading` `<Breadcrumbs fz="sm">` (`Parent / <InlineNameInput size="sm" />`)
+  — used by Dashboards, Apps, and AI notebooks — as well as editor headers,
+  next to the close button and before the editor's actions. Pass `headingLevel`
+  on detail pages so the name is still the page heading for screen readers and
+  `getByRole('heading')` (`headingLevel={3}` on dashboards, `headingLevel={1}`
+  on Apps and AI notebooks).
+- `size="md"`: standalone page titles that are not inside a breadcrumb row.
 - `size="xs"`: compact rows, such as a name inside a dense form or list.
 
 ## Copy
@@ -46,17 +48,27 @@ Sizes go from `xs` to `md`. Don't add larger ones.
 
 ## Examples
 
-Saved object, saves on commit:
+Saved object in a detail-page header, saves on commit:
 
 ```tsx
-<InlineNameInput
-  value={dashboard.name}
-  onCommit={name => setDashboard({ ...dashboard, name })}
-  placeholder="Untitled dashboard"
-  aria-label="Dashboard name"
-  size="md"
-  headingLevel={3}
-  data-testid="dashboard-name-input"
+<PageHeader
+  leading={
+    <Breadcrumbs fz="sm">
+      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
+        Dashboards
+      </Anchor>
+      <InlineNameInput
+        value={dashboard.name}
+        onCommit={name => setDashboard({ ...dashboard, name })}
+        placeholder="Untitled dashboard"
+        aria-label="Dashboard name"
+        size="sm"
+        headingLevel={3}
+        data-testid="dashboard-name-input"
+      />
+    </Breadcrumbs>
+  }
+  actions={headerActions}
 />
 ```
 
