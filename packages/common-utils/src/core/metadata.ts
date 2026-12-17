@@ -2411,13 +2411,19 @@ export class Metadata {
   async getAllTableMetadata({
     databaseName,
     connectionId,
+    cluster,
   }: {
     databaseName: string;
     connectionId: string;
+    cluster?: string;
   }) {
-    const cacheKey = `${connectionId}.${databaseName}.tableMetadata`;
+    const cacheKey = cluster
+      ? `${connectionId}.${cluster}.${databaseName}.tableMetadata`
+      : `${connectionId}.${databaseName}.tableMetadata`;
     return this.cache.getOrFetch(cacheKey, async () => {
-      const sql = chSql`SELECT * FROM system.tables WHERE database = ${{ String: databaseName }}`;
+      const sql = cluster
+        ? chSql`SELECT * FROM cluster(${{ String: cluster }}, system.tables) WHERE database = ${{ String: databaseName }}`
+        : chSql`SELECT * FROM system.tables WHERE database = ${{ String: databaseName }}`;
       const json = await this.clickhouseClient
         .query<'JSON'>({
           connectionId,
@@ -2962,14 +2968,34 @@ export class Metadata {
     { databaseName, tableName, connectionId }: TableConnection,
     columnName: string,
   ): Promise<boolean> {
-    const allTableMetadata = await this.getAllTableMetadata({
-      databaseName,
+    let targetDatabase = databaseName;
+    let targetTable = tableName;
+    let cluster: string | undefined;
+
+    const rollupMetadata = await this.queryTableMetadata({
+      cache: this.cache,
+      database: databaseName,
+      table: tableName,
       connectionId,
+    });
+    if (rollupMetadata?.engine === 'Distributed') {
+      const parsed = getDistributedTableArgs(rollupMetadata);
+      if (parsed?.database && parsed?.table && parsed?.cluster) {
+        targetDatabase = parsed.database;
+        targetTable = parsed.table;
+        cluster = parsed.cluster;
+      }
+    }
+
+    const allTableMetadata = await this.getAllTableMetadata({
+      databaseName: targetDatabase,
+      connectionId,
+      ...(cluster ? { cluster } : {}),
     });
     for (const table of allTableMetadata) {
       // eslint-disable-next-line security/detect-non-literal-regexp
       const expectedPrefix = new RegExp(
-        `^CREATE MATERIALIZED VIEW ${identifierPattern(databaseName)}\\.${identifierPattern(table.name)} TO ${identifierPattern(databaseName)}\\.${identifierPattern(tableName)}`,
+        `^CREATE MATERIALIZED VIEW ${identifierPattern(targetDatabase)}\\.${identifierPattern(table.name)} TO ${identifierPattern(targetDatabase)}\\.${identifierPattern(targetTable)}`,
       );
       if (
         table.engine !== 'MaterializedView' ||
