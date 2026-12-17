@@ -5,6 +5,7 @@ import {
   UseFormGetValues,
   useWatch,
 } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import {
   displayTypeSupportsInstantQuery,
   displayTypeSupportsReducer,
@@ -16,7 +17,7 @@ import {
   PromqlHeatmapMode,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { Box, Button, Divider, Flex, Group, Text } from '@mantine/core';
+import { Box, Button, Flex, Group, Text } from '@mantine/core';
 import { IconCirclePlus } from '@tabler/icons-react';
 
 import { HeatmapModeControl } from '@/components/DBEditTimeChartForm/HeatmapModeControl';
@@ -141,7 +142,13 @@ export default function PromqlChartEditor({
           onDuplicate={canAddExpression ? duplicateExpression : undefined}
         />
       ))}
-      <Divider mt="md" mb="sm" />
+      <Separator
+        size="xs"
+        style={{
+          marginTop: 'var(--mantine-spacing-md)',
+          marginBottom: 'var(--mantine-spacing-sm)',
+        }}
+      />
 
       <Flex mt={4} align="center" justify="space-between">
         <Group gap="xs">
