@@ -49,8 +49,18 @@ test.describe('Search results column fit', { tag: '@search' }, () => {
   test(
     'shows the whole header label of a column whose header is wider than its values',
     { tag: ['@local-mode'] },
-    async () => {
+    async ({ page }) => {
+      // The color bar column has a fixed width, so use severity as text
+      await page.addInitScript(() => {
+        window.localStorage.setItem(
+          'hdx-user-preferences',
+          // `colorMode` is what marks stored preferences as already migrated.
+          JSON.stringify({ colorMode: 'dark', severityDisplay: 'text' }),
+        );
+      });
+      await page.reload();
       const { table } = searchPage;
+      await table.waitForRowsToPopulate();
       await table.dragColumnResizeHandle('SeverityText', -40);
       await expect
         .poll(() => table.isColumnHeaderLabelTruncated('SeverityText'))

@@ -1,9 +1,8 @@
 import { useMemo } from 'react';
 import Head from 'next/head';
-import { Spacer, Title } from '@clickhouse/click-ui';
+import { Avatar, Spacer, Title } from '@clickhouse/click-ui';
 import {
   Anchor,
-  Avatar,
   Card,
   Container,
   Group,
@@ -160,34 +159,44 @@ export default function CareersPage() {
 
         {commitsLoading && <Loader size="sm" />}
 
-        {commitsData?.map(commit => (
-          <Anchor
-            key={commit.sha}
-            href={commit.html_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            underline="never"
-          >
-            <Card withBorder padding="sm" style={{ cursor: 'pointer' }}>
-              <Group gap="sm" wrap="nowrap">
-                <Avatar src={commit.author?.avatar_url} size="sm" radius="xl" />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <Text size="sm" truncate>
-                    {commit.commit.message.split('\n')[0]}
-                  </Text>
-                  <Group gap="xs">
-                    <Text c="dimmed" size="xs">
-                      {commit.author?.login ?? commit.commit.author.name}
+        {commitsData?.map(commit => {
+          const authorName = commit.author?.login ?? commit.commit.author.name;
+
+          return (
+            <Anchor
+              key={commit.sha}
+              href={commit.html_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              underline="never"
+            >
+              <Card withBorder padding="sm" style={{ cursor: 'pointer' }}>
+                <Group gap="sm" wrap="nowrap">
+                  <Avatar
+                    src={commit.author?.avatar_url}
+                    text={authorName}
+                    style={{ flexShrink: 0 }}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <Text size="sm" truncate>
+                      {commit.commit.message.split('\n')[0]}
                     </Text>
-                    <Text c="dimmed" size="xs">
-                      {new Date(commit.commit.author.date).toLocaleDateString()}
-                    </Text>
-                  </Group>
-                </div>
-              </Group>
-            </Card>
-          </Anchor>
-        ))}
+                    <Group gap="xs">
+                      <Text c="dimmed" size="xs">
+                        {authorName}
+                      </Text>
+                      <Text c="dimmed" size="xs">
+                        {new Date(
+                          commit.commit.author.date,
+                        ).toLocaleDateString()}
+                      </Text>
+                    </Group>
+                  </div>
+                </Group>
+              </Card>
+            </Anchor>
+          );
+        })}
       </Stack>
     </Container>
   );

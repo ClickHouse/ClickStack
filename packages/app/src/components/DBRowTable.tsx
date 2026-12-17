@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 import cx from 'classnames';
 import { formatDistance } from 'date-fns';
-import { isString } from 'lodash';
+import { isString, omit } from 'lodash';
 import curry from 'lodash/curry';
 import { useHotkeys } from 'react-hotkeys-hook';
 import {
@@ -48,10 +48,12 @@ import {
   Modal,
   Text,
   Tooltip as MantineTooltip,
+  VisuallyHidden,
 } from '@mantine/core';
 import {
   IconCode,
   IconDownload,
+  IconLetterCase,
   IconRefresh,
   IconRotateClockwise,
   IconSettings,
@@ -108,6 +110,7 @@ import { useDisplayTimeZone } from '@/useDisplayTimeZone';
 import { FormatTime } from '@/useFormatTime';
 import {
   DEFAULT_ROW_CLICK_ACTION,
+  DEFAULT_SEVERITY_DISPLAY,
   useContentFontSize,
   useUserPreferences,
 } from '@/useUserPreferences';
@@ -151,7 +154,7 @@ import {
   ExpandedLogRow,
   useExpandableRows,
 } from './ExpandableRowTable';
-import LogLevel from './LogLevel';
+import LogLevel, { LogLevelBar, SeverityBarsIcon } from './LogLevel';
 
 import styles from '@styles/LogTable.module.scss';
 
@@ -171,6 +174,8 @@ const MAX_SCROLL_FETCH_LINES = 1000;
 const EXPAND_COLUMN_SIZE = 32;
 const MAX_CELL_LENGTH = 500;
 const MAX_CELL_LENGTH_WRAPPED = 50_000;
+// The 4px pill plus the cell's 4px padding on each side
+const SEVERITY_BAR_COLUMN_WIDTH = 12;
 
 function retrieveColumnValue(column: string, row: Row): any {
   const accessor = ACCESSOR_MAP[column] ?? ACCESSOR_MAP.default;
@@ -183,6 +188,8 @@ function getResolvedColumnSize(
     aliasMap?: Record<string, string>;
     columnTypeMap: Map<string, { _type: JSDataType | null }>;
     logLevelColumn?: string;
+    /** Shows a fixed-width pill, so a stored width is ignored. */
+    severityBarColumn?: string;
     columnSizeStorage: Record<string, number>;
     /**
      * Content font size ratio. Only the defaults scale — a width the user
@@ -191,6 +198,9 @@ function getResolvedColumnSize(
     contentFontScale: number;
   },
 ): number {
+  if (column === opts.severityBarColumn) {
+    return SEVERITY_BAR_COLUMN_WIDTH;
+  }
   const columnId = opts.aliasMap?.[column] ? `"${column}"` : column;
   const stored = opts.columnSizeStorage[columnId];
   if (stored != null) return stored;
@@ -488,7 +498,8 @@ export const RawLogTable = memo(
     );
 
     const {
-      userPreferences: { rowClickAction },
+      userPreferences: { rowClickAction, severityDisplay },
+      setUserPreference,
     } = useUserPreferences();
     const timeZone = useDisplayTimeZone();
     const { scale: contentFontScale } = useContentFontSize();
@@ -580,6 +591,45 @@ export const RawLogTable = memo(
     const logLevelColumn = useMemo(() => {
       return inferLogLevelColumn(dedupedRows);
     }, [dedupedRows]);
+    // Only the source's own severity column becomes a bar: the inference above
+    // can also pick a message column or a trace status that reads like levels.
+    const configuredSeverityColumn =
+      source != null && isLogSource(source)
+        ? source.severityTextExpression?.trim()
+        : undefined;
+    const severityBarColumn =
+      configuredSeverityColumn != null
+        ? displayedColumns.find(
+            c =>
+              c === configuredSeverityColumn ||
+              aliasMap?.[c]?.trim() === configuredSeverityColumn,
+          )
+        : undefined;
+    const activeSeverityBarColumn =
+      (severityDisplay ?? DEFAULT_SEVERITY_DISPLAY) === 'bar'
+        ? severityBarColumn
+        : undefined;
+    const showSeverityBar = activeSeverityBarColumn != null;
+    const severityBarColumnId =
+      activeSeverityBarColumn != null
+        ? aliasMap?.[activeSeverityBarColumn]
+          ? `"${activeSeverityBarColumn}"`
+          : activeSeverityBarColumn
+        : undefined;
+    // The bar marks the row's edge, so it leads whatever the select order.
+    const tableColumns = useMemo(
+      () =>
+        activeSeverityBarColumn != null
+          ? [
+              activeSeverityBarColumn,
+              ...displayedColumns.filter(c => c !== activeSeverityBarColumn),
+            ]
+          : displayedColumns,
+      [activeSeverityBarColumn, displayedColumns],
+    );
+    const isSeverityBarSorted =
+      severityBarColumnId != null &&
+      !!sortOrder?.some(s => s.id === severityBarColumnId);
 
     const csvColumns = useMemo<CsvColumn[]>(
       () =>
@@ -627,6 +677,7 @@ export const RawLogTable = memo(
         aliasMap,
         columnTypeMap,
         logLevelColumn,
+        severityBarColumn: activeSeverityBarColumn,
         columnSizeStorage,
         contentFontScale,
       }),
@@ -634,6 +685,7 @@ export const RawLogTable = memo(
         aliasMap,
         columnTypeMap,
         logLevelColumn,
+        activeSeverityBarColumn,
         columnSizeStorage,
         contentFontScale,
       ],
@@ -644,9 +696,9 @@ export const RawLogTable = memo(
       (enableRowSelection ? ROW_SELECTION_COLUMN_WIDTH : 0);
 
     const lastColumnWidth = useMemo(() => {
-      if (displayedColumns.length === 0) return MIN_LAST_COLUMN_WIDTH;
+      if (tableColumns.length === 0) return MIN_LAST_COLUMN_WIDTH;
 
-      const lastCol = displayedColumns[displayedColumns.length - 1];
+      const lastCol = tableColumns[tableColumns.length - 1];
       const lastColId = columnSizeOpts.aliasMap?.[lastCol]
         ? `"${lastCol}"`
         : lastCol;
@@ -656,7 +708,7 @@ export const RawLogTable = memo(
         return Math.max(MIN_LAST_COLUMN_WIDTH, storedLast);
       }
 
-      const nonLastSum = displayedColumns
+      const nonLastSum = tableColumns
         .slice(0, -1)
         .reduce(
           (total, column) =>
@@ -667,7 +719,7 @@ export const RawLogTable = memo(
         MIN_LAST_COLUMN_WIDTH,
         containerWidth - nonLastSum - leadingColumnsWidth,
       );
-    }, [displayedColumns, columnSizeOpts, leadingColumnsWidth, containerWidth]);
+    }, [tableColumns, columnSizeOpts, leadingColumnsWidth, containerWidth]);
 
     const [wrapLinesEnabled, setWrapLinesEnabled] = useLocalStorage<boolean>(
       `${tableId}-wrap-lines`,
@@ -682,12 +734,15 @@ export const RawLogTable = memo(
                 expandedRows,
                 toggleRowExpansion,
                 highlightedLineId,
+                severityBarColumnId == null,
               ),
             ]
           : []),
-        ...(displayedColumns.map((column, i) => {
+        ...(tableColumns.map((column, i) => {
           const jsColumnType = columnTypeMap.get(column)?._type;
           const isDate = jsColumnType === JSDataType.Date;
+          const isSeverityBar = column === activeSeverityBarColumn;
+          const headerText = `${columnNameMap?.[column] ?? column}${isDate ? ` (${timeZone ? getTimeZoneShortName(timeZone) : 'Local'})` : ''}`;
           return {
             meta: {
               column,
@@ -698,7 +753,16 @@ export const RawLogTable = memo(
             // TODO: add support for sorting on Dynamic JSON fields
             enableSorting: jsColumnType !== JSDataType.Dynamic,
             accessorFn: curry(retrieveColumnValue)(column), // Columns can contain '.' and will not work with accessorKey
-            header: `${columnNameMap?.[column] ?? column}${isDate ? ` (${timeZone ? getTimeZoneShortName(timeZone) : 'Local'})` : ''}`,
+            header: isSeverityBar
+              ? () => <VisuallyHidden>{headerText}</VisuallyHidden>
+              : headerText,
+            // Too narrow for header actions, so the remove button is dropped
+            // and sorting stays on only while sorted, to show and clear it.
+            ...(isSeverityBar && {
+              enableResizing: false,
+              enableSorting: isSeverityBarSorted,
+              minSize: SEVERITY_BAR_COLUMN_WIDTH,
+            }),
             cell: info => {
               const value = info.getValue<any>(); // This can be any type realistically (numbers, strings, etc.)
 
@@ -724,6 +788,10 @@ export const RawLogTable = memo(
               }
 
               const strValue = typeof value === 'string' ? value : `${value}`;
+
+              if (isSeverityBar) {
+                return <LogLevelBar level={value == null ? '' : strValue} />;
+              }
 
               if (column === logLevelColumn) {
                 return <LogLevel level={strValue} />;
@@ -762,7 +830,7 @@ export const RawLogTable = memo(
               );
             },
             size:
-              i === displayedColumns.length - 1
+              i === tableColumns.length - 1
                 ? lastColumnWidth
                 : getResolvedColumnSize(column, columnSizeOpts),
           };
@@ -771,11 +839,14 @@ export const RawLogTable = memo(
       [
         timeZone,
         highlightedLineId,
-        displayedColumns,
+        tableColumns,
         columnSizeOpts,
         columnNameMap,
         columnTypeMap,
         logLevelColumn,
+        activeSeverityBarColumn,
+        severityBarColumnId,
+        isSeverityBarSorted,
         expandedRows,
         toggleRowExpansion,
         showExpandButton,
@@ -845,7 +916,10 @@ export const RawLogTable = memo(
       const columnSizeProps = {
         state: {
           ...initReactTableProps.state,
-          columnSizing: columnSizeStorage,
+          // Kept in storage so switching back to text restores the width.
+          columnSizing: severityBarColumnId
+            ? omit(columnSizeStorage, severityBarColumnId)
+            : columnSizeStorage,
         },
         onColumnSizingChange: onColumnSizingChange,
       };
@@ -862,6 +936,7 @@ export const RawLogTable = memo(
       onSortingChange,
       columnSizeStorage,
       setColumnSizeStorage,
+      severityBarColumnId,
     ]);
 
     const table = useReactTable(reactTableProps);
@@ -893,15 +968,15 @@ export const RawLogTable = memo(
     const tableMinWidth = useMemo(() => {
       return (
         leadingColumnsWidth +
-        displayedColumns.reduce((total, column, i) => {
+        tableColumns.reduce((total, column, i) => {
           const size = getResolvedColumnSize(column, columnSizeOpts);
-          if (i === displayedColumns.length - 1) {
+          if (i === tableColumns.length - 1) {
             return total + Math.max(MIN_LAST_COLUMN_WIDTH, size);
           }
           return total + size;
         }, 0)
       );
-    }, [displayedColumns, columnSizeOpts, leadingColumnsWidth]);
+    }, [tableColumns, columnSizeOpts, leadingColumnsWidth]);
 
     const { rows: _rows } = table.getRowModel();
 
@@ -1077,6 +1152,9 @@ export const RawLogTable = memo(
     // can't scroll these out of view.
     const controlsAboveTable = toolbarLeading != null;
     const wrapLinesLabel = wrapLinesEnabled ? 'Unwrap lines' : 'Wrap lines';
+    const severityDisplayLabel = showSeverityBar
+      ? 'Show severity as text'
+      : 'Show severity as color bar';
     const csvLabel = `Download as CSV (max ${maxRows.toLocaleString()} rows)${isLimited ? ', data truncated' : ''}`;
     const rowSelectionMenu = enableRowSelection ? (
       <RowSelectionMenu
@@ -1098,6 +1176,27 @@ export const RawLogTable = memo(
               aria-label="Reset column widths"
             >
               <IconRotateClockwise size={16} />
+            </ActionIcon>
+          </MantineTooltip>
+        )}
+        {severityBarColumn != null && (
+          <MantineTooltip label={severityDisplayLabel}>
+            <ActionIcon
+              variant="subtle"
+              size="sm"
+              onClick={() =>
+                setUserPreference({
+                  severityDisplay: showSeverityBar ? 'text' : 'bar',
+                })
+              }
+              aria-label={severityDisplayLabel}
+              data-testid="severity-display-toggle"
+            >
+              {showSeverityBar ? (
+                <IconLetterCase size={16} />
+              ) : (
+                <SeverityBarsIcon size={16} />
+              )}
             </ActionIcon>
           </MantineTooltip>
         )}
@@ -1245,7 +1344,8 @@ export const RawLogTable = memo(
                             }
                             onRemoveColumn={
                               onRemoveColumn &&
-                              (header.column.columnDef.meta as any)?.column
+                              (header.column.columnDef.meta as any)?.column &&
+                              header.column.id !== severityBarColumnId
                                 ? () => {
                                     onRemoveColumn(
                                       (header.column.columnDef.meta as any)
@@ -1397,6 +1497,14 @@ export const RawLogTable = memo(
                                       isChart={
                                         (cell.column.columnDef.meta as any)
                                           ?.column === '__hdx_pattern_trend'
+                                      }
+                                      popoverLabel={
+                                        cell.column.id ===
+                                          severityBarColumnId &&
+                                        cellValue != null &&
+                                        `${cellValue}`.trim() !== '' ? (
+                                          <LogLevel level={`${cellValue}`} />
+                                        ) : undefined
                                       }
                                     >
                                       {flexRender(

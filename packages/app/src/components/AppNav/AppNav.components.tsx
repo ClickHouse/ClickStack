@@ -1,13 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import cx from 'classnames';
+import { Avatar } from '@clickhouse/click-ui';
 import {
   setAttributes,
   setUser,
   startNewSession,
 } from '@clickhouse/clickstack-browser';
 import {
-  Avatar,
   Button,
   Group,
   Menu,
@@ -129,9 +129,7 @@ export const AppNavUserMenu = ({
           })}
         >
           <Group gap="xs" wrap="nowrap" miw={0}>
-            <Avatar size="sm" radius="xl" color="gray">
-              {initials}
-            </Avatar>
+            <Avatar text={initials} className={styles.userMenuAvatar} />
             {!isCollapsed && (
               <>
                 <Tooltip
