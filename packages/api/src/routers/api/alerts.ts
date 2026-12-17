@@ -13,6 +13,7 @@ import { z } from 'zod/v3';
 import { processRequest, validateRequest } from 'zod-express-middleware';
 
 import {
+  ALERT_HISTORY_MAX_SPAN_MS,
   getAlertEvaluations,
   getAlertTransitionsInRange,
   getRecentAlertHistories,
@@ -210,10 +211,6 @@ router.get(
   },
 );
 
-// Alert history has a ~30-day TTL, so cap queried spans to bound the
-// aggregations regardless of how small a startTime the caller sends.
-const MAX_HISTORY_SPAN_MS = 31 * 24 * 60 * 60 * 1000;
-
 // Paginated evaluation history for the alert detail page: one entry per
 // evaluation window (grouped across group-by groups), newest first, including
 // any errors recorded for the window. Scoped to [startTime, endTime] (epoch
@@ -268,8 +265,8 @@ router.get(
       // retention window (same cap as the /history transitions endpoint).
       const startTime = new Date(
         Math.max(
-          req.query.startTime ?? endTime.getTime() - MAX_HISTORY_SPAN_MS,
-          endTime.getTime() - MAX_HISTORY_SPAN_MS,
+          req.query.startTime ?? endTime.getTime() - ALERT_HISTORY_MAX_SPAN_MS,
+          endTime.getTime() - ALERT_HISTORY_MAX_SPAN_MS,
         ),
       );
 
@@ -329,7 +326,7 @@ router.get(
       // the history retention window.
       const startTime = Math.max(
         req.query.startTime,
-        req.query.endTime - MAX_HISTORY_SPAN_MS,
+        req.query.endTime - ALERT_HISTORY_MAX_SPAN_MS,
       );
 
       const data = await getAlertTransitionsInRange({
