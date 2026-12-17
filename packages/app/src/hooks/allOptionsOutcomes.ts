@@ -12,6 +12,7 @@ import { getAllSelectionDependencies } from '@hyperdx/common-utils/dist/variable
 import {
   ALL_SELECTION_MAX_OPTIONS,
   cutOffOptionsForAllMessage,
+  noOptionsForAllMessage,
   tooManyOptionsForAllMessage,
 } from '@hyperdx/common-utils/dist/variableSelection';
 
@@ -174,6 +175,12 @@ export function getAllOptionsOutcomes({
     if (!result || result.isLoading) return loading;
     if (result.values.length > ALL_SELECTION_MAX_OPTIONS) {
       return unavailable(false, tooManyOptionsForAllMessage(filter.name));
+    }
+    if (result.values.length === 0) {
+      return unavailable(
+        false,
+        noOptionsForAllMessage(filter.name, !!result.isCutOff),
+      );
     }
     return { options: result.values, isCutOff: !!result.isCutOff };
   };
