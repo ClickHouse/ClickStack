@@ -5514,22 +5514,19 @@ describe('renderChartConfig', () => {
       const sql = parameterizedQueryToSql(generatedSql);
       expect(sql).toMatchSnapshot();
 
-      // The gauge branch pads the histogram's Array group column with [] and
-      // the histogram branch pads the scalar group column with NULL, so the
-      // UNION column lists line up positionally while grouped rows keep
-      // distinct keys. The scalar branch comes first so its (natural) group
-      // column names win the union.
-      expect(sql).toContain('[] AS `group`');
-      expect(sql).toContain('NULL AS `__hdx_group_pad_0`');
-      expect(
-        sql.indexOf(
-          'SELECT * REPLACE (toFloat64(`__hdx_value`) AS `__hdx_value`), 0 AS `__hdx_series_idx`',
-        ),
-      ).toBeLessThan(sql.indexOf('NULL AS `__hdx_group_pad_0`'));
+      // The histogram branch unpacks its packed `group` Array elements into
+      // the scalar group column slots so grouped rows share the same grouping
+      // keys. The scalar branch comes first so its (natural) group column
+      // names win the union.
+      expect(sql).not.toContain('[] AS `group`');
+      expect(sql).toContain('`group`[1] AS `__hdx_group_pad_0`');
+      expect(sql).toContain(
+        'SELECT * REPLACE (toFloat64(`__hdx_value`) AS `__hdx_value`), 0 AS `__hdx_series_idx`',
+      );
       // The histogram branch re-projects the value column explicitly, with
       // the same Float64 normalization.
       expect(sql).toContain(
-        'SELECT toFloat64(`__hdx_value`) AS `__hdx_value`, NULL AS `__hdx_group_pad_0`',
+        'SELECT toFloat64(`__hdx_value`) AS `__hdx_value`, `group`[1] AS `__hdx_group_pad_0`',
       );
       expect(sql).toContain('GROUP BY ALL');
     });
@@ -5808,7 +5805,7 @@ describe('renderChartConfig', () => {
           expect(sql).not.toContain('__hdx_sort_');
         });
 
-        it('pads companion sort slots with NULL in histogram branches', async () => {
+        it('unpacks companion sort slots from the packed group array in histogram branches', async () => {
           const generatedSql = await renderChartConfig(
             {
               ...baseMultiSeriesConfig,
@@ -5841,10 +5838,9 @@ describe('renderChartConfig', () => {
             querySettings,
           );
           const sql = parameterizedQueryToSql(generatedSql);
-          // A histogram branch can't evaluate the companion (its groups are
-          // packed into the `group` array), so its wrapper pads the slot to
-          // keep the UNION ALL column lists positionally aligned.
-          expect(sql).toContain('NULL AS `__hdx_sort_pad_0`');
+          // A histogram branch unpacks the companion from its packed `group`
+          // array so histogram rows sort alongside scalar rows.
+          expect(sql).toContain('`group`[1] AS `__hdx_sort_pad_0`');
           expect(sql).toContain(
             'ResourceAttributes[\'service.name\'] AS "__hdx_sort_0"',
           );
@@ -6303,6 +6299,43 @@ describe('renderChartConfig', () => {
           ),
         ).rejects.toThrow(
           'Invalid formula "A / C": Unknown series "C" — this chart only has series A through B',
+        );
+      });
+
+      it('unpacks histogram group array when mixing scalar and histogram selects with groupBy', async () => {
+        const generatedSql = await renderChartConfig(
+          {
+            ...baseMultiSeriesConfig,
+            select: [
+              {
+                aggFn: 'sum',
+                aggCondition: '',
+                aggConditionLanguage: 'sql',
+                valueExpression: 'Value',
+                metricName: 'repro.requests',
+                metricType: MetricsDataType.Sum,
+              },
+              {
+                aggFn: 'count',
+                aggCondition: '',
+                aggConditionLanguage: 'sql',
+                valueExpression: 'Value',
+                metricName: 'repro.latency',
+                metricType: MetricsDataType.Histogram,
+              },
+            ],
+            groupBy: 'ServiceName',
+            formulas: [{ expression: 'A / B', alias: 'ratio' }],
+          },
+          mockMetadata,
+          querySettings,
+        );
+        const sql = parameterizedQueryToSql(generatedSql);
+        expect(sql).toContain('`group`[1] AS `__hdx_group_pad_0`');
+        expect(sql).not.toContain('NULL AS `__hdx_group_pad_0`');
+        expect(sql).not.toContain('[] AS `group`');
+        expect(sql).toContain(
+          `(coalesce(${pivot(0)}, 0) / nullif(coalesce(${pivot(1)}, 0), 0)) AS "ratio"`,
         );
       });
     });
