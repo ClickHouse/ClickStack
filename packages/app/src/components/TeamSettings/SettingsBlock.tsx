@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
-import { Group, Stack, Text, Title } from '@mantine/core';
+import { Title } from '@clickhouse/click-ui';
+import { Group, Stack, Text } from '@mantine/core';
 
 import styles from './TeamSettings.module.scss';
 
@@ -21,7 +22,7 @@ export default function SettingsBlock({
     <Stack gap="sm" id={id}>
       <Group justify="space-between" align="center" wrap="nowrap">
         <Stack gap={2}>
-          <Title order={3} size="sm" fw={500}>
+          <Title type="h3" size="sm">
             {title}
           </Title>
           <Text size="sm" c="dimmed">
@@ -50,7 +51,7 @@ export function SettingsRow({
   return (
     <div className={styles.row} id={id}>
       <Stack gap={2}>
-        <Title order={3} size="sm" fw={500}>
+        <Title type="h3" size="sm">
           {title}
         </Title>
         <Text size="sm" c="dimmed">

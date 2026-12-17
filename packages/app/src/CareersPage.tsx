@@ -1,15 +1,14 @@
 import { useMemo } from 'react';
 import Head from 'next/head';
+import { Avatar, Spacer, Title } from '@clickhouse/click-ui';
 import {
   Anchor,
-  Avatar,
   Card,
   Container,
   Group,
   Loader,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 
@@ -98,7 +97,7 @@ export default function CareersPage() {
         <title>{title}</title>
       </Head>
       <Stack gap="lg">
-        <Title order={1}>
+        <Title type="h1" family="brand" size="md">
           ClickHouse Careers: Help Build the Future of Observability
         </Title>
         <Text c="dimmed">
@@ -149,7 +148,8 @@ export default function CareersPage() {
           </Anchor>
         ))}
 
-        <Title order={3} mt="xl">
+        <Spacer size="sm" />
+        <Title type="h3" size="xl">
           Recent Activity
         </Title>
         <Text c="dimmed" size="sm">
@@ -159,34 +159,44 @@ export default function CareersPage() {
 
         {commitsLoading && <Loader size="sm" />}
 
-        {commitsData?.map(commit => (
-          <Anchor
-            key={commit.sha}
-            href={commit.html_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            underline="never"
-          >
-            <Card withBorder padding="sm" style={{ cursor: 'pointer' }}>
-              <Group gap="sm" wrap="nowrap">
-                <Avatar src={commit.author?.avatar_url} size="sm" radius="xl" />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <Text size="sm" truncate>
-                    {commit.commit.message.split('\n')[0]}
-                  </Text>
-                  <Group gap="xs">
-                    <Text c="dimmed" size="xs">
-                      {commit.author?.login ?? commit.commit.author.name}
+        {commitsData?.map(commit => {
+          const authorName = commit.author?.login ?? commit.commit.author.name;
+
+          return (
+            <Anchor
+              key={commit.sha}
+              href={commit.html_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              underline="never"
+            >
+              <Card withBorder padding="sm" style={{ cursor: 'pointer' }}>
+                <Group gap="sm" wrap="nowrap">
+                  <Avatar
+                    src={commit.author?.avatar_url}
+                    text={authorName}
+                    style={{ flexShrink: 0 }}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <Text size="sm" truncate>
+                      {commit.commit.message.split('\n')[0]}
                     </Text>
-                    <Text c="dimmed" size="xs">
-                      {new Date(commit.commit.author.date).toLocaleDateString()}
-                    </Text>
-                  </Group>
-                </div>
-              </Group>
-            </Card>
-          </Anchor>
-        ))}
+                    <Group gap="xs">
+                      <Text c="dimmed" size="xs">
+                        {authorName}
+                      </Text>
+                      <Text c="dimmed" size="xs">
+                        {new Date(
+                          commit.commit.author.date,
+                        ).toLocaleDateString()}
+                      </Text>
+                    </Group>
+                  </div>
+                </Group>
+              </Card>
+            </Anchor>
+          );
+        })}
       </Stack>
     </Container>
   );

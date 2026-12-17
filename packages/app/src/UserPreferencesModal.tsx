@@ -17,7 +17,9 @@ import { isContentFontSize, OPTIONS_CONTENT_FONT_SIZE } from './config/fonts';
 import { useKonamiCode } from './hooks/useKonamiCode';
 import {
   DEFAULT_ROW_CLICK_ACTION,
+  DEFAULT_SEVERITY_DISPLAY,
   RowClickAction,
+  SeverityDisplay,
   useContentFontSize,
   UserPreferences,
   useUserPreferences,
@@ -32,6 +34,11 @@ const OPTIONS_COLOR_MODE = [
 const OPTIONS_ROW_CLICK_ACTION: { label: string; value: RowClickAction }[] = [
   { label: 'Open side panel', value: 'sidePanel' },
   { label: 'Expand inline', value: 'expand' },
+];
+
+const OPTIONS_SEVERITY_DISPLAY: { label: string; value: SeverityDisplay }[] = [
+  { label: 'Text', value: 'text' },
+  { label: 'Color bar', value: 'bar' },
 ];
 
 const userPreferencesModalOpenedAtom = atom(false);
@@ -173,6 +180,25 @@ export const UserPreferencesModal = ({
               }
             }}
             data={OPTIONS_ROW_CLICK_ACTION}
+            allowDeselect={false}
+          />
+        </SettingContainer>
+        <SettingContainer
+          label="Severity"
+          description="Show each row's severity as text, or as a colored bar. Hover the bar to see the level."
+        >
+          <Select
+            data-testid="severity-display-select"
+            value={userPreferences.severityDisplay ?? DEFAULT_SEVERITY_DISPLAY}
+            onChange={value => {
+              const option = OPTIONS_SEVERITY_DISPLAY.find(
+                o => o.value === value,
+              );
+              if (option) {
+                setUserPreference({ severityDisplay: option.value });
+              }
+            }}
+            data={OPTIONS_SEVERITY_DISPLAY}
             allowDeselect={false}
           />
         </SettingContainer>

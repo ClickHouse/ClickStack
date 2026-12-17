@@ -854,6 +854,7 @@ export default class DefaultAlertProvider implements AlertProvider {
       requestTimeout: requestTimeout ?? 30_000,
       // Fallback for anything outside a per-alert scope.
       attribution: { surface: 'alert' },
+      maxOpenConnections: config.CHECK_ALERTS_MAX_OPEN_CONNECTIONS,
     });
   }
 }

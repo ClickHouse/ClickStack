@@ -49,10 +49,17 @@ const mockSources = [
     kind: SourceKind.Log,
     connection: 'conn-other',
   },
+  {
+    id: 'src-retired',
+    name: 'Retired',
+    kind: SourceKind.Log,
+    connection: 'conn-default',
+    disabled: true,
+  },
 ];
 const mockConnections = [
-  { id: 'conn-default', name: 'Default' },
   { id: 'conn-other', name: 'Other' },
+  { id: 'conn-default', name: 'Default' },
 ];
 const mockMutateAsync = jest.fn().mockResolvedValue({ id: 'dash-new' });
 
@@ -591,6 +598,60 @@ describe('Dashboard import - SQL query filter connection', () => {
       ).toBeInTheDocument(),
     );
     expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dashboard import - mapping option order', () => {
+  const optionNames = async () =>
+    (await screen.findAllByRole('option')).map(option => option.textContent);
+
+  it('sorts source options by name', async () => {
+    renderWithMantine(<Mapping input={unresolvedConnectionTemplate} />);
+
+    await screen.findByRole('button', { name: /finish import/i });
+    fireEvent.click(screen.getByDisplayValue('Traces'));
+
+    expect(await optionNames()).toEqual([
+      'Logs',
+      'Metrics',
+      'Other logs',
+      'Prom',
+      'Traces',
+    ]);
+  });
+
+  it('does not auto-map a disabled source the select does not offer', async () => {
+    renderWithMantine(
+      <Mapping
+        input={DashboardTemplateSchema.parse({
+          version: '0.1.0',
+          name: 'Disabled Source',
+          tiles: [builderTile('tile-number', DisplayType.Number, 'Retired', 0)],
+        })}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole('button', { name: /finish import/i }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Select a source for this tile'),
+      ).toBeInTheDocument(),
+    );
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('sorts connection options by name', async () => {
+    renderWithMantine(<Mapping input={unresolvedConnectionTemplate} />);
+
+    await screen.findByRole('button', { name: /finish import/i });
+    fireEvent.click(screen.getByPlaceholderText('Select a connection'));
+
+    expect(await optionNames()).toEqual(['Default', 'Other']);
   });
 });
 
