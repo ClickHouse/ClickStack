@@ -20,6 +20,7 @@ import {
   cutOffOptionsForAllMessage,
   expandAllSelections,
   getAllOptionsLoopErrors,
+  noOptionsForAllMessage,
   tooManyOptionsForAllMessage,
 } from '@hyperdx/common-utils/dist/variableSelection';
 
@@ -60,7 +61,9 @@ type DashboardState = {
  * Expand "All" on SQL query filter variables by running each filter's values
  * query, as the dashboard does. A query that references another "All" runs
  * once that one's options load. "All" on a filter the dashboard disables, for
- * being in or after a loop of filter queries with "All", fails.
+ * being in or after a loop of filter queries with "All", fails. "All" with no
+ * options, and any "All" whose query needs it, is unavailable instead, so
+ * only the tiles that use it fail.
  */
 export async function expandSqlQueryAllVariables(
   context: McpContext,
@@ -80,6 +83,8 @@ export async function expandSqlQueryAllVariables(
       variables: ChartVariable[];
       /** For "All" options that may be incomplete, keyed by variable name. */
       warnings: ReadonlyMap<string, string>;
+      /** Why tiles can't use an "All" variable, keyed by variable name. */
+      unavailable: ReadonlyMap<string, string>;
     }
   | { error: string }
 > {
@@ -114,11 +119,30 @@ export async function expandSqlQueryAllVariables(
   );
   const optionsByName = new Map<string, string[]>();
   const warnings = new Map<string, string>();
+  const unavailable = new Map<string, string>();
 
   // Each round runs the queries whose dependencies have loaded. Loops were
-  // rejected above, so every round runs at least one.
+  // rejected above, so every round runs or blocks at least one.
   let pending = [...allFilters];
   while (pending.length > 0) {
+    // Repeated so the mark reaches the end of a chain whatever order the
+    // filters are declared in
+    let blocked = true;
+    while (blocked) {
+      blocked = false;
+      for (const [name] of pending) {
+        if (unavailable.has(name)) continue;
+        const message = (dependencies.get(name) ?? [])
+          .map(dependency => unavailable.get(dependency))
+          .find(message => message != null);
+        if (message) {
+          unavailable.set(name, message);
+          blocked = true;
+        }
+      }
+    }
+    pending = pending.filter(([name]) => !unavailable.has(name));
+
     const ready = pending.filter(([name]) =>
       (dependencies.get(name) ?? []).every(dependency =>
         optionsByName.has(dependency),
@@ -145,6 +169,13 @@ export async function expandSqlQueryAllVariables(
       if (result.values.length > ALL_SELECTION_MAX_OPTIONS) {
         return { error: tooManyOptionsForAllMessage(filter.name) };
       }
+      if (result.values.length === 0) {
+        unavailable.set(
+          name,
+          noOptionsForAllMessage(filter.name, result.isCutOff),
+        );
+        continue;
+      }
       optionsByName.set(name, result.values);
       if (result.isCutOff) {
         warnings.set(name, cutOffOptionsForAllMessage(filter.name));
@@ -155,20 +186,24 @@ export async function expandSqlQueryAllVariables(
   return {
     variables: expandAllSelections(variables, optionsByName),
     warnings,
+    unavailable,
   };
 }
 
-/** The warnings from `expandSqlQueryAllVariables` for the variables a tile uses. */
-export function getTileAllWarnings(
+/**
+ * The messages from `expandSqlQueryAllVariables`, its `warnings` or
+ * `unavailable`, for the variables a tile uses.
+ */
+export function getTileAllMessages(
   tile: ExternalDashboardTileWithId,
   variables: ChartVariable[],
-  warnings: ReadonlyMap<string, string>,
+  messagesByName: ReadonlyMap<string, string>,
 ): string[] {
-  if (warnings.size === 0 || !isConfigTile(tile)) return [];
+  if (messagesByName.size === 0 || !isConfigTile(tile)) return [];
   try {
     const { config } = convertToInternalTileConfig(tile);
     return filterReferencedVariables(config, variables).flatMap(
-      variable => warnings.get(variable.name) ?? [],
+      variable => messagesByName.get(variable.name) ?? [],
     );
   } catch {
     // A tile the converter refuses fails when it runs; nothing to add here.

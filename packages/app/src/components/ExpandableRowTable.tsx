@@ -126,11 +126,13 @@ const ExpandButton = memo(
     isExpanded,
     highlightedLineId,
     toggleRowExpansion,
+    showSeparator,
   }: {
     rowId: string;
     isExpanded: boolean;
     highlightedLineId?: string;
     toggleRowExpansion: (rowId: string) => void;
+    showSeparator: boolean;
   }) => {
     return (
       <span className="d-flex align-items-center justify-content-center">
@@ -150,7 +152,7 @@ const ExpandButton = memo(
         >
           <IconChevronRight size={16} />
         </button>
-        <span className={styles.expandButtonSeparator} />
+        {showSeparator && <span className={styles.expandButtonSeparator} />}
       </span>
     );
   },
@@ -163,6 +165,8 @@ export const createExpandButtonColumn = (
   expandedRows: Record<string, boolean>,
   toggleRowExpansion: (rowId: string) => void,
   highlightedLineId?: string,
+  /** Off when the next column draws its own edge, like the severity bar. */
+  showSeparator = true,
 ) => ({
   id: 'expand-btn',
   accessorKey: INTERNAL_ROW_FIELDS.ID,
@@ -177,6 +181,7 @@ export const createExpandButtonColumn = (
         isExpanded={isExpanded}
         highlightedLineId={highlightedLineId}
         toggleRowExpansion={toggleRowExpansion}
+        showSeparator={showSeparator}
       />
     );
   },

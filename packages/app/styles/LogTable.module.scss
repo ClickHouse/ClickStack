@@ -239,6 +239,17 @@ $button-height: 18px;
   }
 }
 
+.fieldTextPopoverLabel {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
 .fieldTextContainer {
   position: relative;
   display: block;

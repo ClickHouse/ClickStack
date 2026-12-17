@@ -3021,8 +3021,9 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           type: boolean
  *           description: |
  *             Adds an "All" choice to the dropdown, which selects every option
- *             the query returns, up to 1,000; tiles show an error above that, so
- *             add a LIMIT if the query can return more. Only allowed on
+ *             the query returns, up to 1,000. Tiles show an error above that
+ *             (add a LIMIT if the query can return more) or when the query
+ *             returns no options. Only allowed on
  *             multi-select filters (not with maxSelections 1). With "All"
  *             selected, `$variableName` and `$__filter` use every option, and
  *             `$__conditionalAll` expands to 1=1.

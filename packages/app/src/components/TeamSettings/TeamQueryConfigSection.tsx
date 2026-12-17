@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
 import { SubmitHandler, useForm } from 'react-hook-form';
+import { Label, Text as ClickUIText } from '@clickhouse/click-ui';
 import { DEFAULT_METADATA_MAX_ROWS_TO_READ } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   Box,
   Button,
   Card,
   Group,
-  InputLabel,
   Stack,
   Text,
   TextInput,
@@ -159,7 +159,11 @@ function ClickhouseSettingForm({
   return (
     <Stack gap="xs" mb="md" id={querySettingAnchor(settingKey)}>
       <Group gap="xs">
-        <InputLabel size="md">{label}</InputLabel>
+        <Label>
+          <ClickUIText component="span" size="md" weight="semibold">
+            {label}
+          </ClickUIText>
+        </Label>
         {tooltip && (
           <Tooltip label={tooltip}>
             <Text size="sm" style={{ cursor: 'help' }}>

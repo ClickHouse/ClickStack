@@ -1587,6 +1587,17 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       expect(getFirstText(result)).toContain('covers more than 1,000 options');
     });
 
+    it('fails a tile that uses "All" when the query returns no options', async () => {
+      const dashboard = await saveDashboard("SELECT 'us-west-1' WHERE 0");
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(
+        '"All" on Region has no options: its query returned no rows.',
+      );
+    });
+
     it('reports a failing options query', async () => {
       const dashboard = await saveDashboard(
         'SELECT region FROM default.no_such_table',
