@@ -24,9 +24,9 @@ import {
 import {
   ActionIcon,
   Anchor,
-  Box,
   Breadcrumbs,
   Button,
+  Flex,
   Group,
   Tabs,
   Text,
@@ -41,6 +41,8 @@ import {
 import { usePageTitle } from '@/brand';
 import DashboardFiltersModal from '@/components/DashboardFiltersModal';
 import OnboardingModal from '@/components/OnboardingModal';
+import { PageHeader } from '@/components/PageHeader';
+import { PageLayout } from '@/components/PageLayout';
 import SearchWhereInput, {
   getStoredLanguage,
 } from '@/components/SearchInput/SearchWhereInput';
@@ -310,164 +312,178 @@ function ServicesDashboardPage() {
     submitOnSelectionChange();
   }, [service]);
 
-  return (
-    <Box p="sm" data-testid="services-dashboard-page">
-      <Head>
-        <title>{title}</title>
-      </Head>
-      <Breadcrumbs mb="sm" mt="xs" fz="sm">
-        <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-          Dashboards
-        </Anchor>
-        <Text fz="sm" c="dimmed">
-          Services
-        </Text>
-      </Breadcrumbs>
-      <OnboardingModal requireSource={false} />
-      <ServiceDashboardEndpointSidePanel
-        service={service}
-        searchedTimeRange={searchedTimeRange}
-        sourceId={sourceId}
-      />
-      <ServiceDashboardDbQuerySidePanel
-        service={service}
-        searchedTimeRange={searchedTimeRange}
-        sourceId={sourceId}
-      />
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          onSubmit();
-          return false;
-        }}
+  const servicesBreadcrumb = (
+    <Breadcrumbs fz="sm">
+      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
+        Dashboards
+      </Anchor>
+      <Text fz="sm" c="dimmed">
+        Services
+      </Text>
+    </Breadcrumbs>
+  );
+
+  const servicesActions = !IS_LOCAL_MODE ? (
+    <Tooltip withArrow label="Edit filters" fz="xs" color="gray">
+      <ActionIcon
+        variant="secondary"
+        size="input-xs"
+        onClick={() => setShowFiltersModal(true)}
+        aria-label="Edit filters"
+        data-testid="edit-filters-button"
       >
-        <Group gap="xs">
-          <Group
-            justify="space-between"
-            gap="xs"
-            wrap="nowrap"
-            flex={1}
-            align="flex-start"
-          >
-            <SourceSelectControlled
-              control={control}
-              name="source"
-              allowedSourceKinds={[SourceKind.Trace]}
-            />
-            <ServiceSelectControlled
-              sourceId={sourceId}
-              control={control}
-              name="service"
-              dateRange={searchedTimeRange}
-            />
-            <SearchWhereInput
-              tableConnection={tcFromSource(source)}
-              sourceId={sourceId}
-              dateRange={searchedTimeRange}
-              control={control}
-              name="where"
-              onSubmit={onSubmit}
-              enableHotkey
-              data-testid="services-search-input"
-              minWidth="200px"
-            />
-            <TimePicker
-              inputValue={displayedTimeInputValue}
-              setInputValue={setDisplayedTimeInputValue}
-              onSearch={onSearch}
-            />
-            {!IS_LOCAL_MODE && (
-              <Tooltip withArrow label="Edit Filters" fz="xs" color="gray">
-                <ActionIcon
-                  variant="secondary"
-                  onClick={() => setShowFiltersModal(true)}
-                  size="lg"
-                  data-testid="edit-filters-button"
-                >
-                  <IconFilterEdit size={18} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-            <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-              <ActionIcon
-                onClick={refresh}
-                loading={manualRefreshCooloff}
-                disabled={manualRefreshCooloff}
-                variant="secondary"
-                title="Refresh dashboard"
-                aria-label="Refresh dashboard"
-                size="lg"
-              >
-                <IconRefresh size={18} />
-              </ActionIcon>
-            </Tooltip>
-            <Button
-              variant="primary"
-              type="submit"
-              px="sm"
-              leftSection={<IconPlayerPlay size={16} />}
-              style={{ flexShrink: 0 }}
-            >
-              Run
-            </Button>
-          </Group>
-        </Group>
-      </form>
-      <DashboardFilters
-        filters={filters}
-        selectionByFilterId={selectionByFilterId}
-        onSetFilterValue={setFilterValue}
+        <IconFilterEdit size={14} />
+      </ActionIcon>
+    </Tooltip>
+  ) : undefined;
+
+  const queryToolbar = (
+    <Flex
+      gap="xs"
+      wrap="wrap"
+      component="form"
+      onSubmit={e => {
+        e.preventDefault();
+        onSubmit();
+        return false;
+      }}
+    >
+      <SourceSelectControlled
+        control={control}
+        name="source"
+        allowedSourceKinds={[SourceKind.Trace]}
+      />
+      <ServiceSelectControlled
+        sourceId={sourceId}
+        control={control}
+        name="service"
         dateRange={searchedTimeRange}
       />
-      {source?.kind !== 'trace' ? (
-        <Group align="center" justify="center" h="300px">
-          <Text c="gray">Please select a trace source</Text>
-        </Group>
-      ) : (
-        <Tabs
-          mt="md"
-          keepMounted={false}
-          defaultValue="http"
-          onChange={setTab}
-          value={tab}
-        >
-          <Tabs.List>
-            <Tabs.Tab value="http">HTTP Service</Tabs.Tab>
-            <Tabs.Tab value="database">Database</Tabs.Tab>
-            <Tabs.Tab value="errors">Errors</Tabs.Tab>
-          </Tabs.List>
-          <Tabs.Panel value="http">
-            <HttpTab
-              appliedConfig={appliedConfig}
-              searchedTimeRange={searchedTimeRange}
-            />
-          </Tabs.Panel>
-          <Tabs.Panel value="database">
-            <DatabaseTab
-              appliedConfig={appliedConfig}
-              searchedTimeRange={searchedTimeRange}
-            />
-          </Tabs.Panel>
-          <Tabs.Panel value="errors">
-            <ErrorsTab
-              appliedConfig={appliedConfig}
-              searchedTimeRange={searchedTimeRange}
-            />
-          </Tabs.Panel>
-        </Tabs>
-      )}
-      <DashboardFiltersModal
-        opened={showFiltersModal}
-        onClose={() => setShowFiltersModal(false)}
-        filters={filters}
-        onSaveFilter={handleSaveFilter}
-        onRemoveFilter={handleRemoveFilter}
-        source={source}
-        isLoading={isFetchingFilters || isFiltersMutationPending}
-        showVariableOptions={false}
-        showRequiredFilterOptions={false}
+      <SearchWhereInput
+        tableConnection={tcFromSource(source)}
+        sourceId={sourceId}
+        dateRange={searchedTimeRange}
+        control={control}
+        name="where"
+        onSubmit={onSubmit}
+        enableHotkey
+        data-testid="services-search-input"
+        minWidth={300}
       />
-    </Box>
+      <TimePicker
+        inputValue={displayedTimeInputValue}
+        setInputValue={setDisplayedTimeInputValue}
+        onSearch={onSearch}
+      />
+      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+        <ActionIcon
+          onClick={refresh}
+          loading={manualRefreshCooloff}
+          disabled={manualRefreshCooloff}
+          variant="secondary"
+          title="Refresh dashboard"
+          aria-label="Refresh dashboard"
+          size="input-sm"
+        >
+          <IconRefresh size={16} />
+        </ActionIcon>
+      </Tooltip>
+      <Button
+        variant="primary"
+        type="submit"
+        size="sm"
+        leftSection={<IconPlayerPlay size={16} />}
+        style={{ flexShrink: 0 }}
+      >
+        Run
+      </Button>
+    </Flex>
+  );
+
+  return (
+    <PageLayout
+      data-testid="services-dashboard-page"
+      header={
+        <PageHeader
+          leading={servicesBreadcrumb}
+          actions={servicesActions}
+          stickyRow={queryToolbar}
+        />
+      }
+      padded
+      content={
+        <>
+          <Head>
+            <title>{title}</title>
+          </Head>
+          <OnboardingModal requireSource={false} />
+          <ServiceDashboardEndpointSidePanel
+            service={service}
+            searchedTimeRange={searchedTimeRange}
+            sourceId={sourceId}
+          />
+          <ServiceDashboardDbQuerySidePanel
+            service={service}
+            searchedTimeRange={searchedTimeRange}
+            sourceId={sourceId}
+          />
+          <DashboardFilters
+            filters={filters}
+            selectionByFilterId={selectionByFilterId}
+            onSetFilterValue={setFilterValue}
+            dateRange={searchedTimeRange}
+          />
+          {source?.kind !== 'trace' ? (
+            <Group align="center" justify="center" h="300px">
+              <Text c="gray">Please select a trace source</Text>
+            </Group>
+          ) : (
+            <Tabs
+              mt="md"
+              keepMounted={false}
+              defaultValue="http"
+              onChange={setTab}
+              value={tab}
+            >
+              <Tabs.List>
+                <Tabs.Tab value="http">HTTP Service</Tabs.Tab>
+                <Tabs.Tab value="database">Database</Tabs.Tab>
+                <Tabs.Tab value="errors">Errors</Tabs.Tab>
+              </Tabs.List>
+              <Tabs.Panel value="http">
+                <HttpTab
+                  appliedConfig={appliedConfig}
+                  searchedTimeRange={searchedTimeRange}
+                />
+              </Tabs.Panel>
+              <Tabs.Panel value="database">
+                <DatabaseTab
+                  appliedConfig={appliedConfig}
+                  searchedTimeRange={searchedTimeRange}
+                />
+              </Tabs.Panel>
+              <Tabs.Panel value="errors">
+                <ErrorsTab
+                  appliedConfig={appliedConfig}
+                  searchedTimeRange={searchedTimeRange}
+                />
+              </Tabs.Panel>
+            </Tabs>
+          )}
+          <DashboardFiltersModal
+            opened={showFiltersModal}
+            onClose={() => setShowFiltersModal(false)}
+            filters={filters}
+            onSaveFilter={handleSaveFilter}
+            onRemoveFilter={handleRemoveFilter}
+            source={source}
+            isLoading={isFetchingFilters || isFiltersMutationPending}
+            showVariableOptions={false}
+            showRequiredFilterOptions={false}
+          />
+        </>
+      }
+    />
   );
 }
 
