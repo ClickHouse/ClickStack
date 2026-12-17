@@ -118,6 +118,17 @@ test.describe(
       );
     });
 
+    test('blocks tiles when the query returns no options', async ({ page }) => {
+      const dashboardPage = new DashboardPage(page);
+      await addRegionFilter(dashboardPage, "SELECT 'us-west' WHERE 0");
+
+      await expect(
+        dashboardPage.getTile(0).getByTestId('tile-unavailable-variables'),
+      ).toContainText(
+        '"All" on Region has no options: its query returned no rows.',
+      );
+    });
+
     test("narrows another filter's options to every option it selects", async ({
       page,
     }) => {

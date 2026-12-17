@@ -221,6 +221,39 @@ describe('useExpandedSqlQueryVariables', () => {
     );
   });
 
+  it('refuses to expand an options query that returned no rows', () => {
+    responders[regionFilter.id] = () => loaded([]);
+
+    const { variables, unavailableVariables, variableWarnings } = render([
+      allRegion,
+    ]);
+
+    expect(variables).toEqual([allRegion]);
+    expect(unavailableVariables.get('region')).toEqual({
+      isLoading: false,
+      message: '"All" on Region has no options: its query returned no rows.',
+    });
+    expect(
+      getUnavailableVariablesMessage([allRegion], unavailableVariables),
+    ).toBe('"All" on Region has no options: its query returned no rows.');
+    expect(variableWarnings.size).toBe(0);
+  });
+
+  it('refuses to expand a cut-off options query that returned no rows', () => {
+    responders[regionFilter.id] = () => ({
+      values: [],
+      isLoading: false,
+      isCutOff: true,
+    });
+
+    const { unavailableVariables, variableWarnings } = render([allRegion]);
+
+    expect(unavailableVariables.get('region')?.message).toBe(
+      '"All" on Region has no options: its query stopped after 30 s before returning any.',
+    );
+    expect(variableWarnings.size).toBe(0);
+  });
+
   it('waits on an unselected connection variable without querying', () => {
     const { unavailableVariables } = render([allRegion], {
       unresolvedReferenceVariablesByFilterId: new Map([
@@ -407,6 +440,24 @@ describe('useExpandedSqlQueryVariables', () => {
       },
     );
 
+    it('expands once a refresh returns options after none', async () => {
+      respondWith([]);
+      const { result, rerender } = renderDashboard(
+        'SELECT region FROM regions WHERE $__timeFilter(ts)',
+      );
+      await waitFor(() =>
+        expect(result.current.unavailableVariables.get('region')?.message).toBe(
+          '"All" on Region has no options: its query returned no rows.',
+        ),
+      );
+
+      respondWith(['east']);
+      rerender({ dateRange: refreshedRange });
+
+      await waitFor(() => expect(expandedValues(result)).toEqual(['east']));
+      expect(result.current.unavailableVariables.size).toBe(0);
+    });
+
     it("doesn't refetch for an equal time range", async () => {
       const { result, rerender } = renderDashboard(
         'SELECT region FROM regions',
@@ -556,6 +607,28 @@ describe('useExpandedSqlQueryVariables', () => {
       expect(unavailableVariables.get('zone')).toEqual(error);
       expect(unavailableByFilterId.get(regionDependent.id)).toEqual(error);
       expect(unavailableByFilterId.get(promqlDependent.id)).toEqual(error);
+    });
+
+    it('passes on that a dependency has no options', () => {
+      responders[regionFilter.id] = () => loaded([]);
+
+      const { unavailableVariables, unavailableByFilterId } = render(
+        [allRegion, all('zone')],
+        { filters },
+      );
+
+      const error = {
+        isLoading: false,
+        message: '"All" on Region has no options: its query returned no rows.',
+      };
+      expect(unavailableVariables.get('zone')).toEqual(error);
+      expect(unavailableByFilterId.get(zoneFilter.id)).toEqual(error);
+      expect(unavailableByFilterId.get(regionDependent.id)).toEqual(error);
+      expect(unavailableByFilterId.has(guardedDependent.id)).toBe(false);
+      const zoneCalls = mockValues.mock.calls.filter(([call]) =>
+        call.filters.includes(zoneFilter),
+      );
+      expect(zoneCalls).toEqual([]);
     });
 
     it('reruns a dependent when the options it used change', () => {
