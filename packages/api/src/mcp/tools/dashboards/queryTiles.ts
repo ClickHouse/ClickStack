@@ -17,7 +17,7 @@ import { objectIdSchema } from '@/utils/zod';
 
 import {
   expandSqlQueryAllVariables,
-  getTileAllWarnings,
+  getTileAllMessages,
 } from './sqlQueryAllValues';
 import {
   getRawSqlTileMacroWarnings,
@@ -307,6 +307,14 @@ export function registerQueryTiles({
             if ('error' in resolvedTile) {
               return { ...base, status: 'error', error: resolvedTile.error };
             }
+            const unavailable = getTileAllMessages(
+              tile,
+              variables,
+              expanded.unavailable,
+            );
+            if (unavailable.length > 0) {
+              return { ...base, status: 'error', error: unavailable.join(' ') };
+            }
 
             // Run the query under the shared deadline. It's passed as a thunk
             // so withDeadline can skip issuing it entirely once the budget is
@@ -352,7 +360,7 @@ export function registerQueryTiles({
               const warnings = [
                 ...getRawSqlTileMacroWarnings([tile]),
                 ...getTileVariableWarnings([tile], externalDashboard.filters),
-                ...getTileAllWarnings(tile, variables, expanded.warnings),
+                ...getTileAllMessages(tile, variables, expanded.warnings),
               ];
               return {
                 ...base,
