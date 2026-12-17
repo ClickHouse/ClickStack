@@ -33,9 +33,9 @@ Both live next to `withAppNav` in `packages/app/src/layout.tsx`, which wraps pag
 | `title` | Plain page title (`<h1>`). **Use only when the sticky bar has no inputs** (list/settings pages). If the bar has pickers, search, sliders, or Run, omit `title` and use **`breadcrumbs`** (or rely on nav + document title only). |
 | `breadcrumbs` | Location trail **inside the sticky header**, rendered above the toolbar when `leading` / `actions` are set. Use Mantine `Breadcrumbs` (e.g. `Dashboards` → current page). Do not duplicate the same text as `title`. |
 | `leading` | Left cluster: source picker, badges, or other controls. When inputs are present, **do not** pair with `title` for the same page name. |
-| `actions` | Right-aligned cluster: time range, Run/Save, sampling, refresh. |
+| `actions` | Right-aligned cluster: resource-level actions on detail/list pages (info, favorite, tags, overflow, primary CTA), or global controls on single-row tool pages without a `stickyRow`. |
 | `children` | Full custom header when slots are not enough. Do not combine with `title` / `leading` / `actions` / `breadcrumbs` unless you use the breadcrumbs-only branch. |
-| `stickyRow` | Optional second row pinned below the chrome (e.g. Dashboard query toolbar, App detail time picker + refresh). `.stickyRow` is a block container, so wrap multiple controls in `<Group gap="xs" wrap="nowrap">` (add `justify="flex-end"` when the row only has right-aligned controls like a time picker and refresh). |
+| `stickyRow` | Optional second row pinned below the chrome for query/data controls (e.g. Dashboard query toolbar, time picker + refresh). Pass via `PageLayout`'s `header={<PageHeader ... stickyRow={...} />}` prop (not directly on `PageLayout`). `.stickyRow` is a block container, so wrap multiple controls in `<Group gap="xs" wrap="nowrap">` (add `justify="flex-end"` when the row only has right-aligned controls like a time picker and refresh). |
 | `growing` | Opt in to block padding that only shows once the toolbar outgrows `min-height`. Sessions uses this for its multi-line search; title-only pages omit it. |
 
 Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border, horizontal padding `var(--mantine-spacing-sm)` (same as Search `px="sm"`). Single-row headers keep `min-height: 60px`; stacked header (breadcrumbs + toolbar) grows with content. Pass `growing` when the toolbar can outgrow that min-height (Sessions' multi-line search) so block padding appears only once the row is taller than the bar.
@@ -76,9 +76,9 @@ Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border
 ### Tool / canvas pages (Service Map, Kubernetes, Clickhouse, Chart Explorer)
 
 - Prefer `PageLayout` with `fillViewport` when the main UI should fill remaining height.
-- Put **global** controls in `actions` (time picker, sampling, Run)—not inside the canvas.
-- Put **context** controls in `leading` (source picker, environment).
-- **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. Put the location trail (`Dashboards / <Page>`) in **`leading`** so it shares Row 1 with the page actions and the toolbar sits in `stickyRow` (see `ServicesDashboardPage.tsx` and `KubernetesDashboardPage.tsx`). Do **not** repeat the same label as both `title` and the trail. Top-level tools may omit the trail if `<Head><title>` and the sidebar active state are enough. A beta tool page (Service Map) puts the page name and Beta badge in `breadcrumbs`, which adds a row above the toolbar. Use `breadcrumbs` only when the page has no `leading` controls. See [`beta_features.md`](beta_features.md).
+- Put **global** controls in `stickyRow` on two-row dashboard/template pages (or in `actions` on single-row tool pages like Service Map that have no `stickyRow`) — not inside the canvas.
+- Put **context** controls in `leading` (source picker, environment, or the `Dashboards / <Page>` breadcrumb trail).
+- **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. On two-row dashboard/template pages, put the location trail (`Dashboards / <Page>`) in **`leading`** so it shares Row 1 with the page actions and the toolbar sits in `stickyRow`. Do **not** repeat the same label as both `title` and the trail. Top-level tools may omit the trail if `<Head><title>` and the sidebar active state are enough. A beta tool page (Service Map) puts the page name and Beta badge in `breadcrumbs`, which adds a row above the toolbar. See [`beta_features.md`](beta_features.md).
 
 ### Search and Chart Explorer (complex query chrome)
 
@@ -97,7 +97,7 @@ Sessions keeps a **single-row** query toolbar (source, where filter, time range,
   <TimePicker ... />
 </Group>
 
-// ✅ Dashboard tool page: breadcrumbs in header, inputs in same sticky block (no `title`)
+// ✅ Single-row tool page (no `stickyRow`): breadcrumbs in header, inputs in same sticky block (no `title`)
 <PageLayout
   breadcrumbs={<Breadcrumbs>...</Breadcrumbs>}
   leading={<SourceSelect ... />}
@@ -151,7 +151,7 @@ Sessions keeps a **single-row** query toolbar (source, where filter, time range,
 
 ## Row 1 header actions (detail pages)
 
-Detail-page headers (`DBDashboardPage.tsx`, `AppToolbar.tsx`, `NotebookPage.tsx`, `SavedSearchHeader.tsx`) share one visual grammar for Row 1 `actions`:
+Detail-page headers (`DBDashboardPage.tsx`, `SavedSearchHeader.tsx`) share one visual grammar for Row 1 `actions`:
 
 - **Compact height everywhere:** `Button size="xs"` and `ActionIcon size="input-xs"` with `14px` icons so every control in the row aligns at 30px.
 - **When to use `Button` vs `ActionIcon`:**
@@ -179,16 +179,17 @@ Query controls use input height (36px), not the Row 1 compact height. Text input
 5. Keep `data-testid` on `PageLayout` / page root for E2E tests.
 6. Run affected Playwright tests (`packages/app/tests/e2e/`).
 
-## Pages using PageHeader / PageLayout today
+## Pages using PageHeader / PageLayout
 
-- Alerts, Dashboards, Saved Searches — `PageHeader` with `title`
-- AI notebooks list (`NotebooksListPage.tsx`), Apps list (`AppsListPage.tsx`) — `PageHeader` with `title` and Beta badge in `leading`
-- Dashboard detail (`DBDashboardPage.tsx`), AI notebook detail (`NotebookPage.tsx`), App detail (`AppToolbar.tsx`) — `PageHeader` with `Parent / <InlineNameInput size="sm" />` breadcrumb in `leading`, resource actions in `actions`, and no Beta badge. Put data/query controls (time picker, refresh, search, filters, granularity, Run) in `stickyRow` — do not mix them into `actions` alongside resource-level actions (info, favorite, tags, sharing, edit, save). Provenance metadata (`Created by`, `Updated … ago`) belongs behind an `(i)` info button (`ResourceInfoPopover`, or `AppAboutDrawer` on Apps) rather than inline header prose. Auto-saving headers only show transient save status while saving (`Saving…`) or on error (`Error saving … Retry?`), and stay silent when idle.
-- Team — custom `PageHeader` `children` (editable name)
-- Service Map — `PageLayout` with `fillViewport`, `breadcrumbs` (page name + Beta badge), `leading` / `actions` (no `title`; top-level tool)
-- Services, Kubernetes, and LLM dashboards (template dashboards) — `PageLayout` with `PageHeader`: `Dashboards / <Page>` trail in `leading`, LLM info `(i)` in `actions`, and source/time/search/refresh/Run in `stickyRow` at input height (no `title`; LLM keeps its Beta badge next to the trail, see `beta_features.md`)
-- Clickhouse Dashboard — `PageLayout` with `breadcrumbs`, `leading`, `actions`, `padded` (no `title`)
-- Client Sessions — `PageLayout` with custom `PageHeader` containing the full single-row query toolbar
+Target patterns (being rolled out across existing pages):
+
+- **List pages** (Alerts, Dashboards, Saved Searches) — `PageHeader` with `title` (and Beta badge in `leading` when beta).
+- **Editable detail pages** (`DBDashboardPage.tsx`) — `PageLayout` with `header={<PageHeader leading={breadcrumb} actions={headerActions} stickyRow={queryToolbar} />}`: `Parent / <InlineNameInput size="sm" />` breadcrumb in `leading`, resource actions in `actions`, no Beta badge, and data/query controls (time picker, refresh, search, granularity, Run) in `stickyRow`. Provenance metadata (`Created by`, `Updated … ago`) belongs behind an `(i)` info popover rather than inline header prose. Auto-saving headers only show transient save status while saving (`Saving…`) or on error (`Error saving … Retry?`), and stay silent when idle.
+- **Template dashboards** (Services, Kubernetes, LLM) — `PageLayout` with `header={<PageHeader leading={breadcrumb} actions={headerActions} stickyRow={queryToolbar} />}`: `Dashboards / <Page>` trail in `leading`, LLM info `(i)` in `actions`, and source/time/search/refresh/Run in `stickyRow` at input height (no `title`; LLM keeps its Beta badge next to the static trail, see `beta_features.md`).
+- **Team** — custom `PageHeader` `children` (editable name).
+- **Service Map** — `PageLayout` with `fillViewport`, `breadcrumbs` (page name + Beta badge), `leading` / `actions` (no `title`; top-level tool).
+- **Clickhouse Dashboard** — `PageLayout` with `breadcrumbs`, `leading`, `actions`, `padded` (no `title`).
+- **Client Sessions** — `PageLayout` with custom `PageHeader` containing the full single-row query toolbar.
 
 ## Compact viewports
 
