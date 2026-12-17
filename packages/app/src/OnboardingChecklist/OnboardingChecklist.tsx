@@ -1,9 +1,9 @@
+import { Separator } from '@clickhouse/click-ui';
 import {
   ActionIcon,
   Anchor,
   Card,
   Collapse,
-  Divider,
   Group,
   Stack,
   Text,
@@ -89,7 +89,7 @@ const OnboardingChecklist = ({
           )}
         </Stack>
 
-        <Divider my="sm" />
+        <Separator size="md" />
 
         <Anchor
           component="button"
