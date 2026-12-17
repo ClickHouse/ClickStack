@@ -1,7 +1,11 @@
 import type { ClickHouseSettings } from '@clickhouse/client-common';
 import * as SQLParser from 'node-sql-parser';
 
-import { escapeSqlString, replaceJsonExpressions } from '@/core/utils';
+import {
+  escapeSqlString,
+  replaceJsonExpressions,
+  splitTopLevelAnd,
+} from '@/core/utils';
 import {
   getSourceDependentMacrosUsed,
   getSourceTableMacroArgCounts,
@@ -583,38 +587,7 @@ export const parseQuery = (
 // drops. An ` AND ` nested inside parentheses belongs to a key sub-expression
 // and is not a top-level conjunct.
 function countTopLevelAnd(condition: string): number {
-  let count = 0;
-  let inString = false;
-  let depth = 0;
-  for (let i = 0; i < condition.length; i++) {
-    const char = condition.charAt(i);
-    if (isQuoteBoundary(condition, i)) {
-      if (inString) {
-        const esc = handleQuoteEscape(condition, i);
-        if (esc.skip) {
-          i = esc.next;
-          continue;
-        }
-      }
-      inString = !inString;
-      continue;
-    }
-    if (inString) continue;
-    if (char === '(') {
-      depth++;
-      continue;
-    }
-    if (char === ')') {
-      if (depth > 0) depth--;
-      continue;
-    }
-    if (depth > 0) continue;
-    if (condition.slice(i, i + 5).toUpperCase() === ' AND ') {
-      count++;
-      i += 4;
-    }
-  }
-  return count;
+  return splitTopLevelAnd(condition).length - 1;
 }
 
 /**

@@ -940,11 +940,34 @@ describe('getRowBlockNumber', () => {
     expect(getRowBlockNumber("_block_number='7'")).toBe(7);
   });
 
+  // The text of a value must not stand in for the real conjunct, quotes in the
+  // value included.
+  it.each(['x AND _block_number=5 AND y', "it's AND _block_number=5 AND y"])(
+    'reads the real block number past a value of %j',
+    body => {
+      const { result } = renderHook(() => useRowWhere({ meta }));
+
+      const { where } = result.current({
+        Body: body,
+        _block_number: '3',
+        _block_offset: '4',
+      });
+
+      expect(getRowBlockNumber(where)).toBe(3);
+    },
+  );
+
   it.each([
     ['no block number', "ServiceName='api' AND _block_offset='4'"],
     ['a null block number', "ServiceName='api' AND isNull(_block_number)"],
+    ['an empty block number', "_block_number=''"],
     ['a column that only ends in the name', "x_block_number='5'"],
     ['a block number inside a string value', "Body='see _block_number=5 here'"],
+    [
+      'a whole conjunct inside a string value',
+      "Body='x AND _block_number=5 AND y'",
+    ],
+    ['a block number inside parentheses', 'f(_block_number=5)'],
     ['a block number too large to hold', `_block_number='${'9'.repeat(20)}'`],
     ['no where clause', undefined],
   ])('finds none in %s', (_, where) => {

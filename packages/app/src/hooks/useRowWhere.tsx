@@ -12,6 +12,7 @@ import {
   aliasMapToWithClauses,
   LEFT_UTF8_HASH_CODE_POINTS,
   leftUtf8Prefix,
+  splitTopLevelAnd,
 } from '@hyperdx/common-utils/dist/core/utils';
 import { WithClauseSchema } from '@hyperdx/common-utils/dist/types';
 
@@ -138,18 +139,22 @@ export function processRowToWhereClause(
   return res;
 }
 
-// Only a whole ` AND `-delimited conjunct, as `processRowToWhereClause` writes
-// it, so `_block_number=5` inside a string value is not read as one.
-// shortcut: a value that spells out the whole conjunct still matches; the part
-// restriction then misses and the lookup retries without it.
-const BLOCK_NUMBER_CONJUNCT = /(?:^| AND )_block_number='?(\d+)'?(?: AND |$)/;
+const BLOCK_NUMBER_PREFIX = '_block_number=';
 
 /** The `_block_number` a row's WHERE clause pins, if it pins one. */
 export function getRowBlockNumber(
   where: string | null | undefined,
 ): number | undefined {
-  const blockNumber = Number(where?.match(BLOCK_NUMBER_CONJUNCT)?.[1]);
-  return Number.isSafeInteger(blockNumber) ? blockNumber : undefined;
+  // `processRowToWhereClause` writes it as one `AND`-joined conjunct.
+  const conjunct = splitTopLevelAnd(where ?? '').find(c =>
+    c.startsWith(BLOCK_NUMBER_PREFIX),
+  );
+  const value = conjunct?.slice(BLOCK_NUMBER_PREFIX.length);
+  // ClickHouse returns a UInt64 as a string, which the where clause quotes.
+  const digits =
+    value?.startsWith("'") && value.endsWith("'") ? value.slice(1, -1) : value;
+  const blockNumber = Number(digits);
+  return digits && Number.isSafeInteger(blockNumber) ? blockNumber : undefined;
 }
 
 export default function useRowWhere({
