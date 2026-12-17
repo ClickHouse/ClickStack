@@ -1919,9 +1919,10 @@ const mcpSqlQueryFilterSchema = z
     ),
     allowAll: SqlQueryDashboardFilterSchema.shape.allowAll.describe(
       'Set true to add an "All" choice to the dropdown, which selects every ' +
-        'option the query returns, up to 1,000; tiles show an error above that, ' +
-        'so add a LIMIT if the query can return more. Multi-select filters only ' +
-        '(rejected with maxSelections: 1). With "All" selected, $variableName and ' +
+        'option the query returns, up to 1,000. Tiles show an error above that ' +
+        '(add a LIMIT if the query can return more) or when it returns none. ' +
+        'Multi-select filters only (rejected with maxSelections: 1). ' +
+        'With "All" selected, $variableName and ' +
         "$__filter use every option, in tiles and in other filters' queries, " +
         'and $__conditionalAll expands to 1=1. Filters whose queries reference ' +
         'each other in a loop with an "All" filter are disabled.',

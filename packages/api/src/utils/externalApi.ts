@@ -460,7 +460,7 @@ function transformScheduleStartAt(
   return typeof scheduleStartAt === 'string' ? scheduleStartAt : undefined;
 }
 
-function transformSilencedToExternalSilenced(
+export function transformSilencedToExternalSilenced(
   silenced: AlertDocumentObject['silenced'],
 ): ExternalAlert['silenced'] {
   return silenced
