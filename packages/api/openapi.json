@@ -4654,7 +4654,7 @@
           },
           "allowAll": {
             "type": "boolean",
-            "description": "Adds an \"All\" choice to the dropdown, which selects every option\nthe query returns, up to 1,000; tiles show an error above that, so\nadd a LIMIT if the query can return more. Only allowed on\nmulti-select filters (not with maxSelections 1). With \"All\"\nselected, `$variableName` and `$__filter` use every option, and\n`$__conditionalAll` expands to 1=1.\n",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option\nthe query returns, up to 1,000. Tiles show an error above that\n(add a LIMIT if the query can return more) or when the query\nreturns no options. Only allowed on\nmulti-select filters (not with maxSelections 1). With \"All\"\nselected, `$variableName` and `$__filter` use every option, and\n`$__conditionalAll` expands to 1=1.\n",
             "example": true
           },
           "isBroadcastEnabled": {
