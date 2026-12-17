@@ -2161,7 +2161,7 @@ describe('renderChartConfig', () => {
       expect(sql).not.toContain("toString(LogAttributes['env'])");
     });
 
-    describe('search sidebar exclusions on a Map key', () => {
+    describe('NOT IN on a Map key', () => {
       const exclude = (...values: string[]) =>
         filtersToQuery({
           "LogAttributes['file']": {
@@ -2321,10 +2321,6 @@ describe('renderChartConfig', () => {
           "LogAttributes['file'] NOT IN ('a', '')",
           'an empty value among others',
         ],
-        [
-          "LogAttributes['file'] NOT IN ('a') AND ServiceName = 'x'",
-          'a filter that carries more than the exclusion',
-        ],
         ["toString(LogAttributes['file']) != 'a'", 'an inequality'],
         ["OtherMap['file'] NOT IN ('a')", 'a Map with no KV items column'],
       ])('leaves %s as written (%s)', async condition => {
@@ -2336,15 +2332,54 @@ describe('renderChartConfig', () => {
         expect(sql).not.toContain('has(');
       });
 
-      it('leaves a typed where alone', async () => {
+      it('rewrites a typed where', async () => {
         stubKvItemsMetadata();
         const sql = await render({
           ...buildFiltersConfig([]),
           where: "LogAttributes['file'] NOT IN ('a')",
           whereLanguage: 'sql',
         });
-        expect(sql).toContain("LogAttributes['file'] NOT IN ('a')");
-        expect(sql).not.toContain('has(');
+        expect(sql).toContain(
+          "(NOT has(`LogAttributeItems`, concat('file', '=', 'a')))",
+        );
+        expect(sql).not.toContain('NOT IN');
+      });
+
+      it('rewrites a dashboard filter, which wraps the key in toString()', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig(
+            filtersToQuery(
+              {
+                "LogAttributes['file']": {
+                  included: new Set(),
+                  excluded: new Set(['a', 'b']),
+                },
+              },
+              { stringifyKeys: true },
+            ),
+          ),
+        );
+        expect(sql).toContain(
+          "(NOT hasAny(`LogAttributeItems`, array(concat('file', '=', 'a'), concat('file', '=', 'b'))))",
+        );
+        expect(sql).not.toContain('NOT IN');
+      });
+
+      it('rewrites the exclusion in a filter that carries more', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig([
+            {
+              type: 'sql',
+              condition:
+                "LogAttributes['file'] NOT IN ('a') AND ServiceName = 'x'",
+            },
+          ]),
+        );
+        expect(sql).toContain(
+          "(NOT has(`LogAttributeItems`, concat('file', '=', 'a')) AND ServiceName = 'x')",
+        );
       });
     });
 
@@ -2539,6 +2574,20 @@ describe('renderChartConfig', () => {
         ]),
       ).toBe(
         "SELECT count() FROM otel_logs WHERE ((has(`LogAttributeItems`, concat('k', '=', 'v'))))",
+      );
+    });
+
+    it('rewrites a NOT IN filter in raw SQL $__filters', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters([
+          {
+            type: 'sql',
+            condition: "toString(LogAttributes['k']) NOT IN ('a')",
+          },
+        ]),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((NOT has(`LogAttributeItems`, concat('k', '=', 'a'))))",
       );
     });
 

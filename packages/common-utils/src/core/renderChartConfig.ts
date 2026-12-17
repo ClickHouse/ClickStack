@@ -22,7 +22,6 @@ import {
   classifyTimestampType,
   convertDateRangeToGranularityString,
   convertGranularityToSeconds,
-  escapeSqlString,
   extractSettingsClauseFromEnd,
   getFirstTimestampValueExpression,
   hasPositiveSeriesLimit,
@@ -33,13 +32,11 @@ import {
   resolvePercentileAggFn,
   splitAndTrimWithBracket,
 } from '@/core/utils';
-import { parseMapExclusionFilter } from '@/filters';
 import { isPromqlChartConfig, isRawSqlChartConfig } from '@/guards';
 import { replaceMacros } from '@/macros';
 import {
   buildTextIndexInfoLookup,
   CustomSchemaSQLSerializerV2,
-  KvIndexInfo,
   SearchQueryBuilder,
   TextIndexInfoLookup,
 } from '@/queryParser';
@@ -417,34 +414,6 @@ function kvItemsConcatSql(
   return `concat(${keySql}, ${SqlString.format('?', [separator])}, ${valueSql})`;
 }
 
-// `has(<items>, concat(key, sep, value))` for one value; for several, `hasAny`
-// where the server supports it over the items column, else a chain of `has`.
-function kvItemsMatchSql(
-  info: KvIndexInfo,
-  keySql: string,
-  valueSqls: string[],
-): string {
-  const columnSql = SqlString.format('??', [info.columnName]);
-  const concatSql = (valueSql: string) =>
-    kvItemsConcatSql(keySql, info.separator, valueSql);
-
-  if (valueSqls.length === 1) {
-    return `has(${columnSql}, ${concatSql(valueSqls[0])})`;
-  }
-  if (info.useHasAny) {
-    // ClickHouse >= 26.5 supports `hasAny` over the direct_read map items
-    // column in a single call.
-    return `hasAny(${columnSql}, array(${valueSqls
-      .map(concatSql)
-      .join(', ')}))`;
-  }
-  // Backport branches (26.2/26.3/26.4) support `has` but not `hasAny` over
-  // the items column, so we fall back to a chain of `has(...) OR ...`.
-  return `(${valueSqls
-    .map(v => `has(${columnSql}, ${concatSql(v)})`)
-    .join(' OR ')})`;
-}
-
 // Ad hoc and dashboard filters wrap keys in toString(). The KV items rewrite
 // only applies to maps whose values are strings, where toString() is a no-op,
 // so the wrapper can be dropped.
@@ -482,7 +451,7 @@ export const rewriteSqlFilterWithKvItems = (
     ): void => {
       if (!('operator' in node)) return;
       const op = String(node.operator ?? '').toUpperCase();
-      if (op !== '=' && op !== 'IN') return;
+      if (op !== '=' && op !== 'IN' && op !== 'NOT IN') return;
       const left = node.left && unwrapToString(node.left);
       if (
         left?.type !== 'column_ref' ||
@@ -533,14 +502,36 @@ export const rewriteSqlFilterWithKvItems = (
           valueNodes.push(item);
         }
       }
-      // Bail on empty values: `Map['k']='' ` also matches absent keys because
-      // Map(String, String)'s subscript default is '', which `has(items, 'k=')`
-      // alone does not preserve. Same rationale for empty entries in IN lists.
+      // Bail on empty values: `Map['k']=''` also matches absent keys (and
+      // `NOT IN ('')` drops them) because Map(String, String)'s subscript
+      // default is '', which `has(items, 'k=')` alone does not preserve. Same
+      // rationale for empty entries in IN lists.
       if (valueNodes.length === 0 || valueNodes.some(v => v.value === '')) {
         return;
       }
       const valueSqls = valueNodes.map(v => parser.exprToSQL(v));
-      const replacement = kvItemsMatchSql(info, keySql, valueSqls);
+
+      const columnSql = SqlString.format('??', [info.columnName]);
+      const concatSql = (valueSql: string) =>
+        kvItemsConcatSql(keySql, info.separator, valueSql);
+
+      let replacement: string;
+      if (valueSqls.length === 1) {
+        replacement = `has(${columnSql}, ${concatSql(valueSqls[0])})`;
+      } else if (info.useHasAny) {
+        // ClickHouse >= 26.5 supports `hasAny` over the direct_read map items
+        // column in a single call.
+        replacement = `hasAny(${columnSql}, array(${valueSqls
+          .map(concatSql)
+          .join(', ')}))`;
+      } else {
+        // Backport branches (26.2/26.3/26.4) support `has` but not `hasAny` over
+        // the items column, so we fall back to a chain of `has(...) OR ...`.
+        replacement = `(${valueSqls
+          .map(v => `has(${columnSql}, ${concatSql(v)})`)
+          .join(' OR ')})`;
+      }
+      if (op === 'NOT IN') replacement = `NOT ${replacement}`;
 
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- astify returns union type, we expect Select
       const replAst = parser.astify(`${prefix}${replacement}`, {
@@ -575,27 +566,6 @@ export const rewriteSqlFilterWithKvItems = (
     return condition;
   }
 };
-
-// A search sidebar exclusion (`Col['key'] NOT IN ('a', 'b')`) as
-// `NOT has(<items>, ...)`. The text index serves that and not `NOT IN`. The
-// filter is read as a sidebar filter, not rewritten as SQL, and only in
-// ChartConfig.filters, which hold what the sidebar wrote: a typed `where` is
-// never touched.
-function renderKvItemsExclusion(
-  filter: Filter,
-  lookup: TextIndexInfoLookup,
-): string | undefined {
-  if (lookup.size === 0) return undefined;
-  const exclusion = parseMapExclusionFilter(filter);
-  const kv = exclusion && lookup.get(exclusion.column)?.kv;
-  if (!exclusion || !kv) return undefined;
-  const literal = (s: string) => `'${escapeSqlString(s)}'`;
-  return `NOT ${kvItemsMatchSql(
-    kv,
-    literal(exclusion.mapKey),
-    exclusion.values.map(literal),
-  )}`;
-}
 
 /**
  * Whether a min/max should aggregate `valueExpression` as-is instead of casting
@@ -1604,11 +1574,7 @@ async function renderWhere(
       } else if (filter.type === 'lucene' || filter.type === 'sql') {
         const condition =
           filter.type === 'sql'
-            ? (renderKvItemsExclusion(filter, textIndexInfoLookup) ??
-              rewriteSqlFilterWithKvItems(
-                filter.condition,
-                textIndexInfoLookup,
-              ))
+            ? rewriteSqlFilterWithKvItems(filter.condition, textIndexInfoLookup)
             : filter.condition;
         return wrapChSqlIfNotEmpty(
           await renderWhereExpression({

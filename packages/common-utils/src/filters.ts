@@ -664,42 +664,6 @@ export function isRenderablePinnedFilter(filter: Filter): boolean {
   return countTopLevelAnd(filter.condition) === expectedAnds;
 }
 
-// `Col['key']` with a bare column name and a key that needs no SQL escaping.
-const MAP_KEY_EXPRESSION = /^([A-Za-z_]\w*)\['([^'\\]+)'\]$/;
-
-/**
- * The Map key and values a search sidebar exclusion filter
- * (`Col['key'] NOT IN ('a', 'b')`) excludes, or undefined for any other filter.
- *
- * `parseQuery` reads what it can and drops the rest, so treating a filter that
- * carries more than an exclusion as one would drop that part of the query.
- * Only the exact text filtersToQuery writes is accepted. An empty value is
- * refused too: an absent Map key reads as '', so `NOT IN ('')` can't be
- * answered by a key=value lookup.
- */
-export function parseMapExclusionFilter(
-  filter: Filter,
-): { column: string; mapKey: string; values: string[] } | undefined {
-  if (filter.type !== 'sql') return undefined;
-  const state = parseQuery([filter]).filters;
-  const entries = Object.entries(state);
-  if (entries.length !== 1) return undefined;
-  const [key, { included, excluded, range }] = entries[0];
-  const match = MAP_KEY_EXPRESSION.exec(key);
-  const values = Array.from(excluded);
-  if (
-    !match ||
-    included.size > 0 ||
-    range ||
-    values.length === 0 ||
-    !values.every((v): v is string => typeof v === 'string' && v !== '') ||
-    filtersToQuery(state)[0]?.condition !== filter.condition
-  ) {
-    return undefined;
-  }
-  return { column: match[1], mapKey: match[2], values };
-}
-
 export type SavedFilterValueIssue = {
   /** Index of the offending value within the input array */
   index: number;

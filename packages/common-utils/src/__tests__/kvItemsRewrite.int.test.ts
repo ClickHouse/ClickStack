@@ -139,7 +139,7 @@ describe('KV items rewrite integration', () => {
     expect(ids).toEqual([7]);
   });
 
-  describe('search sidebar exclusions in ChartConfig.filters', () => {
+  describe('NOT IN on a Map key', () => {
     const exclusion = (key: string, values: string[]) =>
       filtersToQuery({
         [`LogAttributes['${key}']`]: {
@@ -189,12 +189,24 @@ describe('KV items rewrite integration', () => {
       expect(baseline.ids).toEqual(filtered.ids);
     });
 
-    it('keeps NOT IN for a key the lookup cannot carry, and still filters', async () => {
+    it('drops the row when the map key contains an escaped quote', async () => {
       const { sql, ids } = await queryIds('', [
         { type: 'sql', condition: `LogAttributes['k\\'y'] NOT IN ('v')` },
       ]);
-      expect(sql).not.toContain('NOT has(');
+      expect(sql).toContain('NOT has(`LogAttributeItems`');
       expect(ids).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+
+    it.each([
+      ['a bare key', "LogAttributes['msg']"],
+      ['a toString() key', "toString(LogAttributes['msg'])"],
+    ])('rewrites NOT IN on %s in a typed where', async (_, key) => {
+      const values = [2, 4, 6]
+        .map(id => SqlString.escape(msgOf(id)))
+        .join(', ');
+      const { sql, ids } = await queryIds(`${key} NOT IN (${values})`);
+      expect(sql).toContain('NOT hasAny(`LogAttributeItems`');
+      expect(ids).toEqual([1, 3, 5, 7]);
     });
   });
 
