@@ -1,13 +1,6 @@
 import { useFieldArray } from 'react-hook-form';
-import {
-  ActionIcon,
-  Box,
-  Button,
-  Group,
-  InputLabel,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Label } from '@clickhouse/click-ui';
+import { ActionIcon, Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 
 import { TextInputControlled } from '@/components/InputControlled';
@@ -33,7 +26,7 @@ export function FilterTemplateList({
 
   return (
     <Box>
-      <InputLabel>Filters</InputLabel>
+      <Label>Filters</Label>
       <Text size="xs" c="dimmed" mb="xs">
         Enter an expression (e.g. a column name)
         {allowVariables ? ' or a variable name' : ''} and a template for its
