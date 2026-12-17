@@ -237,6 +237,49 @@
       }
     },
     {
+      // click-ui Separator does not support labels yet; keep all other
+      // restricted imports (zod, parent-relative, migrated Mantine primitives)
+      // enforced on these 4 labeled-Divider files.
+      "files": [
+        "src/UserPreferencesModal.tsx",
+        "src/components/ChartEditor/ChartSeriesControls.tsx",
+        "src/components/DBDeltaChart.tsx",
+        "src/components/OnboardingModal.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "zod",
+                "message": "Import from 'zod/v3'. Bare 'zod' is the v4 API; mixing v3 and v4 schemas breaks composition and ZodError checks."
+              },
+              {
+                "name": "zod/v4",
+                "message": "Import from 'zod/v3' until the codebase migrates to v4."
+              },
+              {
+                "name": "zod/mini",
+                "message": "Import from 'zod/v3' until the codebase migrates to v4."
+              },
+              {
+                "name": "@mantine/core",
+                "importNames": ["Avatar", "Badge", "InputLabel", "Title"],
+                "message": "Import this component from '@clickhouse/click-ui' instead of '@mantine/core' (Label for InputLabel)."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^\\.\\.(/|$)",
+                "message": "Use the @/ path alias instead of parent-relative imports (../)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/**/__tests__/**/*.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
       "rules": {
         "@eslint-react/no-unnecessary-use-prefix": "off"

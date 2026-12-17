@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import {
   deriveVariableName,
   getFilterVariableName,
@@ -17,7 +18,6 @@ import {
   Alert,
   Box,
   Button,
-  Divider,
   Group,
   Modal,
   Select,
@@ -354,7 +354,7 @@ export const DashboardFilterEditForm = ({
 
           {showSelectionOptions && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
               <CheckBoxControlled
                 control={control}
                 name="isSingleSelect"
@@ -384,7 +384,7 @@ export const DashboardFilterEditForm = ({
           )}
           {isReferenceVariable && showGlobalRequirementOption && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
               {globalRequirementCheckbox}
             </Stack>
           )}

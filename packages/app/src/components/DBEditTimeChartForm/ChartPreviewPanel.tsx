@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Separator } from '@clickhouse/click-ui';
 import {
   isBuilderChartConfig,
   isPromqlChartConfig,
@@ -12,7 +13,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { Accordion, Box, Divider, Stack, Text } from '@mantine/core';
+import { Accordion, Box, Stack, Text } from '@mantine/core';
 import { IconList } from '@tabler/icons-react';
 import { SortingState } from '@tanstack/react-table';
 
@@ -489,7 +490,10 @@ export function ChartPreviewPanel({
         )}
       {showGeneratedSql && (
         <>
-          <Divider mt="md" />
+          <Separator
+            size="xs"
+            style={{ marginTop: 'var(--mantine-spacing-md)' }}
+          />
           {showSampleEvents && (
             <Accordion
               value={isSampleEventsOpen ? 'sample' : null}
@@ -547,7 +551,10 @@ export function ChartPreviewPanel({
       )}
       {showGeneratedPromql && (
         <>
-          <Divider mt="md" />
+          <Separator
+            size="xs"
+            style={{ marginTop: 'var(--mantine-spacing-md)' }}
+          />
           <QueryPreviewAccordion
             value="promql"
             label="Generated PromQL"

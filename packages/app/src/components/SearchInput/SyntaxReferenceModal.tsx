@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Title } from '@clickhouse/click-ui';
+import { Separator, Title } from '@clickhouse/click-ui';
 import {
   Box,
   Code,
-  Divider,
   Group,
   Modal,
   ScrollArea,
@@ -249,7 +248,7 @@ function SyntaxTable({
     <Stack gap="xs">
       {filtered.map((section, si) => (
         <Box key={section.title}>
-          {si > 0 && <Divider mb={4} />}
+          {si > 0 && <Separator size="xs" style={{ marginBottom: 4 }} />}
           <Title type="h6" size="sm" className={styles.sectionTitle}>
             {section.title}
           </Title>
