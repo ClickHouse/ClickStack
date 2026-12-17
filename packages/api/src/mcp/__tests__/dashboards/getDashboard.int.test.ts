@@ -5,10 +5,11 @@ import {
   getFirstText,
   getToolSchemaErrors,
 } from '@/mcp/__tests__/mcpTestUtils';
+import Alert from '@/models/alert';
 import Dashboard from '@/models/dashboard';
 import { Source } from '@/models/source';
 
-import { setupDashboardTests } from './setup';
+import { createTileAlert, setupDashboardTests } from './setup';
 
 describe('MCP Dashboard Tools - clickstack_get_dashboard', () => {
   const ctx = setupDashboardTests();
@@ -210,6 +211,140 @@ describe('MCP Dashboard Tools - clickstack_get_dashboard', () => {
         'isBroadcastEnabled',
       );
       expect(byType.get('STATIC_LIST')).not.toHaveProperty('isVariableEnabled');
+    });
+  });
+
+  describe('tile alerts', () => {
+    const createAlertedDashboard = async () => {
+      const created = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'Alerted',
+        tiles: [
+          {
+            name: '5xx',
+            config: {
+              displayType: 'line',
+              sourceId: ctx.traceSource._id.toString(),
+              select: [{ aggFn: 'count' }],
+            },
+          },
+        ],
+      });
+      const { id, tiles } = JSON.parse(getFirstText(created));
+      const alert = await createTileAlert({
+        teamId: ctx.team._id.toString(),
+        dashboardId: id,
+        tileId: tiles[0].id,
+      });
+      const fetched = JSON.parse(
+        getFirstText(
+          await callTool(ctx.client!, 'clickstack_get_dashboard', { id }),
+        ),
+      );
+      return { fetched, alertId: alert._id.toString() };
+    };
+
+    it('lists alerts at the top level, not inside tiles', async () => {
+      const { fetched, alertId } = await createAlertedDashboard();
+
+      expect(fetched.alerts).toEqual([
+        {
+          id: alertId,
+          tileId: fetched.tiles[0].id,
+          name: '5xx errors',
+          threshold: 10,
+          thresholdType: 'above',
+          interval: '5m',
+          state: 'OK',
+          channel: { type: 'webhook', webhookId: '000000000000000000000001' },
+        },
+      ]);
+      expect(fetched.tiles[0]).not.toHaveProperty('alerts');
+    });
+
+    it('returns tiles that save and patch accept unchanged, keeping the alert', async () => {
+      const { fetched, alertId } = await createAlertedDashboard();
+      const saveArgs = {
+        id: fetched.id,
+        name: fetched.name,
+        tiles: fetched.tiles,
+      };
+      const patchArgs = {
+        dashboardId: fetched.id,
+        tileId: fetched.tiles[0].id,
+        tile: fetched.tiles[0],
+      };
+
+      expect(
+        await getToolSchemaErrors(
+          ctx.client!,
+          'clickstack_save_dashboard',
+          saveArgs,
+        ),
+      ).toEqual([]);
+      expect(
+        await getToolSchemaErrors(
+          ctx.client!,
+          'clickstack_patch_dashboard',
+          patchArgs,
+        ),
+      ).toEqual([]);
+      expect(
+        (await callTool(ctx.client!, 'clickstack_save_dashboard', saveArgs))
+          .isError,
+      ).toBeFalsy();
+      expect(
+        (await callTool(ctx.client!, 'clickstack_patch_dashboard', patchArgs))
+          .isError,
+      ).toBeFalsy();
+      expect(await Alert.findById(alertId)).not.toBeNull();
+    });
+
+    it('omits alerts on PromQL tiles while PromQL is disabled', async () => {
+      await ctx.reconnect({ promqlEnabled: false });
+      const promqlSource = await Source.create({
+        kind: SourceKind.Promql,
+        team: ctx.team._id,
+        connection: ctx.connection._id,
+        name: 'Metrics',
+        from: { databaseName: 'default', tableName: 'promql_metrics' },
+        timestampValueExpression: 'timestamp',
+      });
+      const dashboard = await new Dashboard({
+        name: 'PromQL',
+        team: ctx.team._id,
+        tiles: [
+          {
+            id: 'promql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4,
+            config: {
+              configType: 'promql',
+              displayType: 'line',
+              source: promqlSource._id.toString(),
+              promqlExpression: [{ expression: 'up' }],
+              name: 'Up',
+            },
+          },
+        ],
+      }).save();
+      await createTileAlert({
+        teamId: ctx.team._id.toString(),
+        dashboardId: dashboard._id.toString(),
+        tileId: 'promql-tile',
+      });
+
+      const output = JSON.parse(
+        getFirstText(
+          await callTool(ctx.client!, 'clickstack_get_dashboard', {
+            id: dashboard._id.toString(),
+          }),
+        ),
+      );
+
+      expect(output.tiles).toEqual([]);
+      expect(output.alerts).toEqual([]);
     });
   });
 

@@ -21,6 +21,7 @@ import {
   convertExternalTilesToInternal,
   convertToExternalDashboard,
   convertToInternalTileConfig,
+  getTileIdsLosingAlerts,
   isConfigTile,
 } from '@/routers/external-api/v2/utils/dashboards';
 import {
@@ -1059,5 +1060,80 @@ describe('PromQL tiles', () => {
         'configType must be "sql" or omitted (builder configs carry no configType)',
       );
     });
+  });
+});
+
+describe('getTileIdsLosingAlerts', () => {
+  const lineTile = (id: string, config: Record<string, unknown> = {}) =>
+    makeTile({
+      id,
+      config: {
+        displayType: DisplayType.Line,
+        source: 'src',
+        where: '',
+        select: [{ aggFn: 'count', valueExpression: '' }],
+        name: '',
+        ...config,
+      },
+    });
+  const filters: DashboardDocument['filters'] = fromAny([
+    {
+      id: 'ds',
+      type: 'DATA_SOURCE',
+      name: 'Logs source',
+      variableName: 'logs',
+      allowedSourceKinds: [SourceKind.Log],
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    },
+  ]);
+
+  it('returns nothing for tiles that can still alert', () => {
+    expect(
+      getTileIdsLosingAlerts({
+        internalTiles: [
+          lineTile('a'),
+          lineTile('b', { displayType: DisplayType.StackedBar }),
+        ],
+        existingTileIds: new Set(['a', 'b']),
+        filters,
+      }),
+    ).toEqual([]);
+  });
+
+  it('flags a tile whose display type cannot alert', () => {
+    expect(
+      getTileIdsLosingAlerts({
+        internalTiles: [lineTile('a', { displayType: DisplayType.Table })],
+        existingTileIds: new Set(['a']),
+        filters: [],
+      }),
+    ).toEqual([{ tileId: 'a', reason: 'type-cannot-alert' }]);
+  });
+
+  it('flags a removed tile', () => {
+    expect(
+      getTileIdsLosingAlerts({
+        internalTiles: [lineTile('a')],
+        existingTileIds: new Set(['a', 'gone']),
+        filters: [],
+      }),
+    ).toEqual([{ tileId: 'gone', reason: 'tile-removed' }]);
+  });
+
+  it('flags a tile that uses or references a data source variable', () => {
+    expect(
+      getTileIdsLosingAlerts({
+        internalTiles: [
+          lineTile('uses', { source: '$logs' }),
+          lineTile('text', { where: 'Table = ${logs.table:sqlstring}' }),
+        ],
+        existingTileIds: new Set(['uses', 'text']),
+        filters,
+      }),
+    ).toEqual([
+      { tileId: 'uses', reason: 'references-variable' },
+      { tileId: 'text', reason: 'references-variable' },
+    ]);
   });
 });

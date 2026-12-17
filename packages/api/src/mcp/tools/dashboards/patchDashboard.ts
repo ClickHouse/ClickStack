@@ -12,12 +12,14 @@ import {
   cleanupDashboardAlerts,
   convertToExternalDashboard,
   convertToInternalTileConfig,
+  getTileIdsLosingAlerts,
   isConfigTile,
   validateDashboardTiles,
 } from '@/routers/external-api/v2/utils/dashboards';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { externalDashboardTileSchemaWithId } from '@/utils/zod';
 
+import { findAlertsAtRisk, getAlertsAtRiskError } from './alerts';
 import { buildMcpPatchDashboardSchema } from './schemas';
 import {
   getRawSqlMissingSourceError,
@@ -45,8 +47,8 @@ export function registerPatchDashboard({
         'tile by tileId \u2014 all in one call. Unmentioned tiles and fields are preserved. ' +
         "Replacing a tile overwrites its whole config; the old config's fields are not merged in. " +
         'If the new config cannot carry alerts (anything other than a line, ' +
-        'stacked_line, stacked_bar, or number tile), alerts attached to that ' +
-        'tile are permanently deleted. ' +
+        'stacked_line, stacked_bar, or number tile) and the tile has alerts, ' +
+        'the patch is refused and lists them. ' +
         'Use clickstack_get_dashboard_tile to inspect a tile before patching it. ' +
         'IMPORTANT: After patching a tile, run clickstack_query_tile to confirm the query still works.',
       inputSchema: buildMcpPatchDashboardSchema(promqlEnabled),
@@ -218,6 +220,20 @@ export function registerPatchDashboard({
           return mcpUserError('Tile must have a config block.');
         }
         const internalTile = convertToInternalTileConfig(mergedTile);
+
+        const alertsAtRisk = await findAlertsAtRisk({
+          teamId,
+          dashboardId,
+          tilesLosingAlerts: getTileIdsLosingAlerts({
+            internalTiles: [internalTile],
+            existingTileIds: new Set([tileId]),
+            filters: existingDashboard.filters,
+          }),
+        });
+        const alertsAtRiskError = getAlertsAtRiskError(alertsAtRisk);
+        if (alertsAtRiskError) {
+          return alertsAtRiskError;
+        }
 
         // Use the positional $ operator matched by 'tiles.id' in the
         // query filter. This targets the tile by its id field rather

@@ -1,6 +1,7 @@
 import { getHeatmapMode } from '@hyperdx/common-utils/dist/core/heatmap';
 import { getPromqlSeries } from '@hyperdx/common-utils/dist/core/promql';
 import {
+  configDependsOnReferenceVariable,
   isFormulaSourceKind,
   savedChartConfigSupportsAlerts,
   TIME_SERIES_DISPLAY_TYPE_BY_NAME,
@@ -2045,6 +2046,48 @@ export async function validateDashboardTiles(
   return null;
 }
 
+export type TileAlertLossReason =
+  | 'type-cannot-alert'
+  | 'tile-removed'
+  | 'references-variable';
+
+export type TileLosingAlerts = { tileId: string; reason: TileAlertLossReason };
+
+type TileAlertLossParams = {
+  internalTiles: DashboardDocument['tiles'];
+  existingTileIds: Set<string>;
+  /** The saved dashboard's filters, so text references to its variables count. */
+  filters: DashboardDocument['filters'];
+};
+
+/**
+ * Tiles whose alerts a save would delete: removed tiles, and tiles whose new
+ * config cannot carry an alert. Does not check whether any alert exists.
+ */
+export function getTileIdsLosingAlerts({
+  internalTiles,
+  existingTileIds,
+  filters,
+}: TileAlertLossParams): TileLosingAlerts[] {
+  const newTileIdSet = new Set(internalTiles.map(t => t.id));
+  return [
+    ...internalTiles.flatMap((tile): TileLosingAlerts[] => {
+      if (savedChartConfigSupportsAlerts(tile.config, filters)) return [];
+      return [
+        {
+          tileId: tile.id,
+          reason: configDependsOnReferenceVariable(tile.config, filters)
+            ? 'references-variable'
+            : 'type-cannot-alert',
+        },
+      ];
+    }),
+    ...[...existingTileIds]
+      .filter(id => !newTileIdSet.has(id))
+      .map(tileId => ({ tileId, reason: 'tile-removed' as const })),
+  ];
+}
+
 /**
  * Delete alerts for tiles that were removed or whose config no longer
  * supports alerts (raw SQL with incompatible displayType, or builder
@@ -2053,26 +2096,14 @@ export async function validateDashboardTiles(
 export async function cleanupDashboardAlerts({
   dashboardId,
   teamId,
-  internalTiles,
-  existingTileIds,
-  filters,
-}: {
+  ...params
+}: TileAlertLossParams & {
   dashboardId: string;
   teamId: string | mongoose.Types.ObjectId;
-  internalTiles: DashboardDocument['tiles'];
-  existingTileIds: Set<string>;
-  /** The saved dashboard's filters, so text references to its variables count. */
-  filters: DashboardDocument['filters'];
 }) {
-  const newTileIdSet = new Set(internalTiles.map(t => t.id));
-  const tileIdsToDeleteAlerts = [
-    // Tiles whose config no longer supports alerts (e.g. switched to PromQL).
-    ...internalTiles
-      .filter(tile => !savedChartConfigSupportsAlerts(tile.config, filters))
-      .map(tile => tile.id),
-    // Tiles that were completely removed.
-    ...[...existingTileIds].filter(id => !newTileIdSet.has(id)),
-  ];
+  const tileIdsToDeleteAlerts = getTileIdsLosingAlerts(params).map(
+    t => t.tileId,
+  );
   if (tileIdsToDeleteAlerts.length > 0) {
     logger.info(
       { dashboardId, teamId, tileIds: tileIdsToDeleteAlerts },

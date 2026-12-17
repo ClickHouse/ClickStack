@@ -6,11 +6,12 @@ import {
   getFirstText,
   getToolSchemaErrors,
 } from '@/mcp/__tests__/mcpTestUtils';
+import Alert from '@/models/alert';
 import Dashboard from '@/models/dashboard';
 import { Source } from '@/models/source';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 
-import { setupDashboardTests } from './setup';
+import { createTileAlert, setupDashboardTests } from './setup';
 
 describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
   const ctx = setupDashboardTests();
@@ -1536,6 +1537,28 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
       expect(stored?.tiles[0].config).toMatchObject({ source: '$traces' });
     });
 
+    it('refuses to point an alerted tile at a data source variable', async () => {
+      const dashboard = await createDashboard();
+      const alert = await createTileAlert({
+        teamId: ctx.team._id.toString(),
+        dashboardId: dashboard._id.toString(),
+        tileId: 'tile',
+      });
+
+      const result = await patchSource(dashboard._id.toString(), '$traces');
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(alert._id.toString());
+      expect(getFirstText(result)).toContain(
+        'data source or connection variable',
+      );
+      const stored = await Dashboard.findById(dashboard._id).lean();
+      expect(stored?.tiles[0].config).toMatchObject({
+        source: ctx.traceSource._id.toString(),
+      });
+      expect(await Alert.findById(alert._id)).not.toBeNull();
+    });
+
     it('rejects a patch referencing an undeclared variable', async () => {
       const dashboard = await createDashboard();
 
@@ -1555,6 +1578,81 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
       const result = await patchSource(dashboard._id.toString(), '$traces');
 
       expect(result.isError).toBeFalsy();
+    });
+  });
+
+  describe('tile alerts', () => {
+    const lineConfig = (displayType: string) => ({
+      displayType,
+      sourceId: ctx.traceSource._id.toString(),
+      select: [{ aggFn: 'count' }],
+    });
+
+    const createAlertedLineTile = async () => {
+      const created = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'Alerted',
+        tiles: [{ name: '5xx', config: lineConfig('line') }],
+      });
+      const { id: dashboardId, tiles } = JSON.parse(getFirstText(created));
+      const tileId = tiles[0].id;
+      const alert = await createTileAlert({
+        teamId: ctx.team._id.toString(),
+        dashboardId,
+        tileId,
+      });
+      return { dashboardId, tileId, alertId: alert._id.toString() };
+    };
+
+    it('refuses a type change that would delete the alert', async () => {
+      const { dashboardId, tileId, alertId } = await createAlertedLineTile();
+
+      const result = await callTool(ctx.client!, 'clickstack_patch_dashboard', {
+        dashboardId,
+        tileId,
+        tile: { config: lineConfig('table') },
+      });
+
+      expect(result.isError).toBe(true);
+      const text = getFirstText(result);
+      expect(text).toContain('"5xx errors"');
+      expect(text).toContain(alertId);
+      expect(text).toContain('source "inline"');
+      expect(text).toContain('clickstack_delete_alert');
+      const stored = await Dashboard.findById(dashboardId).lean();
+      expect(stored?.tiles[0].config.displayType).toBe('line');
+      expect(await Alert.findById(alertId)).not.toBeNull();
+    });
+
+    it('applies the patch once the alert is deleted', async () => {
+      const { dashboardId, tileId, alertId } = await createAlertedLineTile();
+      const deleted = await callTool(ctx.client!, 'clickstack_delete_alert', {
+        id: alertId,
+      });
+      expect(deleted.isError).toBeFalsy();
+
+      const result = await callTool(ctx.client!, 'clickstack_patch_dashboard', {
+        dashboardId,
+        tileId,
+        tile: { config: lineConfig('table') },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(
+        JSON.parse(getFirstText(result)).patchedTile.config.displayType,
+      ).toBe('table');
+    });
+
+    it('keeps the alert when the new type can still alert', async () => {
+      const { dashboardId, tileId, alertId } = await createAlertedLineTile();
+
+      const result = await callTool(ctx.client!, 'clickstack_patch_dashboard', {
+        dashboardId,
+        tileId,
+        tile: { config: lineConfig('stacked_bar') },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(await Alert.findById(alertId)).not.toBeNull();
     });
   });
 });
