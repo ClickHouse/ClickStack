@@ -125,6 +125,7 @@
     "@types/jest": "^29.5.14",
     "@types/lodash": "^4.14.186",
     "@types/ms": "^0.7.31",
+    "@types/node": "^26.0.0",
     "@types/object-hash": "^2.2.1",
     "@types/papaparse": "^5.3.16",
     "@types/react": "^19.2.7",
