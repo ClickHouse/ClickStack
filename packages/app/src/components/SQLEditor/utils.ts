@@ -172,9 +172,13 @@ const buildCodeMirrorStyleTheme = (maxEditorHeight?: string) =>
       marginLeft: '8px',
     },
     '& .cm-tooltip-autocomplete .cm-completionInfo': {
-      backgroundColor: 'var(--color-bg-field)',
+      // Sits beside the list rather than on it, so it needs its own opaque
+      // surface: --color-bg-field is translucent in dark mode.
+      backgroundColor: 'var(--color-bg-surface)',
       border: '1px solid var(--color-border)',
       borderRadius: '4px',
+      boxShadow:
+        '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
       padding: '8px',
       color: 'var(--color-text)',
       // Override the `nowrap` from the autocomplete list, so that the info

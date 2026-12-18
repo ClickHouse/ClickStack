@@ -25,6 +25,36 @@ jest.mock('@/source', () => ({
 jest.mock('@/connection', () => ({
   useConnections: () => ({ data: [{ id: 'c1', name: 'Primary' }] }),
 }));
+// CodeMirror doesn't run in jsdom; RegexInput has its own tests
+jest.mock('@/components/RegexInput/RegexInput', () => ({
+  __esModule: true,
+  default: ({
+    value,
+    onChange,
+    onBlur,
+    completions,
+    rightSection,
+    'data-testid': testId,
+  }: {
+    value: string;
+    onChange: (value: string) => void;
+    onBlur?: () => void;
+    completions: { label: string }[];
+    rightSection?: React.ReactNode;
+    'data-testid'?: string;
+  }) => (
+    <div>
+      <input
+        data-testid={testId}
+        data-completions={completions.map(({ label }) => label).join(' ')}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        onBlur={onBlur}
+      />
+      {rightSection}
+    </div>
+  ),
+}));
 
 const connectionFilter: DashboardFilter = {
   id: 'conn',
@@ -192,7 +222,7 @@ describe('OptionRegexInput', () => {
     expect(preview()).toHaveTextContent('Matches 1 of 3 sources: dev logs');
     expect(
       screen.getByTestId('filter-option-regex-values-used'),
-    ).toHaveTextContent('Using the dashboard\'s current values: $env = "dev".');
+    ).toHaveTextContent('With $env = "dev", the regex is ^dev');
   });
 
   it('says when a variable it reads has no value, and so matches anything', async () => {
@@ -202,7 +232,20 @@ describe('OptionRegexInput', () => {
     expect(preview()).toHaveTextContent('Matches 3 of 3 sources');
     expect(
       screen.getByTestId('filter-option-regex-values-used'),
-    ).toHaveTextContent('$env has no value, so it matches any name');
+    ).toHaveTextContent('With $env empty, the regex is ^.*');
+  });
+
+  it("suggests the dashboard's variables in their regex forms", () => {
+    renderWithMantine(
+      <Harness variables={[{ name: 'env', values: ['dev'] }]} />,
+    );
+
+    expect(
+      screen
+        .getByTestId('filter-option-regex-input')
+        .getAttribute('data-completions')
+        ?.split(' '),
+    ).toEqual(['$env', '${env}', '${env:regex}', '${env:csv}']);
   });
 
   it('names no values for a regex that reads no variables', async () => {
