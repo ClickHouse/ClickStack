@@ -103,7 +103,7 @@ export function WebhookForm({
 }: {
   webhook?: WebhookApiData;
   onClose: VoidFunction;
-  onSuccess: (webhookId?: string) => void;
+  onSuccess: (webhookId?: string) => void | Promise<void>;
 }) {
   const brandName = useBrandDisplayName();
   const saveWebhook = api.useSaveWebhook();
@@ -268,7 +268,10 @@ export function WebhookForm({
         color: 'green',
         message: `Webhook ${isEditing ? 'updated' : 'created'} successfully`,
       });
-      onSuccess(response.data?._id);
+      // Wait for onSuccess before closing: the alert editor selects the new
+      // webhook there, and closing first lets the user pick it themselves,
+      // which Mantine's Select treats as a deselect once the auto-pick lands.
+      await onSuccess(response.data?._id);
       onClose();
     } catch (e) {
       console.error(e);
