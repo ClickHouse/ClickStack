@@ -1,10 +1,17 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import cx from 'classnames';
 import {
   acceptCompletion,
   autocompletion,
   Completion,
 } from '@codemirror/autocomplete';
+import { EditorState } from '@codemirror/state';
 import { Box, Paper, useMantineColorScheme } from '@mantine/core';
 import CodeMirror, {
   EditorView,
@@ -39,16 +46,37 @@ type RegexInputProps = {
    * modal, which would otherwise clip the popup.
    */
   parentRef?: HTMLElement | null;
+  /** Lets a form focus the editor, e.g. on a validation error. */
+  ref?: React.Ref<{ focus: () => void }>;
   'data-testid'?: string;
 };
 
-// A regex is one line, so Enter never inserts a newline
+// A regex is one line: Enter accepts an open suggestion and never inserts a
+// newline. It accepts itself rather than relying on the completion keymap
+// being registered first.
+const acceptOrIgnore = (view: EditorView) => {
+  acceptCompletion(view);
+  return true;
+};
 const singleLineKeymap = Prec.highest(
   keymap.of([
-    { key: 'Enter', run: () => true },
-    { key: 'Shift-Enter', run: () => true },
+    { key: 'Enter', run: acceptOrIgnore },
+    { key: 'Shift-Enter', run: acceptOrIgnore },
   ]),
 );
+
+// Pasted or dropped text can carry line breaks, which a regex can't use
+const stripNewlines = EditorState.transactionFilter.of(tr => {
+  if (!tr.docChanged || tr.newDoc.lines === 1) return tr;
+  const text = tr.newDoc.toString();
+  return [
+    tr,
+    {
+      changes: { from: 0, to: text.length, insert: text.replace(/\r?\n/g, '') },
+      sequential: true,
+    },
+  ];
+});
 
 const acceptWithTab = keymap.of([{ key: 'Tab', run: acceptCompletion }]);
 
@@ -65,10 +93,16 @@ export default function RegexInput({
   rightSection,
   error,
   parentRef,
+  ref,
   'data-testid': dataTestId,
 }: RegexInputProps) {
   const { colorScheme } = useMantineColorScheme();
-  const ref = useRef<ReactCodeMirrorRef>(null);
+  const editorRef = useRef<ReactCodeMirrorRef>(null);
+  useImperativeHandle(
+    ref,
+    () => ({ focus: () => editorRef.current?.view?.focus() }),
+    [],
+  );
   const [isFocused, setIsFocused] = useState(false);
 
   const extensions = useMemo(
@@ -83,6 +117,7 @@ export default function RegexInput({
             : [],
       }),
       singleLineKeymap,
+      stripNewlines,
       acceptWithTab,
     ],
     [completions, parentRef],
@@ -113,7 +148,7 @@ export default function RegexInput({
         <div className={styles.cmWrapper}>
           <CodeMirror
             indentWithTab={false}
-            ref={ref}
+            ref={editorRef}
             value={value}
             onChange={onChange}
             theme={colorScheme === 'dark' ? 'dark' : 'light'}

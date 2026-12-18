@@ -115,6 +115,7 @@ export const OptionRegexInput = ({
           }}
           render={({ field }) => (
             <RegexInput
+              ref={field.ref}
               value={field.value ?? ''}
               onChange={field.onChange}
               onBlur={field.onBlur}

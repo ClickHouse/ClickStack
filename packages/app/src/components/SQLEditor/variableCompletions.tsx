@@ -157,11 +157,16 @@ function getReferenceVariableCompletions(
   variable: ChartVariable,
   reference: ChartReferenceVariable,
   language: TemplateLanguage,
+  { textFieldsOnly = false } = {},
 ): SQLCompletion[] {
   const { name } = variable;
   const buildCompletion = variableCompletionFactory(variable, language);
-  return getReferenceFieldReferences(name, reference).map(
-    ({ field, reference: label }) => {
+  return getReferenceFieldReferences(name, reference)
+    .filter(
+      ({ field }) =>
+        !textFieldsOnly || reference.fields[field]?.type === 'text',
+    )
+    .map(({ field, reference: label }) => {
       if (field === 'select') {
         return buildCompletion(
           label,
@@ -174,8 +179,7 @@ function getReferenceVariableCompletions(
           ? `The ${reference.noun} ${name} selects.`
           : `The ${field} of the ${reference.noun} ${name} selects.`,
       );
-    },
-  );
+    });
 }
 
 /** Every reference form available in SQL for the given variable, each with its current expansion. */
@@ -268,10 +272,12 @@ export function buildPromqlVariableCompletions(
 function getRegexVariableCompletions(variable: ChartVariable): SQLCompletion[] {
   const { name } = variable;
   if (variable.reference) {
+    // Tables and select expressions mean nothing when matching names
     return getReferenceVariableCompletions(
       variable,
       variable.reference,
       'regex',
+      { textFieldsOnly: true },
     );
   }
   const reference = variableCompletionFactory(variable, 'regex');

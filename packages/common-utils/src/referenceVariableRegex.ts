@@ -173,8 +173,9 @@ export function parseOptionRegex(
 
 /**
  * A regex as written, with the variables it references filled in: what the
- * editor shows. Unlike `resolveOptionRegex`, references aren't grouped, so it
- * reads like the input. Undefined when substitution fails.
+ * editor shows. It means the same as what `resolveOptionRegex` matches with,
+ * but only groups a reference a quantifier follows, so it reads like the
+ * input. Undefined when substitution fails.
  */
 export function substituteOptionRegex(
   pattern: string,
@@ -183,10 +184,10 @@ export function substituteOptionRegex(
   const delimited = DELIMITED_REGEX.exec(pattern);
   const source = delimited ? delimited[1] : pattern;
   try {
-    const substituted = substituteVariables(source, {
-      variables,
-      inputLanguage: 'regex',
-    });
+    const substituted = substituteVariables(
+      groupRegexReferences(source, { onlyBeforeQuantifier: true }),
+      { variables, inputLanguage: 'regex' },
+    );
     return delimited ? `/${substituted}/${delimited[2]}` : substituted;
   } catch {
     return undefined;
@@ -257,13 +258,22 @@ const scanRegexTokens = (source: string) =>
  * Wrap each `regex`-format reference in a group, so a quantifier after it
  * applies to the whole value: `$env?` makes all of `prod` optional, not `d`.
  */
-function groupRegexReferences(source: string): string {
-  return scanRegexTokens(source)
-    .map(token => {
+function groupRegexReferences(
+  source: string,
+  { onlyBeforeQuantifier = false } = {},
+): string {
+  const tokens = scanRegexTokens(source);
+  return tokens
+    .map((token, i) => {
       if (token.kind === 'text') return token.text;
       if (token.kind === 'macro') return token.raw;
       const format = token.kind === 'braced' ? token.format : undefined;
-      return (format ?? 'regex') === 'regex' ? `(?:${token.raw})` : token.raw;
+      if ((format ?? 'regex') !== 'regex') return token.raw;
+      const next = tokens.at(i + 1);
+      const quantified = next?.kind === 'text' && /^[?*+{]/.test(next.text);
+      return onlyBeforeQuantifier && !quantified
+        ? token.raw
+        : `(?:${token.raw})`;
     })
     .join('');
 }

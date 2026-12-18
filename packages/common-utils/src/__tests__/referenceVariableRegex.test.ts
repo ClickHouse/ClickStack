@@ -114,6 +114,12 @@ describe('substituteOptionRegex', () => {
     ).toBe('/^Prod/i');
   });
 
+  it('groups a reference a quantifier follows, as matching does', () => {
+    expect(
+      substituteOptionRegex('^$env?-', [valueVariable('env', ['prod'])]),
+    ).toBe('^(?:prod)?-');
+  });
+
   it('renders an empty value as .*', () => {
     expect(substituteOptionRegex('^$env', [valueVariable('env', [])])).toBe(
       '^.*',

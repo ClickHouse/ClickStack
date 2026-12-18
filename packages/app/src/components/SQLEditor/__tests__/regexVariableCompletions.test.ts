@@ -11,6 +11,8 @@ const SOURCE: ChartVariable = {
     noun: 'data source',
     hasSelection: true,
     fields: {
+      '': { type: 'identifier', parts: ['default', 'logs'] },
+      table: { type: 'identifier', parts: ['logs'] },
       name: { type: 'text', text: 'Demo Logs' },
       id: { type: 'text', text: 's1' },
     },
@@ -45,9 +47,9 @@ describe('buildRegexVariableCompletions', () => {
     expect(infoText([ENV], '${env:csv}')).toContain('Expands to: prod.us');
   });
 
-  it("offers a data source variable's fields", () => {
+  it("offers only a data source variable's text fields", () => {
     const labels = buildRegexVariableCompletions([SOURCE]).map(c => c.label);
-    expect(labels).toContain('${src.name}');
+    expect(labels).toEqual(['${src.name}', '${src.id}']);
     expect(infoText([SOURCE], '${src.name}')).toContain(
       'Expands to: Demo Logs',
     );
