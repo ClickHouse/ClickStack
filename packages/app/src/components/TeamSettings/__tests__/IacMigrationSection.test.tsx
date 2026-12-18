@@ -1,4 +1,5 @@
 import React from 'react';
+import { providerEndpoint } from '@hyperdx/common-utils/dist/iac';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -7,6 +8,7 @@ import IacMigrationSection, {
   RESOURCE_TYPE_OPTIONS,
   RESOURCE_TYPE_ORDER,
 } from '@/components/TeamSettings/IacMigrationSection';
+import { BASE_PATH } from '@/config';
 
 // Indirected through a module-scope jest.fn so individual tests can vary the
 // hook result; `jest.mock` factories are hoisted above module initialisers, so
@@ -118,9 +120,25 @@ describe('IacMigrationSection', () => {
     expect(screen.getByText(/1 alert will be skipped/)).toBeInTheDocument();
   });
 
+  it('shows the Pulumi export limitations even when nothing will be skipped', () => {
+    renderSection();
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    expect(screen.queryByText('Export limitations')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByText('Export limitations')).toBeInTheDocument();
+    expect(screen.getByText(/resources per type/)).toHaveTextContent(
+      'The downloaded JSON file does not include warnings about omitted resources.',
+    );
+  });
+
   it('downloads a .tf import file for the selected types', async () => {
     renderSection();
 
+    expect(screen.getByText(/terraform init/)).toHaveTextContent(
+      'terraform init terraform plan -generate-config-out=generated.tf',
+    );
+    expect(screen.queryByText(/pulumi import/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('iac-download-button'));
 
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
@@ -152,6 +170,148 @@ describe('IacMigrationSection', () => {
     expect(content).toContain('version = ">= 3.28.0"');
     expect(content).not.toContain('7'.repeat(24)); // unaddressable tile alert excluded
     expect(content).not.toContain('6'.repeat(24)); // connections not selected by default
+  });
+
+  it('keeps selections across formats and exports only fresh, eligible Pulumi resources', async () => {
+    refetch.mockResolvedValue({
+      isSuccess: true,
+      data: {
+        ...MANIFEST,
+        dashboards: [{ id: '9'.repeat(24) }],
+        connections: [{ id: '8'.repeat(24), platformProvisioned: false }],
+      },
+    });
+    renderSection();
+    expect(screen.getByText('5 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByLabelText(/Connections/)).toBeDisabled();
+    expect(screen.getByLabelText(/Connections/)).not.toBeChecked();
+    expect(screen.getByText('4 selected')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Save the file in your Pulumi project/),
+    ).toHaveTextContent('CLICKSTACK_ENDPOINT');
+    expect(
+      screen.getByText(providerEndpoint(window.location.origin, BASE_PATH)),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Before you run pulumi import' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('CLICKSTACK_SERVICE_ID')).toBeInTheDocument();
+    expect(screen.getByText(/pulumi package add/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/pulumi import --file clickstack-import.json/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Before you run pulumi up' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/omitted tiles are deleted/i)).toBeInTheDocument();
+    expect(screen.getByText(/forces replacement/i)).toBeInTheDocument();
+    expect(screen.getByText(/For tile alerts/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content, filename, mime] = downloadTextFile.mock.calls[0];
+    expect(filename).toBe('clickstack-import.json');
+    expect(mime).toBe('application/json');
+    expect(JSON.parse(content).resources).toEqual([
+      expect.objectContaining({ id: `${mockTeamId}/${'3'.repeat(24)}` }),
+      expect.objectContaining({ id: `${mockTeamId}/${'5'.repeat(24)}` }),
+      expect.objectContaining({ id: `${mockTeamId}/${'9'.repeat(24)}` }),
+    ]);
+    fireEvent.click(screen.getByText('Terraform'));
+    expect(screen.getByLabelText(/Connections/)).toBeChecked();
+    expect(screen.getByLabelText(/Saved searches/)).not.toBeChecked();
+  });
+
+  it('counts and exports only self-managed connections for Pulumi', async () => {
+    const data = {
+      ...MANIFEST,
+      connections: [
+        ...MANIFEST.connections,
+        { id: '8'.repeat(24), platformProvisioned: true },
+        { id: '9'.repeat(24), platformProvisioned: false },
+      ],
+    };
+    useIacImportManifest.mockReturnValue({ data, refetch });
+    refetch.mockResolvedValue({ data, isSuccess: true });
+    renderSection();
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(screen.getByText(/1 of 3/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Connections/)).toBeEnabled();
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    expect(screen.getByText('6 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content] = downloadTextFile.mock.calls[0];
+    expect(JSON.parse(content).resources).toContainEqual(
+      expect.objectContaining({
+        type: 'clickhouse:index/clickstackConnection:ClickstackConnection',
+        id: `${mockTeamId}/${'9'.repeat(24)}`,
+      }),
+    );
+    expect(content).not.toContain('8'.repeat(24));
+    expect(content).not.toContain('6'.repeat(24));
+  });
+
+  it('does not offer an empty Pulumi file for reference-only connections', () => {
+    renderSection();
+    for (const label of [
+      /Dashboards/,
+      /Alerts/,
+      /Saved searches/,
+      /Connections/,
+    ]) {
+      fireEvent.click(screen.getByLabelText(label));
+    }
+    expect(screen.getByTestId('iac-download-button')).toBeEnabled();
+    fireEvent.click(screen.getByText('Pulumi'));
+    expect(
+      screen.getByRole('button', { name: 'Download clickstack-import.json' }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText(/Connections/)).toBeDisabled();
+    expect(screen.getByLabelText(/Connections/)).toHaveAccessibleDescription(
+      /hasn’t marked any connections for export.*sources still reference them by ID/i,
+    );
+  });
+
+  it('locks the format and resource selection while refreshing', () => {
+    useIacImportManifest.mockReturnValue({
+      data: MANIFEST,
+      isRefetching: true,
+    });
+    renderSection();
+
+    expect(screen.getByLabelText('Pulumi')).toBeDisabled();
+    expect(screen.getByLabelText(/Dashboards/)).toBeDisabled();
+  });
+
+  it('does not download if the last selected dashboard disappeared before the refetch', async () => {
+    refetch.mockResolvedValue({
+      isSuccess: true,
+      data: { ...MANIFEST, dashboards: [] },
+    });
+    renderSection();
+    fireEvent.click(screen.getByText('Pulumi'));
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    expect(screen.getByText(/For tile alerts/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    expect(
+      await screen.findByText('No resources left to export'),
+    ).toBeInTheDocument();
+    expect(downloadTextFile).not.toHaveBeenCalled();
+  });
+
+  it('downloads only once while the selection is refreshing', async () => {
+    renderSection();
+    const button = screen.getByTestId('iac-download-button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(2));
   });
 
   // Every import id is prefixed with the team, so a file built before `me`
@@ -187,6 +347,32 @@ describe('IacMigrationSection', () => {
     const [content] = downloadTextFile.mock.calls[0];
     expect(content).toContain('9'.repeat(24));
     expect(content).not.toContain('1'.repeat(24));
+  });
+
+  it('exports only Terraform connection references even if dashboards appear on refresh', async () => {
+    useIacImportManifest.mockReturnValue({
+      data: { ...MANIFEST, dashboards: [] },
+      refetch,
+    });
+    renderSection();
+    expect(screen.getByLabelText(/Dashboards/)).toBeDisabled();
+    expect(screen.getByLabelText(/Dashboards/)).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content, filename] = downloadTextFile.mock.calls[0];
+    expect(filename).toBe('hyperdx-import.tf');
+    expect(content).toContain(
+      `connection_${'6'.repeat(24)}_id = "${'6'.repeat(24)}"`,
+    );
+    expect(content).not.toMatch(/^import \{/m);
+    expect(
+      screen.queryByText('No resources left to export'),
+    ).not.toBeInTheDocument();
   });
 
   // TanStack keeps the last successful payload in `data` when a refetch
@@ -309,7 +495,7 @@ describe('IacMigrationSection', () => {
     renderSection();
 
     expect(screen.getByText('Not everything is listed')).toBeInTheDocument();
-    expect(screen.getByText(/dashboards/)).toBeInTheDocument();
+    expect(screen.getByText(/each of: dashboards/)).toBeInTheDocument();
   });
 
   // Warning about a capped listing the user did not tick is a false alarm —
@@ -358,6 +544,8 @@ describe('IacMigrationSection', () => {
     renderSection();
 
     expect(screen.getByText("Couldn't load resources")).toBeInTheDocument();
-    expect(screen.getByTestId('iac-download-button')).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Download hyperdx-import.tf' }),
+    ).toBeDisabled();
   });
 });

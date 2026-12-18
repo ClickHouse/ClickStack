@@ -2,8 +2,8 @@ import * as React from 'react';
 import { type TeamClickHouseSettings } from '@hyperdx/common-utils/dist/types';
 import {
   IconAdjustmentsHorizontal,
-  IconBrandTerraform,
   IconDatabase,
+  IconFileExport,
   IconKey,
   IconPlugConnected,
   IconRobot,
@@ -97,6 +97,10 @@ const API_DOCS = {
 const TERRAFORM_DOCS = {
   label: 'Terraform provider',
   href: 'https://registry.terraform.io/providers/ClickHouse/clickhouse/latest/docs#clickstack',
+};
+const PULUMI_DOCS = {
+  label: 'Pulumi provider setup',
+  href: 'https://www.pulumi.com/docs/iac/concepts/providers/any-terraform-provider/',
 };
 
 export const SETTINGS_GROUPS: SettingsGroup[] = [
@@ -201,12 +205,12 @@ export const SETTINGS_PAGES: SettingsPage[] = [
         {
           id: 'terraform' as const,
           group: 'Developer' as const,
-          label: 'Terraform export',
-          description: "Export this team's resources as Terraform.",
-          icon: <IconBrandTerraform size={16} />,
-          keywords: ['terraform', 'iac', 'export', 'infrastructure'],
+          label: 'Export resources',
+          description: "Choose an export format for this team's resources.",
+          icon: <IconFileExport size={16} />,
+          keywords: ['terraform', 'pulumi', 'iac', 'export', 'infrastructure'],
           badge: 'Experimental',
-          links: [TERRAFORM_DOCS],
+          links: [TERRAFORM_DOCS, PULUMI_DOCS],
         },
       ]
     : []),

@@ -12,6 +12,9 @@ const meta = {
     layout: 'padded',
     msw: {
       handlers: [
+        http.get('*/api/me', () =>
+          HttpResponse.json({ team: { id: '655b1b7d9143aa1b1b73f4f3' } }),
+        ),
         http.get('*/api/iac/import-manifest', () =>
           HttpResponse.json({
             dashboards: [

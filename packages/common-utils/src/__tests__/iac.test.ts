@@ -1,18 +1,22 @@
 import {
   buildImportBlock,
   buildImportFile,
+  buildPulumiImportFile,
   collectImportableResources,
   dashboardHasUnexportableTiles,
   IAC_MANIFEST_LIMIT,
   type IacImportManifest,
+  type IacResourceRef,
   type IacResourceType,
   isAddressableTile,
   isImportableAlert,
+  isImportableConnection,
   isImportableDashboard,
   isImportableSource,
   isTileAlertUnaddressable,
   isUnexportableTile,
   providerEndpoint,
+  PULUMI_PACKAGE_ADD,
   TERRAFORM_RESOURCE_TYPES,
   terraformResourceLabel,
 } from '@/iac';
@@ -355,6 +359,18 @@ describe('dashboard tile exportability', () => {
   });
 });
 
+describe('isImportableConnection', () => {
+  it('requires an explicit self-managed connection', () => {
+    expect(isImportableConnection({ id: ID, platformProvisioned: false })).toBe(
+      true,
+    );
+    expect(isImportableConnection({ id: ID, platformProvisioned: true })).toBe(
+      false,
+    );
+    expect(isImportableConnection({ id: ID })).toBe(false);
+  });
+});
+
 // A PromQL source has no clickhouse_clickstack_source representation, so an
 // import block for one fails the plan.
 describe('isImportableSource', () => {
@@ -516,6 +532,57 @@ describe('resource id validation', () => {
   });
 });
 
+describe('buildPulumiImportFile', () => {
+  it('uses the bridged ClickHouse schema and stable, team-scoped identities', () => {
+    const resources = [
+      { type: 'alert', id: ID },
+      { type: 'connection', id: ID },
+      { type: 'dashboard', id: ID, name: 'Display name' },
+      { type: 'saved_search', id: ID },
+      { type: 'source', id: ID },
+      { type: 'webhook', id: ID },
+    ] satisfies IacResourceRef[];
+    const file = buildPulumiImportFile({ teamId: TEAM_ID, resources });
+    const entries = JSON.parse(file).resources;
+    expect(entries.map(({ type }: { type: string }) => type)).toEqual([
+      'clickhouse:index/clickstackAlert:ClickstackAlert',
+      'clickhouse:index/clickstackConnection:ClickstackConnection',
+      'clickhouse:index/clickstackDashboard:ClickstackDashboard',
+      'clickhouse:index/clickstackSavedSearch:ClickstackSavedSearch',
+      'clickhouse:index/clickstackSource:ClickstackSource',
+      'clickhouse:index/clickstackWebhook:ClickstackWebhook',
+    ]);
+    expect(PULUMI_PACKAGE_ADD).toBe(
+      'pulumi package add terraform-provider@1.5.1 clickhouse/clickhouse 3.50.1',
+    );
+    for (const [index, ref] of resources.entries()) {
+      const entry = entries.at(index);
+      expect(entry.name).toBe(`${ref.type}_${ID}`);
+      expect(entry.id).toBe(`${TEAM_ID}/${ID}`);
+      expect(entry.version).toBe('3.50.1');
+      expect(entry.parameterization).toMatchObject({
+        pluginName: 'terraform-provider',
+        pluginVersion: '1.5.1',
+      });
+      expect(JSON.parse(atob(entry.parameterization.value))).toEqual({
+        remote: {
+          url: 'registry.opentofu.org/clickhouse/clickhouse',
+          version: '3.50.1',
+        },
+      });
+    }
+  });
+
+  it.each([
+    [TEAM_ID, 'bad'],
+    ['bad', ID],
+  ])('rejects malformed import IDs (%s/%s)', (teamId, id) => {
+    expect(() =>
+      buildPulumiImportFile({ teamId, resources: [{ type: 'source', id }] }),
+    ).toThrow(/non-ObjectId/);
+  });
+});
+
 describe('buildImportFile', () => {
   it('contains the provider block, import blocks, and generate-config instructions', () => {
     const otherId = 'a55b1b7d9143aa1b1b73f4f4';
@@ -570,7 +637,7 @@ describe('buildImportFile', () => {
 
   // The floor is picked, not compared, so a bump to the base floor past the
   // tile-alert one would make a tile-alert export ask for *less*.
-  it('keeps the tile-alert floor at or above the base floor', () => {
+  it('keeps the Pulumi provider and tile-alert floor high enough for all exports', () => {
     const base = buildImportFile({
       endpoint: 'https://hyperdx.example.com/api',
       teamId: TEAM_ID,
@@ -584,16 +651,21 @@ describe('buildImportFile', () => {
     // Sortable, so this cannot pass on a string comparison of "3.9" vs "3.10".
     // `^\s+` skips `required_version`, which is the Terraform CLI floor and
     // would otherwise match first and make both sides read 1.5.0.
-    const floor = (file: string) => {
-      const [major, minor, patch] = (
-        file.match(/^\s+version = ">= ([\d.]+)"$/m)?.[1] ?? '0.0.0'
-      )
-        .split('.')
-        .map(Number);
+    const version = (value: string) => {
+      const [major, minor, patch] = value.split('.').map(Number);
       return major * 1e6 + minor * 1e3 + patch;
     };
+    const floor = (file: string) =>
+      version(file.match(/^\s+version = ">= ([\d.]+)"$/m)?.[1] ?? '');
+    const pulumi = buildPulumiImportFile({
+      teamId: TEAM_ID,
+      resources: [{ type: 'alert', id: ID, tileAlert: true }],
+    });
 
     expect(floor(withTileAlert)).toBeGreaterThanOrEqual(floor(base));
+    expect(
+      version(JSON.parse(pulumi).resources[0].version),
+    ).toBeGreaterThanOrEqual(floor(withTileAlert));
   });
 
   it('keeps the lower floor and drops the tile-alert notice without one', () => {
