@@ -103,6 +103,40 @@ describe('buildSqlVariableCompletions', () => {
     );
   });
 
+  it("offers a log source's default select", () => {
+    const [logs] = buildReferenceChartVariables(
+      [
+        {
+          type: 'DATA_SOURCE',
+          name: 'Logs source',
+          variableName: 'src',
+          allowedSourceKinds: [SourceKind.Log],
+        },
+      ],
+      {
+        values: new Map([['src', 'logs']]),
+        sources: [
+          {
+            id: 'logs',
+            name: 'Logs',
+            kind: SourceKind.Log,
+            from: { databaseName: 'default', tableName: 'otel_logs' },
+            defaultTableSelectExpression: 'Timestamp, Body',
+          },
+        ],
+      },
+    );
+    const completion = buildSqlVariableCompletions([logs]).find(
+      ({ label }) => label === '${src.select}',
+    );
+    const info = completion?.info;
+    const rendered = typeof info === 'function' ? info() : undefined;
+    expect(rendered instanceof HTMLElement && rendered.textContent).toBe(
+      'The default select expression of the selected data source.' +
+        'Expands to: Timestamp, Body',
+    );
+  });
+
   it('withholds the markdown and promql formats, which only apply elsewhere', () => {
     expect(labels([SERVICE])).not.toContain('${service:markdown}');
     expect(labels([SERVICE])).not.toContain('${service:promql}');

@@ -13,7 +13,6 @@ import {
   Box,
   Button,
   Collapse,
-  Divider,
   Group,
   Loader,
   Skeleton,
@@ -146,7 +145,10 @@ function AIAssistant({
             {brandName} server.
           </Text>
         </Alert>
-        <Divider mt="sm" />
+        <Separator
+          size="xs"
+          style={{ marginTop: 'var(--mantine-spacing-sm)' }}
+        />
       </Box>
     );
   } else if (!aiAssistantEnabled) {

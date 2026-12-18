@@ -2595,6 +2595,42 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Optional connection the offered sources are limited to: a
  *             connection ID, or `$name` of a CONNECTION filter on the dashboard.
  *           example: "$conn"
+ *         optionsFilter:
+ *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the sources the dropdown offers.
+ *
+ *     DashboardFilterOptionsFilter:
+ *       type: object
+ *       description: |
+ *         Optional filter narrowing the options a variable's dropdown offers.
+ *       required:
+ *         - type
+ *         - pattern
+ *         - target
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [regex]
+ *           description: How options are matched.
+ *           example: "regex"
+ *         pattern:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 1000
+ *           description: |
+ *             JavaScript regex. The dropdown only offers options whose target
+ *             it matches (partial match, ignoring case; write it as `/regex/`
+ *             to match case). It may reference other variables: `$env`
+ *             inserts their values regex-escaped, `${env:csv}` inserts them
+ *             raw, and `${src.name}` inserts the name a data source or
+ *             connection variable selects. Variables must not depend on
+ *             themselves through patterns or connectionId.
+ *           example: "^$env"
+ *         target:
+ *           type: string
+ *           enum: [label]
+ *           description: What each option is compared on. `label` is the source or connection name.
+ *           example: "label"
  *
  *     ConnectionFilterInput:
  *       type: object
@@ -2630,6 +2666,9 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Blocks every tile on the dashboard until a value is selected. False
  *             (the default) blocks only the tiles that reference the variable.
  *           example: true
+ *         optionsFilter:
+ *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the connections the dropdown offers.
  *         minSelections:
  *           type: integer
  *           enum: [1]

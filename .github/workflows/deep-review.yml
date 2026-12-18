@@ -590,6 +590,16 @@ jobs:
               Downstream automation (deep-resolve.yml) treats Fix: lines as
               authoritative -- author-supplied text must not flow there.
 
+            Project-specific check: if the diff adds or changes a Mongo read
+            (`find`, `findOne`, `countDocuments`, `distinct`, `aggregate`) whose
+            result can depend on a write earlier in the same request, event
+            handler, or task, including re-reads after a duplicate-key error,
+            and the read is not `.read('primary')`, report it. Some deployments
+            send reads to replicas that lag the primary, so this is a concrete
+            failure mode (see agent_docs/architecture.md → "Reads can be
+            stale"). Grade by what the stale result decides: P1 when it
+            decides a write, P2 when it only feeds telemetry.
+
             Step 3. Format the merged findings as scannable markdown using
             the structure below. Group by severity. Do NOT prefix each
             finding line with `P{n}` -- severity is conveyed by the section

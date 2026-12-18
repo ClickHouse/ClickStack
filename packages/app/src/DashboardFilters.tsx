@@ -16,6 +16,7 @@ import {
   isStaticListFilter,
   SQL_QUERY_FILTER_VALUES_SETTINGS,
 } from '@hyperdx/common-utils/dist/filters';
+import { ResolvedOptionRegex } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import { ReferenceVariableValues } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   AdhocFilterCondition,
@@ -231,6 +232,8 @@ interface DashboardFilterProps {
   unsatisfiedRequiredFilters?: DashboardFilter[];
   /** The selected ID of each data source and connection variable, by name. */
   referenceVariableValues?: ReferenceVariableValues;
+  /** Each data source and connection variable's resolved regex, by filter ID. */
+  optionRegexByFilterId?: ReadonlyMap<string, ResolvedOptionRegex>;
   /**
    * The reference variables each filter's fields reference that leave it
    * nothing to query, by filter ID. `filters` are otherwise expected with
@@ -254,6 +257,7 @@ const DashboardFilters = ({
   unavailableByFilterId,
   unsatisfiedRequiredFilters,
   referenceVariableValues,
+  optionRegexByFilterId,
   unresolvedReferenceVariablesByFilterId,
   incompatibleReferenceVariablesByFilterId,
   getDashboardFilters,
@@ -327,6 +331,7 @@ const DashboardFilters = ({
               onSetFilterValue(filter.id, value ? [value] : []),
             effect: getFilterEffect(filter),
             requiredTooltip: getRequiredFilterTooltip(filter),
+            optionRegex: optionRegexByFilterId?.get(filter.id),
           };
           return isDataSourceFilter(filter) ? (
             <DataSourceDashboardFilter

@@ -115,6 +115,18 @@
             "name": "zod/mini",
             "message": "Import from 'zod/v3' until the codebase migrates to v4.",
           },
+          {
+            "name": "@mantine/core",
+            "importNames": [
+              "Avatar",
+              "Badge",
+              "Divider",
+              "InputLabel",
+              "Radio",
+              "Title"
+            ],
+            "message": "Import this component from '@clickhouse/click-ui' instead of '@mantine/core' (Separator for Divider, Label for InputLabel, RadioGroup for Radio).",
+          },
         ],
         "patterns": [
           {

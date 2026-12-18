@@ -86,6 +86,7 @@ const LOGS_SOURCE = {
   name: 'My Logs',
   kind: SourceKind.Log,
   from: { databaseName: 'default', tableName: 'otel_logs' },
+  defaultTableSelectExpression: 'Timestamp, ServiceName, Body',
 };
 
 const LOGS = sourceVariable('src', LOGS_SOURCE);
@@ -245,7 +246,7 @@ describe('data source variable references', () => {
   it('rejects an unknown field, listing the fields it has', () => {
     expect(() => expand('${src.columns}', [LOGS])).toThrow(
       "'${src.columns}' reads a field $src doesn't have. Expected one of: " +
-        '$src, ${src.table}, ${src.database}, ${src.name}, ${src.id}.',
+        '$src, ${src.table}, ${src.database}, ${src.select}, ${src.name}, ${src.id}.',
     );
     expect(() => expand('${src.name.first}', [LOGS])).toThrow(
       VariableFieldReferenceError,
@@ -279,6 +280,94 @@ describe('data source variable references', () => {
     expect(expand('up{source="${src.name}"}', [quoted], 'promql')).toBe(
       'up{source="a\\"b"}',
     );
+  });
+
+  describe('default select', () => {
+    it('renders as written in SQL', () => {
+      expect(expand('SELECT ${src.select} FROM $src', [LOGS])).toBe(
+        'SELECT Timestamp, ServiceName, Body FROM `default`.`otel_logs`',
+      );
+    });
+
+    it('preserves the newline that ends a SQL line comment', () => {
+      const logs = sourceVariable('src', {
+        ...LOGS_SOURCE,
+        defaultTableSelectExpression: 'count() AS n -- rows\n',
+      });
+      expect(expand('SELECT ${src.select} FROM $src WHERE 0', [logs])).toBe(
+        'SELECT count() AS n -- rows\n FROM `default`.`otel_logs` WHERE 0',
+      );
+    });
+
+    it("renders a trace source's default select", () => {
+      const traces = sourceVariable(
+        'src',
+        {
+          name: 'Traces',
+          kind: SourceKind.Trace,
+          from: { databaseName: 'default', tableName: 'otel_traces' },
+          defaultTableSelectExpression: 'Timestamp, SpanName',
+        },
+        [SourceKind.Log, SourceKind.Trace],
+      );
+      expect(expand('SELECT ${src.select}', [traces])).toBe(
+        'SELECT Timestamp, SpanName',
+      );
+    });
+
+    it('applies a requested format', () => {
+      expect(expand('SELECT ${src.select:sqlstring}', [LOGS])).toBe(
+        "SELECT 'Timestamp, ServiceName, Body'",
+      );
+    });
+
+    it('renders as plain text in markdown', () => {
+      expect(expand('${src.select}', [LOGS], 'markdown')).toBe(
+        'Timestamp\\, ServiceName\\, Body',
+      );
+    });
+
+    it('does not expand variable references in the default select', () => {
+      const withReference = sourceVariable('src', {
+        ...LOGS_SOURCE,
+        defaultTableSelectExpression: '$svc AS s',
+      });
+      expect(expand('SELECT ${src.select}', [withReference, SERVICE])).toBe(
+        'SELECT $svc AS s',
+      );
+    });
+
+    it('renders nothing while unselected', () => {
+      expect(expand('SELECT ${src.select}', [UNSELECTED_SOURCE])).toBe(
+        'SELECT ',
+      );
+    });
+
+    it.each([undefined, '', '  '])(
+      'rejects a selected source whose default select is %p',
+      defaultTableSelectExpression => {
+        const variable = sourceVariable('src', {
+          ...LOGS_SOURCE,
+          defaultTableSelectExpression,
+        });
+        expect(() => expand('SELECT ${src.select}', [variable])).toThrow(
+          "'${src.select}' can't render for the selected data source.",
+        );
+      },
+    );
+
+    it('rejects a selected metric source on a variable that also allows logs', () => {
+      const mixed = metricVariable({}, [SourceKind.Log, SourceKind.Metric]);
+      expect(() => expand('SELECT ${m.select}', [mixed])).toThrow(
+        "'${m.select}' can't render for the selected data source.",
+      );
+    });
+
+    it('has no select field on a variable that allows no log or trace source', () => {
+      expect(() => expand('SELECT ${m.select}', [ONE_TABLE_METRICS])).toThrow(
+        "'${m.select}' reads a field $m doesn't have.",
+      );
+    });
   });
 
   describe('metric sources', () => {

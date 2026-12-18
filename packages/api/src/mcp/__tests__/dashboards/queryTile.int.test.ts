@@ -8,6 +8,7 @@ import {
   DEFAULT_DATABASE,
   DEFAULT_LOGS_TABLE,
   DEFAULT_METRICS_TABLE,
+  DEFAULT_TRACES_TABLE,
   seedExponentialHistogramMetric,
 } from '@/fixtures';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
@@ -1517,6 +1518,72 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       expect(result.isError).toBeFalsy();
       expect(JSON.parse(getFirstText(result)).result.data).toEqual([
         { gauge_table: DEFAULT_METRICS_TABLE.GAUGE },
+      ]);
+    });
+
+    it("expands a trace source variable's default select in a raw SQL tile", async () => {
+      const traceSource = await Source.create({
+        kind: SourceKind.Trace,
+        team: ctx.team._id,
+        from: {
+          databaseName: DEFAULT_DATABASE,
+          tableName: DEFAULT_TRACES_TABLE,
+        },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'a, b',
+        connection: ctx.connection._id,
+        name: 'Traces with default select',
+      });
+      const dashboard = await new Dashboard({
+        name: 'Default select dashboard',
+        tiles: [
+          {
+            id: 'select-sql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              configType: 'sql',
+              name: 'Default select',
+              displayType: 'table',
+              connection: ctx.connection._id.toString(),
+              sqlTemplate:
+                "SELECT ${traces.select} FROM (SELECT 'x' AS a, 'y' AS b)",
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'traces-filter',
+            type: 'DATA_SOURCE',
+            name: 'Traces source',
+            variableName: 'traces',
+            allowedSourceKinds: [SourceKind.Trace],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        savedFilterValues: [
+          {
+            type: 'variable',
+            name: 'traces',
+            values: [traceSource._id.toString()],
+          },
+        ],
+        team: ctx.team._id,
+      }).save();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'select-sql-tile',
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).result.data).toEqual([
+        { a: 'x', b: 'y' },
       ]);
     });
   });

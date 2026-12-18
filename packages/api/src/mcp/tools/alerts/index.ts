@@ -6,6 +6,7 @@ import { registerGetAlert } from './getAlert';
 import { registerGetWebhook } from './getWebhook';
 import { registerSaveAlert } from './saveAlert';
 import { registerSaveWebhook } from './saveWebhook';
+import { registerSilenceAlert, registerUnsilenceAlert } from './silenceAlert';
 
 const alertsTools: ToolDefinition = (registrar: ToolRegistrar) => {
   registerGetAlert(registrar);
@@ -14,6 +15,8 @@ const alertsTools: ToolDefinition = (registrar: ToolRegistrar) => {
   registerDeleteWebhook(registrar);
   registerSaveAlert(registrar);
   registerDeleteAlert(registrar);
+  registerSilenceAlert(registrar);
+  registerUnsilenceAlert(registrar);
 };
 
 export default alertsTools;

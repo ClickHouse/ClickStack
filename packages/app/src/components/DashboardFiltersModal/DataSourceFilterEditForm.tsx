@@ -1,5 +1,10 @@
 import { Controller, useFormState, useWatch } from 'react-hook-form';
-import { DashboardFilter, SourceKind } from '@hyperdx/common-utils/dist/types';
+import { OptionRegexUnavailableVariable } from '@hyperdx/common-utils/dist/referenceVariableRegex';
+import {
+  ChartVariable,
+  DashboardFilter,
+  SourceKind,
+} from '@hyperdx/common-utils/dist/types';
 import { Alert, Group, MultiSelect } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 
@@ -11,6 +16,8 @@ import { IS_PROMQL_ENABLED } from '@/config';
 
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
+import { OptionRegexInput } from './OptionRegexInput';
+import { CYCLE_MESSAGE, getCycleField } from './optionRegexValidation';
 import { VariableNameInput } from './VariableNameInput';
 
 const SOURCE_KIND_OPTIONS = Object.values(SourceKind)
@@ -21,12 +28,18 @@ interface DataSourceFilterEditFormProps {
   control: FilterFormControl;
   /** Filters other than the one being edited, used to keep variable names unique. */
   otherFilters: DashboardFilter[];
+  /** The dashboard's other variables, with their current selections. */
+  variables?: ChartVariable[];
+  /** Variables on "All" whose options are loading or can't be loaded. */
+  unavailableVariables?: ReadonlyMap<string, OptionRegexUnavailableVariable>;
 }
 
 /** Form for editing a variable whose value is a source. */
 export const DataSourceFilterEditForm = ({
   control,
   otherFilters,
+  variables,
+  unavailableVariables,
 }: DataSourceFilterEditFormProps) => {
   const { errors } = useFormState({ control });
   const allowedSourceKinds = useWatch({ control, name: 'allowedSourceKinds' });
@@ -87,12 +100,26 @@ export const DataSourceFilterEditForm = ({
         <ConnectionSelectControlled
           control={control}
           name="connection"
+          rules={{
+            validate: (_value, values) =>
+              getCycleField(values, otherFilters) === 'connection'
+                ? CYCLE_MESSAGE
+                : true,
+          }}
           allowConnectionVariables
           clearable
           placeholder="Any connection"
           data-testid="filter-data-source-connection-input"
         />
       </CustomInputWrapper>
+
+      <OptionRegexInput
+        control={control}
+        otherFilters={otherFilters}
+        target="sources"
+        variables={variables}
+        unavailableVariables={unavailableVariables}
+      />
 
       <VariableNameInput control={control} otherFilters={otherFilters} />
     </>

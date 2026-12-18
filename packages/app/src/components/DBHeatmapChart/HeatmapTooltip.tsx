@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
-import { Divider, Text } from '@mantine/core';
+import { Separator } from '@clickhouse/click-ui';
+import { Text } from '@mantine/core';
 
 import {
   toViewportPoint,
@@ -99,7 +100,7 @@ export function HeatmapTooltip({
               <Text size="10px" pt="4px">
                 Drag to Compare · Click to Clear
               </Text>
-              <Divider my="xs" />
+              <Separator size="md" />
             </>
           )}
           <div>
