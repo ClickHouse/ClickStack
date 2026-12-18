@@ -114,7 +114,7 @@ export function registerSaveWebhook({
         'clickstack_save_alert. For the slack service the url host must end ' +
         'in slack.com and headers/queryParams/body are not supported. On ' +
         'update, omitted fields are preserved. Send null to clear description, ' +
-        'titleEmoji or body, and {} to clear headers or queryParams. Changing ' +
+        'titleEmoji or body, and {} to clear headers or queryParams, even for slack. Changing ' +
         'url or service affects all alerts using this webhook and clears omitted ' +
         'body, headers and queryParams. Returns only id, name and service.',
       inputSchema: mcpSaveWebhookSchema,
@@ -162,6 +162,15 @@ export function registerSaveWebhook({
             'A webhook with this service and name already exists',
           );
         }
+        // Driver messages and stacks can include webhook credentials.
+        trace.getActiveSpan()?.setAttributes({
+          'mcp.webhook.operation': id == null ? 'create' : 'update',
+          'error.type': e instanceof Error ? e.constructor.name : 'unknown',
+          'mcp.webhook.error_code':
+            e instanceof Error && 'code' in e && typeof e.code === 'number'
+              ? e.code
+              : undefined,
+        });
         return mcpServerError('Failed to save webhook');
       }
     },

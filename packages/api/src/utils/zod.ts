@@ -1454,19 +1454,18 @@ export const webhookQueryParamValueSchema = z
     message: 'Query parameter values cannot contain control characters',
   });
 
-// Fields that only take effect for services that issue a templated HTTP request
-// (generic, incident.io). Slack posts a fixed Block Kit payload to its incoming
-// webhook URL and ignores headers/queryParams/body entirely (see
-// handleSendSlackWebhook in tasks/checkAlerts/template.ts), so supplying them on
-// a slack webhook is rejected rather than silently dropped.
+// Slack sends a fixed payload. An MCP patch can clear stored fields, not set them.
 export function unsupportedWebhookFields(
   service: WebhookService,
   fields: WebhookPatch,
+  mode: 'replace' | 'patch',
 ) {
   if (service !== WebhookService.Slack) return [];
+  const setsMap = (map?: Record<string, string>) =>
+    map != null && (mode === 'replace' || Object.keys(map).length > 0);
   const unsupported: string[] = [];
-  if (fields.headers != null) unsupported.push('headers');
-  if (fields.queryParams != null) unsupported.push('queryParams');
+  if (setsMap(fields.headers)) unsupported.push('headers');
+  if (setsMap(fields.queryParams)) unsupported.push('queryParams');
   if (fields.body != null) unsupported.push('body');
   return unsupported;
 }
@@ -1505,7 +1504,7 @@ export type WebhookPatch = z.infer<typeof webhookPatchSchema>;
 
 export const externalWebhookCreateSchema = webhookFields.superRefine(
   (val, ctx) => {
-    for (const field of unsupportedWebhookFields(val.service, val)) {
+    for (const field of unsupportedWebhookFields(val.service, val, 'replace')) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: [field],
