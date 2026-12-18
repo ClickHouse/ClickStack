@@ -188,4 +188,53 @@ describe('row lookup', () => {
 
     expect(mockQueryChartConfig).toHaveBeenCalledTimes(2);
   });
+
+  describe('a row id that pins a block number', () => {
+    const rowId = "Timestamp='t' AND _block_number='3' AND _block_offset='7'";
+    const partsFilter = {
+      type: 'sql',
+      condition:
+        "_part IN (SELECT name FROM system.parts WHERE database = 'default' AND table = 'logs' AND active AND min_block_number <= 3 AND max_block_number >= 3)",
+    };
+    const lookupFilters = () =>
+      mockQueryChartConfig.mock.calls.map(([{ config }]) => config.filters);
+
+    it('reads only the parts that hold the block', async () => {
+      renderPanel({ source, rowId });
+      await settled();
+
+      expect(lookupFilters()).toEqual([[partsFilter]]);
+      expect(mockJsonViewerData).toHaveBeenLastCalledWith({ Body: 'hello' });
+    });
+
+    it('reads every part when the subquery names none', async () => {
+      mockQueryChartConfig.mockImplementation(async ({ config }) =>
+        config.filters ? { data: [], meta: [], rows: 0 } : found,
+      );
+
+      renderPanel({ source, rowId });
+      await settled();
+
+      expect(lookupFilters()).toContainEqual([partsFilter]);
+      expect(lookupFilters()).toContainEqual(undefined);
+      expect(mockJsonViewerData).toHaveBeenLastCalledWith({ Body: 'hello' });
+    });
+
+    // One failed read, then the plain lookup: no backoff before the retry,
+    // and the tab that mounts next does not run the failing read again.
+    it('reads every part when the subquery fails', async () => {
+      mockQueryChartConfig.mockImplementation(async ({ config }) => {
+        if (config.filters) {
+          throw new Error('Not enough privileges');
+        }
+        return found;
+      });
+
+      renderPanel({ source, rowId });
+      await settled();
+
+      expect(lookupFilters()).toEqual([[partsFilter], undefined]);
+      expect(mockJsonViewerData).toHaveBeenLastCalledWith({ Body: 'hello' });
+    });
+  });
 });
