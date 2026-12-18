@@ -668,8 +668,17 @@ function formatFieldReference(name: string, key: string): string {
 
 /** The segments a field renders, joined by `.`; undefined while it has no value. */
 function getFieldSegments(field: ChartReferenceField): string[] | undefined {
-  if (field.type === 'identifier') return field.parts;
-  return field.text != null ? [field.text] : undefined;
+  switch (field.type) {
+    case 'identifier':
+      return field.parts;
+    case 'text':
+      return field.text != null ? [field.text] : undefined;
+    case 'expression':
+      return field.expression != null ? [field.expression] : undefined;
+    default:
+      field satisfies never;
+      return undefined;
+  }
 }
 
 /** A reference to a data source or connection variable, paired with the field it reads. */
@@ -751,7 +760,7 @@ export function getReferenceFieldReferences(
 /**
  * The format a value reference renders in: the requested one, else the
  * language's default. In SQL a reference variable's identifier field renders
- * as an identifier, and its text as a string.
+ * as an identifier, its text as a string, and its expression as written.
  */
 function getEffectiveFormat(
   parsed: ParsedReference | undefined,
@@ -760,7 +769,15 @@ function getEffectiveFormat(
 ): VariableFormat {
   if (requestedFormat != null) return requestedFormat;
   if (parsed && language === 'sql') {
-    return parsed.field.type === 'text' ? 'sqlstring' : 'sqlidentifier';
+    switch (parsed.field.type) {
+      case 'text':
+        return 'sqlstring';
+      case 'expression':
+        // csv renders a single value as written.
+        return 'csv';
+      case 'identifier':
+        return 'sqlidentifier';
+    }
   }
   return languageSettings(language).defaultFormat;
 }

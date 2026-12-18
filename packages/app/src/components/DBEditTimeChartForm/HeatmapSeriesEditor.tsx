@@ -6,9 +6,10 @@ import {
   UseFormClearErrors,
   UseFormSetValue,
 } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { HeatmapMode, TSource } from '@hyperdx/common-utils/dist/types';
-import { Button, Divider, Flex, Stack, Text, Tooltip } from '@mantine/core';
+import { Button, Flex, Stack, Text, Tooltip } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 
 import { ChartEditorFormState } from '@/components/ChartEditor/types';
@@ -153,7 +154,7 @@ export function HeatmapSeriesEditor({
           />
         </Stack>
       )}
-      <Divider my="sm" />
+      <Separator size="md" />
       <Flex justify="flex-end">
         <Button
           onClick={onOpenDisplaySettings}

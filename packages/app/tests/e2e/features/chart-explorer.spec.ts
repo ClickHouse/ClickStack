@@ -515,7 +515,7 @@ test.describe(
       page,
     }) => {
       const chartExplorerPage = new ChartExplorerPage(page);
-      await runTimeChart(chartExplorerPage, 30, '1 Day Granularity');
+      await runTimeChart(chartExplorerPage, 30, '1d');
 
       await expect
         .poll(
@@ -535,7 +535,7 @@ test.describe(
       page,
     }) => {
       const chartExplorerPage = new ChartExplorerPage(page);
-      await runTimeChart(chartExplorerPage, 0.5, '1 Hour Granularity');
+      await runTimeChart(chartExplorerPage, 0.5, '1h');
 
       await expect
         .poll(
@@ -555,7 +555,7 @@ test.describe(
       page,
     }) => {
       const chartExplorerPage = new ChartExplorerPage(page);
-      await runTimeChart(chartExplorerPage, 2, '1 Hour Granularity');
+      await runTimeChart(chartExplorerPage, 2, '1h');
 
       await expect
         .poll(
@@ -583,7 +583,7 @@ test.describe(
       page,
     }) => {
       const chartExplorerPage = new ChartExplorerPage(page);
-      await runTimeChart(chartExplorerPage, 30, '1 Day Granularity');
+      await runTimeChart(chartExplorerPage, 30, '1d');
 
       await expect
         .poll(

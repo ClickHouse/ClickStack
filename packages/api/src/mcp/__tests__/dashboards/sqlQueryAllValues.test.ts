@@ -2,7 +2,7 @@ import { fromAny } from '@total-typescript/shoehorn';
 
 import {
   expandSqlQueryAllVariables,
-  getTileAllWarnings,
+  getTileAllMessages,
 } from '@/mcp/tools/dashboards/sqlQueryAllValues';
 import type { McpContext } from '@/mcp/tools/types';
 import type {
@@ -106,6 +106,73 @@ describe('expandSqlQueryAllVariables', () => {
         { name: 'region', values: ['eu-west', 'us-west'], all: true },
       ],
       warnings: new Map(),
+      unavailable: new Map(),
+    });
+  });
+
+  it('marks "All" with no options, and the queries that need it, unavailable', async () => {
+    respondByTable({ regions: [], clouds: ['aws'] });
+    const zoneFilter = sqlFilter(
+      'Zone',
+      'SELECT zone FROM zones WHERE $__filter(region, $region)',
+    );
+    const cloudFilter = sqlFilter('Cloud', 'SELECT cloud FROM clouds');
+
+    const result = await expand([zoneFilter, regionFilter, cloudFilter]);
+
+    const message =
+      '"All" on Region has no options: its query returned no rows.';
+    expect(result).toEqual({
+      variables: [
+        { name: 'zone', values: [], all: true },
+        { name: 'region', values: [], all: true },
+        { name: 'cloud', values: ['aws'], all: true },
+      ],
+      warnings: new Map(),
+      unavailable: new Map([
+        ['region', message],
+        ['zone', message],
+      ]),
+    });
+    expect(queryFor('zones')).toBeUndefined();
+  });
+
+  it('marks a chain of dependents unavailable whatever their order', async () => {
+    respondByTable({ regions: [], zones: ['z1'], racks: ['r1'] });
+    const rackFilter = sqlFilter(
+      'Rack',
+      'SELECT rack FROM racks WHERE $__filter(zone, $zone)',
+    );
+    const zoneFilter = sqlFilter(
+      'Zone',
+      'SELECT zone FROM zones WHERE $__filter(region, $region)',
+    );
+
+    const result = await expand([rackFilter, zoneFilter, regionFilter]);
+
+    const message =
+      '"All" on Region has no options: its query returned no rows.';
+    expect(result).toMatchObject({
+      unavailable: new Map([
+        ['region', message],
+        ['zone', message],
+        ['rack', message],
+      ]),
+    });
+    expect(queryFor('racks')).toBeUndefined();
+  });
+
+  it('says when a query with no options was cut off', async () => {
+    respondWith([], 30_200);
+
+    expect(await expand()).toMatchObject({
+      warnings: new Map(),
+      unavailable: new Map([
+        [
+          'region',
+          '"All" on Region has no options: its query stopped after 30 s before returning any.',
+        ],
+      ]),
     });
   });
 
@@ -217,15 +284,15 @@ describe('expandSqlQueryAllVariables', () => {
   });
 });
 
-describe('getTileAllWarnings', () => {
+describe('getTileAllMessages', () => {
   const variables = [
     { name: 'region', values: ['eu-west'], all: true as const },
   ];
   const warnings = new Map([['region', 'Region may be incomplete.']]);
 
-  it('returns the warnings for the variables a tile references', () => {
+  it('returns the messages for the variables a tile references', () => {
     expect(
-      getTileAllWarnings(
+      getTileAllMessages(
         sqlTile('SELECT 1 WHERE $__filter(region, $region)'),
         variables,
         warnings,
@@ -235,7 +302,7 @@ describe('getTileAllWarnings', () => {
 
   it("returns nothing for a tile that doesn't reference them", () => {
     expect(
-      getTileAllWarnings(sqlTile('SELECT 1'), variables, warnings),
+      getTileAllMessages(sqlTile('SELECT 1'), variables, warnings),
     ).toEqual([]);
   });
 });

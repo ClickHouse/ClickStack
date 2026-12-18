@@ -232,6 +232,10 @@ export async function getReferenceTargets(
         from: source.from,
         metricTables:
           source.kind === SourceKind.Metric ? source.metricTables : undefined,
+        defaultTableSelectExpression:
+          source.kind === SourceKind.Log || source.kind === SourceKind.Trace
+            ? source.defaultTableSelectExpression
+            : undefined,
         kind: source.kind,
         connection: source.connection.toString(),
         disabled: source.disabled,
