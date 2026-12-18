@@ -4037,6 +4037,9 @@ describe('Metadata', () => {
   describe('getAllFields', () => {
     beforeEach(() => {
       jest.clearAllMocks();
+      (mockCache.getOrFetch as jest.Mock).mockImplementation((_key, queryFn) =>
+        queryFn(),
+      );
     });
 
     it('threads dateRange, timestampValueExpression, and maxKeys through to getMapKeys', async () => {
@@ -4621,7 +4624,7 @@ describe('Metadata', () => {
     });
 
     it('returns an empty list when permissions error occurs', async () => {
-      (mockClickhouseClient.query as jest.Mock).mockRejectedValue(
+      (mockClickhouseClient.query as jest.Mock).mockRejectedValueOnce(
         new Error('Not enough privileges'),
       );
 
@@ -4633,7 +4636,7 @@ describe('Metadata', () => {
     });
 
     it('rethrows other errors', async () => {
-      (mockClickhouseClient.query as jest.Mock).mockRejectedValue(
+      (mockClickhouseClient.query as jest.Mock).mockRejectedValueOnce(
         new Error('Connection refused'),
       );
 
@@ -5157,5 +5160,181 @@ describe('parametric aggregate arguments are inlined as literals', () => {
         expect(mockClickhouseClient.query).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('doMetadataMVsAggregateColumn (Distributed rollup tables)', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      (mockCache.getOrFetch as jest.Mock).mockImplementation((_key, queryFn) =>
+        queryFn(),
+      );
+    });
+
+    it('uses cluster(cluster, system.tables) and local target table when rollup is Distributed', async () => {
+      const queries: Array<{
+        query: string;
+        query_params?: Record<string, unknown>;
+      }> = [];
+      (mockClickhouseClient.query as jest.Mock).mockImplementation(
+        async (opts: any) => {
+          queries.push({ query: opts.query, query_params: opts.query_params });
+          if (
+            opts.query.includes('WHERE database =') &&
+            opts.query.includes('AND name =')
+          ) {
+            return {
+              json: async () => ({
+                data: [
+                  {
+                    database: 'logs',
+                    name: 'logs_kv_rollup_15m',
+                    engine: 'Distributed',
+                    engine_full:
+                      "Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
+                    create_table_query:
+                      "CREATE TABLE logs.logs_kv_rollup_15m ENGINE = Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
+                  },
+                ],
+              }),
+            };
+          }
+          if (opts.query.includes('cluster(')) {
+            return {
+              json: async () => ({
+                data: [
+                  {
+                    database: 'local_logs',
+                    name: 'logs_kv_rollup_15m_mv',
+                    engine: 'MaterializedView',
+                    create_table_query:
+                      'CREATE MATERIALIZED VIEW local_logs.logs_kv_rollup_15m_mv TO local_logs.logs_kv_rollup_local_15m AS SELECT ...',
+                    as_select:
+                      "SELECT 'NativeColumn' AS ColumnIdentifier, 'ServiceName' AS Key, ServiceName AS Value FROM local_logs.logs_local",
+                  },
+                ],
+              }),
+            };
+          }
+          return { json: async () => ({ data: [] }) };
+        },
+      );
+
+      const md = new Metadata(mockClickhouseClient as any, mockCache as any);
+      const hasServiceName = await (md as any).doMetadataMVsAggregateColumn(
+        {
+          databaseName: 'logs',
+          tableName: 'logs_kv_rollup_15m',
+          connectionId: 'conn-dist',
+        },
+        'ServiceName',
+      );
+      const hasBody = await (md as any).doMetadataMVsAggregateColumn(
+        {
+          databaseName: 'logs',
+          tableName: 'logs_kv_rollup_15m',
+          connectionId: 'conn-dist',
+        },
+        'Body',
+      );
+
+      expect(hasServiceName).toBe(true);
+      expect(hasBody).toBe(false);
+      const clusterQuery = queries.find(q => q.query.includes('cluster('));
+      expect(clusterQuery).toBeDefined();
+      expect(Object.values(clusterQuery?.query_params ?? {})).toEqual(
+        expect.arrayContaining(['my_cluster', 'local_logs']),
+      );
+    });
+
+    it('falls back to false when cluster(system.tables) query rejects', async () => {
+      (mockClickhouseClient.query as jest.Mock).mockImplementation(
+        async (opts: any) => {
+          if (opts.query.includes('AND name =')) {
+            return {
+              json: async () => ({
+                data: [
+                  {
+                    database: 'logs',
+                    name: 'logs_kv_rollup_15m',
+                    engine: 'Distributed',
+                    engine_full:
+                      "Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
+                    create_table_query:
+                      "CREATE TABLE logs.logs_kv_rollup_15m ENGINE = Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
+                  },
+                ],
+              }),
+            };
+          }
+          if (opts.query.includes('cluster(')) {
+            throw new Error('Not enough privileges for REMOTE');
+          }
+          return { json: async () => ({ data: [] }) };
+        },
+      );
+
+      const md = new Metadata(mockClickhouseClient as any, mockCache as any);
+      const result = await (md as any).doMetadataMVsAggregateColumn(
+        {
+          databaseName: 'logs',
+          tableName: 'logs_kv_rollup_15m',
+          connectionId: 'conn-dist-err',
+        },
+        'ServiceName',
+      );
+      expect(result).toBe(false);
+    });
+
+    it('queries local system.tables when rollup is non-Distributed', async () => {
+      const queries: string[] = [];
+      (mockClickhouseClient.query as jest.Mock).mockImplementation(
+        async (opts: any) => {
+          queries.push(opts.query);
+          if (opts.query.includes('AND name =')) {
+            return {
+              json: async () => ({
+                data: [
+                  {
+                    database: 'logs',
+                    name: 'logs_kv_rollup_15m',
+                    engine: 'SummingMergeTree',
+                    create_table_query:
+                      'CREATE TABLE logs.logs_kv_rollup_15m ENGINE = SummingMergeTree()',
+                  },
+                ],
+              }),
+            };
+          }
+          return {
+            json: async () => ({
+              data: [
+                {
+                  database: 'logs',
+                  name: 'logs_kv_rollup_15m_mv',
+                  engine: 'MaterializedView',
+                  create_table_query:
+                    'CREATE MATERIALIZED VIEW logs.logs_kv_rollup_15m_mv TO logs.logs_kv_rollup_15m AS SELECT ...',
+                  as_select:
+                    "SELECT 'NativeColumn' AS ColumnIdentifier, 'SeverityText' AS Key, SeverityText AS Value FROM logs.logs",
+                },
+              ],
+            }),
+          };
+        },
+      );
+
+      const md = new Metadata(mockClickhouseClient as any, mockCache as any);
+      const result = await (md as any).doMetadataMVsAggregateColumn(
+        {
+          databaseName: 'logs',
+          tableName: 'logs_kv_rollup_15m',
+          connectionId: 'conn-local',
+        },
+        'SeverityText',
+      );
+
+      expect(result).toBe(true);
+      expect(queries.some(q => q.includes('cluster('))).toBe(false);
+    });
   });
 });
