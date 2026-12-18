@@ -6,7 +6,12 @@ The nav is a list of destinations. A badge on each unfinished item crowds that l
 
 ## Mark the page
 
-Use the click-ui `Badge`. Do not add a second beta pill component.
+Where the badge goes depends on whether the page title is editable.
+
+- **Static title** (list pages, tool pages, template dashboards such as Services, Kubernetes, and LLM, and Service map): the page is a beta feature, so show the badge next to the page name. It stays on the page for as long as the feature is beta.
+- **Editable title** (an `InlineNameInput` for a user-named object such as a dashboard or saved search): no badge. The parent list page already carries it, and a badge beside a name the user edits crowds the header.
+
+Use the click-ui `Badge` (not Mantine's `Badge`). Do not add a second beta pill component.
 
 ```tsx
 import { Badge } from '@clickhouse/click-ui';
@@ -22,7 +27,7 @@ The text is `Beta`. Size is `sm`. State is `info`.
 
 ```tsx
 <PageHeader
-  title="AI notebooks"
+  title="Dashboards"
   leading={<Badge size="sm" text="Beta" state="info" />}
 />
 ```
@@ -49,11 +54,12 @@ Do not set `title` when the sticky bar has inputs. Put the page name and the bad
 
 ### Beta section inside another page
 
-A beta view that is not its own nav destination still carries the badge on that view. The service map inside a trace (`ServiceMapSidePanel`) and the LLM dashboard breadcrumb do this. Do not also add a sidebar badge for them.
+A beta view that is not its own nav destination still carries the badge on that view. The service map inside a trace (`ServiceMapSidePanel`) does this. Do not also add a sidebar badge for them.
 
 ## Do not
 
-- Do not add `isBeta`, or any badge, to `AppNavLink` or `NAV_LINKS`. That flag was removed so the nav stays a plain list of destinations.
+- Do not add `isBeta`, `badgeText`, or any badge to `AppNavLink` or `NAV_LINKS`. Those props were removed so the nav stays a plain list of destinations.
+- Do not show the Beta badge on a page whose title is an editable name (e.g. an individual dashboard or saved search). The parent list page already carries it.
 - Do not put the badge only in a tooltip, an empty-state sentence, or a help menu. The page header has to show it.
 - Do not write `BETA` or `Beta feature`. The badge text is `Beta`.
 

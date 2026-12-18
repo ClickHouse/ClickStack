@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import cx from 'classnames';
+import { Separator } from '@clickhouse/click-ui';
 import {
   TableMetadata,
   tcFromSource,
@@ -24,7 +25,6 @@ import {
   Center,
   Checkbox,
   Collapse,
-  Divider,
   Flex,
   Group,
   Loader,
@@ -1877,7 +1877,7 @@ const DBSearchPageFiltersComponent = ({
 
           {/* Divider between shared and regular filters */}
           {isSharedFiltersVisible && sharedFacets.length > 0 && (
-            <Divider color="dark.4" />
+            <Separator size="xs" />
           )}
 
           {/* Collapsible "Filters" section */}

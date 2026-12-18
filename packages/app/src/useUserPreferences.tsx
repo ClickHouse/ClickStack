@@ -18,6 +18,11 @@ export type RowClickAction = 'expand' | 'sidePanel';
 
 export const DEFAULT_ROW_CLICK_ACTION: RowClickAction = 'sidePanel';
 
+/** How the severity column of a log table shows each row's level. */
+export type SeverityDisplay = 'text' | 'bar';
+
+export const DEFAULT_SEVERITY_DISPLAY: SeverityDisplay = 'bar';
+
 export type UserPreferences = {
   /**
    * Zone that times are shown and typed in: `LOCAL_TIME_ZONE`, or an IANA
@@ -45,6 +50,8 @@ export type UserPreferences = {
    * fall back to `DEFAULT_ROW_CLICK_ACTION`.
    */
   rowClickAction?: RowClickAction;
+  /** Unset until the user picks one; readers fall back to `DEFAULT_SEVERITY_DISPLAY`. */
+  severityDisplay?: SeverityDisplay;
   /** CRT screen effect. The toggle stays hidden until the Konami code is typed. */
   crtMode?: boolean;
 };

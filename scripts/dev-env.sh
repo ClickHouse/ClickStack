@@ -25,15 +25,8 @@ hdx_dev_ports
 HDX_DEV_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'unknown')"
 HDX_DEV_WORKTREE="$(basename "$PWD")"
 
-# --- Shared NX build cache across all worktrees ---
-# NX cache is content-hash based so changed files get cache misses (correct
-# behavior). Unchanged packages reuse cached output regardless of worktree.
-NX_CACHE_DIRECTORY="${HOME}/.config/hyperdx/nx-cache"
-mkdir -p "$NX_CACHE_DIRECTORY"
-
 export HDX_DEV_BRANCH
 export HDX_DEV_WORKTREE
-export NX_CACHE_DIRECTORY
 
 # --- Clean up stale Next.js state from previous sessions ---
 # Nuke the entire .next directory to avoid stale webpack bundles, lock files,

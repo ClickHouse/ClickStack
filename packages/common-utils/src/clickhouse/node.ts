@@ -115,6 +115,7 @@ export class ClickhouseClient extends BaseClickhouseClient {
       request_timeout: this.requestTimeout,
       application: this.application,
       use_multipart_params_auto: true,
+      max_open_connections: options.maxOpenConnections,
     });
   }
 

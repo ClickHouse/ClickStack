@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
-import { Badge, Separator } from '@clickhouse/click-ui';
+import { Badge, Separator, Title } from '@clickhouse/click-ui';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
   ActionIcon,
@@ -13,7 +13,6 @@ import {
   Loader,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import {
   IconAlertCircle,
@@ -181,7 +180,7 @@ export function SourcesList({
         {isEmpty && !isCreatingSource && showEmptyState && (
           <Flex direction="column" align="center" py="xl" gap="sm">
             <IconStack size={32} color="var(--color-text-muted)" />
-            <Title size="sm" ta="center" c="var(--color-text-muted)">
+            <Title type="h3" size="sm" align="center" color="muted">
               No data sources configured yet.
             </Title>
             <Text size="xs" ta="center" c="var(--color-text-muted)">

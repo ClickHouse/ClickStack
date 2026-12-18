@@ -88,7 +88,7 @@ export function registerTimeseries({ context, registerTool }: ToolRegistrar) {
         'Requires sourceId — call clickstack_list_sources then clickstack_describe_source first. ' +
         'Each select item defines one plotted series.\n\n' +
         'Column naming: top-level columns are PascalCase (Duration, StatusCode). ' +
-        "Map attributes use bracket syntax: SpanAttributes['http.method'].\n\n" +
+        "Map attributes use bracket syntax: SpanAttributes['http.request.method'].\n\n" +
         '── METRIC SOURCES ──\n' +
         'When sourceId is a metric source, each select item MUST set ' +
         'metricType ("gauge"|"sum"|"histogram"|"exponential histogram") and metricName (the OTel metric name). ' +

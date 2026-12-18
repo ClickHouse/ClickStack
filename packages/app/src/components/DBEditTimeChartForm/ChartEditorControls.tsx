@@ -8,6 +8,7 @@ import {
   UseFormSetValue,
   useWatch,
 } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { displayTypeSupportsBuilderAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
@@ -18,7 +19,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { Button, Divider, Flex, Group, Switch, Text } from '@mantine/core';
+import { Button, Flex, Group, Switch, Text } from '@mantine/core';
 import { IconCirclePlus, IconMathFunction } from '@tabler/icons-react';
 
 import {
@@ -343,7 +344,13 @@ export function ChartEditorControls({
             ))}
           {fields.length > 1 && displayType !== DisplayType.Number && (
             <>
-              <Divider mt="md" mb="sm" />
+              <Separator
+                size="xs"
+                style={{
+                  marginTop: 'var(--mantine-spacing-md)',
+                  marginBottom: 'var(--mantine-spacing-sm)',
+                }}
+              />
               <div
                 className="gap-2"
                 style={{
@@ -406,7 +413,13 @@ export function ChartEditorControls({
               </div>
             </>
           )}
-          <Divider mt="md" mb="sm" />
+          <Separator
+            size="xs"
+            style={{
+              marginTop: 'var(--mantine-spacing-md)',
+              marginBottom: 'var(--mantine-spacing-sm)',
+            }}
+          />
           <Flex mt={4} align="center" justify="space-between">
             <Group gap="xs">
               {canAddSeries && (
