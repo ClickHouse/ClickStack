@@ -1,5 +1,23 @@
 # @hyperdx/common-utils
 
+## 0.39.0
+
+### Minor Changes
+
+- 70822105a: feat: Reference a log or trace source's default select as `${src.select}` on data source variables
+- f143b57de: feat: add a name regex to data source and connection dashboard variables. The dropdown offers only the sources or connections whose name matches, and the regex can reference other variables (`^$env-`), so one variable's options can follow another's selection. Matching ignores case unless the regex is written as `/regex/`, and the editor previews which options the regex matches as you type.
+
+### Patch Changes
+
+- 1cd2e994c: feat: a new `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting sets how many alert queries can run on one ClickHouse connection at once. All alerts of a connection share one client, which opened at most 10 sockets, so at most 10 alert queries ran at a time, even with a higher `--concurrency`. Unset keeps 10, and values above 1024 use 1024, the most `--concurrency` allows.
+- a1fb51ba9: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- dd5e65a81: Resolve the local table of a Distributed table whose engine has a SETTINGS clause
+- b83a9bbd4: fix: use the Map KV items index for `NOT IN` on a Map key.
+  `Map['k'] NOT IN (...)` now renders as `NOT has(<items>, ...)` in the search
+  sidebar's excluded values, dashboard filters, `$__filters`, and a typed
+  `where`. The text index answers that without reading the Map's data, which
+  `NOT IN` can't use it for.
+
 ## 0.38.0
 
 ### Minor Changes

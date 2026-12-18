@@ -1,5 +1,42 @@
 # @hyperdx/app
 
+## 2.50.0
+
+### Minor Changes
+
+- 73ef9c60b: feat: show log severity as a colored bar in the first column of log tables by default; switch back to text from the table controls or the "Severity" preference
+- 70822105a: feat: Reference a log or trace source's default select as `${src.select}` on data source variables
+- f143b57de: feat: add a name regex to data source and connection dashboard variables. The dropdown offers only the sources or connections whose name matches, and the regex can reference other variables (`^$env-`), so one variable's options can follow another's selection. Matching ignores case unless the regex is written as `/regex/`, and the editor previews which options the regex matches as you type.
+
+### Patch Changes
+
+- 77e99a18c: Replace Mantine `Avatar` with `@clickhouse/click-ui` `Avatar` across the app
+- cacd4bb40: Replace remaining Mantine Badge and unlabelled Divider instances with click-ui Badge and Separator, and restrict re-importing migrated Mantine primitives via oxlint.
+- e8e76d1ea: Replace Mantine HoverCard with click-ui HoverCard across DOMPlayer, DBListBarChart, and LLMDashboardPage, and restrict re-importing HoverCard from @mantine/core.
+- e2875a759: Replace Mantine `InputLabel` and `Input.Label` with `@clickhouse/click-ui` `Label` across the app
+- f3c2bd414: Replace Mantine Radio and Radio.Group with click-ui RadioGroup across webhook, source, and dashboard filter forms, and restrict re-importing Radio from @mantine/core.
+- 15224c687: Replace Mantine `Title` with `@clickhouse/click-ui` `Title` across the app
+- d20abb5a8: Compact the dashboard granularity picker labels (`Auto`, `30s`, `1m`, `1h`, `1d`, and so on) and show a "Granularity" tooltip on hover, so the picker fits in the toolbar.
+- a1fb51ba9: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- 23fe86113: feat: the Kubernetes dashboard has DaemonSet and StatefulSet filter dropdowns next to Deployment
+- b83a9bbd4: fix: use the Map KV items index for `NOT IN` on a Map key.
+  `Map['k'] NOT IN (...)` now renders as `NOT has(<items>, ...)` in the search
+  sidebar's excluded values, dashboard filters, `$__filters`, and a typed
+  `where`. The text index answers that without reading the Map's data, which
+  `NOT IN` can't use it for.
+- cb769db43: Sort the data source and connection options in the dashboard import "Map data" step the same way as the search source picker
+- cac4448ef: fix: creating a webhook from an alert's "Add New Incoming Webhook" button now closes the dialog only after the new webhook is selected. Before, the dialog closed first, and picking the webhook by hand while the automatic selection was still pending cleared it, so saving failed with an empty webhook.
+- Updated dependencies [1cd2e994c]
+- Updated dependencies [a1fb51ba9]
+- Updated dependencies [dd5e65a81]
+- Updated dependencies [b83a9bbd4]
+- Updated dependencies [31fea62fa]
+- Updated dependencies [0df935477]
+- Updated dependencies [70822105a]
+- Updated dependencies [f143b57de]
+  - @hyperdx/common-utils@0.39.0
+  - @hyperdx/api@2.50.0
+
 ## 2.49.0
 
 ### Minor Changes

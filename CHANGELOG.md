@@ -6,6 +6,115 @@ PR — keep the `hyperdx-release-notes` comment marker intact when editing so yo
 edits survive regeneration. Per-package detail lives in each
 `packages/*/CHANGELOG.md`.
 
+## v2.50.0 — 2026-12-18
+
+<!-- hyperdx-release-notes version=2.50.0 inputs=37bd4eeec406 -->
+
+**Log severity colour bars and alert concurrency**
+
+Log tables now show severity as a colour bar in their first column by default, so
+the level of every row reads at a glance — switch back to the text label from the
+table controls or the "Severity" preference. Alert checking is also no longer
+stuck at ten queries per ClickHouse connection: the new
+`CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting lets you raise how many alert queries
+run at once on one connection, so a higher `--concurrency` now actually takes
+effect. Agents working over MCP now reason about your telemetry using the
+attribute keys the ClickStack SDKs actually send: the guidance covers the
+OpenTelemetry semantic-convention keys, with fallbacks to the legacy names, and
+`clickstack_describe_source` returns a `usage.otelKeys` hint for trace and log
+sources. Example queries that previously came back with an error or no rows at
+all are fixed, asking `clickstack_trace_waterfall` for the first error in a trace
+now finds it, and an agent can silence and unsilence alerts over MCP.
+
+### ✨ New Features
+
+- **Log severity shown as a colour bar**: log tables now render each row's
+  severity as a coloured bar in the first column by default, so the mix of levels
+  in a result set is visible without reading every row. Switch back to the text
+  label from the table controls or the "Severity" preference.
+- **Raise how many alert queries run on one ClickHouse connection**: the new
+  `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting controls how many alert queries can
+  run at once on a single connection — all alerts of a connection share one
+  client, which opened at most 10 sockets, so no more than 10 alert queries ran
+  at a time however high you set `--concurrency`. Leaving it unset keeps the
+  limit of 10, and values above 1024 use 1024, the most `--concurrency` allows.
+- **Silence and unsilence alerts over MCP**: an agent can now mute an alert that
+  is firing and bring it back later without leaving the MCP server, so quietening
+  a known-noisy alert mid-investigation no longer means a trip to the app.
+- **Reference a source's default select as `${src.select}`**: a data source
+  variable now expands `${src.select}` to the default select of the log or trace
+  source it points at, so a tile can follow whichever source the variable is set
+  to without you spelling out that source's columns.
+- **Narrow a variable's options with a name regex**: data source and connection
+  dashboard variables now take a name regex, and the dropdown offers only the
+  sources or connections whose name matches. The regex can reference other
+  variables (`^$env-`), so one variable's options can follow another's
+  selection, and the editor previews which options the regex matches as you
+  type. Matching ignores case unless the regex is written as `/regex/`.
+- **DaemonSet and StatefulSet filters on the Kubernetes dashboard**: the
+  Kubernetes dashboard now has DaemonSet and StatefulSet filter dropdowns
+  alongside Deployment, so you can narrow the view to those workloads the same
+  way.
+
+### 🔧 Improvements
+
+- **MCP guidance covers the OpenTelemetry semantic-convention keys**: the
+  guidance now describes the semantic-convention attribute keys sent by the
+  ClickStack SDKs, with fallbacks to the legacy names, and
+  `clickstack_describe_source` adds a `usage.otelKeys` hint for trace and log
+  sources — so an agent filters on the keys your telemetry actually carries
+  instead of guessing at them.
+- **Excluding a Map value now uses the KV items index**: excluding values from a
+  Map key — in the search sidebar's excluded values, dashboard filters,
+  `$__filters` and a typed `where` — now renders as `NOT has(<items>, ...)`
+  rather than `Map['k'] NOT IN (...)`, so the text index can answer the query
+  without reading the Map's data, which `NOT IN` could never use it for.
+- **Avatars, labels, titles, badges, radios and hover cards follow the ClickHouse
+  design system**: avatars, input labels, headings, badges, radio buttons, hover
+  cards and plain dividers across the app are now drawn with the Click UI
+  components rather than the older Mantine ones, so they match the rest of
+  ClickHouse's interfaces.
+- **A compact granularity picker on dashboards**: the granularity picker's labels
+  are now shortened to `Auto`, `30s`, `1m`, `1h`, `1d` and so on, with a
+  "Granularity" tooltip on hover, so the picker fits in the dashboard toolbar.
+- **Dashboard import lists sources and connections in a familiar order**: the
+  data source and connection dropdowns in the import "Map data" step are now
+  sorted the same way as the search source picker, so the entry you are looking
+  for sits where you expect it.
+
+### 🐛 Bug Fixes
+
+- **"All" on a SQL query dashboard filter no longer matches everything when the
+  query returns nothing**: a filter whose options query came back empty behaved
+  as though every value were selected, so tiles ran completely unfiltered. Tiles
+  that use the variable, and other filters' queries that need its options, now
+  show an error instead, and an MCP tile run fails only the tiles that use it.
+- **MCP examples that returned errors or no rows now work**: the Lucene and
+  StatusCode examples in the MCP guidance — `level:error`, unprefixed map keys,
+  `_exists_` and `StatusCode:STATUS_CODE_ERROR` — have been corrected, and
+  `clickstack_trace_waterfall` with `pickBy: "first_error"` now finds traces
+  whose span status is `Error`.
+- **Distributed tables with a `SETTINGS` clause resolve their local table**:
+  HyperDX now finds the underlying local table of a Distributed table whose
+  engine definition carries a `SETTINGS` clause, so sources built on one of those
+  tables behave like any other.
+- **Adding a webhook from an alert no longer saves an empty webhook**: the "Add
+  New Incoming Webhook" dialog now closes only once the new webhook has been
+  selected on the alert. Previously it closed first, and picking the webhook by
+  hand while the automatic selection was still pending cleared it again, so
+  saving the alert failed with no webhook set.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.49.0 → 2.50.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2500)
+- `@hyperdx/app` 2.49.0 → 2.50.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2500)
+- `@hyperdx/common-utils` 0.38.0 → 0.39.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0390)
+- `@hyperdx/otel-collector` 2.49.0 → 2.50.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2500)
+
+<!-- /hyperdx-package-list -->
+
 ## v2.49.0 — 2026-12-14
 
 <!-- hyperdx-release-notes version=2.49.0 inputs=451a0d1e6710 -->
