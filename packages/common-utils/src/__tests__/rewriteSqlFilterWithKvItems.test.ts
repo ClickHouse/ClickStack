@@ -166,14 +166,54 @@ describe('rewriteSqlFilterWithKvItems', () => {
       expect(result).not.toContain('has(');
       expect(result).not.toContain('hasAny(');
     });
+  });
 
-    it('does not rewrite NOT IN', () => {
-      const result = rewriteSqlFilterWithKvItems(
+  describe('NOT IN operator', () => {
+    it.each([
+      [
+        "LogAttributes['k'] NOT IN ('a')",
+        "NOT has(`LogAttributeItems`, concat('k', '=', 'a'))",
+      ],
+      [
         "LogAttributes['k'] NOT IN ('a', 'b')",
-        defaultLookup,
+        "NOT hasAny(`LogAttributeItems`, array(concat('k', '=', 'a'), concat('k', '=', 'b')))",
+      ],
+      [
+        "toString(LogAttributes['k']) NOT IN ('a', 'b')",
+        "NOT hasAny(`LogAttributeItems`, array(concat('k', '=', 'a'), concat('k', '=', 'b')))",
+      ],
+      [
+        "LogAttributes['k'] not in ('a')",
+        "NOT has(`LogAttributeItems`, concat('k', '=', 'a'))",
+      ],
+    ])('rewrites %s', (condition, expected) => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        expected,
       );
-      expect(result).not.toContain('has(');
-      expect(result).not.toContain('hasAny(');
+    });
+
+    it('rewrites the exclusion and leaves the rest of the condition', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "Severity = 'error' AND LogAttributes['a'] NOT IN ('x') OR LogAttributes['b'] NOT IN ('y')",
+          defaultLookup,
+        ),
+      ).toBe(
+        "Severity = 'error' AND NOT has(`LogAttributeItems`, concat('a', '=', 'x')) OR NOT has(`LogAttributeItems`, concat('b', '=', 'y'))",
+      );
+    });
+
+    it.each([
+      ["LogAttributes['k'] NOT IN ('')", 'an empty value'],
+      ["LogAttributes['k'] NOT IN ('a', '')", 'an empty value among others'],
+      ["LogAttributes['k'] NOT IN ('a', 5)", 'a numeric value'],
+      ["LogAttributes['k'] NOT IN (SELECT 1)", 'a subquery'],
+      ["OtherMap['k'] NOT IN ('a')", 'a map not in the lookup'],
+      ["Severity NOT IN ('a')", 'no subscript'],
+    ])('leaves NOT IN with %s untouched', condition => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        condition,
+      );
     });
   });
 
@@ -381,7 +421,6 @@ describe('rewriteSqlFilterWithKvItems', () => {
     it.each([
       ["toString(LogAttributes['k']) = ''", 'empty value'],
       ["toString(LogAttributes['k']) != 'v'", '!='],
-      ["toString(LogAttributes['k']) NOT IN ('a')", 'NOT IN'],
       ["toString(LogAttributes['k']) LIKE '%v%'", 'LIKE'],
       ["toString(ServiceName) = 'v'", 'no subscript'],
       ["toString(OtherMap['k']) = 'v'", 'map not in lookup'],
@@ -531,6 +570,17 @@ describe('rewriteSqlFilterWithKvItems', () => {
       expect(result).not.toContain('has(');
       expect(result).not.toContain('hasAny(');
     });
+
+    it('negates the whole OR chain for NOT IN, inside an AND', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "Severity = 'error' AND LogAttributes['k'] NOT IN ('a', 'b') AND Body = 'x'",
+          legacyLookup,
+        ),
+      ).toBe(
+        "Severity = 'error' AND NOT(has(`LogAttributeItems`, concat('k', '=', 'a')) OR has(`LogAttributeItems`, concat('k', '=', 'b'))) AND Body = 'x'",
+      );
+    });
   });
 
   describe('string literal escaping', () => {
@@ -560,6 +610,18 @@ describe('rewriteSqlFilterWithKvItems', () => {
         String.raw`has(` +
           '`LogAttributeItems`' +
           String.raw`, concat('k\'y', '=', 'v'))`,
+      );
+    });
+
+    it('keeps escaped characters in the key and value of a NOT IN rewrite', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          String.raw`LogAttributes['k\'y'] NOT IN ('a\"b')`,
+          defaultLookup,
+        ),
+      ).toBe(
+        'NOT has(`LogAttributeItems`, ' +
+          String.raw`concat('k\'y', '=', 'a\"b'))`,
       );
     });
 
