@@ -13,7 +13,11 @@ import ms from 'ms';
 import { z } from 'zod/v3';
 import { validateRequest } from 'zod-express-middleware';
 
-import { createWebhook, deleteWebhook } from '@/controllers/webhook';
+import {
+  createWebhook,
+  deleteWebhook,
+  updateWebhook,
+} from '@/controllers/webhook';
 import { AlertSource, AlertState } from '@/models/alert';
 import Webhook, { WebhookService } from '@/models/webhook';
 import {
@@ -31,7 +35,12 @@ import {
   isWebhookValidationError,
   validateWebhookConfig,
 } from '@/utils/validators';
-import { isMaskedUrl, maskUrl, REDACTED_VALUE } from '@/utils/webhookRedaction';
+import {
+  isMaskedUrl,
+  maskUrl,
+  mergeRedactedMap,
+  REDACTED_VALUE,
+} from '@/utils/webhookRedaction';
 import {
   webhookHeaderNameSchema,
   webhookHeaderValueSchema,
@@ -55,50 +64,10 @@ const sanitizeWebhook = (webhook: WebhookApiData): WebhookApiData => ({
   queryParams: redactMapValues(webhook.queryParams),
 });
 
-type WebhookPlain = Pick<
-  WebhookApiData,
-  'url' | 'headers' | 'queryParams' | 'service'
->;
-
-const toWebhookPlain = (doc: mongoose.Document): WebhookPlain =>
-  doc.toJSON({ flattenMaps: true }) as WebhookPlain;
-
 const serializeWebhook = (doc: mongoose.Document): WebhookApiData => {
   const { team: _team, __v, ...data } = doc.toJSON({ flattenMaps: true });
   return data as WebhookApiData;
 };
-
-const mergeRedactedMap = (
-  existing: Record<string, string> | undefined,
-  incoming: Record<string, string> | undefined,
-): Record<string, string> | undefined => {
-  if (incoming == null) return existing;
-  if (Object.keys(incoming).length === 0) return undefined;
-
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(incoming)) {
-    if (value === REDACTED_VALUE) {
-      if (existing != null && key in existing) {
-        result[key] = existing[key];
-      }
-    } else {
-      result[key] = value;
-    }
-  }
-  // When result is empty because all incoming keys were orphaned redacted
-  // values (key sent as **** but doesn't exist in stored data), preserve
-  // existing entries rather than wiping via $unset. Only an explicit empty
-  // object ({}) — caught above — should clear everything.
-  return Object.keys(result).length > 0 ? result : existing;
-};
-
-const mapHasRedactedValues = (map?: Record<string, string>): boolean =>
-  map != null && Object.values(map).some(v => v === REDACTED_VALUE);
-
-const emptyToUndefined = (
-  map?: Record<string, string>,
-): Record<string, string> | undefined =>
-  map && Object.keys(map).length > 0 ? map : undefined;
 
 const handleWebhookValidationError = (
   err: unknown,
@@ -243,125 +212,23 @@ router.put(
       if (teamId == null) {
         return res.sendStatus(403);
       }
-      const {
-        name,
-        service,
-        url,
-        description,
-        titleEmoji,
-        queryParams,
-        headers,
-        body,
-      } = req.body;
-      const { id } = req.params;
-
-      const existingWebhook = await Webhook.findOne({
-        _id: id,
-        team: teamId,
+      const result = await updateWebhook(teamId, req.params.id, {
+        internal: req.body,
       });
-      if (!existingWebhook) {
-        return res.status(404).json({
-          message: 'Webhook not found',
-        });
+      if (result.status === 'not_found') {
+        return res.status(404).json({ message: 'Webhook not found' });
       }
-
-      const existingPlain = toWebhookPlain(existingWebhook);
-
-      // Resolve masked/redacted fields against stored values
-      const resolvedUrl = isMaskedUrl(url, existingPlain.url)
-        ? existingPlain.url
-        : url;
-      const urlChanged = resolvedUrl !== existingPlain.url;
-
-      // Prevent secret exfiltration: if the URL is changing, reject any
-      // masked header/queryParam values — they would attach stored secrets
-      // to the new (potentially attacker-controlled) destination.
-      if (
-        urlChanged &&
-        (mapHasRedactedValues(headers) || mapHasRedactedValues(queryParams))
-      ) {
-        return res.status(400).json({
-          message:
-            'Cannot preserve masked secrets when changing the webhook URL. Re-enter all secret values.',
-        });
-      }
-
-      validateWebhookConfig({ service, url: resolvedUrl, body });
-
-      // When the URL is changing, use submitted values as-is (no merge).
-      // An omitted field becomes undefined → $unset, so stored secrets
-      // are never silently carried over to a new destination.
-      // Normalize {} → undefined so both branches converge on $unset for empty maps.
-      const resolvedHeaders = urlChanged
-        ? emptyToUndefined(headers)
-        : mergeRedactedMap(existingPlain.headers, headers);
-      const resolvedQueryParams = urlChanged
-        ? emptyToUndefined(queryParams)
-        : mergeRedactedMap(existingPlain.queryParams, queryParams);
-
-      // Match the unique index (team, service, name) so a rename onto an
-      // existing (service, name) is caught here rather than as a 500 below.
-      const duplicateWebhook = await Webhook.findOne({
-        team: teamId,
-        service,
-        name,
-        _id: { $ne: id },
-      });
-      if (duplicateWebhook) {
-        return res.status(400).json({
-          message: 'A webhook with this service and name already exists',
-        });
-      }
-
-      // $unset is required for Mongoose Map fields — $set with undefined
-      // does not remove a Map field from the document.
-      const $set: Record<string, unknown> = {
-        name,
-        service,
-        url: resolvedUrl,
-        description,
-        titleEmoji,
-        body,
-      };
-      const $unset: Record<string, 1> = {};
-
-      if (resolvedHeaders !== undefined) {
-        $set.headers = resolvedHeaders;
-      } else {
-        $unset.headers = 1;
-      }
-      if (resolvedQueryParams !== undefined) {
-        $set.queryParams = resolvedQueryParams;
-      } else {
-        $unset.queryParams = 1;
-      }
-
-      const updateOp: Record<string, unknown> = { $set };
-      if (Object.keys($unset).length > 0) {
-        updateOp.$unset = $unset;
-      }
-
-      // Condition on stored URL so a concurrent PUT that changes the
-      // destination between read and write is detected (TOCTOU guard).
-      const updatedWebhook = await Webhook.findOneAndUpdate(
-        { _id: id, team: teamId, url: existingPlain.url },
-        updateOp,
-        { new: true, select: { __v: 0, team: 0 } },
-      );
-
-      if (!updatedWebhook) {
+      if (result.status === 'conflict') {
         return res.status(409).json({
           message: 'Webhook was modified concurrently. Please retry.',
         });
       }
 
       res.json({
-        data: sanitizeWebhook(serializeWebhook(updatedWebhook)),
+        data: sanitizeWebhook(serializeWebhook(result.webhook)),
       });
     } catch (err) {
       if (handleWebhookValidationError(err, res)) return;
-      // Backstop the pre-flight check against a concurrent rename racing onto
-      // the same (team, service, name): the unique index rejects it.
       if (isDuplicateKeyError(err)) {
         return res.status(400).json({
           message: 'A webhook with this service and name already exists',
@@ -442,14 +309,11 @@ router.post(
         if (!existing) {
           return res.status(404).json({ message: 'Webhook not found' });
         }
-        const plain = toWebhookPlain(existing);
-        const urlMatchesStored =
-          url === plain.url || isMaskedUrl(url, plain.url);
-        if (urlMatchesStored) {
-          url = plain.url ?? url;
-          headers = mergeRedactedMap(plain.headers, headers) ?? headers;
+        if (url === existing.url || isMaskedUrl(url, existing.url)) {
+          url = existing.url ?? url;
+          headers = mergeRedactedMap(existing.headers, headers) ?? headers;
           queryParams =
-            mergeRedactedMap(plain.queryParams, queryParams) ?? queryParams;
+            mergeRedactedMap(existing.queryParams, queryParams) ?? queryParams;
         }
       }
 

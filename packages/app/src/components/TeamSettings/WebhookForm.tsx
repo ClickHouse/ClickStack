@@ -223,9 +223,10 @@ export function WebhookForm({
       values;
 
     try {
-      // Parse headers JSON if provided (API will validate the content)
+      // Don't resend masked headers from an editor hidden by a service change.
+      const showHeaders = service === WebhookService.Generic;
       let parsedHeaders: Record<string, string> | undefined;
-      if (headers && headers.trim()) {
+      if (showHeaders && headers?.trim()) {
         try {
           parsedHeaders = JSON.parse(headers);
         } catch (parseError) {
@@ -254,7 +255,7 @@ export function WebhookForm({
         description: description || '',
         titleEmoji,
         body: defaultBody,
-        headers: parsedHeaders,
+        headers: parsedHeaders ?? (isEditing && showHeaders ? {} : undefined),
       };
 
       const response = isEditing

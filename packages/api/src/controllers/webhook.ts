@@ -6,7 +6,12 @@ import Webhook, {
 } from '@/models/webhook';
 import { Api400Error } from '@/utils/errors';
 import { validateWebhookConfig } from '@/utils/validators';
-import { hasMaskedPath, isMaskedUrl } from '@/utils/webhookRedaction';
+import {
+  hasMaskedPath,
+  isMaskedUrl,
+  mapHasRedactedValues,
+  mergeRedactedMap,
+} from '@/utils/webhookRedaction';
 import { unsupportedWebhookFields, type WebhookPatch } from '@/utils/zod';
 
 export interface WebhookInput {
@@ -63,32 +68,33 @@ export function getWebhook(team: ObjectId | string, webhookId: string) {
   ).lean();
 }
 
-type WebhookUpdateInput = WebhookInput | { patch: WebhookPatch };
+type WebhookUpdateInput =
+  | WebhookInput
+  | { patch: WebhookPatch }
+  | { internal: WebhookInput };
 
-/** v2 replaces readable fields. MCP patches only the fields the caller supplied. */
+/** Only v2 clears omitted description, titleEmoji and body on an unchanged destination. */
 function buildWebhookUpdate(
-  existing: Pick<WebhookDocument, 'url' | 'service'>,
+  existing: WebhookDocument,
   input: WebhookUpdateInput,
 ) {
   const isPatch = 'patch' in input;
-  const fields = isPatch ? input.patch : input;
-  const { description, titleEmoji, body, headers, queryParams } = fields;
+  const isInternal = 'internal' in input;
+  const replace = !isPatch && !isInternal;
+  const fields = isPatch ? input.patch : isInternal ? input.internal : input;
+  const { description, titleEmoji, body } = fields;
+  let { url, headers, queryParams } = fields;
   const service = fields.service ?? existing.service;
   const serviceChanged = service !== existing.service;
-  let url = fields.url;
+  if (!replace && url !== undefined && isMaskedUrl(url, existing.url)) {
+    url = undefined;
+  }
+  if (serviceChanged && !replace && (url === undefined || hasMaskedPath(url))) {
+    throw new Api400Error('Changing webhook service requires an unmasked URL');
+  }
   if (isPatch) {
     if (url !== undefined && hasMaskedPath(url)) {
-      if (!isMaskedUrl(url, existing.url)) {
-        throw new Api400Error(
-          'Masked URL does not match the stored destination',
-        );
-      }
-      url = undefined;
-    }
-    if (serviceChanged && url === undefined) {
-      throw new Api400Error(
-        'Changing webhook service requires an unmasked URL',
-      );
+      throw new Api400Error('Masked URL does not match the stored destination');
     }
     const unsupported = unsupportedWebhookFields(service, fields, 'patch');
     if (unsupported.length > 0) {
@@ -100,6 +106,24 @@ function buildWebhookUpdate(
 
   const destinationChanged =
     serviceChanged || (url !== undefined && url !== existing.url);
+  if (isInternal) {
+    if (
+      destinationChanged &&
+      (mapHasRedactedValues(headers) || mapHasRedactedValues(queryParams))
+    ) {
+      throw new Api400Error(
+        'Cannot preserve masked secrets when changing the webhook URL or service. Re-enter all secret values.',
+      );
+    }
+    if (!destinationChanged) {
+      if (headers !== undefined) {
+        headers = mergeRedactedMap(existing.headers, headers);
+      }
+      if (queryParams !== undefined) {
+        queryParams = mergeRedactedMap(existing.queryParams, queryParams);
+      }
+    }
+  }
   validateWebhookConfig({
     service,
     url: url ?? existing.url,
@@ -114,15 +138,14 @@ function buildWebhookUpdate(
   if (url !== undefined) setFields.url = url;
 
   if (description != null) setFields.description = description;
-  else if (!isPatch || description === null) unsetFields.description = 1;
+  else if (replace || description === null) unsetFields.description = 1;
 
   if (titleEmoji != null) setFields.titleEmoji = titleEmoji;
-  else if (!isPatch || titleEmoji === null) unsetFields.titleEmoji = 1;
+  else if (replace || titleEmoji === null) unsetFields.titleEmoji = 1;
 
   // Templates, like headers and query params, may contain credentials.
   if (body != null) setFields.body = body;
-  else if (!isPatch || body === null || destinationChanged)
-    unsetFields.body = 1;
+  else if (replace || body === null || destinationChanged) unsetFields.body = 1;
 
   if (headers === undefined) {
     if (destinationChanged) unsetFields.headers = 1;
