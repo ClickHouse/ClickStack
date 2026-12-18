@@ -237,3 +237,85 @@ describe('option regex', () => {
     expect(screen.queryByText('Secondary')).not.toBeInTheDocument();
   });
 });
+
+describe('autoSelectOnlyOption', () => {
+  const renderAutoSelect = (
+    props: Partial<React.ComponentProps<typeof DataSourceDashboardFilter>>,
+  ) => {
+    const onChange = jest.fn();
+    renderWithMantine(
+      <DataSourceDashboardFilter
+        filter={filter}
+        value={undefined}
+        onChange={onChange}
+        effect={{ hasEffect: true, tooltip: '' }}
+        requiredTooltip="Required"
+        autoSelectOnlyOption
+        {...props}
+      />,
+    );
+    return onChange;
+  };
+  const onlyLogsB: ResolvedOptionRegex = { kind: 'ready', regex: /B$/ };
+
+  it('selects the only source its regex offers', () => {
+    expect(renderAutoSelect({ optionRegex: onlyLogsB })).toHaveBeenCalledWith(
+      'logs-b',
+    );
+  });
+
+  it('replaces a selection it no longer offers', () => {
+    expect(
+      renderAutoSelect({ optionRegex: onlyLogsB, value: 'logs-a' }),
+    ).toHaveBeenCalledWith('logs-b');
+  });
+
+  it.each<
+    [string, Partial<React.ComponentProps<typeof DataSourceDashboardFilter>>]
+  >([
+    ['the variable has not opted in', { autoSelectOnlyOption: false }],
+    ['the source is already selected', { value: 'logs-b' }],
+    ['several sources are offered', { optionRegex: undefined }],
+    [
+      'its regex is waiting on a variable',
+      { optionRegex: { kind: 'pending', variables: ['env'] } },
+    ],
+    [
+      'its regex is waiting on "All" options, with one source on the connection',
+      {
+        filter: { ...filter, connection: 'conn-b' },
+        optionRegex: { kind: 'loading', variables: ['env'] },
+      },
+    ],
+  ])('does not select when %s', (_case, props) => {
+    expect(
+      renderAutoSelect({ optionRegex: onlyLogsB, ...props }),
+    ).not.toHaveBeenCalled();
+  });
+
+  it('selects the only connection its regex offers', () => {
+    const onChange = jest.fn();
+    renderWithMantine(
+      <ConnectionDashboardFilter
+        filter={{
+          id: 'c',
+          type: 'CONNECTION',
+          name: 'Cluster',
+          variableName: 'conn',
+          minSelections: 1,
+          maxSelections: 1,
+          isBroadcastEnabled: false,
+          isVariableEnabled: true,
+        }}
+        value={undefined}
+        onChange={onChange}
+        effect={{ hasEffect: true, tooltip: '' }}
+        requiredTooltip="Required"
+        optionRegex={{ kind: 'ready', regex: /^Primary$/ }}
+        autoSelectOnlyOption
+      />,
+    );
+
+    expect(onChange).toHaveBeenCalledWith('conn-a');
+  });
+});

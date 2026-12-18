@@ -296,7 +296,12 @@ export function useSqlQueryFilterValues({
   return useMemo(() => {
     const data = new Map<
       string,
-      { values: string[]; isLoading: boolean; isCutOff?: boolean }
+      {
+        values: string[];
+        isLoading: boolean;
+        isCutOff?: boolean;
+        isPlaceholder?: boolean;
+      }
     >();
     const erroredFilterIds = new Set<string>();
     const filterErrorMessages = new Map<string, string>();
@@ -308,6 +313,7 @@ export function useSqlQueryFilterValues({
         values: result.data?.values ?? [],
         isLoading: result.isLoading,
         ...(result.data?.isCutOff ? { isCutOff: true } : {}),
+        ...(result.isPlaceholderData ? { isPlaceholder: true } : {}),
       });
       if (result.isError) {
         erroredFilterIds.add(call.filterId);

@@ -9069,6 +9069,46 @@ describe('External API v2 Dashboards - new format', () => {
       },
     };
 
+    it('round-trips autoSelectOnlyOption and rejects it on an ad hoc filter', async () => {
+      const filters = [
+        { ...connectionFilter, autoSelectOnlyOption: true },
+        { ...dataSourceFilter, autoSelectOnlyOption: true },
+      ];
+      const created = await authRequest('post', BASE_URL)
+        .send({
+          name: 'Auto-select Dashboard',
+          tiles: [rawSqlTile],
+          tags: [],
+          filters,
+        })
+        .expect(200);
+      const fetched = await authRequest(
+        'get',
+        `${BASE_URL}/${created.body.data.id}`,
+      ).expect(200);
+      expect(fetched.body.data.filters).toEqual(
+        filters.map(filter => expect.objectContaining(filter)),
+      );
+
+      await authRequest('post', BASE_URL)
+        .send({
+          name: 'Auto-select Ad Hoc Dashboard',
+          tiles: [rawSqlTile],
+          tags: [],
+          filters: [
+            ...filters,
+            {
+              type: 'ADHOC',
+              name: 'Conditions',
+              sourceType: 'sql',
+              sources: [traceSource._id.toString()],
+              autoSelectOnlyOption: true,
+            },
+          ],
+        })
+        .expect(400);
+    });
+
     it('round-trips option regexes and rejects ones that cannot be used', async () => {
       const filters = [
         {

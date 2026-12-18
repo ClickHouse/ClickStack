@@ -1072,6 +1072,7 @@ describe('useQueriedDashboardFilterValues', () => {
     expect(result.current.data?.get('filter1')).toEqual({
       values: ['production', 'staging'],
       isLoading: false,
+      isPlaceholder: true,
     });
     expect(result.current.isFetching).toBe(true);
 
