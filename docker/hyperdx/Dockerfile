@@ -205,11 +205,11 @@ COPY --from=gomplate /bin/gomplate /usr/local/bin/gomplate
 COPY --from=migrate-builder /migrate /usr/local/bin/migrate
 
 # Install MongoDB and other dependencies (consolidated into a single RUN command).
-# libstdc++/libgcc are the Node.js runtime deps, installed before the v3.9
+# libstdc++/libgcc/libatomic are the Node.js runtime deps (libatomic since Node 26), installed before the v3.9
 # repositories are appended so they resolve from this image's own Alpine release,
 # as does the upgrade that picks up security fixes newer than the base image.
 RUN apk upgrade --no-cache && \
-  apk add --no-cache libstdc++ libgcc && \
+  apk add --no-cache libstdc++ libgcc libatomic && \
   echo 'http://dl-cdn.alpinelinux.org/alpine/v3.9/main' >> /etc/apk/repositories && \
   echo 'http://dl-cdn.alpinelinux.org/alpine/v3.9/community' >> /etc/apk/repositories && \
   apk update && \
