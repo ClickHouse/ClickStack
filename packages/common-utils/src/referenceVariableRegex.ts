@@ -172,6 +172,28 @@ export function parseOptionRegex(
 }
 
 /**
+ * A regex as written, with the variables it references filled in: what the
+ * editor shows. Unlike `resolveOptionRegex`, references aren't grouped, so it
+ * reads like the input. Undefined when substitution fails.
+ */
+export function substituteOptionRegex(
+  pattern: string,
+  variables: ChartVariable[],
+): string | undefined {
+  const delimited = DELIMITED_REGEX.exec(pattern);
+  const source = delimited ? delimited[1] : pattern;
+  try {
+    const substituted = substituteVariables(source, {
+      variables,
+      inputLanguage: 'regex',
+    });
+    return delimited ? `/${substituted}/${delimited[2]}` : substituted;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Substitute `variables` into a variable's regex and compile it. "All" must
  * already be expanded to its options (`expandAllSelections`); those that
  * aren't are in `unavailableVariables`.

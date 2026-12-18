@@ -9,6 +9,7 @@ import {
   isOfferedByOptionRegex,
   resolveOptionRegex,
   sortReferenceVariableFilters,
+  substituteOptionRegex,
 } from '@/referenceVariableRegex';
 import { buildReferenceChartVariables } from '@/referenceVariables';
 import {
@@ -97,6 +98,26 @@ describe('DashboardFilterSchema regex', () => {
       ).success;
     expect(parse(1000)).toBe(true);
     expect(parse(1001)).toBe(false);
+  });
+});
+
+describe('substituteOptionRegex', () => {
+  it('fills in references without grouping them', () => {
+    expect(
+      substituteOptionRegex('^$env-', [valueVariable('env', ['prod.us'])]),
+    ).toBe('^prod\\.us-');
+  });
+
+  it('keeps the slashes of a case-matching regex', () => {
+    expect(
+      substituteOptionRegex('/^$env/i', [valueVariable('env', ['Prod'])]),
+    ).toBe('/^Prod/i');
+  });
+
+  it('renders an empty value as .*', () => {
+    expect(substituteOptionRegex('^$env', [valueVariable('env', [])])).toBe(
+      '^.*',
+    );
   });
 });
 
