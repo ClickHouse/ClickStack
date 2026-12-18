@@ -1974,6 +1974,11 @@ export const ChartReferenceFieldSchema = z.discriminatedUnion('type', [
     type: z.literal('text'),
     text: z.string().optional(),
   }),
+  z.object({
+    /** A SQL expression, rendered as written in SQL. */
+    type: z.literal('expression'),
+    expression: z.string().optional(),
+  }),
 ]);
 
 export type ChartReferenceField = z.infer<typeof ChartReferenceFieldSchema>;
