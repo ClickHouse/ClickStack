@@ -175,6 +175,7 @@ export default function IacMigrationSection({
   );
 
   const onDownload = async () => {
+    // A second click can arrive before isRefetching disables the button.
     if (downloadingRef.current) return;
     downloadingRef.current = true;
     // The whole body is guarded: this is an async click handler, so anything
