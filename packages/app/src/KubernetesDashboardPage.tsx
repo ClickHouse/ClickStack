@@ -41,6 +41,7 @@ import {
 } from '@tabler/icons-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
+import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
 import { TimePicker } from '@/components/TimePicker';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
@@ -1257,13 +1258,12 @@ function KubernetesDashboardPage() {
     };
   }, [isLoadingJsonColumns, logSource, logSourceJsonColumns]);
 
-  const headerLeading = (
-    <Group gap="xs">
+  const queryToolbar = (
+    <Group gap="xs" wrap="wrap">
       <SourceSelectControlled
         name="logSourceId"
         control={control}
         allowedSourceKinds={[SourceKind.Log]}
-        size="xs"
         allowDeselect={false}
         onSchemaPreview={() => setIsLogSchemaPreviewOpen(true)}
         isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(logSource)}
@@ -1278,7 +1278,6 @@ function KubernetesDashboardPage() {
         name="metricSourceId"
         control={control}
         allowedSourceKinds={[SourceKind.Metric]}
-        size="xs"
         allowDeselect={false}
         onSchemaPreview={() => setIsMetricSchemaPreviewOpen(true)}
         isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(metricSource)}
@@ -1289,11 +1288,6 @@ function KubernetesDashboardPage() {
         open={isMetricSchemaPreviewOpen}
         onClose={() => setIsMetricSchemaPreviewOpen(false)}
       />
-    </Group>
-  );
-
-  const headerActions = (
-    <Group gap="xs">
       <form
         data-testid="kubernetes-time-form"
         onSubmit={e => {
@@ -1317,9 +1311,9 @@ function KubernetesDashboardPage() {
           variant="secondary"
           title="Refresh dashboard"
           aria-label="Refresh dashboard"
-          size="lg"
+          size="input-sm"
         >
-          <IconRefresh size={18} />
+          <IconRefresh size={16} />
         </ActionIcon>
       </Tooltip>
     </Group>
@@ -1336,8 +1330,7 @@ function KubernetesDashboardPage() {
     </Breadcrumbs>
   );
 
-  // Extracted for the same reason as `headerLeading` / `headerActions` /
-  // `pageBreadcrumbs` above: keeps the `<PageLayout>` return shallow and
+  // Extracted for the same reason as `queryToolbar` / `pageBreadcrumbs` above: keeps the `<PageLayout>` return shallow and
   // prevents the ~380-line tab/chart tree below from being wrapped in
   // an extra indentation level, which would otherwise force the deeply
   // nested `convertV1ChartConfigToV2({...})` calls to wrap further.
@@ -1711,9 +1704,7 @@ function KubernetesDashboardPage() {
   return (
     <PageLayout
       data-testid="kubernetes-dashboard-page"
-      breadcrumbs={pageBreadcrumbs}
-      leading={headerLeading}
-      actions={headerActions}
+      header={<PageHeader leading={pageBreadcrumbs} stickyRow={queryToolbar} />}
       padded
       content={dashboardBody}
     />
