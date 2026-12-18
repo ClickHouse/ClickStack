@@ -7,7 +7,7 @@
 # - Mongo
 # - Otel Collector (otelcol)
 
-ARG NODE_VERSION=22.23.5
+ARG NODE_VERSION=26.15.1
 ARG CLICKHOUSE_VERSION=26.10.3.7
 ARG OTEL_COLLECTOR_VERSION=0.165.0
 ARG OTEL_COLLECTOR_CORE_VERSION=1.71.0
@@ -57,6 +57,10 @@ COPY ./packages/app/jest.config.js ./packages/app/tsconfig.json ./packages/app/t
 
 # Check https://github.com/nodejs/docker-node/tree/b4117f9333da4138b03a546ec926ef50a31506c3#nodealpine to understand why libc6-compat might be needed.
 RUN apk add --no-cache libc6-compat
+
+# Node 25+ images ship neither yarn nor corepack. Install the version pinned in
+# package.json's `packageManager` so it can't drift from the vendored release.
+RUN npm install -g "@yarnpkg/cli-dist@$(node -p "require('./package.json').packageManager.split('@')[1]")"
 
 # Use BuildKit cache mount to persist Yarn download cache across builds,
 # so unchanged packages aren't re-downloaded even when yarn.lock changes.

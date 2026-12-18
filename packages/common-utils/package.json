@@ -8,7 +8,7 @@
     "dist/*"
   ],
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=26.15.1"
   },
   "dependencies": {
     "@clickhouse/client": "1.23.0-head.fae5998.1",
