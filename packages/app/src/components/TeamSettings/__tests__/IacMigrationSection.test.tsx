@@ -154,6 +154,17 @@ describe('IacMigrationSection', () => {
     expect(content).not.toContain('6'.repeat(24)); // connections not selected by default
   });
 
+  it('downloads only once while the selection is refreshing', async () => {
+    renderSection();
+    const button = screen.getByTestId('iac-download-button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(2));
+  });
+
   // Every import id is prefixed with the team, so a file built before `me`
   // resolves would carry "undefined/<id>" on every block. The guard is the
   // disabled button; this pins that it also cannot be driven past.
