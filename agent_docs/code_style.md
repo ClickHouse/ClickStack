@@ -415,8 +415,8 @@ Storybook and `renderWithMantine` in tests get the provider for free.
 
 - **Do**: Prefer a click-ui component over a new Mantine one when click-ui has
   an equivalent for a simple primitive (`Avatar`, `Badge`, `Container`, `Icon`,
-  `Label`, `Link`, `Separator`, `Spacer`, `Text`, `Title`). Import from
-  `@clickhouse/click-ui`.
+  `Label`, `Link`, `RadioGroup`, `Separator`, `Spacer`, `Text`, `Title`). Import
+  from `@clickhouse/click-ui`.
 - **Do not**: Mix both libraries inside one small component, and do not
   replace working Mantine code outside the change you were asked to make.
 - **Locking in a completed migration**: After finishing a component migration

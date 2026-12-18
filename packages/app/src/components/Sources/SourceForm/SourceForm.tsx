@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod/v3';
+import { RadioGroup } from '@clickhouse/click-ui';
 import {
   SourceKind,
   SourceSchema,
@@ -24,7 +25,6 @@ import {
   Group,
   Modal,
   Paper,
-  Radio,
   Stack,
   Switch,
   Text,
@@ -623,43 +623,42 @@ export function TableSourceForm({
             control={control}
             name="kind"
             render={({ field: { onChange, value } }) => (
-              <Radio.Group
+              <RadioGroup
+                name="kind"
                 value={value}
-                onChange={v => onChange(v)}
-                withAsterisk
+                onValueChange={onChange}
+                required
               >
-                <Group>
-                  <Radio
-                    value={SourceKind.Log}
-                    label={SOURCE_KIND_LABELS[SourceKind.Log]}
+                <RadioGroup.Item
+                  value={SourceKind.Log}
+                  label={SOURCE_KIND_LABELS[SourceKind.Log]}
+                />
+                <RadioGroup.Item
+                  value={SourceKind.Trace}
+                  label={SOURCE_KIND_LABELS[SourceKind.Trace]}
+                />
+                {IS_METRICS_ENABLED && (
+                  <RadioGroup.Item
+                    value={SourceKind.Metric}
+                    label={SOURCE_KIND_LABELS[SourceKind.Metric]}
                   />
-                  <Radio
-                    value={SourceKind.Trace}
-                    label={SOURCE_KIND_LABELS[SourceKind.Trace]}
+                )}
+                {IS_SESSIONS_ENABLED && (
+                  <RadioGroup.Item
+                    value={SourceKind.Session}
+                    label={SOURCE_KIND_LABELS[SourceKind.Session]}
                   />
-                  {IS_METRICS_ENABLED && (
-                    <Radio
-                      value={SourceKind.Metric}
-                      label={SOURCE_KIND_LABELS[SourceKind.Metric]}
-                    />
-                  )}
-                  {IS_SESSIONS_ENABLED && (
-                    <Radio
-                      value={SourceKind.Session}
-                      label={SOURCE_KIND_LABELS[SourceKind.Session]}
-                    />
-                  )}
-                  {IS_PROMQL_ENABLED && (
-                    <Radio
-                      value={SourceKind.Promql}
-                      label={getSourceKindLabel(
-                        SourceKind.Promql,
-                        selectedConnection,
-                      )}
-                    />
-                  )}
-                </Group>
-              </Radio.Group>
+                )}
+                {IS_PROMQL_ENABLED && (
+                  <RadioGroup.Item
+                    value={SourceKind.Promql}
+                    label={getSourceKindLabel(
+                      SourceKind.Promql,
+                      selectedConnection,
+                    )}
+                  />
+                )}
+              </RadioGroup>
             )}
           />
         </FormRow>
