@@ -56,6 +56,7 @@ export class ChartEditorComponent {
    */
   async setChartName(name: string) {
     await this.chartNameInput.fill(name);
+    await expect(this.chartNameInput).toHaveValue(name);
   }
 
   /** Replace a Search tile's SELECT list, the first editor in its form. */
@@ -423,13 +424,14 @@ export class ChartEditorComponent {
   }
 
   async selectWebhook(webhookName: string) {
-    if ((await this.webhookSelector.inputValue()) === webhookName) {
-      return;
+    if ((await this.webhookSelector.inputValue()) !== webhookName) {
+      await this.webhookSelector.click();
+      await this.page
+        .getByRole('option', { name: webhookName })
+        .click({ timeout: 5000 });
     }
-    await this.webhookSelector.click();
-    await this.page
-      .getByRole('option', { name: webhookName })
-      .click({ timeout: 5000 });
+    // Clicking the selected option deselects it, so confirm the pick held.
+    await expect(this.webhookSelector).toHaveValue(webhookName);
   }
 
   /**
