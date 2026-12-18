@@ -105,6 +105,22 @@ describe('buildPromqlTileQueries', () => {
     expect(queries.map(q => q.expression)).toEqual(['sum(up)']);
   });
 
+  it('queries every expression of a table tile', () => {
+    const queries = buildPromqlTileQueries({
+      config: {
+        displayType: DisplayType.Table,
+        promqlExpression: [
+          { expression: 'sum(up)', queryType: 'instant' },
+          { expression: 'up', queryType: 'instant' },
+        ],
+      },
+      dateRange,
+    });
+
+    expect(queries.map(q => q.expression)).toEqual(['sum(up)', 'up']);
+    expect(queries.map(q => q.query.kind)).toEqual(['instant', 'instant']);
+  });
+
   it('expands dashboard variables', () => {
     const [{ query }] = buildPromqlTileQueries({
       config: {
@@ -286,6 +302,39 @@ describe('toPromqlTileResult', () => {
     expect(result.meta.map(m => m.name)).toEqual(['instance', 'job', 'Value']);
     // An undefined key would break trimToolResponse on large results.
     expect(result).not.toHaveProperty('seriesLabels');
+  });
+
+  it("joins a table tile's expressions into one value column each", () => {
+    const result = toPromqlTileResult(
+      {
+        displayType: DisplayType.Table,
+        promqlExpression: [
+          { expression: 'requests', alias: 'requests', queryType: 'instant' },
+          { expression: 'errors', alias: 'errors', queryType: 'instant' },
+        ],
+      },
+      [
+        {
+          expression: 'requests',
+          alias: 'requests',
+          isBucketed: false,
+          result: [{ metric: { service: 'api' }, values: [[t0, 10]] }],
+        },
+        {
+          expression: 'errors',
+          alias: 'errors',
+          isBucketed: false,
+          result: [{ metric: { service: 'api' }, values: [[t0, 2]] }],
+        },
+      ],
+    );
+
+    expect(result.data).toEqual([{ service: 'api', requests: 10, errors: 2 }]);
+    expect(result.meta.map(m => m.name)).toEqual([
+      'service',
+      'requests',
+      'errors',
+    ]);
   });
 
   it('keys a histogram heatmap by bucket', () => {

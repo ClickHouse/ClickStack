@@ -43,16 +43,19 @@ export function getExemplarPromqlExpression(
 /**
  * The expressions a PromQL config actually queries. Blank rows are skipped so
  * an unfinished one the editor is still holding never reaches Prometheus. Only
- * time series charts plot several result sets.
+ * time series charts and tables plot several result sets; number, pie and bar
+ * tiles show one value per series and keep the first expression.
  */
 export function getQueriedPromqlSeries(config: {
   promqlExpression?: PromqlExpressionList;
   displayType?: DisplayType;
 }): PromqlSeries[] {
   const series = getPromqlSeries(config);
-  const queried = isTimeSeriesDisplayType(config.displayType)
-    ? series
-    : series.slice(0, 1);
+  const queried =
+    isTimeSeriesDisplayType(config.displayType) ||
+    config.displayType === DisplayType.Table
+      ? series
+      : series.slice(0, 1);
   return queried.filter(({ expression }) => expression.trim());
 }
 
