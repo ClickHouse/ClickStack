@@ -1434,7 +1434,7 @@ export type RelativeDateRange = z.infer<typeof RelativeDateRangeSchema>;
  * A dashboard's saved time range: relative, or `historical` as `[start, end]`
  * in epoch milliseconds.
  */
-const SavedDateRangeSchema = z.discriminatedUnion('type', [
+export const SavedDateRangeSchema = z.discriminatedUnion('type', [
   RelativeDateRangeSchema,
   z.object({
     type: z.literal('historical'),
