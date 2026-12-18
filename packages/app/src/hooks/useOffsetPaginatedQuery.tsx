@@ -14,6 +14,7 @@ import {
 } from '@hyperdx/common-utils/dist/clickhouse';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
 import {
+  getSourceQuerySettings,
   isFirstOrderByAscending,
   isTimestampExpressionInFirstOrderBy,
   MAX_TABLE_ROWS,
@@ -285,7 +286,7 @@ const queryFn: QueryFunction<TQueryFnData, TQueryKey, TPageParam> = async ({
     {
       config: windowedConfig,
       metadata,
-      querySettings: source?.querySettings,
+      querySettings: getSourceQuerySettings(source, config.dateRange),
       format: 'JSONCompactEachRowWithNamesAndTypes',
       opts: {
         abort_signal: abortController?.signal || signal,
