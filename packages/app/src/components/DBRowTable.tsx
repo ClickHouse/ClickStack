@@ -40,26 +40,8 @@ import {
   SelectList,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import {
-  ActionIcon,
-  Box,
-  Flex,
-  Group,
-  Modal,
-  Text,
-  Tooltip as MantineTooltip,
-  VisuallyHidden,
-} from '@mantine/core';
-import {
-  IconCode,
-  IconDownload,
-  IconLetterCase,
-  IconRefresh,
-  IconRotateClockwise,
-  IconSettings,
-  IconTextWrap,
-  IconTextWrapDisabled,
-} from '@tabler/icons-react';
+import { Box, Flex, Group, Modal, Text, VisuallyHidden } from '@mantine/core';
+import { IconRefresh } from '@tabler/icons-react';
 import { FetchNextPageOptions } from '@tanstack/react-query';
 import {
   ColumnDef,
@@ -121,7 +103,7 @@ import {
   useLocalStorage,
   usePrevious,
 } from '@/utils';
-import { csvExportFilename } from '@/utils/csv';
+import { csvExportFilename, downloadCsv } from '@/utils/csv';
 
 import ChartErrorState, {
   ChartErrorStateVariant,
@@ -140,13 +122,13 @@ import {
 } from './DBTable/RowSelectionCells';
 import { RowSelectionMenu } from './DBTable/RowSelectionMenu';
 import TableHeader from './DBTable/TableHeader';
+import { TableOptionsMenu } from './DBTable/TableOptionsMenu';
 import {
   highlightText,
   TableSearchInput,
   TableSearchMatchIndicator,
 } from './DBTable/TableSearchInput';
 import { SQLPreview } from './ChartSQLPreview';
-import { CsvExportButton } from './CsvExportButton';
 import { RowSidePanelContext } from './DBRowSidePanel';
 import { DenoiseSummary } from './DenoiseSummary';
 import {
@@ -154,7 +136,7 @@ import {
   ExpandedLogRow,
   useExpandableRows,
 } from './ExpandableRowTable';
-import LogLevel, { LogLevelBar, SeverityBarsIcon } from './LogLevel';
+import LogLevel, { LogLevelBar } from './LogLevel';
 
 import styles from '@styles/LogTable.module.scss';
 
@@ -1151,11 +1133,6 @@ export const RawLogTable = memo(
     // In the bar above the scroll area when there is one, so a wide table
     // can't scroll these out of view.
     const controlsAboveTable = toolbarLeading != null;
-    const wrapLinesLabel = wrapLinesEnabled ? 'Unwrap lines' : 'Wrap lines';
-    const severityDisplayLabel = showSeverityBar
-      ? 'Show severity as text'
-      : 'Show severity as color bar';
-    const csvLabel = `Download as CSV (max ${maxRows.toLocaleString()} rows)${isLimited ? ', data truncated' : ''}`;
     const rowSelectionMenu = enableRowSelection ? (
       <RowSelectionMenu
         selectedCount={rowSelection.selectedCount}
@@ -1167,89 +1144,39 @@ export const RawLogTable = memo(
 
     const tableControls = (
       <Group gap={4} mr={8} wrap="nowrap" align="center">
-        {tableId && Object.keys(columnSizeStorage).length > 0 && (
-          <MantineTooltip label="Reset column widths">
-            <ActionIcon
-              variant="subtle"
-              size="sm"
-              onClick={() => setColumnSizeStorage({})}
-              aria-label="Reset column widths"
-            >
-              <IconRotateClockwise size={16} />
-            </ActionIcon>
-          </MantineTooltip>
-        )}
-        {severityBarColumn != null && (
-          <MantineTooltip label={severityDisplayLabel}>
-            <ActionIcon
-              variant="subtle"
-              size="sm"
-              onClick={() =>
-                setUserPreference({
-                  severityDisplay: showSeverityBar ? 'text' : 'bar',
-                })
-              }
-              aria-label={severityDisplayLabel}
-              data-testid="severity-display-toggle"
-            >
-              {showSeverityBar ? (
-                <IconLetterCase size={16} />
-              ) : (
-                <SeverityBarsIcon size={16} />
-              )}
-            </ActionIcon>
-          </MantineTooltip>
-        )}
-        <MantineTooltip label={wrapLinesLabel}>
-          <ActionIcon
-            variant="subtle"
-            size="sm"
-            onClick={() => setWrapLinesEnabled(prev => !prev)}
-            aria-label={wrapLinesLabel}
-          >
-            {wrapLinesEnabled ? (
-              <IconTextWrapDisabled size={16} />
-            ) : (
-              <IconTextWrap size={16} />
-            )}
-          </ActionIcon>
-        </MantineTooltip>
-        {config && (
-          <MantineTooltip label="Show generated SQL">
-            <ActionIcon
-              variant="subtle"
-              size="sm"
-              onClick={() => handleSqlModalOpen(true)}
-              aria-label="Show generated SQL"
-            >
-              <IconCode size={16} />
-            </ActionIcon>
-          </MantineTooltip>
-        )}
-        <CsvExportButton data={csvData} filename={getCsvFilename}>
-          <MantineTooltip label={csvLabel}>
-            <ActionIcon
-              component="span"
-              variant="subtle"
-              size="sm"
-              aria-label={csvLabel}
-            >
-              <IconDownload size={16} />
-            </ActionIcon>
-          </MantineTooltip>
-        </CsvExportButton>
-        {onSettingsClick != null && (
-          <MantineTooltip label="Settings">
-            <ActionIcon
-              variant="subtle"
-              size="sm"
-              onClick={() => onSettingsClick()}
-              aria-label="Settings"
-            >
-              <IconSettings size={16} />
-            </ActionIcon>
-          </MantineTooltip>
-        )}
+        <TableOptionsMenu
+          compact={!controlsAboveTable}
+          severityBar={
+            severityBarColumn != null
+              ? {
+                  checked: showSeverityBar,
+                  onChange: checked =>
+                    setUserPreference({
+                      severityDisplay: checked ? 'bar' : 'text',
+                    }),
+                }
+              : undefined
+          }
+          wrapLines={{
+            checked: wrapLinesEnabled,
+            onChange: setWrapLinesEnabled,
+          }}
+          onShowSql={config ? () => handleSqlModalOpen(true) : undefined}
+          csv={{
+            maxRows,
+            isLimited,
+            onDownload:
+              csvData.length > 0
+                ? () => downloadCsv(csvData, getCsvFilename())
+                : undefined,
+          }}
+          onResetColumnWidths={
+            tableId && Object.keys(columnSizeStorage).length > 0
+              ? () => setColumnSizeStorage({})
+              : undefined
+          }
+          onSettingsClick={onSettingsClick}
+        />
         {!controlsAboveTable && rowSelectionMenu}
       </Group>
     );

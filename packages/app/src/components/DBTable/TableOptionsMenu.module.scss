@@ -1,0 +1,33 @@
+.sectionLabel {
+  padding: 6px 12px 4px;
+  color: var(--color-text-muted);
+}
+
+.toggleRow,
+.row {
+  width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-sm);
+
+  &:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+}
+
+// The Switch lays out its own body, so its root stays a block
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.rowLabel {
+  flex: 1;
+  text-align: left;
+}
