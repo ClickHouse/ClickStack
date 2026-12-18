@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import cx from 'classnames';
 import { MAX_TABLE_ROWS } from '@hyperdx/common-utils/dist/core/utils';
@@ -29,6 +29,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 import { CsvExportButton } from './components/CsvExportButton';
+import { fitColumn } from './components/DBTable/columnFit';
 import DBRowTableFieldWithPopover, {
   type CellFilterHandler,
 } from './components/DBTable/DBRowTableFieldWithPopover';
@@ -118,6 +119,7 @@ export const Table = ({
   const [tableContainer, setTableContainer] = useState<HTMLDivElement | null>(
     null,
   );
+  const tableRef = useRef<HTMLTableElement>(null);
 
   const truncatedData = useMemo(() => {
     if (data.length > MAX_TABLE_ROWS) {
@@ -404,6 +406,14 @@ export const Table = ({
     ...sortingParams,
   });
 
+  // Fits a column on a double-click of its resize handle. Like a dragged
+  // width, the fitted one lives in the table's own state. The last data
+  // column fills the tile and can't be resized, so it never gets here.
+  const fitColumnToContent = (columnId: string) => {
+    if (tableRef.current == null || tableContainer == null) return;
+    fitColumn(table, tableRef.current, tableContainer.clientWidth, columnId);
+  };
+
   const { rows } = table.getRowModel();
 
   const rowVirtualizer = useVirtualizer({
@@ -444,6 +454,7 @@ export const Table = ({
       ref={setTableContainer}
     >
       <table
+        ref={tableRef}
         className="w-100"
         style={{
           tableLayout: 'fixed',
@@ -476,6 +487,7 @@ export const Table = ({
                     key={header.id}
                     header={header}
                     isLast={headerIndex === headerGroup.headers.length - 1}
+                    onFitToContent={() => fitColumnToContent(header.column.id)}
                     lastItemButtons={
                       <>
                         {headerIndex === headerGroup.headers.length - 1 && (
@@ -550,6 +562,9 @@ export const Table = ({
                   return (
                     <td
                       key={cell.id}
+                      // measureColumnContentWidth finds the cell by this id
+                      // and measures its first child
+                      data-column-id={cell.column.id}
                       title={`${cell.getValue()}`}
                       className={cx({
                         [styles.lastCell]: isLastCell,
