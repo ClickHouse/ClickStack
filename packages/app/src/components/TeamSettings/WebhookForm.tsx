@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { HTTPError } from 'ky';
 import { Controller, SubmitHandler, useForm, useWatch } from 'react-hook-form';
 import { ZodIssue } from 'zod/v3';
+import { RadioGroup } from '@clickhouse/click-ui';
 import { json, jsonParseLinter } from '@codemirror/lang-json';
 import { linter } from '@codemirror/lint';
 import { getWebhookTemplateError } from '@hyperdx/common-utils/dist/core/handlebarsEnv';
@@ -19,7 +20,6 @@ import {
   Checkbox,
   Code,
   Group,
-  Radio,
   SimpleGrid,
   Stack,
   Text,
@@ -330,19 +330,28 @@ export function WebhookForm({
     <form onSubmit={form.handleSubmit(onSubmit)}>
       <Stack mt="sm">
         <Text>{isEditing ? 'Edit Webhook' : 'Create Webhook'}</Text>
-        <Radio.Group
+        <RadioGroup
           data-testid="service-type-radio-group"
+          name="service"
           label="Service Type"
           required
           value={service}
-          onChange={value => onServiceChange(value as WebhookService)}
+          onValueChange={value => {
+            const matched = Object.values(WebhookService).find(
+              v => v === value,
+            );
+            if (matched) {
+              onServiceChange(matched);
+            }
+          }}
         >
-          <Group mt="xs">
-            <Radio value={WebhookService.Slack} label="Slack" />
-            <Radio value={WebhookService.IncidentIO} label="incident.io" />
-            <Radio value={WebhookService.Generic} label="Generic" />
-          </Group>
-        </Radio.Group>
+          <RadioGroup.Item value={WebhookService.Slack} label="Slack" />
+          <RadioGroup.Item
+            value={WebhookService.IncidentIO}
+            label="incident.io"
+          />
+          <RadioGroup.Item value={WebhookService.Generic} label="Generic" />
+        </RadioGroup>
         <TextInput
           label="Webhook Name"
           data-testid="webhook-name-input"
