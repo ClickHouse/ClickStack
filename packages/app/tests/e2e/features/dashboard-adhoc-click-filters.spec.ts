@@ -372,7 +372,7 @@ test.describe(
       await test.step('Add line charts grouped by one and two columns', async () => {
         await dashboardPage.createNewDashboard();
         // Auto granularity leaves most one-minute buckets without every series
-        await dashboardPage.changeGranularity('30 Minutes Granularity');
+        await dashboardPage.changeGranularity('30m');
         await addGroupedTile(
           DisplayType.Line,
           'Two keys',
@@ -431,7 +431,7 @@ test.describe(
       const sql = `SELECT toStartOfInterval(Timestamp, INTERVAL {intervalSeconds:Int64} SECOND) AS ts, ServiceName AS svc, count() AS count FROM default.e2e_otel_logs WHERE ${TIME_FILTER} AND $__filters GROUP BY ts, svc ORDER BY ts ASC`;
 
       await dashboardPage.createNewDashboard();
-      await dashboardPage.changeGranularity('30 Minutes Granularity');
+      await dashboardPage.changeGranularity('30m');
       await dashboardPage.addTile();
       await expect(dashboardPage.chartEditor.nameInput).toBeVisible();
       await dashboardPage.chartEditor.waitForDataToLoad();

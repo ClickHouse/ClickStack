@@ -296,7 +296,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         const currentValue = await granularityDropdown.inputValue();
 
         // Change to a different granularity (e.g., "1m")
-        await dashboardPage.changeGranularity('1 Minute Granularity');
+        await dashboardPage.changeGranularity('1m');
 
         // Verify the value changed
         const newValue = granularityDropdown;
@@ -2344,7 +2344,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           // put an `accounting` row down roughly every 3.6 minutes — so most
           // buckets are legitimately empty and the search below would have
           // nothing to show. A 30-minute bucket always holds several.
-          await dashboardPage.changeGranularity('30 Minutes Granularity');
+          await dashboardPage.changeGranularity('30m');
         });
 
         await test.step('Save a builder line tile whose WHERE uses $__filter', async () => {
