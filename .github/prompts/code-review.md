@@ -49,6 +49,12 @@ state, races, unvalidated input, injection, secrets.
 - **Keys and caches.** If the diff adds or changes a parameter that affects a computed
   result, check it reaches every cache key, memo dependency list, query key and dedup map
   on that path. A parameter that changes the answer but not the key serves stale results.
+- **Stale reads.** If the diff adds or changes a Mongo read (`find`, `findOne`,
+  `countDocuments`, `distinct`, `aggregate`) whose result can depend on a write earlier in
+  the same request, event handler, or task, including a re-read after a duplicate-key
+  error, check it uses `.read('primary')` or is replaced by the write's result. Some
+  deployments read from replicas that lag the primary (see `agent_docs/architecture.md` →
+  "Reads can be stale").
 
 ### D. Search backward for prior art
 

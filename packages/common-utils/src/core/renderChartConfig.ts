@@ -451,7 +451,7 @@ export const rewriteSqlFilterWithKvItems = (
     ): void => {
       if (!('operator' in node)) return;
       const op = String(node.operator ?? '').toUpperCase();
-      if (op !== '=' && op !== 'IN') return;
+      if (op !== '=' && op !== 'IN' && op !== 'NOT IN') return;
       const left = node.left && unwrapToString(node.left);
       if (
         left?.type !== 'column_ref' ||
@@ -502,9 +502,10 @@ export const rewriteSqlFilterWithKvItems = (
           valueNodes.push(item);
         }
       }
-      // Bail on empty values: `Map['k']='' ` also matches absent keys because
-      // Map(String, String)'s subscript default is '', which `has(items, 'k=')`
-      // alone does not preserve. Same rationale for empty entries in IN lists.
+      // Bail on empty values: `Map['k']=''` also matches absent keys (and
+      // `NOT IN ('')` drops them) because Map(String, String)'s subscript
+      // default is '', which `has(items, 'k=')` alone does not preserve. Same
+      // rationale for empty entries in IN lists.
       if (valueNodes.length === 0 || valueNodes.some(v => v.value === '')) {
         return;
       }
@@ -530,6 +531,7 @@ export const rewriteSqlFilterWithKvItems = (
           .map(v => `has(${columnSql}, ${concatSql(v)})`)
           .join(' OR ')})`;
       }
+      if (op === 'NOT IN') replacement = `NOT ${replacement}`;
 
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- astify returns union type, we expect Select
       const replAst = parser.astify(`${prefix}${replacement}`, {

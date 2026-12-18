@@ -21,8 +21,10 @@ import {
   MetricsDataType,
   NON_PROMQL_SOURCE_KINDS,
   SourceKind,
+  TLogSource,
   TMetricSource,
   TSource,
+  TTraceSource,
 } from '@/types';
 
 /**
@@ -70,7 +72,14 @@ export type ReferenceVariableSource = Pick<
   TSource,
   'id' | 'name' | 'from' | 'kind'
 > &
-  Partial<Pick<TMetricSource, 'metricTables'>>;
+  Partial<Pick<TMetricSource, 'metricTables'>> &
+  Partial<Pick<TLogSource | TTraceSource, 'defaultTableSelectExpression'>>;
+
+/** The source kinds with a default select, which `${src.select}` reads. */
+const DEFAULT_SELECT_SOURCE_KINDS: readonly SourceKind[] = [
+  SourceKind.Log,
+  SourceKind.Trace,
+];
 
 /** What text references to a connection variable read from its selected connection. */
 export type ReferenceVariableConnection = { id: string; name: string };
@@ -96,6 +105,8 @@ const identifierField = (parts: string[] | undefined): ChartReferenceField => ({
  * `$src` or `${src.table}`: picking its only table would silently change what
  * a tile queries once the source gains another, so the table must be named.
  * A variable that can only select metric sources doesn't declare them at all.
+ * `${src.select}` is declared when the variable can select a log or trace
+ * source, and can't render for a selected source without a default select.
  */
 function getSourceFields(
   source: ReferenceVariableSource | undefined,
@@ -109,6 +120,16 @@ function getSourceFields(
   const table =
     source?.kind === SourceKind.Metric ? undefined : source?.from.tableName;
   const database = source?.from.databaseName;
+  const allowsDefaultSelect = allowedSourceKinds.some(kind =>
+    DEFAULT_SELECT_SOURCE_KINDS.includes(kind),
+  );
+  // A trailing newline can terminate a SQL line comment.
+  const defaultSelect =
+    source != null &&
+    DEFAULT_SELECT_SOURCE_KINDS.includes(source.kind) &&
+    source.defaultTableSelectExpression?.trim()
+      ? source.defaultTableSelectExpression
+      : undefined;
 
   return Object.fromEntries([
     ...(allowsOnlyMetricSources
@@ -132,6 +153,9 @@ function getSourceFields(
         })
       : []),
     ['database', identifierField(database != null ? [database] : undefined)],
+    ...(allowsDefaultSelect
+      ? [['select', { type: 'expression', expression: defaultSelect }]]
+      : []),
     ['name', { type: 'text', text: source?.name }],
     ['id', { type: 'text', text: source?.id }],
   ]);
