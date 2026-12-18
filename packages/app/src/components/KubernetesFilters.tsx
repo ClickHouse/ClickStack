@@ -33,6 +33,16 @@ const K8S_FILTER_FIELDS = [
     dataTestId: 'deployment-filter-select',
   },
   {
+    field: 'k8s.daemonset.name',
+    placeholder: 'DaemonSet',
+    dataTestId: 'daemonset-filter-select',
+  },
+  {
+    field: 'k8s.statefulset.name',
+    placeholder: 'StatefulSet',
+    dataTestId: 'statefulset-filter-select',
+  },
+  {
     field: 'k8s.node.name',
     placeholder: 'Node',
     dataTestId: 'node-filter-select',
@@ -140,6 +150,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   // State for each filter
   const [podName, setPodName] = useState<string | null>(null);
   const [deploymentName, setDeploymentName] = useState<string | null>(null);
+  const [daemonSetName, setDaemonSetName] = useState<string | null>(null);
+  const [statefulSetName, setStatefulSetName] = useState<string | null>(null);
   const [nodeName, setNodeName] = useState<string | null>(null);
   const [namespaceName, setNamespaceName] = useState<string | null>(null);
   const [clusterName, setClusterName] = useState<string | null>(null);
@@ -153,6 +165,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   const valueByField: Record<string, string | null> = {
     'k8s.pod.name': podName,
     'k8s.deployment.name': deploymentName,
+    'k8s.daemonset.name': daemonSetName,
+    'k8s.statefulset.name': statefulSetName,
     'k8s.node.name': nodeName,
     'k8s.namespace.name': namespaceName,
     'k8s.cluster.name': clusterName,
@@ -160,6 +174,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   const setterByField: Record<string, (value: string | null) => void> = {
     'k8s.pod.name': setPodName,
     'k8s.deployment.name': setDeploymentName,
+    'k8s.daemonset.name': setDaemonSetName,
+    'k8s.statefulset.name': setStatefulSetName,
     'k8s.node.name': setNodeName,
     'k8s.namespace.name': setNamespaceName,
     'k8s.cluster.name': setClusterName,
@@ -208,7 +224,7 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   );
 
   // Faceted (linked) lookups: build a per-field constraint from the OTHER
-  // selected fields (exclude-self) so all five value lists are computed in a
+  // selected fields (exclude-self) so every value list is computed in a
   // single `groupUniqArrayIf` scan. The free-text search is applied as a shared
   // WHERE. When unlinked there are no constraints and every dropdown lists all
   // values (still a single batched query).
@@ -238,6 +254,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
     resourceAttr,
     podName,
     deploymentName,
+    daemonSetName,
+    statefulSetName,
     nodeName,
     namespaceName,
     clusterName,
