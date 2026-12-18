@@ -1323,6 +1323,11 @@ describe('MCP Trace Tools', () => {
         expect(output.operations).toHaveLength(1);
         // The top operation should be the DB call (highest total time)
         expect(output.operations[0].operation).toBe(CHILD_DB_OP);
+        // Denominator must include truncated child operations (e.g. cache op)
+        expect(output.summary.grandTotalTimeMs).toBeGreaterThan(
+          output.operations[0].totalTimeMs,
+        );
+        expect(output.operations[0].shareOfTotalTime).toBeLessThan(1);
       });
 
       it('should include summary with parentFilter and time range', async () => {
