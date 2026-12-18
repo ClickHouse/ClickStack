@@ -1327,8 +1327,10 @@ Besides sourceId / connectionId, a DATA_SOURCE or CONNECTION variable can be ref
   \${src.name}                   the source's (or connection's) display name
   \${src.id}                     the source's (or connection's) ID
   \${src.table.<type>}           a metric source's gauge, sum, histogram, summary, or exponential_histogram table. Always required for a metric source.
-In SQL, table and database references default to the sqlidentifier format (FROM $src renders FROM \`default\`.\`otel_logs\`) and names to sqlstring. In markdown, every field defaults to markdown. Formats combine with fields, as in \${src.name:csv}. On the dashboard, a tile that references an unselected variable waits for a selection, like one with sourceId: "$src"; a markdown tile renders the reference as nothing. $__filter and $__conditionalAll do not accept these variables.
+  \${src.select}                 a log or trace source's default select expression list, e.g. Timestamp, ServiceName, Body. Fails for a source without one.
+In SQL, table and database references default to the sqlidentifier format (FROM $src renders FROM \`default\`.\`otel_logs\`), names to sqlstring, and \${src.select} renders as written. In markdown, every field defaults to markdown. Formats combine with fields, as in \${src.name:csv}. On the dashboard, a tile that references an unselected variable waits for a selection, like one with sourceId: "$src"; a markdown tile renders the reference as nothing. $__filter and $__conditionalAll do not accept these variables.
   sqlTemplate: "SELECT count() FROM $src WHERE $__timeFilter(Timestamp)"
+  sqlTemplate: "SELECT \${src.select} FROM $src WHERE $__timeFilter(Timestamp) LIMIT 100"
   markdown: "Showing \${src.name}"
 
 BUILDER TILES
