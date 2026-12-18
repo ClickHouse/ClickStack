@@ -90,7 +90,7 @@ function buildWebhookUpdate(
         'Changing webhook service requires an unmasked URL',
       );
     }
-    const unsupported = unsupportedWebhookFields(service, fields);
+    const unsupported = unsupportedWebhookFields(service, fields, 'patch');
     if (unsupported.length > 0) {
       throw new Api400Error(
         `${unsupported.join(', ')} not supported for the slack webhook service`,

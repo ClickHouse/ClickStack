@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 
 import { getLoggedInAgent, getServer } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
@@ -76,12 +77,16 @@ describe('MCP Webhook Tools', () => {
       expect(output.service).toBe('slack');
     });
 
-    it('rejects a slack webhook that sets headers/body', async () => {
+    it.each([
+      { headers: { 'X-Token': 'abc' } },
+      { headers: {} },
+      { queryParams: {} },
+    ])('rejects unsupported Slack fields on create: %j', async fields => {
       const result = await callTool(client, 'clickstack_save_webhook', {
         name: 'Bad Slack',
         service: 'slack',
         url: 'https://hooks.slack.com/services/T000/B000/XXXX',
-        headers: { 'X-Token': 'abc' },
+        ...fields,
       });
 
       expect(result.isError).toBe(true);
@@ -147,6 +152,35 @@ describe('MCP Webhook Tools', () => {
 
       expect(result.isError).toBeFalsy();
       expect((await Webhook.findOne({ team: team._id }))?.body).toBe(body);
+    });
+
+    it('traces unexpected failures without exposing the driver message', async () => {
+      const span = trace.wrapSpanContext(INVALID_SPAN_CONTEXT);
+      const attributes = jest.spyOn(span, 'setAttributes');
+      const active = jest.spyOn(trace, 'getActiveSpan').mockReturnValue(span);
+      const error = Object.assign(new Error('private-token'), { code: 91 });
+      const create = jest
+        .spyOn(Webhook, 'create')
+        .mockImplementationOnce(() => {
+          throw error;
+        });
+      try {
+        const result = await callTool(client, 'clickstack_save_webhook', {
+          name: 'Failed save',
+          service: 'generic',
+          url: 'https://example.com/private-token',
+        });
+        expect(result.isError).toBe(true);
+        expect(getFirstText(result)).toBe('Failed to save webhook');
+        expect(attributes).toHaveBeenCalledWith({
+          'error.type': 'Error',
+          'mcp.webhook.operation': 'create',
+          'mcp.webhook.error_code': 91,
+        });
+      } finally {
+        create.mockRestore();
+        active.mockRestore();
+      }
     });
 
     it('rejects a duplicate (team, service, name)', async () => {
@@ -297,20 +331,55 @@ describe('MCP Webhook Tools', () => {
       expect((await Webhook.findById(id))?.name).toBe('Other');
     });
 
-    it('checks Slack field restrictions even when service is omitted', async () => {
-      const wh = await Webhook.create({
-        team: team._id,
-        name: 'Slack',
-        service: WebhookService.Slack,
-        url: 'https://hooks.slack.com/services/T000/B000/XXXX',
-      });
-      const result = await callTool(client, 'clickstack_save_webhook', {
-        id: wh._id.toString(),
-        body: 'test',
-      });
-      expect(result.isError).toBe(true);
-      expect(getFirstText(result)).toContain('slack');
-    });
+    it.each([WebhookService.Slack, WebhookService.Generic])(
+      'accepts explicit clears when updating %s to Slack',
+      async service => {
+        const url = 'https://hooks.slack.com/services/T000/B000/XXXX';
+        const wh = await Webhook.create({
+          team: team._id,
+          name: 'Existing',
+          service,
+          url,
+          headers: { 'X-Token': 'secret' },
+          queryParams: { token: 'private' },
+        });
+        const result = await callTool(client, 'clickstack_save_webhook', {
+          id: wh._id.toString(),
+          ...(service === WebhookService.Generic
+            ? { service: 'slack', url }
+            : {}),
+          headers: {},
+          queryParams: {},
+        });
+        expect(result.isError).toBeFalsy();
+        const stored = await Webhook.findById(wh._id).lean();
+        expect(stored?.service).toBe(WebhookService.Slack);
+        expect(stored).not.toHaveProperty('headers');
+        expect(stored).not.toHaveProperty('queryParams');
+      },
+    );
+
+    it.each([
+      { body: 'test' },
+      { headers: { 'X-Token': 'value' } },
+      { queryParams: { key: 'value' } },
+    ])(
+      'checks Slack field restrictions even when service is omitted: %j',
+      async fields => {
+        const wh = await Webhook.create({
+          team: team._id,
+          name: 'Slack',
+          service: WebhookService.Slack,
+          url: 'https://hooks.slack.com/services/T000/B000/XXXX',
+        });
+        const result = await callTool(client, 'clickstack_save_webhook', {
+          id: wh._id.toString(),
+          ...fields,
+        });
+        expect(result.isError).toBe(true);
+        expect(getFirstText(result)).toContain('slack');
+      },
+    );
 
     it('rejects an invalid template without exposing or persisting it', async () => {
       const wh = await createWebhook();
