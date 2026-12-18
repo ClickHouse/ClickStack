@@ -80,6 +80,7 @@ export class TemplateMiner {
     for (const delimiter of this.extraDelimiters) {
       message = message.split(delimiter).join(' ');
     }
+    message = message.trim();
 
     const { regex: templateRegex, paramMap } =
       this.getTemplateParameterExtractionRegex(logTemplate, exactMatching);
