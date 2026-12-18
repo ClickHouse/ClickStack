@@ -1,3 +1,4 @@
+import { ResolvedOptionRegex } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   DataSourceDashboardFilter as DataSourceFilter,
   SourceKind,
@@ -145,5 +146,94 @@ describe('ConnectionDashboardFilter', () => {
     );
     await userEvent.click(await screen.findByText('Secondary'));
     expect(onChange).toHaveBeenCalledWith('conn-b');
+  });
+});
+
+describe('option regex', () => {
+  const renderWithRegex = (optionRegex: ResolvedOptionRegex) =>
+    renderWithMantine(
+      <DataSourceDashboardFilter
+        filter={filter}
+        value={undefined}
+        onChange={jest.fn()}
+        effect={{ hasEffect: true, tooltip: '' }}
+        requiredTooltip="Required"
+        optionRegex={optionRegex}
+      />,
+    );
+
+  it('offers only the sources whose name matches', async () => {
+    renderWithRegex({ kind: 'ready', regex: /B$/ });
+
+    await userEvent.click(select());
+    expect(await screen.findByText('Logs B')).toBeInTheDocument();
+    expect(screen.queryByText('Logs A')).not.toBeInTheDocument();
+  });
+
+  it('flags the variables a pending regex waits on', () => {
+    renderWithRegex({ kind: 'pending', variables: ['env'] });
+
+    expect(
+      screen.getByTestId('dashboard-filter-pending-variable-Logs source'),
+    ).toBeInTheDocument();
+  });
+
+  it('flags "All" options it waits on as loading, not unselected', () => {
+    renderWithRegex({ kind: 'loading', variables: ['env'] });
+
+    expect(
+      screen.getByTestId('dashboard-filter-loading-variable-Logs source'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('dashboard-filter-pending-variable-Logs source'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('flags "All" options that failed to load', () => {
+    renderWithRegex({
+      kind: 'unavailable',
+      variables: ['env'],
+      message: 'Too many options.',
+    });
+
+    expect(
+      screen.getByTestId('dashboard-filter-unavailable-variable-Logs source'),
+    ).toBeInTheDocument();
+  });
+
+  it('flags a regex that does not compile', () => {
+    renderWithRegex({ kind: 'invalid', message: 'Unterminated group' });
+
+    expect(
+      screen.getByTestId('dashboard-filter-invalid-regex-Logs source'),
+    ).toBeInTheDocument();
+  });
+
+  it('offers only the connections whose name matches', async () => {
+    renderWithMantine(
+      <ConnectionDashboardFilter
+        filter={{
+          id: 'c',
+          type: 'CONNECTION',
+          name: 'Cluster',
+          variableName: 'conn',
+          minSelections: 1,
+          maxSelections: 1,
+          isBroadcastEnabled: false,
+          isVariableEnabled: true,
+        }}
+        value={undefined}
+        onChange={jest.fn()}
+        effect={{ hasEffect: true, tooltip: '' }}
+        requiredTooltip="Required"
+        optionRegex={{ kind: 'ready', regex: /^Prim/ }}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByTestId('dashboard-filter-select-Cluster'),
+    );
+    expect(await screen.findByText('Primary')).toBeInTheDocument();
+    expect(screen.queryByText('Secondary')).not.toBeInTheDocument();
   });
 });

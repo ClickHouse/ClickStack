@@ -359,6 +359,8 @@ function variableIssueSubject(language: TemplateLanguage): string {
       return 'The PromQL expression';
     case 'markdown':
       return 'The markdown';
+    case 'regex':
+      return 'The regex';
   }
 }
 

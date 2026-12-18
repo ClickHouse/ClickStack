@@ -10,8 +10,14 @@ import {
   isFilterVariableEnabled,
 } from './filters';
 import {
+  getCyclicReferenceVariables,
+  getOptionRegexError,
+  getOptionRegexPattern,
+} from './referenceVariableRegex';
+import {
   getConfigReferenceFields,
   getConnectionVariableNames,
+  getEmptyDashboardVariables,
   getFilterReferenceFields,
   getReferenceFieldValues,
   getSourceVariableFilters,
@@ -25,7 +31,10 @@ import {
   DashboardFilter,
   DisplayType,
 } from './types';
-import { isFilterSingleSelect } from './variables';
+import {
+  isFilterSingleSelect,
+  validateVariableReferencesInTemplate,
+} from './variables';
 
 // Inputs shared by the internal `DashboardSchema` refinement and the
 // external API body schema: the validation only depends on the
@@ -568,9 +577,16 @@ function getReferenceOccurrences(
  * filters with references it no longer satisfies, which the dashboard shows
  * as errors when it's viewed.
  *
+ * Data source and connection variable regexes are always checked for syntax,
+ * safety and cycles. The variables they reference are only checked for
+ * regexes the update adds or changes, as with other references.
+ *
  * Issues raised:
  * - An unknown variable, or one of the wrong type (path `<tilesPath>[i].config.<field>` or `<filtersPath>[i].<field>[j]`).
  * - A data source variable offering no kind the field accepts (same paths).
+ * - A regex that can't compile (path `<filtersPath>[i].optionsFilter.pattern`).
+ * - A data source or connection variable depending on itself through its
+ *   connection or regex (path `<filtersPath>[i].optionsFilter.pattern`).
  */
 export function validateDashboardVariableReferences(
   tiles: ReferenceTile[],
@@ -642,6 +658,64 @@ export function validateDashboardVariableReferences(
         path,
       });
     }
+  }
+
+  validateReferenceVariableRegexes(
+    filters,
+    ctx,
+    filtersPath,
+    options?.existing?.filters,
+  );
+}
+
+function validateReferenceVariableRegexes(
+  filters: DashboardFilter[],
+  ctx: z.RefinementCtx,
+  filtersPath: (string | number)[],
+  existingFilters: DashboardFilter[] | undefined,
+): void {
+  const variables = getEmptyDashboardVariables(filters);
+  const storedRegexById = new Map(
+    (existingFilters ?? []).flatMap(filter => {
+      const pattern =
+        'optionsFilter' in filter ? getOptionRegexPattern(filter) : undefined;
+      return pattern ? [[filter.id, pattern]] : [];
+    }),
+  );
+  filters.forEach((filter, filterIdx) => {
+    if (filter.type !== 'DATA_SOURCE' && filter.type !== 'CONNECTION') return;
+    const pattern = getOptionRegexPattern(filter);
+    if (!pattern) return;
+    const path = [...filtersPath, filterIdx, 'optionsFilter', 'pattern'];
+    const error = getOptionRegexError(pattern);
+    if (error != null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Filter "${filter.name}" has an invalid regex: ${error}`,
+        path,
+      });
+      return;
+    }
+    // A stored regex can be left reading a variable an update deleted or
+    // renamed; the dashboard flags it when viewed.
+    if (storedRegexById.get(filter.id) === pattern) return;
+    // An unknown name would be matched as literal text, so nothing would match
+    const { errors, warnings } = validateVariableReferencesInTemplate(
+      pattern,
+      variables,
+      { subject: `The regex of filter "${filter.name}"`, language: 'regex' },
+    );
+    for (const message of [...errors, ...warnings]) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
+    }
+  });
+
+  for (const { filter, name } of getCyclicReferenceVariables(filters)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Variable "$${name}" depends on its own selection through its connection or regex, or the variables they read`,
+      path: [...filtersPath, filters.indexOf(filter), 'optionsFilter'],
+    });
   }
 }
 
