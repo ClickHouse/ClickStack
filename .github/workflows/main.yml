@@ -350,6 +350,59 @@ jobs:
             exit 1
           fi
 
+      # Fork tokens cannot post the aggregate PR comment. Reuse the reports
+      # above without running any code from the fork or the E2E setup.
+      - name: Check out the summary module
+        id: summary-source
+        if:
+          ${{ !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.fork }}
+        continue-on-error: true
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Mattbusel/throng
+          ref: 69e2d5cf2851b01e128ba7d803cd875d8e492606
+          path: throng
+          sparse-checkout: actions/test-summary/index.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node with network permissions support
+        id: summary-node
+        if: ${{ !cancelled() && steps.summary-source.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Summarize fork E2E results by shard
+        if: ${{ !cancelled() && steps.summary-node.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          env -i "$(command -v node)" --permission --input-type=module \
+            --allow-fs-read=./throng/actions/test-summary/index.mjs \
+            --allow-fs-read=./all-test-results >> "$GITHUB_STEP_SUMMARY" <<'JS'
+          import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+          import { summary } from './throng/actions/test-summary/index.mjs';
+
+          const root = 'all-test-results';
+          if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) process.exit(0);
+          for (const dir of readdirSync(root, { withFileTypes: true })) {
+            const shard = /^test-results-(\d+)$/.exec(dir.name);
+            if (!dir.isDirectory() || !shard) continue;
+            const file = root + '/' + dir.name + '/results.json';
+            const stat = lstatSync(file, { throwIfNoEntry: false });
+            if (!stat?.isFile() || stat.size > 16 * 1024 * 1024) continue;
+            try {
+              const report = JSON.parse(readFileSync(file, 'utf8'));
+              console.log('## Shard ' + shard[1] + '\n\n' + summary(report, root) + '\n');
+            } catch {
+              // A partial report must not hide the other shards.
+            }
+          }
+          JS
+
   clickhouse-static-build:
     name: ClickHouse Bundle Build
     runs-on: ubuntu-24.04

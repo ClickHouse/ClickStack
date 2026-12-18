@@ -47,15 +47,3 @@ jobs:
         uses: ./.github/actions/e2e-teardown
         with:
           artifact-suffix: ${{ matrix.shard }}
-
-      # Forks skip the PR comment in main.yml because their token is read-only.
-      - name: Show E2E results for fork PRs (shard ${{ matrix.shard }})
-        if: >-
-          ${{ !cancelled() && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.fork == true &&
-          hashFiles('packages/app/test-results/results.json') != '' }}
-        continue-on-error: true
-        uses: Mattbusel/throng/actions/test-summary@69e2d5cf2851b01e128ba7d803cd875d8e492606
-        with:
-          report: packages/app/test-results/results.json
-          token: ''
