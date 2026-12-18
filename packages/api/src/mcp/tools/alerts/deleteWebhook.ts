@@ -1,3 +1,4 @@
+import { trace } from '@opentelemetry/api';
 import mongoose from 'mongoose';
 import { z } from 'zod/v3';
 
@@ -30,6 +31,8 @@ export function registerDeleteWebhook({
       }),
     },
     async ({ id: webhookId }) => {
+      const span = trace.getActiveSpan();
+      span?.setAttribute('mcp.webhook.id', webhookId);
       const result = await deleteWebhook(
         new mongoose.Types.ObjectId(teamId),
         webhookId,
@@ -46,6 +49,7 @@ export function registerDeleteWebhook({
         return mcpUserError('Webhook not found');
       }
 
+      span?.setAttribute('mcp.webhook.service', result.webhook.service);
       return {
         content: [
           {

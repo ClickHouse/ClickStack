@@ -1459,43 +1459,58 @@ export const webhookQueryParamValueSchema = z
 // webhook URL and ignores headers/queryParams/body entirely (see
 // handleSendSlackWebhook in tasks/checkAlerts/template.ts), so supplying them on
 // a slack webhook is rejected rather than silently dropped.
-const SLACK_UNSUPPORTED_FIELDS = ['headers', 'queryParams', 'body'] as const;
+export function unsupportedWebhookFields(
+  service: WebhookService,
+  fields: WebhookPatch,
+) {
+  if (service !== WebhookService.Slack) return [];
+  const unsupported: string[] = [];
+  if (fields.headers != null) unsupported.push('headers');
+  if (fields.queryParams != null) unsupported.push('queryParams');
+  if (fields.body != null) unsupported.push('body');
+  return unsupported;
+}
 
 // Request body for external webhook create/update. `headers` and `queryParams`
 // are write-only: accepted here but never echoed back by externalWebhookSchema,
 // so provider integrations can configure secrets without them leaking on read.
-export const externalWebhookCreateSchema = z
-  .object({
-    name: z.string().trim().min(1).max(MAX_WEBHOOK_NAME_LENGTH),
-    service: z.nativeEnum(WebhookService),
-    url: z.string().url().max(MAX_WEBHOOK_URL_LENGTH),
-    description: z.string().max(MAX_WEBHOOK_DESCRIPTION_LENGTH).optional(),
-    titleEmoji: z.boolean().optional(),
-    queryParams: z
-      .record(webhookQueryParamKeySchema, webhookQueryParamValueSchema)
-      .refine(m => Object.keys(m).length <= MAX_WEBHOOK_QUERY_PARAMS, {
-        message: `A webhook cannot have more than ${MAX_WEBHOOK_QUERY_PARAMS} query parameters`,
-      })
-      .optional(),
-    headers: z
-      .record(webhookHeaderNameSchema, webhookHeaderValueSchema)
-      .refine(m => Object.keys(m).length <= MAX_WEBHOOK_HEADERS, {
-        message: `A webhook cannot have more than ${MAX_WEBHOOK_HEADERS} headers`,
-      })
-      .optional(),
-    body: z.string().max(MAX_WEBHOOK_BODY_LENGTH).optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (val.service !== WebhookService.Slack) {
-      return;
+const webhookFields = z.object({
+  name: z.string().trim().min(1).max(MAX_WEBHOOK_NAME_LENGTH),
+  service: z.nativeEnum(WebhookService),
+  url: z.string().url().max(MAX_WEBHOOK_URL_LENGTH),
+  description: z.string().max(MAX_WEBHOOK_DESCRIPTION_LENGTH).optional(),
+  titleEmoji: z.boolean().optional(),
+  queryParams: z
+    .record(webhookQueryParamKeySchema, webhookQueryParamValueSchema)
+    .refine(m => Object.keys(m).length <= MAX_WEBHOOK_QUERY_PARAMS, {
+      message: `A webhook cannot have more than ${MAX_WEBHOOK_QUERY_PARAMS} query parameters`,
+    })
+    .optional(),
+  headers: z
+    .record(webhookHeaderNameSchema, webhookHeaderValueSchema)
+    .refine(m => Object.keys(m).length <= MAX_WEBHOOK_HEADERS, {
+      message: `A webhook cannot have more than ${MAX_WEBHOOK_HEADERS} headers`,
+    })
+    .optional(),
+  body: z.string().max(MAX_WEBHOOK_BODY_LENGTH).optional(),
+});
+
+export const webhookPatchSchema = webhookFields.partial().extend({
+  description: webhookFields.shape.description.nullable(),
+  titleEmoji: webhookFields.shape.titleEmoji.nullable(),
+  body: webhookFields.shape.body.nullable(),
+});
+
+export type WebhookPatch = z.infer<typeof webhookPatchSchema>;
+
+export const externalWebhookCreateSchema = webhookFields.superRefine(
+  (val, ctx) => {
+    for (const field of unsupportedWebhookFields(val.service, val)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [field],
+        message: `${field} is not supported for the slack webhook service`,
+      });
     }
-    for (const field of SLACK_UNSUPPORTED_FIELDS) {
-      if (val[field] !== undefined) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [field],
-          message: `${field} is not supported for the slack webhook service`,
-        });
-      }
-    }
-  });
+  },
+);
