@@ -20,6 +20,7 @@ import {
 
 const mockSaveWebhook = jest.fn();
 const mockUpdateWebhook = jest.fn();
+const mockTestWebhook = jest.fn();
 
 jest.mock('@/api', () => ({
   __esModule: true,
@@ -29,7 +30,7 @@ jest.mock('@/api', () => ({
       mutateAsync: mockUpdateWebhook,
       isPending: false,
     }),
-    useTestWebhook: () => ({ mutateAsync: jest.fn(), isPending: false }),
+    useTestWebhook: () => ({ mutateAsync: mockTestWebhook, isPending: false }),
   },
 }));
 
@@ -76,6 +77,7 @@ describe('WebhookForm', () => {
   beforeEach(() => {
     mockSaveWebhook.mockReset().mockResolvedValue({ data: { _id: 'wh-1' } });
     mockUpdateWebhook.mockReset().mockResolvedValue({ data: { _id: 'wh-1' } });
+    mockTestWebhook.mockReset().mockResolvedValue({});
   });
 
   it.each(['Generic', 'incident.io'])(
@@ -110,24 +112,62 @@ describe('WebhookForm', () => {
     );
   });
 
-  it('re-defaults an untouched body when the service changes', async () => {
+  it('uses the new service body and ignores hidden headers for both test and save', async () => {
     const user = userEvent.setup();
     renderForm({
       _id: 'wh-1',
       name: 'oncall',
       url: 'https://example.com/****',
       service: WebhookService.Generic,
+      headers: { Authorization: '****' },
       body: DEFAULT_GENERIC_WEBHOOK_BODY,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as React.ComponentProps<typeof WebhookForm>['webhook']);
 
     await user.click(screen.getByRole('radio', { name: 'incident.io' }));
+    const url = screen.getByTestId('webhook-url-input');
+    await user.clear(url);
+    await user.type(url, 'https://api.incident.io/new');
+    await user.click(screen.getByRole('button', { name: 'Test Webhook' }));
     await user.click(screen.getByTestId('add-webhook-button'));
 
-    expect(mockUpdateWebhook).toHaveBeenCalledWith(
-      expect.objectContaining({ body: DEFAULT_INCIDENT_IO_WEBHOOK_BODY }),
+    const expected = expect.objectContaining({
+      body: DEFAULT_INCIDENT_IO_WEBHOOK_BODY,
+      headers: undefined,
+    });
+    expect(mockTestWebhook).toHaveBeenCalledWith(expected);
+    expect(mockUpdateWebhook).toHaveBeenCalledWith(expected);
+  });
+
+  it('requires valid JSON in the visible headers editor for both test and save', async () => {
+    const user = userEvent.setup();
+    renderForm();
+    await user.click(screen.getByRole('radio', { name: 'Generic' }));
+    await user.type(screen.getByTestId('webhook-name-input'), 'oncall');
+    await user.type(
+      screen.getByTestId('webhook-url-input'),
+      'https://example.com/hook',
     );
+    const headers = screen.getAllByTestId('codemirror')[0];
+    const testButton = screen.getByRole('button', { name: 'Test Webhook' });
+    const saveButton = screen.getByTestId('add-webhook-button');
+    await user.click(headers);
+    await user.paste('invalid');
+    await user.click(testButton);
+    await user.click(saveButton);
+    expect(mockTestWebhook).not.toHaveBeenCalled();
+    expect(mockSaveWebhook).not.toHaveBeenCalled();
+
+    await user.clear(headers);
+    await user.paste('{"X-Test":"value"}');
+    await user.click(testButton);
+    await user.click(saveButton);
+    const expected = expect.objectContaining({
+      headers: { 'X-Test': 'value' },
+    });
+    expect(mockTestWebhook).toHaveBeenCalledWith(expected);
+    expect(mockSaveWebhook).toHaveBeenCalledWith(expected);
   });
 
   it('saves titleEmoji false when the emoji checkbox is cleared', async () => {
@@ -147,7 +187,7 @@ describe('WebhookForm', () => {
     );
   });
 
-  it('shows an existing titleEmoji false webhook unchecked and keeps it on save', async () => {
+  it('retains titleEmoji false when clearing the headers editor', async () => {
     const user = userEvent.setup();
     renderForm({
       _id: 'wh-1',
@@ -155,6 +195,7 @@ describe('WebhookForm', () => {
       url: 'https://example.com/****',
       service: WebhookService.Generic,
       body: DEFAULT_GENERIC_WEBHOOK_BODY,
+      headers: { Authorization: '****' },
       titleEmoji: false,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -164,10 +205,11 @@ describe('WebhookForm', () => {
       screen.getByTestId('webhook-title-emoji-checkbox'),
     ).not.toBeChecked();
 
+    await user.clear(screen.getAllByTestId('codemirror')[0]);
     await user.click(screen.getByTestId('add-webhook-button'));
 
     expect(mockUpdateWebhook).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'wh-1', titleEmoji: false }),
+      expect.objectContaining({ id: 'wh-1', titleEmoji: false, headers: {} }),
     );
   });
 
