@@ -2987,11 +2987,18 @@ export class Metadata {
       }
     }
 
-    const allTableMetadata = await this.getAllTableMetadata({
-      databaseName: targetDatabase,
-      connectionId,
-      ...(cluster ? { cluster } : {}),
-    });
+    let allTableMetadata: Awaited<ReturnType<typeof this.getAllTableMetadata>>;
+    try {
+      allTableMetadata = await this.getAllTableMetadata({
+        databaseName: targetDatabase,
+        connectionId,
+        cluster,
+      });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('Failed to query table metadata for MV rollup check', err);
+      return false;
+    }
     for (const table of allTableMetadata) {
       // eslint-disable-next-line security/detect-non-literal-regexp
       const expectedPrefix = new RegExp(

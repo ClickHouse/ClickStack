@@ -4037,6 +4037,9 @@ describe('Metadata', () => {
   describe('getAllFields', () => {
     beforeEach(() => {
       jest.clearAllMocks();
+      (mockCache.getOrFetch as jest.Mock).mockImplementation((_key, queryFn) =>
+        queryFn(),
+      );
     });
 
     it('threads dateRange, timestampValueExpression, and maxKeys through to getMapKeys', async () => {
@@ -5162,6 +5165,9 @@ describe('parametric aggregate arguments are inlined as literals', () => {
   describe('doMetadataMVsAggregateColumn (Distributed rollup tables)', () => {
     beforeEach(() => {
       jest.clearAllMocks();
+      (mockCache.getOrFetch as jest.Mock).mockImplementation((_key, queryFn) =>
+        queryFn(),
+      );
     });
 
     it('uses cluster(cluster, system.tables) and local target table when rollup is Distributed', async () => {
@@ -5184,9 +5190,9 @@ describe('parametric aggregate arguments are inlined as literals', () => {
                     name: 'logs_kv_rollup_15m',
                     engine: 'Distributed',
                     engine_full:
-                      "Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_15m_local', rand())",
+                      "Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
                     create_table_query:
-                      "CREATE TABLE logs.logs_kv_rollup_15m ENGINE = Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_15m_local', rand())",
+                      "CREATE TABLE logs.logs_kv_rollup_15m ENGINE = Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
                   },
                 ],
               }),
@@ -5201,7 +5207,7 @@ describe('parametric aggregate arguments are inlined as literals', () => {
                     name: 'logs_kv_rollup_15m_mv',
                     engine: 'MaterializedView',
                     create_table_query:
-                      'CREATE MATERIALIZED VIEW local_logs.logs_kv_rollup_15m_mv TO local_logs.logs_kv_rollup_15m_local AS SELECT ...',
+                      'CREATE MATERIALIZED VIEW local_logs.logs_kv_rollup_15m_mv TO local_logs.logs_kv_rollup_local_15m AS SELECT ...',
                     as_select:
                       "SELECT 'NativeColumn' AS ColumnIdentifier, 'ServiceName' AS Key, ServiceName AS Value FROM local_logs.logs_local",
                   },
@@ -5238,6 +5244,45 @@ describe('parametric aggregate arguments are inlined as literals', () => {
       expect(Object.values(clusterQuery?.query_params ?? {})).toEqual(
         expect.arrayContaining(['my_cluster', 'local_logs']),
       );
+    });
+
+    it('falls back to false when cluster(system.tables) query rejects', async () => {
+      (mockClickhouseClient.query as jest.Mock).mockImplementation(
+        async (opts: any) => {
+          if (opts.query.includes('AND name =')) {
+            return {
+              json: async () => ({
+                data: [
+                  {
+                    database: 'logs',
+                    name: 'logs_kv_rollup_15m',
+                    engine: 'Distributed',
+                    engine_full:
+                      "Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
+                    create_table_query:
+                      "CREATE TABLE logs.logs_kv_rollup_15m ENGINE = Distributed('my_cluster', 'local_logs', 'logs_kv_rollup_local_15m', rand())",
+                  },
+                ],
+              }),
+            };
+          }
+          if (opts.query.includes('cluster(')) {
+            throw new Error('Not enough privileges for REMOTE');
+          }
+          return { json: async () => ({ data: [] }) };
+        },
+      );
+
+      const md = new Metadata(mockClickhouseClient as any, mockCache as any);
+      const result = await (md as any).doMetadataMVsAggregateColumn(
+        {
+          databaseName: 'logs',
+          tableName: 'logs_kv_rollup_15m',
+          connectionId: 'conn-dist-err',
+        },
+        'ServiceName',
+      );
+      expect(result).toBe(false);
     });
 
     it('queries local system.tables when rollup is non-Distributed', async () => {
