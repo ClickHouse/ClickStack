@@ -151,6 +151,8 @@ export function SavedSearchHeader({
           <FavoriteButton
             resourceType="savedSearch"
             resourceId={savedSearch.id}
+            variant="secondary"
+            size="input-xs"
           />
           <Tags
             allowCreate
@@ -164,7 +166,8 @@ export function SavedSearchHeader({
               style={{ flexShrink: 0 }}
             >
               <IconTags size={14} className="me-1" />
-              {savedSearch.tags?.length || 0}
+              {savedSearch.tags?.length || 0}{' '}
+              {savedSearch.tags?.length === 1 ? 'tag' : 'tags'}
             </Button>
           </Tags>
 

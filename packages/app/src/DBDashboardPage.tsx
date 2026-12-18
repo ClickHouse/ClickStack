@@ -10,7 +10,7 @@ import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { formatDistanceToNow, formatRelative } from 'date-fns';
+import { formatRelative } from 'date-fns';
 import produce from 'immer';
 import { pick } from 'lodash';
 import {
@@ -168,6 +168,7 @@ import { DBTimeChart } from '@/components/DBTimeChart';
 import { FavoriteButton } from '@/components/FavoriteButton';
 import FullscreenPanelModal from '@/components/FullscreenPanelModal';
 import ResourceTerraformPopover from '@/components/Iac/ResourceTerraformPopover';
+import { ResourceInfoPopover } from '@/components/ResourceInfoPopover';
 import { InlineNameInput } from '@/components/InlineNameInput/InlineNameInput';
 import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
@@ -265,7 +266,6 @@ import {
 } from './timeZoneOverride';
 import { useConfirm } from './useConfirm';
 import { useDisplayTimeZone } from './useDisplayTimeZone';
-import { FormatTime } from './useFormatTime';
 import { getMetricTableName, useLocalStorage } from './utils';
 import { useZIndex, ZIndexContext } from './zIndex';
 
@@ -3308,55 +3308,13 @@ function DBDashboardPage({
     dashboard?.savedDateRange,
   );
 
-  const dashboardMeta =
-    !isLocalDashboard && dashboard ? (
-      <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-        {dashboard.createdBy && (
-          <span>
-            Created by {dashboard.createdBy.name || dashboard.createdBy.email}
-            .{' '}
-          </span>
-        )}
-        {dashboard.updatedAt && (
-          <Tooltip
-            label={
-              <>
-                <FormatTime value={dashboard.updatedAt} format="short" />
-                {dashboard.updatedBy
-                  ? ` by ${dashboard.updatedBy.name || dashboard.updatedBy.email}`
-                  : ''}
-              </>
-            }
-          >
-            <span>{`Updated ${formatDistanceToNow(new Date(dashboard.updatedAt), { addSuffix: true })}.`}</span>
-          </Tooltip>
-        )}
-      </Text>
-    ) : null;
-
-  const pageBreadcrumbs = (
-    <Flex justify="space-between" align="center" gap="sm" w="100%">
-      <Breadcrumbs fz="sm">
-        <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-          Dashboards
-        </Anchor>
-        <Text fz="sm" c="dimmed" maw={500} truncate="end" lh={1}>
-          {isLocalDashboard
-            ? 'Temporary Dashboard'
-            : (dashboard?.name ?? 'Untitled')}
-        </Text>
-      </Breadcrumbs>
-      {dashboardMeta}
-    </Flex>
-  );
-
   const dashboardName = (
     <InlineNameInput
       key={`${dashboardHash}`}
       value={dashboard?.name ?? ''}
       placeholder="Untitled dashboard"
       aria-label="Dashboard name"
-      size="md"
+      size="sm"
       headingLevel={3}
       data-testid="dashboard-name-input"
       onCommit={editedName => {
@@ -3370,10 +3328,33 @@ function DBDashboardPage({
     />
   );
 
+  const dashboardBreadcrumb = (
+    <Breadcrumbs fz="sm">
+      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
+        Dashboards
+      </Anchor>
+      {dashboardName}
+    </Breadcrumbs>
+  );
+
   const dashboardActions = !isLocalDashboard ? (
     <Group gap="xs" wrap="nowrap">
+      {dashboard && (
+        <ResourceInfoPopover
+          createdBy={dashboard.createdBy}
+          updatedAt={dashboard.updatedAt}
+          updatedBy={dashboard.updatedBy}
+          label="About this dashboard"
+          data-testid="dashboard-info-button"
+        />
+      )}
       {dashboard?.id && (
-        <FavoriteButton resourceType="dashboard" resourceId={dashboard.id} />
+        <FavoriteButton
+          resourceType="dashboard"
+          resourceId={dashboard.id}
+          variant="secondary"
+          size="input-xs"
+        />
       )}
       {dashboard?.id && (
         <Tags
@@ -3389,9 +3370,27 @@ function DBDashboardPage({
           >
             <IconTags size={14} className="me-2" />
             {dashboard?.tags?.length || 0}{' '}
-            {dashboard?.tags?.length === 1 ? 'Tag' : 'Tags'}
+            {dashboard?.tags?.length === 1 ? 'tag' : 'tags'}
           </Button>
         </Tags>
+      )}
+      {canEditDashboards && (
+        <Tooltip
+          withArrow
+          label="Edit filters and variables"
+          fz="xs"
+          color="gray"
+        >
+          <ActionIcon
+            variant="secondary"
+            size="input-xs"
+            aria-label="Edit filters and variables"
+            onClick={() => setShowFiltersModal(true)}
+            data-testid="edit-filters-button"
+          >
+            <IconFilterEdit size={14} />
+          </ActionIcon>
+        </Tooltip>
       )}
       {/* Shared predicate, not an inline `!provisioned` check, so this and the
           bulk manifest cannot disagree about which dashboards are eligible. */}
@@ -3565,16 +3564,9 @@ function DBDashboardPage({
     </Group>
   ) : null;
 
-  const titleRow = (
-    <Flex justify="space-between" align="flex-start" gap="sm">
-      {dashboardName}
-      {dashboardActions}
-    </Flex>
-  );
-
   const queryToolbar = (
     <Flex
-      gap="sm"
+      gap="xs"
       wrap="wrap"
       component="form"
       onSubmit={e => {
@@ -3622,28 +3614,14 @@ function DBDashboardPage({
           title="Refresh dashboard"
           size="input-sm"
         >
-          <IconRefresh size={18} />
-        </ActionIcon>
-      </Tooltip>
-      <Tooltip
-        withArrow
-        label="Edit filters and variables"
-        fz="xs"
-        color="gray"
-      >
-        <ActionIcon
-          variant="secondary"
-          onClick={() => setShowFiltersModal(true)}
-          data-testid="edit-filters-button"
-          size="input-sm"
-        >
-          <IconFilterEdit size={18} />
+          <IconRefresh size={16} />
         </ActionIcon>
       </Tooltip>
       <Button
         data-testid="search-submit-button"
         variant="primary"
         type="submit"
+        size="sm"
         leftSection={<IconPlayerPlay size={16} />}
         style={{ flexShrink: 0 }}
       >
@@ -3990,9 +3968,11 @@ function DBDashboardPage({
             onExit={exitKioskMode}
           />
         ) : (
-          <PageHeader breadcrumbs={pageBreadcrumbs} stickyRow={queryToolbar}>
-            {titleRow}
-          </PageHeader>
+          <PageHeader
+            leading={dashboardBreadcrumb}
+            actions={dashboardActions}
+            stickyRow={queryToolbar}
+          />
         )
       }
       padded
