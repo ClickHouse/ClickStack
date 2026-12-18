@@ -265,8 +265,14 @@
               },
               {
                 "name": "@mantine/core",
-                "importNames": ["Avatar", "Badge", "InputLabel", "Title"],
-                "message": "Import this component from '@clickhouse/click-ui' instead of '@mantine/core' (Label for InputLabel)."
+                "importNames": [
+                  "Avatar",
+                  "Badge",
+                  "InputLabel",
+                  "Radio",
+                  "Title"
+                ],
+                "message": "Import this component from '@clickhouse/click-ui' instead of '@mantine/core' (Label for InputLabel, RadioGroup for Radio)."
               }
             ],
             "patterns": [
