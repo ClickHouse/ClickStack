@@ -20,8 +20,8 @@ import {
   Button,
   Grid,
   Group,
-  HoverCard,
   List,
+  Popover,
   Tabs,
   Text,
 } from '@mantine/core';
@@ -227,8 +227,8 @@ function LLMDashboardPage() {
   );
 
   const llmActions = (
-    <HoverCard width={420} shadow="md" position="bottom-end" withinPortal>
-      <HoverCard.Target>
+    <Popover width={420} shadow="md" position="bottom-end" withinPortal>
+      <Popover.Target>
         <ActionIcon
           variant="secondary"
           size="input-xs"
@@ -237,8 +237,8 @@ function LLMDashboardPage() {
         >
           <IconInfoCircle size={14} />
         </ActionIcon>
-      </HoverCard.Target>
-      <HoverCard.Dropdown>
+      </Popover.Target>
+      <Popover.Dropdown>
         <Text size="sm" fw={500} mb="xs">
           About this dashboard
         </Text>
@@ -262,8 +262,8 @@ function LLMDashboardPage() {
             reporting their own cost are counted once as the source of truth.
           </List.Item>
         </List>
-      </HoverCard.Dropdown>
-    </HoverCard>
+      </Popover.Dropdown>
+    </Popover>
   );
 
   const queryToolbar = (
@@ -274,7 +274,7 @@ function LLMDashboardPage() {
         return false;
       }}
     >
-      <Group gap="xs" wrap="wrap">
+      <Group gap="xs" wrap="wrap" align="flex-start">
         <SourceSelectControlled
           control={control}
           name="source"
