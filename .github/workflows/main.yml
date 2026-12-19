@@ -377,6 +377,7 @@ jobs:
           package-manager-cache: false
 
       - name: Summarize fork E2E results by shard
+        id: summary-render
         if: ${{ !cancelled() && steps.summary-node.outcome == 'success' }}
         continue-on-error: true
         run: |
@@ -387,21 +388,40 @@ jobs:
           import { summary } from './throng/actions/test-summary/index.mjs';
 
           const root = 'all-test-results';
-          if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) process.exit(0);
+          // Report only fixed messages and validated numeric shard IDs. The
+          // report and parsing errors can contain arbitrary text from a fork.
+          const warn = message => console.error('::warning::' + message);
+          if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) {
+            warn('No E2E reports directory found for the fork summary.');
+            process.exit(0);
+          }
+          let rendered = 0;
           for (const dir of readdirSync(root, { withFileTypes: true })) {
             const shard = /^test-results-(\d+)$/.exec(dir.name);
             if (!dir.isDirectory() || !shard) continue;
             const file = root + '/' + dir.name + '/results.json';
-            const stat = lstatSync(file, { throwIfNoEntry: false });
-            if (!stat?.isFile() || stat.size > 16 * 1024 * 1024) continue;
             try {
+              const stat = lstatSync(file, { throwIfNoEntry: false });
+              if (!stat?.isFile() || stat.size > 16 * 1024 * 1024) {
+                warn('Missing, invalid or oversized E2E report for shard ' + shard[1]);
+                continue;
+              }
               const report = JSON.parse(readFileSync(file, 'utf8'));
               console.log('## Shard ' + shard[1] + '\n\n' + summary(report, root) + '\n');
+              rendered++;
             } catch {
-              // A partial report must not hide the other shards.
+              warn('Could not summarize the E2E report for shard ' + shard[1]);
             }
           }
+          if (!rendered) warn('No E2E shard summaries were generated.');
           JS
+
+      - name: Report unavailable fork summary
+        if:
+          ${{ !cancelled() && (steps.summary-source.outcome == 'failure' ||
+          steps.summary-node.outcome == 'failure' ||
+          steps.summary-render.outcome == 'failure') }}
+        run: echo "::warning::The fork E2E summary could not run. Check the summary steps above."
 
   clickhouse-static-build:
     name: ClickHouse Bundle Build
