@@ -132,7 +132,7 @@ ENV NODE_ENV=production
 # Pick up Alpine security fixes newer than the base image, then remove package
 # managers from production image (not needed at runtime)
 RUN apk upgrade --no-cache && \
-    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/@yarnpkg \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
@@ -220,7 +220,7 @@ RUN apk upgrade --no-cache && \
   mkdir -p /data/db && \
   install -d -m 0777 -o ${USER_UID} -g ${USER_GID} /etc/otel/supervisor-data && \
   rm -rf /var/cache/apk/* && \
-  rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+  rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/@yarnpkg \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
