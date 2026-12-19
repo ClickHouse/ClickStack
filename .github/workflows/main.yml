@@ -388,8 +388,9 @@ jobs:
           import { summary } from './throng/actions/test-summary/index.mjs';
 
           const root = 'all-test-results';
-          // Report only fixed messages and validated numeric shard IDs. The
-          // report and parsing errors can contain arbitrary text from a fork.
+          // Keep stderr warnings to fixed messages and numeric shard IDs.
+          // The Markdown summary includes sanitized fork-provided test names
+          // and errors in inline code spans. Treat those as untrusted content.
           const warn = message => console.error('::warning::' + message);
           if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) {
             warn('No E2E reports directory found for the fork summary.');
