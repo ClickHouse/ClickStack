@@ -4,7 +4,7 @@
   "license": "MIT",
   "private": true,
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=26.15.1"
   },
   "nx": {
     "targets": {
@@ -33,7 +33,7 @@
     "@opentelemetry/resources": "^2.12.0",
     "@opentelemetry/sdk-logs": "^0.223.0",
     "@slack/webhook": "^7.0.0",
-    "@types/node": "^22.15.18",
+    "@types/node": "^26.0.0",
     "ai": "^7.0.116",
     "aws4": "^1.13.2",
     "chrono-node": "^2.9.0",

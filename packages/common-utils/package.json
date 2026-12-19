@@ -8,7 +8,7 @@
     "dist/*"
   ],
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=26.15.1"
   },
   "dependencies": {
     "@clickhouse/client": "1.23.0-head.fae5998.1",
@@ -36,6 +36,7 @@
     "@types/hyperdx__lucene": "npm:@types/lucene@*",
     "@types/jest": "^29.5.14",
     "@types/lodash": "^4.14.198",
+    "@types/node": "^26.0.0",
     "@types/object-hash": "^2.2.1",
     "@types/safe-regex": "^1.1.6",
     "@types/sqlstring": "^2.3.0",

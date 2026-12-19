@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=26.15.1"
   },
   "//bundler": "dev/dev:local run on Turbopack for fast local iteration; build/build:clickhouse run on Webpack (--webpack) for production parity. The two bundlers can diverge on CSS Modules/loaders/module resolution, so build failures may not reproduce in dev. See next.config.mjs for rationale.",
   "scripts": {
@@ -125,6 +125,7 @@
     "@types/jest": "^29.5.14",
     "@types/lodash": "^4.14.186",
     "@types/ms": "^0.7.31",
+    "@types/node": "^26.0.0",
     "@types/object-hash": "^2.2.1",
     "@types/papaparse": "^5.3.16",
     "@types/react": "^19.2.7",

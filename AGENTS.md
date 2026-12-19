@@ -14,7 +14,7 @@ schema-agnostic design, and correlation across all telemetry types in one place.
 This is a **monorepo** with six packages:
 
 - `packages/app` - Next.js frontend (TypeScript, Mantine UI, TanStack Query)
-- `packages/api` - Express backend (Node.js 22+, MongoDB for metadata,
+- `packages/api` - Express backend (Node.js 26+, MongoDB for metadata,
   ClickHouse for telemetry). Also hosts the **MCP server**, **External API v2**,
   and **OpAMP server** as sub-applications.
 - `packages/common-utils` - Shared TypeScript utilities for query parsing and

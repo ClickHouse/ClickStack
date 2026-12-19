@@ -4133,7 +4133,7 @@ __metadata:
     "@types/lodash": "npm:^4.14.198"
     "@types/minimist": "npm:^1.2.2"
     "@types/ms": "npm:^0.7.31"
-    "@types/node": "npm:^22.15.18"
+    "@types/node": "npm:^26.0.0"
     "@types/passport-local": "npm:^1.0.34"
     "@types/sqlstring": "npm:^2.3.0"
     "@types/supertest": "npm:^2.0.12"
@@ -4244,6 +4244,7 @@ __metadata:
     "@types/jest": "npm:^29.5.14"
     "@types/lodash": "npm:^4.14.186"
     "@types/ms": "npm:^0.7.31"
+    "@types/node": "npm:^26.0.0"
     "@types/object-hash": "npm:^2.2.1"
     "@types/papaparse": "npm:^5.3.16"
     "@types/react": "npm:^19.2.7"
@@ -4332,6 +4333,7 @@ __metadata:
     "@jest/globals": "npm:^30.2.0"
     "@types/crypto-js": "npm:^4.2.2"
     "@types/jest": "npm:^29.5.14"
+    "@types/node": "npm:^26.0.0"
     "@types/react": "npm:^19.0.0"
     "@types/sqlstring": "npm:^2.3.2"
     chalk: "npm:^5.3.0"
@@ -4372,6 +4374,7 @@ __metadata:
     "@types/hyperdx__lucene": "npm:@types/lucene@*"
     "@types/jest": "npm:^29.5.14"
     "@types/lodash": "npm:^4.14.198"
+    "@types/node": "npm:^26.0.0"
     "@types/object-hash": "npm:^2.2.1"
     "@types/safe-regex": "npm:^1.1.6"
     "@types/sqlstring": "npm:^2.3.0"
@@ -4405,7 +4408,7 @@ __metadata:
     "@dotenvx/dotenvx": "npm:^1.51.1"
     "@types/jest": "npm:^29.5.14"
     "@types/ms": "npm:^0.7.31"
-    "@types/node": "npm:^22.15.18"
+    "@types/node": "npm:^26.0.0"
     ai: "npm:^7.0.116"
     commander: "npm:^12.1.0"
     jest: "npm:^30.2.0"
@@ -11181,7 +11184,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*, @types/node@npm:^22.15.18":
+"@types/node@npm:*":
   version: 22.15.18
   resolution: "@types/node@npm:22.15.18"
   dependencies:
@@ -11219,6 +11222,15 @@ __metadata:
   dependencies:
     undici-types: "npm:~5.26.4"
   checksum: 10c0/4fb1ab41d622bbf3434da138bd0f23052e5df3bc59852ea1228cdfe185fd9d66ea71171a68a3106452c883808be7eaa7bc4cd87f534708754d49849e817aa566
+  languageName: node
+  linkType: hard
+
+"@types/node@npm:^26.0.0":
+  version: 26.6.12
+  resolution: "@types/node@npm:26.6.12"
+  dependencies:
+    undici-types: "npm:~8.9.0"
+  checksum: 10c0/b14bf7f9c70115e5fb5d908e59546ec1573a3f04b3df49d49f35e1f439871361e52f585c7e4cb1c4d49e4246aa06f6909bce2570b63803eee13ccfa555786d31
   languageName: node
   linkType: hard
 
@@ -28736,6 +28748,13 @@ __metadata:
   version: 7.16.0
   resolution: "undici-types@npm:7.16.0"
   checksum: 10c0/3033e2f2b5c9f1504bdc5934646cb54e37ecaca0f9249c983f7b1fc2e87c6d18399ebb05dc7fd5419e02b2e915f734d872a65da2e3eeed1813951c427d33cc9a
+  languageName: node
+  linkType: hard
+
+"undici-types@npm:~8.9.0":
+  version: 8.9.0
+  resolution: "undici-types@npm:8.9.0"
+  checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
   languageName: node
   linkType: hard
 
