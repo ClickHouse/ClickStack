@@ -17,6 +17,7 @@ import {
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
+  IconChartBar,
   IconChartLine,
   IconCheck,
   IconCopy,
@@ -49,7 +50,8 @@ import {
 type JSONExtractFn =
   | 'JSONExtractString'
   | 'JSONExtractFloat'
-  | 'JSONExtractBool';
+  | 'JSONExtractBool'
+  | 'JSONExtractRaw';
 
 export function buildJSONExtractQuery(
   keyPath: string[],
@@ -458,6 +460,27 @@ function HyperJsonMenu({
   );
 }
 
+// Decimal and exponent forms ClickHouse's toFloat64OrNull parses, e.g. a
+// numeric Map attribute, whose values are always strings.
+const NUMERIC_STRING = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+// Conditions that a sub-value of a native Map or Array column exists in the
+// row: a missing key or an out-of-range index reads as the type's default,
+// e.g. 0. Segments are read the way mergePath renders them.
+function nestedValuePresenceConditions(
+  keyPath: string[],
+  mapColumns: string[],
+): string[] {
+  const isMapColumn = mapColumns.includes(keyPath[0]);
+  return keyPath.slice(1).map((segment, i) => {
+    const parent = mergePath(keyPath.slice(0, i + 1), [], mapColumns);
+    const index = Number(segment);
+    return !isMapColumn && Number.isInteger(index) && index >= 0
+      ? `length(${parent}) > ${index}`
+      : `mapContains(${parent}, '${escapeSqlString(segment)}')`;
+  });
+}
+
 function parseJsonString(value: string): unknown {
   try {
     return JSON.parse(value);
@@ -571,57 +594,50 @@ export function DBRowJsonViewer({
       const isJsonColumn =
         keyPath.length > 0 && jsonColumns?.includes(keyPath[0]);
 
-      // Add to Filters action
-      // FIXME: TOTAL HACK To disallow adding timestamp to filters
-      if (
-        onPropertyAddClick != null &&
+      // The field as an expression a filter can compare to the value and a
+      // chart can group by. A JSON column subpath is Dynamic, so it is read as
+      // a string; parsed JSON is extracted as the value's own type.
+      const getTypedFieldPath = () => {
+        if (isInParsedJson && parsedJsonRootPath) {
+          let jsonExtractFn: JSONExtractFn = 'JSONExtractString';
+          if (typeof value === 'number') {
+            jsonExtractFn = 'JSONExtractFloat';
+          } else if (typeof value === 'boolean') {
+            jsonExtractFn = 'JSONExtractBool';
+          }
+
+          const jsonQuery = buildJSONExtractQuery(
+            keyPath,
+            parsedJsonRootPath,
+            jsonColumns,
+            jsonExtractFn,
+            mapColumns,
+            arrayIndexes,
+          );
+          if (jsonQuery) {
+            return jsonQuery;
+          }
+        }
+        return isJsonColumn ? `toString(${fieldPath})` : fieldPath;
+      };
+
+      // FIXME: TOTAL HACK To disallow filtering and grouping on the timestamp
+      const isGroupableValue =
         (typeof value === 'string' ||
           typeof value === 'number' ||
           typeof value === 'boolean') &&
         value !== '' &&
         value != null &&
         fieldPath != 'Timestamp' &&
-        fieldPath != 'TimestampTime'
-      ) {
+        fieldPath != 'TimestampTime';
+
+      if (onPropertyAddClick != null && isGroupableValue) {
         actions.push({
           key: 'add-to-search',
           label: <IconFilter size={14} />,
           title: 'Add to Filters',
           onClick: () => {
-            let filterFieldPath = fieldPath;
-
-            // Handle parsed JSON from string columns using JSONExtractString
-            if (isInParsedJson && parsedJsonRootPath) {
-              let jsonExtractFn: JSONExtractFn = 'JSONExtractString';
-
-              if (typeof value === 'number') {
-                jsonExtractFn = 'JSONExtractFloat';
-              } else if (typeof value === 'boolean') {
-                jsonExtractFn = 'JSONExtractBool';
-              }
-
-              const jsonQuery = buildJSONExtractQuery(
-                keyPath,
-                parsedJsonRootPath,
-                jsonColumns,
-                jsonExtractFn,
-                mapColumns,
-                arrayIndexes,
-              );
-              if (jsonQuery) {
-                filterFieldPath = jsonQuery;
-              } else {
-                // We're at the root of the parsed JSON, treat as string
-                filterFieldPath = isJsonColumn
-                  ? `toString(${fieldPath})`
-                  : fieldPath;
-              }
-            } else {
-              // Regular JSON column or non-JSON field
-              filterFieldPath = isJsonColumn
-                ? `toString(${fieldPath})`
-                : fieldPath;
-            }
+            const filterFieldPath = getTypedFieldPath();
 
             onPropertyAddClick(
               filterFieldPath,
@@ -691,37 +707,65 @@ export function DBRowJsonViewer({
         });
       }
 
+      if (generateChartUrl && isGroupableValue) {
+        actions.push({
+          key: 'chart-group-by',
+          label: <IconChartBar size={14} />,
+          title: `Chart count grouped by ${fieldPath}`,
+          onClick: () => {
+            void generateChartUrl({
+              aggFn: 'count',
+              field: '',
+              groupBy: [getTypedFieldPath()],
+            }).then(url => router.push(url));
+          },
+        });
+      }
+
       /* TODO: Handle bools properly (they show up as number...) */
-      if (generateChartUrl && typeof value === 'number') {
+      const isNumericString =
+        typeof value === 'string' && NUMERIC_STRING.test(value);
+      if (generateChartUrl && (typeof value === 'number' || isNumericString)) {
         actions.push({
           key: 'chart',
           label: <IconChartLine size={14} />,
-          title: 'Chart',
+          title: `Chart average of ${fieldPath}`,
           onClick: () => {
-            let chartFieldPath = fieldPath;
-
-            // Handle parsed JSON from string columns using JSONExtractString
+            const field = getTypedFieldPath();
+            // The chart casts anything that isn't a number to 0, and a missing
+            // JSON key, Map key or Array element also reads as 0, which would
+            // pull the average down for rows without a number here. Only a
+            // top-level native numeric column always has one.
+            let numericText: string | null = null;
+            let condition: string | undefined;
             if (isInParsedJson && parsedJsonRootPath) {
-              const jsonQuery = buildJSONExtractQuery(
+              numericText = isNumericString
+                ? field
+                : buildJSONExtractQuery(
+                    keyPath,
+                    parsedJsonRootPath,
+                    jsonColumns,
+                    'JSONExtractRaw',
+                    mapColumns,
+                    arrayIndexes,
+                  );
+            } else if (isNumericString || isJsonColumn) {
+              numericText = field;
+            } else if (keyPath.length > 1) {
+              condition = nestedValuePresenceConditions(
                 keyPath,
-                parsedJsonRootPath,
-                jsonColumns,
-                'JSONExtractString',
-                mapColumns,
-                arrayIndexes,
-              );
-              if (jsonQuery) {
-                chartFieldPath = jsonQuery;
-              }
+                mapColumns ?? [],
+              ).join(' AND ');
             }
-
-            router.push(
-              generateChartUrl({
-                aggFn: 'avg',
-                field: chartFieldPath,
-                groupBy: [],
-              }),
-            );
+            if (numericText) {
+              condition = `toFloat64OrNull(${numericText}) IS NOT NULL`;
+            }
+            void generateChartUrl({
+              aggFn: 'avg',
+              field,
+              groupBy: [],
+              condition,
+            }).then(url => router.push(url));
           },
         });
       }

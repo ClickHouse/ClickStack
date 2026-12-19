@@ -1,4 +1,5 @@
 import React from 'react';
+import router from 'next/router';
 import { Provider as JotaiProvider } from 'jotai';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
@@ -30,13 +31,14 @@ describe('DBRowJsonViewer', () => {
   const mockGenerateSearchUrl = jest.fn();
   const mockOnPropertyAddClick = jest.fn();
   const mockToggleColumn = jest.fn();
+  const mockGenerateChartUrl = jest.fn(async () => '/chart?mock');
 
   const defaultContext = {
     generateSearchUrl: mockGenerateSearchUrl,
     onPropertyAddClick: mockOnPropertyAddClick,
     toggleColumn: mockToggleColumn,
     displayedColumns: [],
-    generateChartUrl: jest.fn(),
+    generateChartUrl: mockGenerateChartUrl,
   };
 
   // Test data with consistent structure
@@ -82,21 +84,23 @@ describe('DBRowJsonViewer', () => {
     );
   };
 
-  // Line action buttons are now icon-only; locate them by their `title`
-  // tooltip. Maps the friendly action name to a unique title substring.
+  // Line action buttons are icon-only; locate them by their accessible name.
+  // Maps the friendly action name to a unique name substring.
   const ACTION_TITLE: Record<string, string> = {
     Search: 'search for this value only',
     'Add to Filters': 'add to filters',
     Column: 'column to results table',
+    'Group By': 'chart count grouped by',
+    Average: 'chart average of',
     'Copy Object': 'copy object',
     'Copy Value': 'copy value',
   };
 
   const findActionButton = (line: HTMLElement, buttonText: string) => {
     const needle = (ACTION_TITLE[buttonText] ?? buttonText).toLowerCase();
-    return within(line).getByTitle((content: string) =>
-      (content ?? '').toLowerCase().includes(needle),
-    );
+    return within(line).getByRole('button', {
+      name: name => name.toLowerCase().includes(needle),
+    });
   };
 
   // Helper to click a button on a line
@@ -186,11 +190,201 @@ describe('DBRowJsonViewer', () => {
     );
   });
 
+  it('shows a line action tooltip soon after hovering the button', async () => {
+    renderComponent(logData);
+    const line = screen.getByText('field1').closest('.line')! as HTMLElement;
+    fireEvent.mouseEnter(line);
+    fireEvent.mouseEnter(findActionButton(line, 'Add to Filters'));
+
+    expect(
+      await screen.findByRole('tooltip', {}, { timeout: 300 }),
+    ).toHaveTextContent('Add to Filters');
+  });
+
   it('toggles columns with correct path formatting', () => {
     renderComponent(logData);
     clickLineButton('field1', 'Column');
 
     expect(mockToggleColumn).toHaveBeenCalledWith("LogAttributes['field1']");
+  });
+
+  describe('chart actions', () => {
+    const queryActionButton = (fieldText: string, buttonText: string) => {
+      const line = screen.getByText(fieldText).closest('.line')! as HTMLElement;
+      fireEvent.mouseEnter(line);
+      return within(line).queryByRole('button', {
+        name: name =>
+          name.toLowerCase().includes(ACTION_TITLE[buttonText].toLowerCase()),
+      });
+    };
+
+    it('opens a chart of the event count grouped by the property', async () => {
+      renderComponent(logData);
+      clickLineButton('field1', 'Group By');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'count',
+        field: '',
+        groupBy: ["LogAttributes['field1']"],
+      });
+      await waitFor(() =>
+        expect(router.push).toHaveBeenCalledWith('/chart?mock'),
+      );
+    });
+
+    it('groups by a JSON column subpath as a string', () => {
+      renderWithMantine(
+        <RowSidePanelContext value={defaultContext}>
+          <DBRowJsonViewer
+            data={{ message: { status: 'ok' } }}
+            jsonColumns={['message']}
+          />
+        </RowSidePanelContext>,
+      );
+      clickLineButton('status', 'Group By');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({ groupBy: ['toString(message.`status`)'] }),
+      );
+    });
+
+    it('groups by a value inside a parsed-JSON string column with its own type', () => {
+      renderComponent({ Body: JSON.stringify({ code: 404 }) });
+      expandAndClickButton('Body', 'code', 'Group By');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          groupBy: ["JSONExtractFloat(Body, 'code')"],
+        }),
+      );
+    });
+
+    it('opens a chart of the average of a numeric property', () => {
+      renderComponent({ Body: JSON.stringify({ latency: 12.5 }) });
+      expandAndClickButton('Body', 'latency', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'avg',
+        field: "JSONExtractFloat(Body, 'latency')",
+        groupBy: [],
+        condition:
+          "toFloat64OrNull(JSONExtractRaw(Body, 'latency')) IS NOT NULL",
+      });
+    });
+
+    it('skips rows without the number when averaging a JSON column subpath', () => {
+      renderWithMantine(
+        <RowSidePanelContext value={defaultContext}>
+          <DBRowJsonViewer
+            data={{ message: { latency: 12.5 } }}
+            jsonColumns={['message']}
+          />
+        </RowSidePanelContext>,
+      );
+      clickLineButton('latency', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: 'toString(message.`latency`)',
+          condition: 'toFloat64OrNull(toString(message.`latency`)) IS NOT NULL',
+        }),
+      );
+    });
+
+    it('skips rows without the key when averaging a numeric Map value', () => {
+      renderWithMantine(
+        <RowSidePanelContext value={defaultContext}>
+          <DBRowJsonViewer
+            data={{ Scores: { p99: 12.5 } }}
+            mapColumns={['Scores']}
+          />
+        </RowSidePanelContext>,
+      );
+      clickLineButton('p99', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: "Scores['p99']",
+          condition: "mapContains(Scores, 'p99')",
+        }),
+      );
+    });
+
+    it('skips rows without the element when averaging a numeric array element', () => {
+      renderComponent({ Values: [1.5, 2.5] });
+      clickLineButton('1', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: 'Values[2]',
+          condition: 'length(Values) > 1',
+        }),
+      );
+    });
+
+    it('averages a native numeric column without a condition', () => {
+      renderComponent({ SeverityNumber: 9 });
+      clickLineButton('SeverityNumber', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'avg',
+        field: 'SeverityNumber',
+        groupBy: [],
+        condition: undefined,
+      });
+    });
+
+    it('offers an average only for numeric values', () => {
+      renderComponent(logData);
+
+      expect(queryActionButton('field1', 'Group By')).not.toBeNull();
+      expect(queryActionButton('field1', 'Average')).toBeNull();
+    });
+
+    it('averages a string that looks like a number, skipping non-numeric rows', () => {
+      renderComponent({ LogAttributes: { latency: '12.5' } });
+      clickLineButton('latency', 'Average');
+
+      expect(mockGenerateChartUrl).toHaveBeenCalledWith({
+        aggFn: 'avg',
+        field: "LogAttributes['latency']",
+        groupBy: [],
+        condition: "toFloat64OrNull(LogAttributes['latency']) IS NOT NULL",
+      });
+    });
+
+    it.each([['1e3'], ['-4'], ['.5']])('treats %s as a number', value => {
+      renderComponent({ LogAttributes: { n: value } });
+
+      expect(queryActionButton('n', 'Average')).not.toBeNull();
+    });
+
+    it.each([['0x1F'], ['1.2.3'], ['12ms'], [' 12']])(
+      'does not treat %s as a number',
+      value => {
+        renderComponent({ LogAttributes: { n: value } });
+
+        expect(queryActionButton('n', 'Average')).toBeNull();
+      },
+    );
+
+    it('does not offer to group by the timestamp', () => {
+      renderComponent(logData);
+
+      expect(queryActionButton('Timestamp', 'Group By')).toBeNull();
+    });
+
+    it('hides chart actions without a chart URL generator', () => {
+      renderWithMantine(
+        <RowSidePanelContext
+          value={{ ...defaultContext, generateChartUrl: undefined }}
+        >
+          <DBRowJsonViewer data={logData} />
+        </RowSidePanelContext>,
+      );
+
+      expect(queryActionButton('field1', 'Group By')).toBeNull();
+    });
   });
 
   it('turns the materialized and alias columns option on and off from the menu', async () => {
