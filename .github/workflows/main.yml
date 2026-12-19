@@ -350,6 +350,80 @@ jobs:
             exit 1
           fi
 
+      # Fork tokens cannot post the aggregate PR comment. Reuse the reports
+      # above without running any code from the fork or the E2E setup.
+      - name: Check out the summary module
+        id: summary-source
+        if:
+          ${{ !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.fork }}
+        continue-on-error: true
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Mattbusel/throng
+          ref: 69e2d5cf2851b01e128ba7d803cd875d8e492606
+          path: throng
+          sparse-checkout: actions/test-summary/index.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node with network permissions support
+        id: summary-node
+        if: ${{ !cancelled() && steps.summary-source.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Summarize fork E2E results by shard
+        id: summary-render
+        if: ${{ !cancelled() && steps.summary-node.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          env -i "$(command -v node)" --permission --input-type=module \
+            --allow-fs-read=./throng/actions/test-summary/index.mjs \
+            --allow-fs-read=./all-test-results >> "$GITHUB_STEP_SUMMARY" <<'JS'
+          import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+          import { summary } from './throng/actions/test-summary/index.mjs';
+
+          const root = 'all-test-results';
+          // Keep stderr warnings to fixed messages and numeric shard IDs.
+          // The Markdown summary includes sanitized fork-provided test names
+          // and errors in inline code spans. Treat those as untrusted content.
+          const warn = message => console.error('::warning::' + message);
+          if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) {
+            warn('No E2E reports directory found for the fork summary.');
+            process.exit(0);
+          }
+          let rendered = 0;
+          for (const dir of readdirSync(root, { withFileTypes: true })) {
+            const shard = /^test-results-(\d+)$/.exec(dir.name);
+            if (!dir.isDirectory() || !shard) continue;
+            const file = root + '/' + dir.name + '/results.json';
+            try {
+              const stat = lstatSync(file, { throwIfNoEntry: false });
+              if (!stat?.isFile() || stat.size > 16 * 1024 * 1024) {
+                warn('Missing, invalid or oversized E2E report for shard ' + shard[1]);
+                continue;
+              }
+              const report = JSON.parse(readFileSync(file, 'utf8'));
+              console.log('## Shard ' + shard[1] + '\n\n' + summary(report, root) + '\n');
+              rendered++;
+            } catch {
+              warn('Could not summarize the E2E report for shard ' + shard[1]);
+            }
+          }
+          if (!rendered) warn('No E2E shard summaries were generated.');
+          JS
+
+      - name: Report unavailable fork summary
+        if:
+          ${{ !cancelled() && (steps.summary-source.outcome == 'failure' ||
+          steps.summary-node.outcome == 'failure' ||
+          steps.summary-render.outcome == 'failure') }}
+        run: echo "::warning::The fork E2E summary could not run. Check the summary steps above."
+
   clickhouse-static-build:
     name: ClickHouse Bundle Build
     runs-on: ubuntu-24.04
