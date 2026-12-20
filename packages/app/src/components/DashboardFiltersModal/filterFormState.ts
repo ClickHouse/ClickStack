@@ -7,6 +7,7 @@ import {
   isFilterVariableEnabled,
   isReferenceVariableFilterType,
 } from '@hyperdx/common-utils/dist/filters';
+import { getOptionRegexPattern } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   AdhocDashboardFilter,
   DashboardFilter,
@@ -57,8 +58,10 @@ export type FilterFormValues = {
     | 'maxSelections'
   > &
   Pick<AdhocDashboardFilter, 'sourceType' | 'sources'> &
-  Pick<DataSourceDashboardFilter, 'allowedSourceKinds' | 'connection'> &
-  Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
+  Pick<DataSourceDashboardFilter, 'allowedSourceKinds' | 'connection'> & {
+    /** A data source or connection variable's options filter regex; empty for none. */
+    regex?: string;
+  } & Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
 
 export type FilterFormControl = Control<FilterFormValues>;
 
@@ -71,6 +74,7 @@ export const toFormValues = (
   const promqlLabel = filter?.type === 'PROMETHEUS_LABEL' ? filter : undefined;
   const adhoc = filter?.type === 'ADHOC' ? filter : undefined;
   const dataSource = filter?.type === 'DATA_SOURCE' ? filter : undefined;
+  const connection = filter?.type === 'CONNECTION' ? filter : undefined;
   const sqlQuery = filter?.type === 'SQL_QUERY' ? filter : undefined;
 
   return {
@@ -121,6 +125,9 @@ export const toFormValues = (
 
     // DATA_SOURCE and SQL_QUERY fields
     connection: dataSource?.connection ?? sqlQuery?.connection ?? '',
+
+    // DATA_SOURCE and CONNECTION fields
+    regex: getOptionRegexPattern(dataSource ?? connection ?? {}) ?? '',
 
     // SQL_QUERY fields
     sqlTemplate: sqlQuery?.sqlTemplate ?? '',
@@ -195,6 +202,10 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
             connection: values.connection || undefined,
           }
         : {}),
+      // Spaces can be part of the pattern, so only a blank regex is dropped
+      optionsFilter: values.regex?.trim()
+        ? { type: 'regex', pattern: values.regex, target: 'label' }
+        : undefined,
       minSelections: 1,
       maxSelections: 1,
       ...(isGlobalRequirement ? { isGlobalRequirement: true } : {}),

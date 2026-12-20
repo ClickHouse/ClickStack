@@ -44,6 +44,7 @@ import {
   toFormValues,
   toSavedFilter,
 } from './filterFormState';
+import { OptionRegexInput } from './OptionRegexInput';
 import { PromqlLabelFilterEditForm } from './PromqlLabelFilterEditForm';
 import { QueryExpressionFilterEditForm } from './QueryExpressionFilterEditForm';
 import { SqlQueryFilterEditForm } from './SqlQueryFilterEditForm';
@@ -299,14 +300,25 @@ export const DashboardFilterEditForm = ({
             showErrorMessage
           >
             {formFilterType === 'CONNECTION' ? (
-              <VariableNameInput
-                control={control}
-                otherFilters={otherFilters}
-              />
+              <>
+                <OptionRegexInput
+                  control={control}
+                  otherFilters={otherFilters}
+                  target="connections"
+                  variables={otherVariables}
+                  unavailableVariables={unavailableVariables}
+                />
+                <VariableNameInput
+                  control={control}
+                  otherFilters={otherFilters}
+                />
+              </>
             ) : formFilterType === 'DATA_SOURCE' ? (
               <DataSourceFilterEditForm
                 control={control}
                 otherFilters={otherFilters}
+                variables={otherVariables}
+                unavailableVariables={unavailableVariables}
               />
             ) : formFilterType === 'STATIC_LIST' ? (
               <StaticListFilterEditForm

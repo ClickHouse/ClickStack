@@ -121,6 +121,7 @@ describe('usePresetDashboardFilters', () => {
       selectionByFilterId: mockSelectionByFilterId,
       setFilterValue: mockSetFilterValue,
       referenceVariableValues: new Map(),
+      optionRegexByFilterId: new Map(),
       resolvedFilters: [],
       unresolvedReferenceVariablesByFilterId: new Map(),
       incompatibleReferenceVariablesByFilterId: new Map(),

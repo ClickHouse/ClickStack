@@ -4373,6 +4373,7 @@ __metadata:
     "@types/jest": "npm:^29.5.14"
     "@types/lodash": "npm:^4.14.198"
     "@types/object-hash": "npm:^2.2.1"
+    "@types/safe-regex": "npm:^1.1.6"
     "@types/sqlstring": "npm:^2.3.0"
     date-fns: "npm:^2.28.0"
     date-fns-tz: "npm:^2.0.0"
@@ -4383,6 +4384,7 @@ __metadata:
     node-sql-parser: "npm:^5.3.5"
     nodemon: "npm:^2.0.20"
     object-hash: "npm:^3.0.0"
+    safe-regex: "npm:^2.1.1"
     sql-formatter: "npm:^15.7.2"
     sqlstring: "npm:^2.3.3"
     ts-jest: "npm:^29.4.11"
@@ -11372,6 +11374,13 @@ __metadata:
   version: 1.20.6
   resolution: "@types/resolve@npm:1.20.6"
   checksum: 10c0/a9b0549d816ff2c353077365d865a33655a141d066d0f5a3ba6fd4b28bc2f4188a510079f7c1f715b3e7af505a27374adce2a5140a3ece2a059aab3d6e1a4244
+  languageName: node
+  linkType: hard
+
+"@types/safe-regex@npm:^1.1.6":
+  version: 1.1.6
+  resolution: "@types/safe-regex@npm:1.1.6"
+  checksum: 10c0/baf395747cf0d75ad45bb3674390679440eb86ccbc2a994fb0b57681f39ad7aed023df4ae1622179f5e4aae21d21a7db8672d7d3e090cc1c770acfaed065d94a
   languageName: node
   linkType: hard
 

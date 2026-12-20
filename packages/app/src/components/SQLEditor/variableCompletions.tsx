@@ -48,6 +48,8 @@ const COMPLETION_FORMATS: Record<
   lucene: {},
   // Markdown has no auto-complete
   markdown: {},
+  // Option regexes are a plain text input
+  regex: {},
 };
 
 /** A completion for each of `formats`, for the given variable. */
@@ -156,13 +158,20 @@ function getReferenceVariableCompletions(
   const { name } = variable;
   const buildCompletion = variableCompletionFactory(variable, language);
   return getReferenceFieldReferences(name, reference).map(
-    ({ field, reference: label }) =>
-      buildCompletion(
+    ({ field, reference: label }) => {
+      if (field === 'select') {
+        return buildCompletion(
+          label,
+          'The default select expression of the selected data source.',
+        );
+      }
+      return buildCompletion(
         label,
         field === ''
           ? `The ${reference.noun} ${name} selects.`
           : `The ${field} of the ${reference.noun} ${name} selects.`,
-      ),
+      );
+    },
   );
 }
 

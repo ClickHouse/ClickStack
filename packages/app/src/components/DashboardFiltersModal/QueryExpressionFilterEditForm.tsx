@@ -5,7 +5,7 @@ import {
   UseFormTrigger,
   useWatch,
 } from 'react-hook-form';
-import { Separator } from '@clickhouse/click-ui';
+import { RadioGroup, Separator } from '@clickhouse/click-ui';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   hasFilterEffect,
@@ -17,7 +17,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { Alert, Box, Group, Radio } from '@mantine/core';
+import { Alert, Box } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 
 import { CheckBoxControlled } from '@/components/InputControlled';
@@ -162,17 +162,16 @@ export const QueryExpressionFilterEditForm = ({
             name="sourceMetricType"
             rules={{ required: true }}
             render={({ field: { onChange, value } }) => (
-              <Radio.Group
+              <RadioGroup
+                name="sourceMetricType"
                 value={value}
-                onChange={v => onChange(v)}
-                withAsterisk
+                onValueChange={onChange}
+                required
               >
-                <Group>
-                  {metricTypes.map(type => (
-                    <Radio key={type} value={type} label={type} />
-                  ))}
-                </Group>
-              </Radio.Group>
+                {metricTypes.map(type => (
+                  <RadioGroup.Item key={type} value={type} label={type} />
+                ))}
+              </RadioGroup>
             )}
           />
         </CustomInputWrapper>

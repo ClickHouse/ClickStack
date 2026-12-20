@@ -9,6 +9,7 @@ import {
   act,
   render,
   screen,
+  waitFor,
   waitForElementToBeRemoved,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -55,6 +56,12 @@ jest.mock('@uiw/react-codemirror', () => ({
 
 function renderForm(
   webhook?: React.ComponentProps<typeof WebhookForm>['webhook'],
+  {
+    onClose = jest.fn(),
+    onSuccess = jest.fn(),
+  }: Partial<
+    Pick<React.ComponentProps<typeof WebhookForm>, 'onClose' | 'onSuccess'>
+  > = {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -64,8 +71,8 @@ function renderForm(
       <MantineProvider>
         <WebhookForm
           webhook={webhook}
-          onClose={jest.fn()}
-          onSuccess={jest.fn()}
+          onClose={onClose}
+          onSuccess={onSuccess}
         />
       </MantineProvider>
     </QueryClientProvider>,
@@ -108,6 +115,31 @@ describe('WebhookForm', () => {
     expect(mockSaveWebhook).toHaveBeenCalledWith(
       expect.objectContaining({ body: DEFAULT_INCIDENT_IO_WEBHOOK_BODY }),
     );
+  });
+
+  // The alert editor selects the new webhook in onSuccess, after refetching
+  // the list. Closing first let the user pick it again, which deselects it.
+  it('closes only after an async onSuccess settles', async () => {
+    const user = userEvent.setup();
+    let finishSuccess: () => void = () => {};
+    const onSuccess = jest.fn(
+      () => new Promise<void>(resolve => (finishSuccess = resolve)),
+    );
+    const onClose = jest.fn();
+    renderForm(undefined, { onClose, onSuccess });
+
+    await user.type(screen.getByTestId('webhook-name-input'), 'oncall');
+    await user.type(
+      screen.getByTestId('webhook-url-input'),
+      'https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXX',
+    );
+    await user.click(screen.getByTestId('add-webhook-button'));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('wh-1'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => finishSuccess());
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('re-defaults an untouched body when the service changes', async () => {

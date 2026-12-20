@@ -32,10 +32,16 @@ import {
   mergeAdhocConditions,
 } from '@hyperdx/common-utils/dist/filters';
 import {
+  getOptionRegexPattern,
+  isOfferedByOptionRegex,
+  ResolvedOptionRegex,
+  resolveOptionRegex,
+  sortReferenceVariableFilters,
+} from '@hyperdx/common-utils/dist/referenceVariableRegex';
+import {
   buildReferenceChartVariables,
   getConnectionVariableFilters,
   getReferenceVariableFilters,
-  getSourceVariableFilters,
   isSourceOfferedByVariable,
   ReferenceVariableSource,
   ReferenceVariableValues,
@@ -67,6 +73,8 @@ import {
 } from '@/components/AdhocDashboardFilter/notifications';
 import { dashboardFilterValuesParser } from '@/utils/queryParsers';
 import { matchIdOrNameParam } from '@/utils/sourceParams';
+
+const NO_ALL_OPTIONS: ReadonlyMap<string, readonly string[]> = new Map();
 
 const hasSelection = (selection: FilterSelection): boolean =>
   selection.included.size > 0 ||
@@ -172,6 +180,8 @@ const useDashboardFilters = (
   {
     sources,
     connections,
+    allOptions,
+    allFailures,
   }: {
     /**
      * The team's sources. While given, a data source variable's selection
@@ -186,6 +196,17 @@ const useDashboardFilters = (
      * may name a connection instead of holding its ID.
      */
     connections?: readonly Pick<Connection, 'id' | 'name'>[];
+    /**
+     * The options loaded "All" selections expand to, by variable name.
+     * Data source and connection variable regexes that reference an "All"
+     * selection wait for them; static lists expand here regardless.
+     */
+    allOptions?: ReadonlyMap<string, readonly string[]>;
+    /**
+     * Why each "All" selection that can't load its options can't, by
+     * variable name. A regex reading one offers nothing.
+     */
+    allFailures?: ReadonlyMap<string, string>;
   } = {},
 ) => {
   const [filterValueEntries, setFilterValueEntries] = useQueryState(
@@ -260,6 +281,7 @@ const useDashboardFilters = (
     ignoredVariableNames,
     variables,
     referenceVariableValues,
+    optionRegexByFilterId,
   } = useMemo<{
     selectionByFilterId: ReadonlyMap<string, FilterSelection>;
     variableSelectionByFilterId: ReadonlyMap<string, VariableSelection>;
@@ -268,6 +290,7 @@ const useDashboardFilters = (
     ignoredVariableNames: string[];
     variables: ChartVariable[];
     referenceVariableValues: ReferenceVariableValues;
+    optionRegexByFilterId: ReadonlyMap<string, ResolvedOptionRegex>;
   }>(() => {
     const parsed = parseDashboardFilterValues(filterValueEntries ?? []);
     // Ad hoc filters aren't exposed as variables yet
@@ -286,8 +309,6 @@ const useDashboardFilters = (
       }
     }
 
-    // Connections first: a data source variable may be limited to the one a
-    // connection variable selects.
     const selectedId = (filterId: string) => {
       const [id] = selectionByFilterId.get(filterId)?.included ?? [];
       return id == null ? undefined : String(id);
@@ -303,37 +324,6 @@ const useDashboardFilters = (
         const value = selectedId(filter.id);
         const matched = value && matchIdOrNameParam(value, connections);
         if (matched) selectId(filter.id, matched.match.id);
-      }
-    }
-    const connectionValues = new Map(
-      getConnectionVariableFilters(filters).map(({ filter, name }) => [
-        name,
-        selectedId(filter.id),
-      ]),
-    );
-    if (sources) {
-      for (const { filter } of getSourceVariableFilters(filters)) {
-        const value = selectedId(filter.id);
-        if (value == null) continue;
-        // An unselected connection variable leaves its reference, which no
-        // source's connection matches
-        const connection =
-          resolveVariableReference(filter.connection, connectionValues) ??
-          filter.connection;
-        // Match names among offered sources only, so a name shared with a
-        // source on another connection or of another kind isn't ambiguous
-        const offeredSources = sources.filter(source =>
-          isSourceOfferedByVariable(source, {
-            allowedSourceKinds: filter.allowedSourceKinds,
-            connection,
-          }),
-        );
-        const matched = matchIdOrNameParam(value, offeredSources);
-        if (matched) {
-          selectId(filter.id, matched.match.id);
-        } else {
-          selectionByFilterId.delete(filter.id);
-        }
       }
     }
 
@@ -397,6 +387,73 @@ const useDashboardFilters = (
       ),
     );
 
+    // Each data source and connection variable after the variables its
+    // connection and regex read, so its selection is checked against what it
+    // offers given theirs. A selection it doesn't offer counts as none.
+    const checkedValues = new Map<string, string | undefined>();
+    const optionRegexByFilterId = new Map<string, ResolvedOptionRegex>();
+    // "All" not yet expanded is loading, unless it failed to load
+    const unavailableAllVariables = new Map(
+      variables
+        .filter(variable => variable.all && !allOptions?.has(variable.name))
+        .map(({ name }) => {
+          const message = allFailures?.get(name);
+          return [
+            name,
+            { isLoading: message == null, message: message ?? '' },
+          ] as const;
+        }),
+    );
+    for (const { filter, name } of sortReferenceVariableFilters(filters)) {
+      const optionRegex = resolveOptionRegex(
+        getOptionRegexPattern(filter),
+        [
+          ...expandAllSelections(variables, allOptions ?? NO_ALL_OPTIONS),
+          ...buildReferenceChartVariables(filters, {
+            values: checkedValues,
+            sources,
+            connections,
+          }),
+        ],
+        { unavailableVariables: unavailableAllVariables },
+      );
+      optionRegexByFilterId.set(filter.id, optionRegex);
+      const value = selectedId(filter.id);
+      if (value != null && filter.type === 'DATA_SOURCE' && sources) {
+        // An unselected connection variable leaves its reference, which no
+        // source's connection matches
+        const connection =
+          resolveVariableReference(filter.connection, checkedValues) ??
+          filter.connection;
+        // Match names among offered sources only, so a name shared with a
+        // source on another connection or of another kind isn't ambiguous
+        const offeredSources = sources.filter(
+          source =>
+            isSourceOfferedByVariable(source, {
+              allowedSourceKinds: filter.allowedSourceKinds,
+              connection,
+            }) && isOfferedByOptionRegex(source.name, optionRegex),
+        );
+        const matched = matchIdOrNameParam(value, offeredSources);
+        if (matched) {
+          selectId(filter.id, matched.match.id);
+        } else {
+          selectionByFilterId.delete(filter.id);
+        }
+      } else if (value != null && filter.type === 'CONNECTION') {
+        // An ID that matches no connection is left for the picker to show as unselected
+        const connection = connections?.find(({ id }) => id === value);
+        if (
+          connection &&
+          !isOfferedByOptionRegex(connection.name, optionRegex)
+        ) {
+          selectionByFilterId.delete(filter.id);
+        }
+      }
+      if (!checkedValues.has(name))
+        checkedValues.set(name, selectedId(filter.id));
+    }
+
     const referenceVariableValues = new Map(
       referenceVariableFilters.map(({ filter, name }) => [
         name,
@@ -417,10 +474,18 @@ const useDashboardFilters = (
       adhocConditionsByFilterId,
       variables,
       referenceVariableValues,
+      optionRegexByFilterId,
       ignoredExpressions,
       ignoredVariableNames,
     };
-  }, [filterValueEntries, filters, sources, connections]);
+  }, [
+    filterValueEntries,
+    filters,
+    sources,
+    connections,
+    allOptions,
+    allFailures,
+  ]);
 
   /**
    * Drop every URL `filters=` entry that corresponds to no declared filter —
@@ -623,6 +688,11 @@ const useDashboardFilters = (
     setFilterValue,
     /** The selected ID of each data source and connection variable, by name. */
     referenceVariableValues,
+    /**
+     * Each data source and connection variable's regex with the other
+     * variables' selections substituted, by filter ID.
+     */
+    optionRegexByFilterId,
     /** The filters with their reference variable references resolved, in filter order. */
     resolvedFilters,
     /**
