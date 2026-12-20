@@ -1,5 +1,10 @@
 import { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/node';
+import { getValueColumnNumberFormats } from '@hyperdx/common-utils/dist/core/chartNumberFormat';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  formatNumber,
+  isFixedNumericUnit,
+} from '@hyperdx/common-utils/dist/core/numberFormat';
 import { getPromqlSeries } from '@hyperdx/common-utils/dist/core/promql';
 import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import { buildSearchChartConfig } from '@hyperdx/common-utils/dist/core/searchChartConfig';
@@ -19,6 +24,7 @@ import {
   ChartConfigWithOptDateRange,
   Filter,
   isRangeThresholdType,
+  NumberFormat,
   SavedChartConfig,
   SourceKind,
   zAlertChannelType,
@@ -111,10 +117,13 @@ const describeThresholdResolution = (
   }
 };
 
-const describeThreshold = (alert: AlertInput): string => {
+const describeThreshold = (
+  alert: AlertInput,
+  format: (n: number) => string = String,
+): string => {
   return isRangeThresholdType(alert.thresholdType)
-    ? `${alert.threshold} and ${alert.thresholdMax ?? '?'}`
-    : `${alert.threshold}`;
+    ? `${format(alert.threshold)} and ${alert.thresholdMax != null ? format(alert.thresholdMax) : '?'}`
+    : format(alert.threshold);
 };
 
 const describeFilter = (filter: Filter): string =>
@@ -156,6 +165,21 @@ const describeChartConfigQuery = (config: SavedChartConfig): string => {
   return joinConditions(config.where, select.at(-1)?.aggCondition);
 };
 
+// The chart a tile or inline alert evaluates: a tile alert's lives on the
+// dashboard tile and an inline alert's on the alert itself.
+const getAlertChartConfig = (
+  alert: AlertInput,
+  dashboard?: IDashboard | null,
+): SavedChartConfig | undefined => {
+  if (alert.source === AlertSource.INLINE) {
+    return alert.chartConfig ?? undefined;
+  }
+  if (alert.source === AlertSource.TILE) {
+    return dashboard?.tiles.find(t => t.id === alert.tileId)?.config;
+  }
+  return undefined;
+};
+
 // Only a saved-search alert states its query on the saved search. A tile
 // alert's lives on the dashboard tile and an inline alert's on the alert
 // itself, so both were reported as empty before.
@@ -164,12 +188,12 @@ const describeSourceQuery = (
   savedSearch?: ISavedSearch | null,
   dashboard?: IDashboard | null,
 ): string => {
-  if (alert.source === AlertSource.INLINE) {
-    return alert.chartConfig ? describeChartConfigQuery(alert.chartConfig) : '';
-  }
-  if (alert.source === AlertSource.TILE) {
-    const tile = dashboard?.tiles.find(t => t.id === alert.tileId);
-    return tile ? describeChartConfigQuery(tile.config) : '';
+  if (
+    alert.source === AlertSource.INLINE ||
+    alert.source === AlertSource.TILE
+  ) {
+    const config = getAlertChartConfig(alert, dashboard);
+    return config ? describeChartConfigQuery(config) : '';
   }
   // A saved-search alert counts rows rather than aggregating a series, so it
   // has no aggCondition -- but the query does apply its pinned filters.
@@ -273,26 +297,114 @@ const stateTitleEmoji = (state?: AlertState): string =>
  * This ensures consistent display of numbers in alert messages.
  * Uses Intl.NumberFormat for better precision handling with large numbers.
  */
+const countDecimalPlaces = (n: number): number => {
+  const formatted = new Intl.NumberFormat('en-US', {
+    maximumSignificantDigits: 21,
+    useGrouping: false,
+  }).format(n);
+  const decimalIndex = formatted.indexOf('.');
+  return decimalIndex === -1 ? 0 : formatted.length - decimalIndex - 1;
+};
+
 export const formatValueToMatchThreshold = (
   value: number,
   threshold: number,
 ): string => {
-  // Format threshold with NumberFormat to get its string representation
-  const thresholdFormatted = new Intl.NumberFormat('en-US', {
-    maximumSignificantDigits: 21,
-    useGrouping: false,
-  }).format(threshold);
-
-  // Count decimal places in the formatted threshold
-  const decimalIndex = thresholdFormatted.indexOf('.');
-  const decimalPlaces =
-    decimalIndex === -1 ? 0 : thresholdFormatted.length - decimalIndex - 1;
+  const decimalPlaces = countDecimalPlaces(threshold);
 
   return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: decimalPlaces,
     maximumFractionDigits: decimalPlaces,
     useGrouping: false,
   }).format(value);
+};
+
+// The format the chart displays the alerted value in. parseAlertData
+// evaluates the last value column, and alert queries always drop formula
+// operands (buildAlertChartConfigFromSavedConfig), so this resolves the
+// chart's format for that column.
+const getAlertNumberFormat = (
+  alert: AlertInput,
+  dashboard?: IDashboard | null,
+  source?: ISource | null,
+): NumberFormat | undefined => {
+  const config = getAlertChartConfig(alert, dashboard);
+  if (!config || isPromqlSavedChartConfig(config)) {
+    return undefined;
+  }
+  if (isRawSqlSavedChartConfig(config)) {
+    return config.numberFormat;
+  }
+  return (
+    getValueColumnNumberFormats(
+      { ...config, showOperandSeries: false },
+      source ?? undefined,
+    ).at(-1) ?? config.numberFormat
+  );
+};
+
+// How many places formatNumber shifts the decimal point before applying the
+// mantissa, or undefined when it scales adaptively (durations, auto-scaled
+// bytes, abbreviations) and no fixed mantissa can show a threshold exactly.
+const mantissaShift = (format: NumberFormat): number | undefined => {
+  if (format.average) {
+    return undefined;
+  }
+  switch (format.output) {
+    case 'number':
+    case 'currency':
+      return 0;
+    case 'percent':
+      return 2;
+    case 'byte':
+      return isFixedNumericUnit(format.numericUnit) ? 0 : undefined;
+    case 'data_rate':
+    case 'throughput':
+      return !format.numericUnit || isFixedNumericUnit(format.numericUnit)
+        ? 0
+        : undefined;
+    default:
+      return undefined;
+  }
+};
+
+// A chart format with fewer decimals than the threshold would print 0.1234
+// as "0", so raise its mantissa until every bound prints exactly.
+const fitMantissaToThresholds = (
+  format: NumberFormat,
+  alert: AlertInput,
+): NumberFormat => {
+  const shift = mantissaShift(format);
+  if (shift == null) {
+    return format;
+  }
+  const bounds = [alert.threshold];
+  if (isRangeThresholdType(alert.thresholdType) && alert.thresholdMax != null) {
+    bounds.push(alert.thresholdMax);
+  }
+  const needed = Math.max(
+    ...bounds.map(bound => countDecimalPlaces(bound) - shift),
+  );
+  return { ...format, mantissa: Math.max(format.mantissa ?? 0, needed) };
+};
+
+// Formats the value and threshold of a tile or inline alert as the chart
+// displays them. Without a chart format, the value is rounded to the
+// threshold's precision instead.
+const formatAlertValues = (
+  view: AlertMessageTemplateDefaultView,
+): { value: string; threshold: string } => {
+  const { alert, dashboard, source, value } = view;
+  const chartFormat = getAlertNumberFormat(alert, dashboard, source);
+  if (!chartFormat) {
+    return {
+      value: formatValueToMatchThreshold(value, alert.threshold),
+      threshold: describeThreshold(alert),
+    };
+  }
+  const numberFormat = fitMantissaToThresholds(chartFormat, alert);
+  const format = (n: number) => formatNumber(n, numberFormat);
+  return { value: format(value), threshold: describeThreshold(alert, format) };
 };
 
 export const buildAlertMessageTemplateHdxLink = (
@@ -384,27 +496,27 @@ export const buildAlertMessageTemplateTitle = ({
         `Tile with id ${alert.tileId} not found in dashboard ${dashboard.name}`,
       );
     }
-    const formattedValue = formatValueToMatchThreshold(value, alert.threshold);
+    const formatted = formatAlertValues(view);
     return (
       renderedTemplate ??
-      `Alert for "${displayName}" - ${formattedValue} ${
+      `Alert for "${displayName}" - ${formatted.value} ${
         doesExceedThreshold(alert, value)
           ? describeThresholdViolation(alert.thresholdType)
           : describeThresholdResolution(alert.thresholdType)
-      } ${describeThreshold(alert)}`
+      } ${formatted.threshold}`
     );
   } else if (alert.source === AlertSource.INLINE) {
-    const formattedValue = formatValueToMatchThreshold(value, alert.threshold);
+    const formatted = formatAlertValues(view);
     // Inline alerts have no saved search/tile to name them; the alert's `name`
     // doubles as the title template, so the default falls back to the resolved
     // display name (itself derived from the chart config's name).
     return (
       renderedTemplate ??
-      `Alert for "${displayName}" - ${formattedValue} ${
+      `Alert for "${displayName}" - ${formatted.value} ${
         doesExceedThreshold(alert, value)
           ? describeThresholdViolation(alert.thresholdType)
           : describeThresholdResolution(alert.thresholdType)
-      } ${describeThreshold(alert)}`
+      } ${formatted.threshold}`
     );
   }
 
@@ -940,13 +1052,13 @@ ${targetTemplate}
     if (alert.source === AlertSource.TILE && dashboard == null) {
       throw new Error(`Source is ${alert.source} but dashboard is null`);
     }
-    const formattedValue = formatValueToMatchThreshold(value, alert.threshold);
+    const formatted = formatAlertValues(view);
     rawTemplateBody = `{{#if group}}Group: "{{{group}}}"{{/if}}
-${formattedValue} ${
+${formatted.value} ${
       doesExceedThreshold(alert, value)
         ? describeThresholdViolation(alert.thresholdType)
         : describeThresholdResolution(alert.thresholdType)
-    } ${describeThreshold(alert)}\n${timeRangeMessage}
+    } ${formatted.threshold}\n${timeRangeMessage}
 ${targetTemplate}`;
   }
 
