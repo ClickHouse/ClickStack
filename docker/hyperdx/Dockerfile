@@ -172,7 +172,8 @@ RUN git clone --depth 1 --branch ${DOCUMENTDB_VERSION} https://github.com/docume
  && mkdir -p /deps
 # musl exports _init/_fini from every .so, which the duplicate-export check counts.
 RUN sed -i "s#grep -vxE '_PG_init|Pg_magic_func'#grep -vxE '_PG_init|Pg_magic_func|_init|_fini'#g" \
-      /src/pg_documentdb_extended_rum/validate_rum_core_exports.sh
+      /src/pg_documentdb_extended_rum/validate_rum_core_exports.sh \
+ && grep -qF '_PG_init|Pg_magic_func|_init|_fini' /src/pg_documentdb_extended_rum/validate_rum_core_exports.sh
 RUN cd /src/scripts && MAKE_PROGRAM=cmake bash install_setup_libbson.sh \
  && bash install_setup_pcre2.sh && bash install_setup_intel_decimal_math_lib.sh
 # Serial make: with -j the RUM export check can run before the library is linked.
@@ -258,7 +259,8 @@ COPY --from=documentdb-builder /out/ /
 
 # libstdc++/libgcc are the Node.js runtime deps; bash, openssl and su-exec run DocumentDB.
 # The upgrade picks up Alpine security fixes newer than the base image.
-# ldd fails the build if the base's Alpine release lacks a library DocumentDB was built against.
+# ldd fails the build if the base's Alpine release lacks a library or symbol DocumentDB was built against.
+# musl ldd reads only its first argument, and extensions resolve symbols from postgres at load time.
 # The gateway listens on localhost only, since its credentials are fixed.
 RUN apk upgrade --no-cache && \
   apk add --no-cache libstdc++ libgcc ca-certificates bash openssl su-exec $(cat /etc/documentdb/apk-packages) && \
@@ -267,7 +269,8 @@ RUN apk upgrade --no-cache && \
   adduser  -S -u ${USER_UID} -G otel otel && \
   addgroup -S -g 70 postgres && adduser -S -u 70 -G postgres -h /var/lib/postgresql postgres && \
   mkdir -p /data/db && \
-  ! ldd /usr/libexec/postgresql18/postgres /usr/bin/documentdb-gateway /usr/lib/postgresql18/*.so 2>&1 | grep 'Error loading shared library' && \
+  for f in /usr/libexec/postgresql18/postgres /usr/bin/documentdb-gateway; do ! ldd $f 2>&1 | grep -E 'Error (loading shared library|relocating)' || exit 1; done && \
+  for f in /usr/lib/postgresql18/*.so; do ! ldd $f 2>&1 | grep 'Error loading shared library' || exit 1; done && \
   sed -i 's/"UseLocalHost": false/"UseLocalHost": true/' /etc/documentdb/gateway/SetupConfiguration.json && \
   grep -q '"UseLocalHost": true' /etc/documentdb/gateway/SetupConfiguration.json && \
   install -d -m 0777 -o ${USER_UID} -g ${USER_GID} /etc/otel/supervisor-data && \

@@ -1,5 +1,6 @@
 ---
 '@hyperdx/api': minor
+'@hyperdx/app': minor
 ---
 
 feat: store all-in-one metadata in DocumentDB instead of MongoDB 4.0.5
