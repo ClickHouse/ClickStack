@@ -1259,63 +1259,67 @@ function KubernetesDashboardPage() {
   }, [isLoadingJsonColumns, logSource, logSourceJsonColumns]);
 
   const queryToolbar = (
-    <Group gap="xs" wrap="wrap">
-      <SourceSelectControlled
-        name="logSourceId"
-        control={control}
-        allowedSourceKinds={[SourceKind.Log]}
-        allowDeselect={false}
-        onSchemaPreview={() => setIsLogSchemaPreviewOpen(true)}
-        isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(logSource)}
-      />
-      <SourceSchemaPreview
-        source={logSource}
-        controlled
-        open={isLogSchemaPreviewOpen}
-        onClose={() => setIsLogSchemaPreviewOpen(false)}
-      />
-      <SourceSelectControlled
-        name="metricSourceId"
-        control={control}
-        allowedSourceKinds={[SourceKind.Metric]}
-        allowDeselect={false}
-        onSchemaPreview={() => setIsMetricSchemaPreviewOpen(true)}
-        isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(metricSource)}
-      />
-      <SourceSchemaPreview
-        source={metricSource}
-        controlled
-        open={isMetricSchemaPreviewOpen}
-        onClose={() => setIsMetricSchemaPreviewOpen(false)}
-      />
-      <form
-        data-testid="kubernetes-time-form"
-        onSubmit={e => {
-          e.preventDefault();
-          onSearch(displayedTimeInputValue);
-          return false;
-        }}
-      >
-        <TimePicker
-          data-testid="kubernetes-time-picker"
-          inputValue={displayedTimeInputValue}
-          setInputValue={setDisplayedTimeInputValue}
-          onSearch={onSearch}
+    <Group gap="xs" justify="space-between" wrap="wrap">
+      <Group gap="xs" wrap="wrap">
+        <SourceSelectControlled
+          name="logSourceId"
+          control={control}
+          allowedSourceKinds={[SourceKind.Log]}
+          allowDeselect={false}
+          onSchemaPreview={() => setIsLogSchemaPreviewOpen(true)}
+          isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(logSource)}
         />
-      </form>
-      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-        <ActionIcon
-          onClick={refresh}
-          loading={manualRefreshCooloff}
-          disabled={manualRefreshCooloff}
-          variant="secondary"
-          title="Refresh dashboard"
-          aria-label="Refresh dashboard"
-          size="input-sm"
+        <SourceSchemaPreview
+          source={logSource}
+          controlled
+          open={isLogSchemaPreviewOpen}
+          onClose={() => setIsLogSchemaPreviewOpen(false)}
+        />
+        <SourceSelectControlled
+          name="metricSourceId"
+          control={control}
+          allowedSourceKinds={[SourceKind.Metric]}
+          allowDeselect={false}
+          onSchemaPreview={() => setIsMetricSchemaPreviewOpen(true)}
+          isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(metricSource)}
+        />
+        <SourceSchemaPreview
+          source={metricSource}
+          controlled
+          open={isMetricSchemaPreviewOpen}
+          onClose={() => setIsMetricSchemaPreviewOpen(false)}
+        />
+      </Group>
+      <Group gap="xs" wrap="nowrap">
+        <form
+          data-testid="kubernetes-time-form"
+          onSubmit={e => {
+            e.preventDefault();
+            onSearch(displayedTimeInputValue);
+            return false;
+          }}
         >
-          <IconRefresh size={16} />
-        </ActionIcon>
-      </Tooltip>
+          <TimePicker
+            data-testid="kubernetes-time-picker"
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={onSearch}
+          />
+        </form>
+        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+          <ActionIcon
+            onClick={refresh}
+            loading={manualRefreshCooloff}
+            disabled={manualRefreshCooloff}
+            variant="secondary"
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+            size="input-sm"
+          >
+            <IconRefresh size={16} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
     </Group>
   );
 
