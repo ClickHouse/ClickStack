@@ -286,14 +286,19 @@ describe('IacMigrationSection', () => {
 
     renderSection();
 
-    fireEvent.click(screen.getByTestId('iac-download-button'));
+    const download = screen.getByTestId('iac-download-button');
+    fireEvent.click(download);
 
     await waitFor(() =>
       expect(screen.getByText("Couldn't build the file")).toBeInTheDocument(),
     );
     expect(downloadTextFile).not.toHaveBeenCalled();
+    for (const checkbox of screen.getAllByRole('checkbox')) {
+      expect(checkbox).toBeEnabled();
+    }
+    expect(download).toBeEnabled();
 
-    fireEvent.click(screen.getByTestId('iac-download-button'));
+    fireEvent.click(download);
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
   });
 
@@ -372,12 +377,17 @@ describe('IacMigrationSection', () => {
         expect(checkbox).toBeDisabled();
       }
       expect(download).toBeDisabled();
+      connections.click();
       expect(connections).toBeChecked();
 
       refresh.resolve({ data: MANIFEST, isSuccess });
       await waitFor(() => expect(connections).toBeEnabled());
       expect(connections).toBeChecked();
       expect(downloadTextFile).toHaveBeenCalledTimes(isSuccess ? 1 : 0);
+      if (isSuccess) {
+        const [content] = downloadTextFile.mock.calls[0];
+        expect(content).toContain(MANIFEST.connections[0].id);
+      }
     },
   );
 
