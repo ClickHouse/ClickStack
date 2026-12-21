@@ -348,17 +348,19 @@ function ServicesDashboardPage() {
         return false;
       }}
     >
-      <SourceSelectControlled
-        control={control}
-        name="source"
-        allowedSourceKinds={[SourceKind.Trace]}
-      />
-      <ServiceSelectControlled
-        sourceId={sourceId}
-        control={control}
-        name="service"
-        dateRange={searchedTimeRange}
-      />
+      <Group gap="xs" wrap="wrap">
+        <SourceSelectControlled
+          control={control}
+          name="source"
+          allowedSourceKinds={[SourceKind.Trace]}
+        />
+        <ServiceSelectControlled
+          sourceId={sourceId}
+          control={control}
+          name="service"
+          dateRange={searchedTimeRange}
+        />
+      </Group>
       <SearchWhereInput
         tableConnection={tcFromSource(source)}
         sourceId={sourceId}
@@ -370,33 +372,35 @@ function ServicesDashboardPage() {
         data-testid="services-search-input"
         minWidth={300}
       />
-      <TimePicker
-        inputValue={displayedTimeInputValue}
-        setInputValue={setDisplayedTimeInputValue}
-        onSearch={onSearch}
-      />
-      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-        <ActionIcon
-          onClick={refresh}
-          loading={manualRefreshCooloff}
-          disabled={manualRefreshCooloff}
-          variant="secondary"
-          title="Refresh dashboard"
-          aria-label="Refresh dashboard"
-          size="input-sm"
+      <Group gap="xs" wrap="nowrap" ml="auto">
+        <TimePicker
+          inputValue={displayedTimeInputValue}
+          setInputValue={setDisplayedTimeInputValue}
+          onSearch={onSearch}
+        />
+        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+          <ActionIcon
+            onClick={refresh}
+            loading={manualRefreshCooloff}
+            disabled={manualRefreshCooloff}
+            variant="secondary"
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+            size="input-sm"
+          >
+            <IconRefresh size={16} />
+          </ActionIcon>
+        </Tooltip>
+        <Button
+          variant="primary"
+          type="submit"
+          size="sm"
+          leftSection={<IconPlayerPlay size={16} />}
+          style={{ flexShrink: 0 }}
         >
-          <IconRefresh size={16} />
-        </ActionIcon>
-      </Tooltip>
-      <Button
-        variant="primary"
-        type="submit"
-        size="sm"
-        leftSection={<IconPlayerPlay size={16} />}
-        style={{ flexShrink: 0 }}
-      >
-        Run
-      </Button>
+          Run
+        </Button>
+      </Group>
     </Flex>
   );
 

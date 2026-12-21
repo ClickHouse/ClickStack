@@ -77,6 +77,7 @@ Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border
 
 - Prefer `PageLayout` with `fillViewport` when the main UI should fill remaining height.
 - Put **global** controls in `stickyRow` on two-row dashboard/template pages (or in `actions` on single-row tool pages like Service Map that have no `stickyRow`) — not inside the canvas.
+  - Inside `stickyRow`, keep the global action cluster (`TimePicker`, refresh, `Run`/`Search`) right-aligned (`justify="space-between"` when there is no `flexGrow: 1` search input, or `ml="auto"` on the cluster) and wrap it in a `<Group gap="xs" wrap="nowrap">` so `Run`/`Search` never wraps alone onto its own row on narrower viewports. Group context pickers (e.g. source + service) together so the toolbar breaks cleanly into logical rows (selectors / search / time + actions).
 - Put **context** controls in `leading` (source picker, environment, or the `Dashboards / <Page>` breadcrumb trail).
 - **If the sticky header row includes any inputs** (selectors, sliders, search, time range, Run): **omit `title`**. On two-row dashboard/template pages, put the location trail (`Dashboards / <Page>`) in **`leading`** so it shares Row 1 with the page actions and the toolbar sits in `stickyRow`. Do **not** repeat the same label as both `title` and the trail. Top-level tools may omit the trail if `<Head><title>` and the sidebar active state are enough. A beta tool page (Service Map) puts the page name and Beta badge in `breadcrumbs`, which adds a row above the toolbar. See [`beta_features.md`](beta_features.md).
 
