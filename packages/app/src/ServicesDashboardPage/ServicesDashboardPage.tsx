@@ -363,7 +363,7 @@ function ServicesDashboardPage() {
         </Group>
         {editFilters}
       </Group>
-      <Group gap="xs" justify="space-between" wrap="nowrap" align="flex-start">
+      <Group gap="xs" justify="space-between" wrap="wrap" align="flex-start">
         <SearchWhereInput
           tableConnection={tcFromSource(source)}
           sourceId={sourceId}

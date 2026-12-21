@@ -22,6 +22,7 @@ import {
   Group,
   List,
   Popover,
+  Stack,
   Tabs,
   Text,
 } from '@mantine/core';
@@ -267,7 +268,9 @@ function LLMDashboardPage() {
   );
 
   const queryToolbar = (
-    <form
+    <Stack
+      gap="xs"
+      component="form"
       onSubmit={e => {
         e.preventDefault();
         onSubmit();
@@ -307,6 +310,8 @@ function LLMDashboardPage() {
           size="sm"
           data-testid="llm-dashboard-user-select"
         />
+      </Group>
+      <Group gap="xs" wrap="wrap" align="flex-start">
         <Box style={{ flexGrow: 1 }}>
           <SearchWhereInput
             tableConnection={tcFromSource(source)}
@@ -320,16 +325,18 @@ function LLMDashboardPage() {
             minWidth={300}
           />
         </Box>
-        <TimePicker
-          inputValue={displayedTimeInputValue}
-          setInputValue={setDisplayedTimeInputValue}
-          onSearch={onSearch}
-        />
-        <Button variant="primary" type="submit" size="sm">
-          Search
-        </Button>
+        <Group gap="xs" wrap="nowrap">
+          <TimePicker
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={onSearch}
+          />
+          <Button variant="primary" type="submit" size="sm">
+            Search
+          </Button>
+        </Group>
       </Group>
-    </form>
+    </Stack>
   );
 
   return (
