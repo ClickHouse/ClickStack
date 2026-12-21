@@ -1,9 +1,7 @@
 <p align="center">
-  <a href="https://clickhouse.com/clickstack">
-    <!-- The #gh-*-mode-only fragments follow GitHub's theme toggle. <picture> with prefers-color-scheme follows the OS setting instead. -->
-    <img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-on-dark.svg#gh-dark-mode-only" width="128">
-    <img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-on-light.svg#gh-light-mode-only" width="128">
-  </a>
+  <!-- GitHub hides an element by its href fragment, so the fragment goes on the link around each image. -->
+  <a href="https://clickhouse.com/clickstack#gh-dark-mode-only"><img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-on-dark.svg" width="128"></a>
+  <a href="https://clickhouse.com/clickstack#gh-light-mode-only"><img alt="ClickStack logo" src="./brand/logos/icon/clickstack-icon-on-light.svg" width="128"></a>
 </p>
 
 <h1 align="center">ClickStack</h1>
