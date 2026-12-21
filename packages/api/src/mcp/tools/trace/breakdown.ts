@@ -18,7 +18,11 @@
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
-import { SourceKind } from '@hyperdx/common-utils/dist/types';
+import {
+  getSampleWeightExpression,
+  sampleWeightSql,
+  SourceKind,
+} from '@hyperdx/common-utils/dist/types';
 
 import type { ClickhouseClient } from '@/clickhouse';
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
@@ -151,6 +155,25 @@ export function registerTraceBreakdown({
       // The CTE selects distinct parent TraceIds. The outer query joins
       // back, excludes the parent rows themselves (so we measure child
       // contribution), and aggregates by service+operation.
+      // Sampled sources: each span stands for its sample rate, as in the
+      // renderer's weighted sum/count/quantile. in_parents counts the
+      // sampled parent traces themselves, so it stays unweighted.
+      const sampleWeightExpression = getSampleWeightExpression(source);
+      const weight = sampleWeightExpression
+        ? sampleWeightSql(sampleWeightExpression)
+        : undefined;
+      const aggregates = weight
+        ? `sum(${durationExpr} * ${weight}) / {divisor:Float64} AS total_time_ms,
+  sum(${weight}) AS calls,
+  uniqExact(${traceIdExpr}) AS in_parents,
+  quantileTDigestWeighted(0.5)(${durationExpr}, toUInt32(${weight})) / {divisor:Float64} AS p50_ms,
+  quantileTDigestWeighted(0.99)(${durationExpr}, toUInt32(${weight})) / {divisor:Float64} AS p99_ms`
+        : `sum(${durationExpr}) / {divisor:Float64} AS total_time_ms,
+  count() AS calls,
+  uniqExact(${traceIdExpr}) AS in_parents,
+  quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
+  quantile(0.99)(${durationExpr}) / {divisor:Float64} AS p99_ms`;
+
       const minDurationClause =
         input.minParentDurationMs != null
           ? `AND ${durationExpr} >= ({minParentDurationStored:Float64})`
@@ -168,11 +191,7 @@ WITH parent_traces AS (
 SELECT
   ${serviceNameExpr} AS service,
   ${spanNameExpr} AS operation,
-  sum(${durationExpr}) / {divisor:Float64} AS total_time_ms,
-  count() AS calls,
-  uniqExact(${traceIdExpr}) AS in_parents,
-  quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
-  quantile(0.99)(${durationExpr}) / {divisor:Float64} AS p99_ms
+  ${aggregates}
 FROM ${fromTable}
 WHERE ${traceIdExpr} IN (SELECT _trace_id FROM parent_traces)
   AND ${childTimeFilter.sql}
@@ -258,6 +277,7 @@ LIMIT {topN:UInt32}
           operationsReturned: operationsWithShare.length,
           topN: input.topN,
           grandTotalTimeMs: grandTotalMs,
+          ...(weight ? { sampleRateCorrected: true } : {}),
           hint:
             operationsWithShare.length === 0
               ? 'No matching parent traces, or all matching traces had no other spans. Widen the time window, relax the parentFilter, or lower minParentDurationMs.'

@@ -7,6 +7,8 @@ import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartCo
 import {
   type BuilderChartConfigWithDateRange,
   DisplayType,
+  getSampleWeightExpression,
+  sampleWeightSql,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
@@ -25,6 +27,19 @@ import { trimToolResponse } from '@/utils/trimToolResponse';
 
 import { PREFER_BUILDER_OVER_SQL_NUDGE } from './builderCatalog';
 import { clickHouseErrorResult, parseTimeRange } from './helpers';
+import { SAMPLE_WEIGHT_COLUMN, sampleRowWeight } from './runEventPatterns';
+
+/** Split the sample weight column off fetched rows, so it is not ranked as a property. */
+function splitWeights(rows: Record<string, any>[]): {
+  rows: Record<string, any>[];
+  weights: number[];
+} {
+  const weights = rows.map(sampleRowWeight);
+  return {
+    rows: rows.map(({ [SAMPLE_WEIGHT_COLUMN]: _weight, ...rest }) => rest),
+    weights,
+  };
+}
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
@@ -274,6 +289,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           : 'rand()';
 
       const sampleSize = input.sampleSize;
+      const sampleWeightExpression = getSampleWeightExpression(source);
 
       const buildSampleConfig = (
         group: { where: string; whereLanguage: 'lucene' | 'sql' },
@@ -283,7 +299,9 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
         displayType: DisplayType.Search,
         // SELECT * so the algorithm sees all columns (it flattens nested
         // Maps/Arrays internally).
-        select: '*',
+        select: sampleWeightExpression
+          ? `*, ${sampleWeightSql(sampleWeightExpression)} AS ${SAMPLE_WEIGHT_COLUMN}`
+          : '*',
         from: source.from,
         where: group.where,
         whereLanguage: group.where ? group.whereLanguage : 'sql',
@@ -384,9 +402,13 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
         return clickHouseErrorResult(e, 'Failed to sample rows');
       }
 
+      const target = splitWeights(targetRows);
+      const baseline = splitWeights(baselineRows);
       const ranked = rankProperties({
-        targetRows,
-        baselineRows,
+        targetRows: target.rows,
+        baselineRows: baseline.rows,
+        targetWeights: target.weights,
+        baselineWeights: baseline.weights,
         columnMeta,
       });
 
@@ -402,6 +424,8 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           new Map<string, number>();
         const tTotal = ranked.targetStats.propertyOccurences.get(p.key) ?? 0;
         const bTotal = ranked.baselineStats.propertyOccurences.get(p.key) ?? 0;
+        const tWeight = ranked.targetStats.propertyWeights.get(p.key) ?? 0;
+        const bWeight = ranked.baselineStats.propertyWeights.get(p.key) ?? 0;
         // Compact entry: topDeltas already contains every value's
         // target%/baseline%/diff%, so the previously-emitted nested
         // `target.topValues` / `baseline.topValues` were redundant
@@ -418,8 +442,8 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           topDeltas: topDeltasForProperty(
             tValues,
             bValues,
-            tTotal,
-            bTotal,
+            tWeight,
+            bWeight,
             input.topValuesPerProperty,
           ),
         };
@@ -442,6 +466,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           propertiesScored: ranked.ranked.length,
           propertiesVisible: visible.length,
           propertiesHidden: hidden.length,
+          ...(sampleWeightExpression ? { sampleRateCorrected: true } : {}),
           ...(columnMetaUnavailable ? { columnMetaUnavailable: true } : {}),
           ...(targetRows.length === 0 || baselineRows.length === 0
             ? {
@@ -459,7 +484,12 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           'tiebreaker boost for well-known OTel attributes. ' +
           'Properties with `semanticBoost: true` are well-known OTel attrs. ' +
           'Hidden properties (ID/timestamp arrays + high-cardinality fields) ' +
-          'are dropped by default — set includeHidden:true to inspect them.',
+          'are dropped by default — set includeHidden:true to inspect them.' +
+          (sampleWeightExpression
+            ? ' This source is sampled upstream, so each row counts as its ' +
+              'sample rate in every share and score; targetCount and ' +
+              'baselineCount still count sampled rows.'
+            : ''),
       };
 
       const {

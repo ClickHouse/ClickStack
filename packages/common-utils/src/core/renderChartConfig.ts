@@ -59,6 +59,7 @@ import {
   PromqlChartConfig,
   QuerySettings,
   RawSqlChartConfig,
+  sampleWeightSql,
   SearchCondition,
   SearchConditionLanguage,
   SelectList,
@@ -685,14 +686,12 @@ const aggFnExpr = ({
   // Sample-weighted aggregations: when sampleWeightExpression is set,
   // each row carries a weight (defaults to 1 for unsampled spans).
   // Corrected formulas account for upstream sampling (1-in-N).
-  // The greatest(..., 1) ensures unsampled rows (missing/empty/zero)
-  // are counted at weight 1 rather than dropped.
   if (
     sampleWeightExpression &&
     !fn.endsWith('Merge') &&
     !fn.endsWith('State')
   ) {
-    const sampleWeightExpr = `greatest(toUInt64OrZero(toString(${sampleWeightExpression})), 1)`;
+    const sampleWeightExpr = sampleWeightSql(sampleWeightExpression);
     const w = { UNSAFE_RAW_SQL: sampleWeightExpr };
 
     if (fn === 'count') {

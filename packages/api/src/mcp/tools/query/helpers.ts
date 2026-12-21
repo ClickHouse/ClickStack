@@ -20,6 +20,7 @@ import type {
 } from '@hyperdx/common-utils/dist/types';
 import {
   DisplayType,
+  pickSampleWeightExpressionProps,
   SourceKind,
   UseTextIndex,
 } from '@hyperdx/common-utils/dist/types';
@@ -673,6 +674,7 @@ export async function runConfigTile(
       bodyExpression:
         source.kind === SourceKind.Log ? source.bodyExpression : undefined,
       useTextIndexForImplicitColumn,
+      ...pickSampleWeightExpressionProps(source),
       dateRange: [startDate, endDate] as [Date, Date],
       variables: options?.variables,
     } satisfies ChartConfigWithDateRange;

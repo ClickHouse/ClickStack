@@ -56,7 +56,9 @@ export interface PatternGroup<TRow = Record<string, unknown>> {
   pattern: string;
   /** Raw count of matching rows within the sample. */
   sampleCount: number;
-  /** Estimated total count (sampleCount * sampleMultiplier). */
+  /** Sum of getWeight over the matching sampled rows (sampleCount when unweighted). */
+  sampleWeight: number;
+  /** Estimated total count (sampleWeight * sampleMultiplier). */
   estimatedCount: number;
   /** Sample rows that matched this pattern (capped by maxSamples). */
   samples: TRow[];
@@ -66,7 +68,10 @@ export interface PatternGroup<TRow = Record<string, unknown>> {
 
 export interface MinePatternResult<TRow = Record<string, unknown>> {
   patterns: PatternGroup<TRow>[];
+  /** totalCount / sampledWeight: real events per unit of sampled weight. */
   sampleMultiplier: number;
+  /** Sum of getWeight over all sampled rows (rows.length when unweighted). */
+  sampledWeight: number;
   /**
    * Bucket width actually used for `trend`. Rounded up to a standard
    * interval, so there can be fewer buckets than requested. Undefined when
@@ -105,6 +110,11 @@ export interface MinePatternOptions<TRow extends Record<string, unknown>> {
    */
   getTimestamp: (row: TRow) => number | null | undefined;
   /**
+   * Number of events a sampled row stands for, for sources sampled upstream
+   * (1-in-N). Default: 1. totalCount must then be the weighted total.
+   */
+  getWeight?: (row: TRow) => number;
+  /**
    * Drain miner to add the rows to. Default: a new one. Pass the same miner
    * to several calls to get cluster ids that are comparable across them.
    */
@@ -133,6 +143,7 @@ export function minePatterns<TRow extends Record<string, unknown>>(
     maxSamples = 5,
     getBody,
     getTimestamp,
+    getWeight,
     miner = new TemplateMiner(new TemplateMinerConfig()),
   } = options;
 
@@ -150,6 +161,7 @@ export function minePatterns<TRow extends Record<string, unknown>>(
     return {
       patterns: [],
       sampleMultiplier: 1,
+      sampledWeight: 0,
       trendGranularity: granularity,
       trendBucketStarts: allBuckets,
       rowClusterIds: [],
@@ -162,12 +174,22 @@ export function minePatterns<TRow extends Record<string, unknown>>(
     row: TRow;
     bodyText: string;
     tsMs: number;
+    weight: number;
   }> = [];
+  let sampledWeight = 0;
   for (const row of rows) {
     const bodyText = flattenBody(getBody(row));
     const result = miner.addLogMessage(bodyText);
     const tsMs = getTimestamp(row) ?? startDate.getTime();
-    clustered.push({ clusterId: result.clusterId, row, bodyText, tsMs });
+    const weight = getWeight?.(row) ?? 1;
+    sampledWeight += weight;
+    clustered.push({
+      clusterId: result.clusterId,
+      row,
+      bodyText,
+      tsMs,
+      weight,
+    });
   }
 
   // ── Group by cluster ID ──
@@ -180,7 +202,7 @@ export function minePatterns<TRow extends Record<string, unknown>>(
     }
   >();
 
-  for (const { clusterId, row, bodyText, tsMs } of clustered) {
+  for (const { clusterId, row, bodyText, tsMs, weight } of clustered) {
     const bucket = granularity
       ? toStartOfInterval(new Date(tsMs), granularity).getTime()
       : 0;
@@ -191,7 +213,7 @@ export function minePatterns<TRow extends Record<string, unknown>>(
       }
       existing.bucketCounts.set(
         bucket,
-        (existing.bucketCounts.get(bucket) ?? 0) + 1,
+        (existing.bucketCounts.get(bucket) ?? 0) + weight,
       );
     } else {
       // Read the template from the row's own cluster: re-matching the body can
@@ -199,7 +221,7 @@ export function minePatterns<TRow extends Record<string, unknown>>(
       // of this one do not fit.
       const cluster = miner.drain.getCluster(clusterId);
       const bucketCounts = new Map<number, number>();
-      bucketCounts.set(bucket, 1);
+      bucketCounts.set(bucket, weight);
       groups.set(clusterId, {
         samples: [row],
         template: cluster?.getTemplate() ?? bodyText,
@@ -210,17 +232,23 @@ export function minePatterns<TRow extends Record<string, unknown>>(
 
   // ── Build result with estimated counts ──
   const sampleMultiplier =
-    totalCount > 0 && rows.length > 0 ? totalCount / rows.length : 1;
+    totalCount > 0 && sampledWeight > 0 ? totalCount / sampledWeight : 1;
 
   // Pre-compute per-cluster counts
   const clusterCounts = new Map<number, number>();
-  for (const { clusterId } of clustered) {
+  const clusterWeights = new Map<number, number>();
+  for (const { clusterId, weight } of clustered) {
     clusterCounts.set(clusterId, (clusterCounts.get(clusterId) ?? 0) + 1);
+    clusterWeights.set(
+      clusterId,
+      (clusterWeights.get(clusterId) ?? 0) + weight,
+    );
   }
 
   const patterns: PatternGroup<TRow>[] = [];
   for (const [id, { samples, template, bucketCounts }] of groups) {
     const sampleCount = clusterCounts.get(id) ?? 0;
+    const sampleWeight = clusterWeights.get(id) ?? 0;
 
     const trend: TrendBucket[] = allBuckets.map(bucketTs => ({
       ts: bucketTs,
@@ -231,7 +259,8 @@ export function minePatterns<TRow extends Record<string, unknown>>(
       id: String(id),
       pattern: template,
       sampleCount,
-      estimatedCount: Math.max(Math.round(sampleCount * sampleMultiplier), 1),
+      sampleWeight,
+      estimatedCount: Math.max(Math.round(sampleWeight * sampleMultiplier), 1),
       samples,
       trend,
     });
@@ -242,6 +271,7 @@ export function minePatterns<TRow extends Record<string, unknown>>(
   return {
     patterns,
     sampleMultiplier,
+    sampledWeight,
     trendGranularity: granularity,
     trendBucketStarts: allBuckets,
     rowClusterIds: clustered.map(c => c.clusterId),

@@ -18,7 +18,12 @@ import type {
   ChartConfigWithDateRange,
   ChartVariable,
 } from '@hyperdx/common-utils/dist/types';
-import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
+import {
+  DisplayType,
+  getSampleWeightExpression,
+  sampleWeightSql,
+  SourceKind,
+} from '@hyperdx/common-utils/dist/types';
 import { trace } from '@opentelemetry/api';
 
 import type { ClickhouseClient } from '@/clickhouse';
@@ -89,13 +94,44 @@ type WindowOptions = {
  */
 type Drilldown = { where: string; includesUserFilter: boolean };
 
+/** Sample-row column holding the events the row stands for (sampled trace sources). */
+export const SAMPLE_WEIGHT_COLUMN = '__hdx_sample_weight';
+
+/** Events a fetched row stands for: its sample weight column, or 1 when unsampled. */
+export function sampleRowWeight(row: Record<string, unknown>): number {
+  const w = Number(row[SAMPLE_WEIGHT_COLUMN]);
+  return Number.isFinite(w) && w > 0 ? w : 1;
+}
+
+/**
+ * Select list and total for one window. On a sampled trace source each row
+ * also selects its weight, and the total is the weighted (estimated) count.
+ */
+export function sampleSelects(
+  source: Parameters<typeof getSampleWeightExpression>[0],
+  sampleSelect: string,
+): { sampleSelect: string; countSelect: string } {
+  const weightExpr = getSampleWeightExpression(source);
+  if (!weightExpr) {
+    return { sampleSelect, countSelect: 'count() as total' };
+  }
+  const weight = sampleWeightSql(weightExpr);
+  return {
+    sampleSelect: `${sampleSelect}, ${weight} as ${SAMPLE_WEIGHT_COLUMN}`,
+    countSelect: `sum(${weight}) as total`,
+  };
+}
+
 type WindowSample = {
   sampleRows: Record<string, unknown>[];
+  /** Event count in the window, sample-rate corrected on sampled trace sources. */
   totalCount: number;
   bodyColumn: string;
   startDate: Date;
   endDate: Date;
   drilldown?: Drilldown;
+  /** The source is sampled upstream, so counts are corrected by its sample rate. */
+  sampleRateCorrected: boolean;
 };
 
 type MinedWindow = {
@@ -105,10 +141,13 @@ type MinedWindow = {
   rowClusterIds: number[];
   totalCount: number;
   sampledCount: number;
+  /** Events the sampled rows stand for (sampledCount when unsampled). */
+  sampledWeight: number;
   bodyColumn: string;
   trendGranularity?: Granularity;
   trendBucketStarts: number[];
   drilldown?: Drilldown;
+  sampleRateCorrected: boolean;
 };
 
 /** Sample rows and count the total for one window, without mining. */
@@ -204,13 +243,18 @@ export async function fetchWindowSample(
       ? source.useTextIndexForImplicitColumn
       : undefined;
 
+  const selects = sampleSelects(
+    source,
+    `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+  );
+
   // `variables` rides on both configs so the renderer expands variable
   // references and macros in `where` the same way it does for every other
   // dashboard tile. Undefined (the standalone-tool case) is a no-op there.
   const sampleConfig = {
     displayType: DisplayType.Search,
     source: source._id.toString(),
-    select: `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+    select: selects.sampleSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -233,7 +277,7 @@ export async function fetchWindowSample(
   const countConfig = {
     displayType: DisplayType.Table,
     source: source._id.toString(),
-    select: 'count() as total',
+    select: selects.countSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -337,7 +381,15 @@ export async function fetchWindowSample(
           where: andSql(tableFilterSql, userWhereSql ?? undefined),
           includesUserFilter: userWhereSql !== null,
         };
-  return { sampleRows, totalCount, bodyColumn, startDate, endDate, drilldown };
+  return {
+    sampleRows,
+    totalCount,
+    bodyColumn,
+    startDate,
+    endDate,
+    drilldown,
+    sampleRateCorrected: getSampleWeightExpression(source) != null,
+  };
 }
 
 /** Drain-mine a fetched window. Synchronous, so callers control the order windows enter a shared miner. */
@@ -345,8 +397,15 @@ export function mineWindowSample(
   sample: WindowSample,
   options?: Pick<WindowOptions, 'trendBuckets' | 'miner'>,
 ): { error: McpErrorResult } | MinedWindow {
-  const { sampleRows, totalCount, bodyColumn, startDate, endDate, drilldown } =
-    sample;
+  const {
+    sampleRows,
+    totalCount,
+    bodyColumn,
+    startDate,
+    endDate,
+    drilldown,
+    sampleRateCorrected,
+  } = sample;
   // Return a Drain error as an {error} result instead of throwing, so callers
   // that only inspect the union get a clean MCP error rather than a 500.
   let mined: ReturnType<typeof minePatterns>;
@@ -366,6 +425,7 @@ export function mineWindowSample(
         const tsRaw = row.__hdx_pattern_ts;
         return tsRaw != null ? new Date(String(tsRaw)).getTime() : null;
       },
+      getWeight: sampleRowWeight,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -376,10 +436,12 @@ export function mineWindowSample(
     totalCount,
     bodyColumn,
     drilldown,
+    sampleRateCorrected,
     patterns: mined.patterns,
     sampleMultiplier: mined.sampleMultiplier,
     rowClusterIds: mined.rowClusterIds,
     sampledCount: sampleRows.length,
+    sampledWeight: mined.sampledWeight,
     trendGranularity: mined.trendGranularity,
     trendBucketStarts: mined.trendBucketStarts,
   };
@@ -473,10 +535,12 @@ export async function runEventPatterns(
     sampleMultiplier,
     totalCount,
     sampledCount,
+    sampledWeight,
     bodyColumn,
     trendGranularity,
     trendBucketStarts,
     drilldown,
+    sampleRateCorrected,
   } = mined;
 
   const timeRange = {
@@ -522,7 +586,7 @@ export async function runEventPatterns(
     const whereSnippet =
       predicate == null ? '' : andSql(drilldown?.where, predicate);
 
-    const shareOfTotal = sampledCount > 0 ? p.sampleCount / sampledCount : 0;
+    const shareOfTotal = sampledWeight > 0 ? p.sampleWeight / sampledWeight : 0;
 
     const formattedTrend =
       trendBuckets > 0
@@ -576,13 +640,14 @@ export async function runEventPatterns(
       sampledCount,
       sampleCoverage:
         totalCount > 0
-          ? Math.round(Math.min(sampledCount / totalCount, 1) * 10000) / 10000
+          ? Math.round(Math.min(sampledWeight / totalCount, 1) * 10000) / 10000
           : 1,
       sampleMultiplier: Math.round(sampleMultiplier * 100) / 100,
       clusterCount: rawPatterns.length,
       patternsReturned: patterns.length,
       bodyColumn,
       timeRange,
+      ...(sampleRateCorrected ? { sampleRateCorrected: true } : {}),
       ...(trendSummary ? { trend: trendSummary } : {}),
       drilldown: {
         tool: 'clickstack_search',
@@ -605,9 +670,16 @@ export async function runEventPatterns(
     patterns,
     statistics,
     usage:
-      'totalCount is exact. sampleCount is the number of sampled rows in the pattern. ' +
-      'estimatedCount = sampleCount * sampleMultiplier, an extrapolation, not a count; ' +
-      'use clickstack_table for exact counts. shareOfTotal = sampleCount / sampledCount. ' +
+      (sampleRateCorrected
+        ? "This source is sampled upstream, so every count is corrected by the source's " +
+          'sample rate: totalCount is the estimated event count, and each sampled row ' +
+          'stands for its sample rate in estimatedCount, shareOfTotal and trend. ' +
+          'sampleCount is still the number of sampled rows in the pattern. ' +
+          'estimatedCount is an extrapolation, not a count; use clickstack_table for ' +
+          'sample-corrected counts. '
+        : 'totalCount is exact. sampleCount is the number of sampled rows in the pattern. ' +
+          'estimatedCount = sampleCount * sampleMultiplier, an extrapolation, not a count; ' +
+          'use clickstack_table for exact counts. shareOfTotal = sampleCount / sampledCount. ') +
       (trendSummary
         ? 'trend.count = round(sampled rows in the bucket * sampleMultiplier). Buckets are ' +
           'summary.trend.bucketInterval wide and aligned to it, so there can be fewer ' +

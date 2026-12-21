@@ -22,6 +22,7 @@ import {
 } from '@/mcp/utils/timeout';
 
 import { resolveBodyExpression } from './helpers';
+import { sampleRowWeight, sampleSelects } from './runEventPatterns';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -104,11 +105,16 @@ export async function denoiseSearchResults(
       ? source.useTextIndexForImplicitColumn
       : undefined;
 
+  const selects = sampleSelects(
+    source,
+    `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+  );
+
   // ── Query: Random sample of events for pattern learning ──
   const sampleConfig = {
     displayType: DisplayType.Search,
     source: source._id.toString(),
-    select: `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+    select: selects.sampleSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -128,7 +134,7 @@ export async function denoiseSearchResults(
   const countConfig = {
     displayType: DisplayType.Table,
     source: source._id.toString(),
-    select: 'count() as total',
+    select: selects.countSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -187,7 +193,7 @@ export async function denoiseSearchResults(
   // ── Mine patterns from the sample ──
   // Note: maxSamples: 1 — minePatterns always keeps at least one sample per
   // cluster internally; we just minimize memory overhead.
-  const { patterns } = minePatterns(sampleRows, {
+  const { patterns, sampledWeight } = minePatterns(sampleRows, {
     totalCount,
     startDate,
     endDate,
@@ -200,6 +206,7 @@ export async function denoiseSearchResults(
       const tsRaw = row.__hdx_pattern_ts;
       return tsRaw != null ? new Date(String(tsRaw)).getTime() : null;
     },
+    getWeight: sampleRowWeight,
   });
 
   if (patterns.length === 0) {
@@ -208,8 +215,8 @@ export async function denoiseSearchResults(
 
   const noisy = selectNoisyPatterns(
     patterns,
-    p => p.sampleCount,
-    sampleRows.length,
+    p => p.sampleWeight,
+    sampledWeight,
   );
   const noisyTemplates = new Set(noisy.map(p => p.pattern));
   const removedPatterns: DenoiseResult['removedPatterns'] = noisy.map(p => ({
