@@ -159,7 +159,7 @@ export function validateWebhookUrl(
     !isValidSlackUrl(webhook.url)
   ) {
     throw new WebhookUrlValidationError(
-      `Slack Webhook URL ${webhook.url} does not have hostname that ends in 'slack.com'`,
+      'Slack webhook URL must have a hostname ending in slack.com',
     );
   }
 
