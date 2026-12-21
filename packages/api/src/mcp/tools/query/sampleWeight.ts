@@ -11,7 +11,7 @@ import { getSampleWeightExpression } from '@hyperdx/common-utils/dist/types';
  */
 
 /** Sample-row column holding the events the row stands for (sampled trace sources). */
-export const SAMPLE_WEIGHT_COLUMN = '__hdx_sample_weight';
+const SAMPLE_WEIGHT_COLUMN = '__hdx_sample_weight';
 
 /** Events a fetched row stands for: its sample weight column, or 1 when unsampled. */
 export function sampleRowWeight(row: Record<string, unknown>): number {
