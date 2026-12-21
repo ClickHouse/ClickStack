@@ -18,6 +18,7 @@ import {
   translateHistogram,
 } from '@/core/histogram';
 import { Metadata, unquoteIdentifier } from '@/core/metadata';
+import { sampleWeightSql } from '@/core/sampleWeight';
 import {
   classifyTimestampType,
   convertDateRangeToGranularityString,
@@ -59,7 +60,6 @@ import {
   PromqlChartConfig,
   QuerySettings,
   RawSqlChartConfig,
-  sampleWeightSql,
   SearchCondition,
   SearchConditionLanguage,
   SelectList,

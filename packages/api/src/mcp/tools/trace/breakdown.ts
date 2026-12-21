@@ -17,10 +17,10 @@
  */
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import { sampleWeightSql } from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import {
   getSampleWeightExpression,
-  sampleWeightSql,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 

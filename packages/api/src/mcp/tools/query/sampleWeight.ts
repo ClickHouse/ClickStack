@@ -1,7 +1,5 @@
-import {
-  getSampleWeightExpression,
-  sampleWeightSql,
-} from '@hyperdx/common-utils/dist/types';
+import { sampleWeightSql } from '@hyperdx/common-utils/dist/core/sampleWeight';
+import { getSampleWeightExpression } from '@hyperdx/common-utils/dist/types';
 
 /**
  * Helpers for MCP tools that fetch sampled rows and do their own counting
