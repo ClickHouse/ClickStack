@@ -6,6 +6,7 @@ import {
   UseFormSetValue,
   useWatch,
 } from 'react-hook-form';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { NumberFormat, NumericUnit } from '@hyperdx/common-utils/dist/types';
 import {
   Checkbox as MCheckbox,
@@ -23,8 +24,6 @@ import {
   IconNumbers,
   IconPercentage,
 } from '@tabler/icons-react';
-
-import { formatNumber } from '@/utils';
 
 import { ChartConfigDisplaySettings } from './ChartDisplaySettingsDrawer';
 

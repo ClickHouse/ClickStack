@@ -1,9 +1,8 @@
 import * as React from 'react';
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import type { AlertHistoryAnalytics } from '@hyperdx/common-utils/dist/types';
 import { Collapse, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-
-import { formatDurationMs } from '@/utils';
 
 /**
  * The evaluation's notification delivery time, expandable into a per-target

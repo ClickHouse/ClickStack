@@ -2,6 +2,7 @@ import compression from 'compression';
 import MongoStore from 'connect-mongo';
 import express from 'express';
 import session from 'express-session';
+import { MongoClient } from 'mongodb';
 import onHeaders from 'on-headers';
 
 import * as config from './config';
@@ -10,6 +11,7 @@ import { isUserAuthenticated } from './middleware/auth';
 import { parseBody } from './middleware/bodyParser';
 import defaultCors from './middleware/cors';
 import { appErrorHandler } from './middleware/error';
+import { mongooseOpened } from './models';
 import routers from './routers/api';
 import clickhouseProxyRouter from './routers/api/clickhouseProxy';
 import connectionsRouter from './routers/api/connections';
@@ -43,7 +45,14 @@ const sess: session.SessionOptions & { cookie: session.CookieOptions } = {
     maxAge: 1000 * 60 * 60 * 24 * 30, // 30 days
   },
   rolling: true,
-  store: new MongoStore({ mongoUrl: config.MONGO_URI }),
+  // A store given only a URL connects once, at import, so a MongoDB that starts after the
+  // API fails every session request until a restart. Connect once mongoose has.
+  store: new MongoStore({
+    clientPromise: mongooseOpened.then(() => {
+      if (config.MONGO_URI == null) throw new Error('MONGO_URI is not set');
+      return MongoClient.connect(config.MONGO_URI);
+    }),
+  }),
 };
 
 app.set('trust proxy', 1);
