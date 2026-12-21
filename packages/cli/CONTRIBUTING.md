@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js** >= 22.16.0
+- **Node.js** >= 26.15.1
 - **Yarn** 4 (workspace managed from monorepo root)
 - **Bun** (optional, for standalone binary compilation)
 - A running HyperDX instance (API server or Next.js frontend with proxy)
