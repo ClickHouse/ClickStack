@@ -275,7 +275,13 @@ LIMIT {topN:UInt32}
           operationsReturned: operationsWithShare.length,
           topN: input.topN,
           grandTotalTimeMs: grandTotalMs,
-          ...(weight ? { sampleRateCorrected: true } : {}),
+          ...(weight
+            ? {
+                sampleRateCorrected: true,
+                sampleRateNote:
+                  "This source is sampled upstream, so calls, totalTimeMs, p50Ms and p99Ms are corrected by each span's sample rate: they estimate the real events. inParents counts the sampled parent traces and is not corrected, so calls / inParents is not calls per trace.",
+              }
+            : {}),
           hint:
             operationsWithShare.length === 0
               ? 'No matching parent traces, or all matching traces had no other spans. Widen the time window, relax the parentFilter, or lower minParentDurationMs.'
