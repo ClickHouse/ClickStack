@@ -311,6 +311,15 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
 
   test('should warn when closing tile editor with unsaved changes', async () => {
     await dashboardPage.openNewTileEditor();
+    // In CI, Escape pressed while the new editor was still loading its preview
+    // closed it with no prompt. Wait for the preview to settle first.
+    const editor = dashboardPage.page.getByRole('dialog');
+    await expect(
+      editor
+        .locator('.recharts-responsive-container')
+        .or(editor.getByText('No data found within time range.'))
+        .first(),
+    ).toBeVisible({ timeout: 15000 });
     await dashboardPage.chartEditor.setChartName('My Unsaved Chart');
 
     await dashboardPage.page.keyboard.press('Escape');

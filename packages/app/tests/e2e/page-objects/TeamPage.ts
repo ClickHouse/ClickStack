@@ -2,7 +2,7 @@
  * TeamPage - Page object for the /team settings page
  * Each setting has its own page, picked from the sidebar nav.
  */
-import { Locator, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 
 export class TeamPage {
   readonly page: Page;
@@ -151,6 +151,9 @@ export class TeamPage {
   // --- Team Name ---
 
   async getTeamNameText() {
+    // TeamPage renders a "My team" placeholder until the team query resolves.
+    // Reading it early captures the placeholder instead of the real name.
+    await expect(this.teamNameDisplay).not.toHaveText('My team');
     return this.teamNameDisplay.textContent();
   }
 

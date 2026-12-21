@@ -9,7 +9,7 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
-import { Badge } from '@clickhouse/click-ui';
+import { Badge, HoverCard } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
@@ -17,9 +17,9 @@ import {
   Box,
   Breadcrumbs,
   Button,
+  getDefaultZIndex,
   Grid,
   Group,
-  HoverCard,
   List,
   Tabs,
   Text,
@@ -223,13 +223,8 @@ function LLMDashboardPage() {
             LLM
           </Text>
           <Badge size="sm" text="Beta" state="info" />
-          <HoverCard
-            width={420}
-            shadow="md"
-            position="bottom-start"
-            withinPortal
-          >
-            <HoverCard.Target>
+          <HoverCard openDelay={150} closeDelay={150}>
+            <HoverCard.Trigger asChild>
               <Text
                 c="dimmed"
                 lh={0}
@@ -238,8 +233,13 @@ function LLMDashboardPage() {
               >
                 <IconInfoCircle size={14} />
               </Text>
-            </HoverCard.Target>
-            <HoverCard.Dropdown>
+            </HoverCard.Trigger>
+            <HoverCard.Content
+              side="bottom"
+              align="start"
+              sideOffset={8}
+              style={{ width: 420, zIndex: getDefaultZIndex('popover') }}
+            >
               <Text size="sm" fw={500} mb="xs">
                 About this dashboard
               </Text>
@@ -265,7 +265,7 @@ function LLMDashboardPage() {
                   of truth.
                 </List.Item>
               </List>
-            </HoverCard.Dropdown>
+            </HoverCard.Content>
           </HoverCard>
         </Group>
       </Breadcrumbs>
