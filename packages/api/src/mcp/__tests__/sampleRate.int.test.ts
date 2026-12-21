@@ -245,6 +245,22 @@ describe('MCP tools respect the trace source sample rate', () => {
     });
   });
 
+  it('clickstack_table orders an unaliased count by its weighted value', async () => {
+    // Heartbeat has the most rows (6 vs 2), the charges the most events (20).
+    const output = await call('clickstack_table', {
+      select: [{ aggFn: 'count' }],
+      groupBy: 'SpanName',
+      orderBy: 'count DESC',
+      limit: 1,
+      where: mainWhere,
+      whereLanguage: 'sql',
+      ...current,
+    });
+    expect(output.result.data).toEqual([
+      expect.objectContaining({ SpanName: 'charge card failed' }),
+    ]);
+  });
+
   it('clickstack_timeseries weights count', async () => {
     const output = await call('clickstack_timeseries', {
       select: [{ aggFn: 'count', alias: 'n' }],
