@@ -34,3 +34,15 @@ export function sampleSelects(
     countSelect: `sum(${weight}) as total`,
   };
 }
+
+/** Split the sample weight column off fetched rows, so it is not ranked as a property. */
+export function splitWeights(rows: Record<string, unknown>[]): {
+  rows: Record<string, unknown>[];
+  weights: number[];
+} {
+  const weights = rows.map(sampleRowWeight);
+  return {
+    rows: rows.map(({ [SAMPLE_WEIGHT_COLUMN]: _weight, ...rest }) => rest),
+    weights,
+  };
+}

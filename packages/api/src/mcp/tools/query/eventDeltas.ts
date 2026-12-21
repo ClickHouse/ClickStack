@@ -26,23 +26,7 @@ import { trimToolResponse } from '@/utils/trimToolResponse';
 
 import { PREFER_BUILDER_OVER_SQL_NUDGE } from './builderCatalog';
 import { clickHouseErrorResult, parseTimeRange } from './helpers';
-import {
-  SAMPLE_WEIGHT_COLUMN,
-  sampleRowWeight,
-  sampleSelects,
-} from './sampleWeight';
-
-/** Split the sample weight column off fetched rows, so it is not ranked as a property. */
-function splitWeights(rows: Record<string, any>[]): {
-  rows: Record<string, any>[];
-  weights: number[];
-} {
-  const weights = rows.map(sampleRowWeight);
-  return {
-    rows: rows.map(({ [SAMPLE_WEIGHT_COLUMN]: _weight, ...rest }) => rest),
-    weights,
-  };
-}
+import { sampleSelects, splitWeights } from './sampleWeight';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 

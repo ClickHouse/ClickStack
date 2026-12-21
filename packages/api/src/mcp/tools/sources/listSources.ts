@@ -9,6 +9,7 @@ import {
   MetadataCache,
   quoteIdentifierIfNeeded,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import { sampleWeightSql } from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
 
@@ -372,7 +373,7 @@ export function registerListSources({
                 'Trace sources with keyColumns.sampleRate are sampled upstream (1-in-N). The ' +
                 'query tools already correct counts, sums, averages and percentiles by it. ' +
                 'In clickstack_sql, weight each span yourself: ' +
-                'greatest(toUInt64OrZero(toString(<sampleRate>)), 1), e.g. sum(<weight>) ' +
+                `${sampleWeightSql('<sampleRate>')}, e.g. sum(<weight>) ` +
                 'instead of count().',
             }
           : {}),

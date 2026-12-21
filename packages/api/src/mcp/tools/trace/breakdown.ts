@@ -17,7 +17,12 @@
  */
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
-import { sampleWeightSql } from '@hyperdx/common-utils/dist/core/sampleWeight';
+import {
+  sampleWeightSql,
+  weightedCountSql,
+  weightedQuantileSql,
+  weightedSumSql,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import {
   getSampleWeightExpression,
@@ -155,19 +160,18 @@ export function registerTraceBreakdown({
       // The CTE selects distinct parent TraceIds. The outer query joins
       // back, excludes the parent rows themselves (so we measure child
       // contribution), and aggregates by service+operation.
-      // Sampled sources: each span stands for its sample rate, as in the
-      // renderer's weighted sum/count/quantile. in_parents counts the
-      // sampled parent traces themselves, so it stays unweighted.
+      // Sampled sources: each span stands for its sample rate. in_parents
+      // counts the sampled parent traces themselves, so it stays unweighted.
       const sampleWeightExpression = getSampleWeightExpression(source);
       const weight = sampleWeightExpression
         ? sampleWeightSql(sampleWeightExpression)
         : undefined;
       const aggregates = weight
-        ? `sum(${durationExpr} * ${weight}) / {divisor:Float64} AS total_time_ms,
-  sum(${weight}) AS calls,
+        ? `${weightedSumSql(durationExpr, weight)} / {divisor:Float64} AS total_time_ms,
+  ${weightedCountSql(weight)} AS calls,
   uniqExact(${traceIdExpr}) AS in_parents,
-  quantileTDigestWeighted(0.5)(${durationExpr}, toUInt32(${weight})) / {divisor:Float64} AS p50_ms,
-  quantileTDigestWeighted(0.99)(${durationExpr}, toUInt32(${weight})) / {divisor:Float64} AS p99_ms`
+  ${weightedQuantileSql(0.5, durationExpr, weight)} / {divisor:Float64} AS p50_ms,
+  ${weightedQuantileSql(0.99, durationExpr, weight)} / {divisor:Float64} AS p99_ms`
         : `sum(${durationExpr}) / {divisor:Float64} AS total_time_ms,
   count() AS calls,
   uniqExact(${traceIdExpr}) AS in_parents,
