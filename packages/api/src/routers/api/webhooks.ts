@@ -31,6 +31,7 @@ import {
   isWebhookValidationError,
   validateWebhookConfig,
 } from '@/utils/validators';
+import { isMaskedUrl, maskUrl, REDACTED_VALUE } from '@/utils/webhookRedaction';
 import {
   webhookHeaderNameSchema,
   webhookHeaderValueSchema,
@@ -39,26 +40,6 @@ import {
 } from '@/utils/zod';
 
 const router = express.Router();
-
-// -- Redaction protocol --
-// API responses replace sensitive values with a sentinel so clients can see
-// which fields are configured without exposing the real secrets.
-//   URL  →  <origin>/****          (hides path that may embed tokens)
-//   header / queryParam values  →  ****   (keys are preserved)
-// On PUT and POST /test the server recognises these sentinels and resolves
-// them back to the stored values.  The assumption is that literal "****" is
-// never a legitimate secret value.
-const REDACTED_VALUE = '****';
-
-const maskUrl = (url?: string): string | undefined => {
-  if (!url) return url;
-  try {
-    const parsed = new URL(url);
-    return `${parsed.origin}/${REDACTED_VALUE}`;
-  } catch {
-    return REDACTED_VALUE;
-  }
-};
 
 const redactMapValues = (
   map?: Record<string, string>,
@@ -73,9 +54,6 @@ const sanitizeWebhook = (webhook: WebhookApiData): WebhookApiData => ({
   headers: redactMapValues(webhook.headers),
   queryParams: redactMapValues(webhook.queryParams),
 });
-
-const isMaskedUrl = (url: string, existingUrl?: string): boolean =>
-  !!existingUrl && url === maskUrl(existingUrl);
 
 type WebhookPlain = Pick<
   WebhookApiData,

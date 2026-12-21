@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildImportFile,
   collectImportableResources,
@@ -167,6 +167,7 @@ export default function IacMigrationSection({
     [manifest, selected],
   );
   const [downloadError, setDownloadError] = useState(false);
+  const downloadingRef = useRef(false);
 
   const skipNotices = skippedRules(
     { skippedAlerts, skippedDashboards, skippedSources },
@@ -174,6 +175,9 @@ export default function IacMigrationSection({
   );
 
   const onDownload = async () => {
+    // A second click can arrive before isRefetching disables the button.
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
     // The whole body is guarded: this is an async click handler, so anything
     // that throws past it becomes an unhandled rejection the user never sees —
     // they click Download and nothing happens. buildImportFile in particular
@@ -213,6 +217,8 @@ export default function IacMigrationSection({
     } catch (e) {
       console.error('Failed to build the Terraform import file', e);
       setDownloadError(true);
+    } finally {
+      downloadingRef.current = false;
     }
   };
 

@@ -2657,6 +2657,34 @@ export const AdhocDashboardFilterSchema = dashboardFilterBaseSchema
   })
   .strict();
 
+export const DASHBOARD_VARIABLE_REGEX_MAX_LENGTH = 1000;
+
+/**
+ * Narrows the options a filter's dropdown offers. Discriminated on `type`, the
+ * kind of matcher, so others can be added; `target` is what each option is
+ * compared on.
+ */
+export const DashboardFilterOptionsFilterSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('regex'),
+      /**
+       * Matched with `RegExp.test`, ignoring case unless written as `/regex/`
+       * (`parseOptionRegex`). `$name` references to other variables are
+       * substituted first, escaped as literal text unless a format such as
+       * `${name:csv}` asks for the raw value.
+       */
+      pattern: z.string().min(1).max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH),
+      /** The option's display label: a source's or connection's name. */
+      target: z.literal('label'),
+    })
+    .strict(),
+]);
+
+export type DashboardFilterOptionsFilter = z.infer<
+  typeof DashboardFilterOptionsFilterSchema
+>;
+
 /**
  * A variable whose single selected value is a source ID. Tiles and other
  * filters reference it as `$variableName` in place of a source ID. Always
@@ -2672,6 +2700,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
      * `$name` reference to a connection variable.
      */
     connection: z.string().min(1).optional(),
+    optionsFilter: DashboardFilterOptionsFilterSchema.optional(),
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -2687,6 +2716,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
 export const ConnectionDashboardFilterSchema = dashboardFilterBaseSchema
   .extend({
     type: z.literal(DashboardFilterType.enum.CONNECTION),
+    optionsFilter: DashboardFilterOptionsFilterSchema.optional(),
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),

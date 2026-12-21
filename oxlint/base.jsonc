@@ -117,8 +117,16 @@
           },
           {
             "name": "@mantine/core",
-            "importNames": ["Avatar", "Badge", "Divider", "InputLabel", "Title"],
-            "message": "Import this component from '@clickhouse/click-ui' instead of '@mantine/core' (Separator for Divider, Label for InputLabel).",
+            "importNames": [
+              "Avatar",
+              "Badge",
+              "Divider",
+              "HoverCard",
+              "InputLabel",
+              "Radio",
+              "Title"
+            ],
+            "message": "Import this component from '@clickhouse/click-ui' instead of '@mantine/core' (Separator for Divider, Label for InputLabel, RadioGroup for Radio).",
           },
         ],
         "patterns": [
