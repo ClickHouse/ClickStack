@@ -132,7 +132,7 @@ ENV NODE_ENV=production
 # Pick up Alpine security fixes newer than the base image, then remove package
 # managers from production image (not needed at runtime)
 RUN apk upgrade --no-cache && \
-    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/@yarnpkg \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
