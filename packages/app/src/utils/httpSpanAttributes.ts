@@ -3,7 +3,7 @@
 // and SDK-specific ones, so spans from older instrumentation still render.
 // https://opentelemetry.io/docs/specs/semconv/http/http-spans/
 
-import { formatNumber } from '@/utils';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 
 import {
   firstHttpHeaderValue,

@@ -8,6 +8,7 @@ import sub from 'date-fns/sub';
 import { useQueryState } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
 import { Badge } from '@clickhouse/click-ui';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { convertDateRangeToGranularityString } from '@hyperdx/common-utils/dist/core/utils';
 import {
   isLogSource,
@@ -71,7 +72,7 @@ import PodDetailsSidePanel from './PodDetailsSidePanel';
 import { useSource, useSources } from './source';
 import { useDefaultTimeRange, useTimeQuery } from './timeQuery';
 import { KubePhase } from './types';
-import { formatNumber, formatUptime } from './utils';
+import { formatUptime } from './utils';
 
 const getKubePhaseNumber = (phase: string) => {
   switch (phase) {
