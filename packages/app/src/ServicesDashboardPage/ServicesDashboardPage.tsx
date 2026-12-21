@@ -24,6 +24,7 @@ import {
 import {
   ActionIcon,
   Anchor,
+  Box,
   Breadcrumbs,
   Button,
   Group,
@@ -364,17 +365,19 @@ function ServicesDashboardPage() {
         {editFilters}
       </Group>
       <Group gap="xs" justify="space-between" wrap="wrap" align="flex-start">
-        <SearchWhereInput
-          tableConnection={tcFromSource(source)}
-          sourceId={sourceId}
-          dateRange={searchedTimeRange}
-          control={control}
-          name="where"
-          onSubmit={onSubmit}
-          enableHotkey
-          data-testid="services-search-input"
-          minWidth={300}
-        />
+        <Box style={{ flexGrow: 1 }}>
+          <SearchWhereInput
+            tableConnection={tcFromSource(source)}
+            sourceId={sourceId}
+            dateRange={searchedTimeRange}
+            control={control}
+            name="where"
+            onSubmit={onSubmit}
+            enableHotkey
+            data-testid="services-search-input"
+            minWidth={300}
+          />
+        </Box>
         <Group gap="xs" wrap="nowrap">
           <TimePicker
             inputValue={displayedTimeInputValue}
