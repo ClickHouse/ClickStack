@@ -99,6 +99,32 @@ jobs:
         run: make ci-build
       - name: Run unit tests
         run: make ci-unit
+  # @hyperdx/cli still supports Node.js 22 and 24 (see its `engines`), while
+  # everything else runs on the .nvmrc version. Remove a version here when the
+  # CLI drops it.
+  cli-node-compat:
+    name: '@hyperdx/cli lint, test and build (Node ${{ matrix.node }})'
+    timeout-minutes: 8
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup node
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache-dependency-path: 'yarn.lock'
+          cache: 'yarn'
+      - name: Install root dependencies
+        run: yarn install --immutable
+      # `ci:lint`, `ci:unit` and `ci:build` pull in @hyperdx/common-utils
+      # through the dependsOn wiring in nx.json.
+      - name: Lint, test and build
+        run: npx nx run-many -t ci:lint ci:unit ci:build -p @hyperdx/cli
   integration-shards:
     name: Integration - Shard ${{ matrix.shard }}
     timeout-minutes: 16
