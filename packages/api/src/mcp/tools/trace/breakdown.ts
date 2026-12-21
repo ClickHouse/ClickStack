@@ -18,6 +18,7 @@
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
 import {
+  sourceSampleWeightSql,
   weightedCountSql,
   weightedQuantileSql,
   weightedSumSql,
@@ -34,7 +35,6 @@ import {
   MCP_REQUEST_TIMEOUT,
   parseTimeRange,
 } from '@/mcp/tools/query/helpers';
-import { sourceSampleWeightSql } from '@/mcp/tools/query/sampleWeight';
 import {
   TRACE_BREAKDOWN_DESCRIPTION,
   type TraceBreakdownInput,

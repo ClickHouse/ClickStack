@@ -5,6 +5,10 @@ import {
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import {
+  sampleSelects,
+  splitWeights,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
+import {
   type BuilderChartConfigWithDateRange,
   DisplayType,
   SourceKind,
@@ -25,7 +29,6 @@ import { trimToolResponse } from '@/utils/trimToolResponse';
 
 import { PREFER_BUILDER_OVER_SQL_NUDGE } from './builderCatalog';
 import { clickHouseErrorResult, parseTimeRange } from './helpers';
-import { sampleSelects, splitWeights } from './sampleWeight';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 

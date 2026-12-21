@@ -1,5 +1,9 @@
 import { withQueryCost } from '@hyperdx/common-utils/dist/clickhouse/node';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  sampleRowWeight,
+  sampleSelects,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { getSourceTableFilters } from '@hyperdx/common-utils/dist/core/searchChartConfig';
 import {
   convertGranularityToSeconds,
@@ -48,7 +52,6 @@ import {
   PATTERN_MATCH_SEMANTICS,
   userWhereAsSql,
 } from './patternDrilldown';
-import { sampleRowWeight, sampleSelects } from './sampleWeight';
 
 const drilldownWhereFailedCounter = getCounter(
   'hyperdx.mcp.event_patterns.drilldown_where_failed',
@@ -649,12 +652,20 @@ export async function runEventPatterns(
           'estimatedCount = sampleCount * sampleMultiplier, an extrapolation, not a count; ' +
           'use clickstack_table for exact counts. shareOfTotal = sampleCount / sampledCount. ') +
       (trendSummary
-        ? 'trend.count = round(sampled rows in the bucket * sampleMultiplier). Buckets are ' +
-          'summary.trend.bucketInterval wide and aligned to it, so there can be fewer ' +
-          'than requested and the first/last can extend past timeRange (partial buckets). ' +
-          'A 0 bucket means no SAMPLED row fell in it, not that none occurred: when ' +
-          'sampleMultiplier is N, a bucket with fewer than about N real events often ' +
-          'shows 0. Compare trends only for patterns with many sampled rows. '
+        ? (sampleRateCorrected
+            ? 'trend.count = round(sum of the sample rates of the sampled rows in the ' +
+              'bucket * sampleMultiplier). '
+            : 'trend.count = round(sampled rows in the bucket * sampleMultiplier). ') +
+          'Buckets are summary.trend.bucketInterval wide and aligned to it, so there ' +
+          'can be fewer than requested and the first/last can extend past timeRange ' +
+          '(partial buckets). A 0 bucket means no SAMPLED row fell in it, not that none ' +
+          'occurred: ' +
+          (sampleRateCorrected
+            ? 'each sampled row stands for its sample rate * sampleMultiplier events, so ' +
+              'a bucket with fewer real events than that often shows 0. '
+            : 'when sampleMultiplier is N, a bucket with fewer than about N real events ' +
+              'often shows 0. ') +
+          'Compare trends only for patterns with many sampled rows. '
         : '') +
       'To browse raw events of a pattern, call clickstack_search with the sourceId, ' +
       'startTime and endTime from summary.drilldown, where = whereSnippet, and ' +

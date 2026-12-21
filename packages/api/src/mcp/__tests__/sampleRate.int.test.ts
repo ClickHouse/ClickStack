@@ -407,15 +407,23 @@ describe('MCP tools respect the trace source sample rate', () => {
     });
   });
 
-  it('clickstack_search with denoise keeps a pattern backed by one weighted row', async () => {
+  it('clickstack_search with denoise judges noise by sampled rows, not weight', async () => {
+    // Heartbeats are 24 of 25 rows but ~2% of the weight; the refund is the
+    // reverse. Denoise drops rows, so the heartbeats go and the refund stays.
     const output = await call('clickstack_search', {
       where: loneWhere,
       whereLanguage: 'sql',
       denoise: true,
       ...current,
     });
-    expect(output.denoised.removedPatterns).toEqual([]);
-    expect(output.denoised.filteredRowCount).toBe(LONE_HEARTBEATS + 1);
+    expect(output.denoised.removedPatterns).toEqual([
+      {
+        pattern: 'heartbeat',
+        sampleCount: LONE_HEARTBEATS,
+        estimatedCount: LONE_HEARTBEATS,
+      },
+    ]);
+    expect(output.denoised.filteredRowCount).toBe(1);
   });
 
   it('clickstack_trace_top_time_consuming_ops weights child calls and time', async () => {

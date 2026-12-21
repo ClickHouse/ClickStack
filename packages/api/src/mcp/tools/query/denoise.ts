@@ -1,4 +1,8 @@
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  sampleRowWeight,
+  sampleSelects,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { getFirstTimestampValueExpression } from '@hyperdx/common-utils/dist/core/utils';
 import {
   buildNoisyBodyMatcher,
@@ -22,7 +26,6 @@ import {
 } from '@/mcp/utils/timeout';
 
 import { resolveBodyExpression } from './helpers';
-import { sampleRowWeight, sampleSelects } from './sampleWeight';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -193,7 +196,7 @@ export async function denoiseSearchResults(
   // ── Mine patterns from the sample ──
   // Note: maxSamples: 1 — minePatterns always keeps at least one sample per
   // cluster internally; we just minimize memory overhead.
-  const { patterns, sampledWeight } = minePatterns(sampleRows, {
+  const { patterns } = minePatterns(sampleRows, {
     totalCount,
     startDate,
     endDate,
@@ -213,16 +216,13 @@ export async function denoiseSearchResults(
     return { rows, removedPatterns: [] };
   }
 
-  // Noisy must hold by sampled rows too: on sampled sources one heavily
-  // weighted row can carry a large weighted share on its own.
-  const noisyByRows = new Set(
-    selectNoisyPatterns(patterns, p => p.sampleCount, sampleRows.length),
-  );
+  // Denoise drops rows, so noise is judged by share of sampled rows. Sample
+  // weights only shape estimatedCount.
   const noisy = selectNoisyPatterns(
     patterns,
-    p => p.sampleWeight,
-    sampledWeight,
-  ).filter(p => noisyByRows.has(p));
+    p => p.sampleCount,
+    sampleRows.length,
+  );
   const noisyTemplates = new Set(noisy.map(p => p.pattern));
   const removedPatterns: DenoiseResult['removedPatterns'] = noisy.map(p => ({
     pattern: p.pattern,
