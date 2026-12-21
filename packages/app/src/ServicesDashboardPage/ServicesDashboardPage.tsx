@@ -26,8 +26,8 @@ import {
   Anchor,
   Breadcrumbs,
   Button,
-  Flex,
   Group,
+  Stack,
   Tabs,
   Text,
   Tooltip,
@@ -323,24 +323,23 @@ function ServicesDashboardPage() {
     </Breadcrumbs>
   );
 
-  const servicesActions = !IS_LOCAL_MODE ? (
+  const editFilters = !IS_LOCAL_MODE ? (
     <Tooltip withArrow label="Edit filters" fz="xs" color="gray">
       <ActionIcon
         variant="secondary"
-        size="input-xs"
+        size="input-sm"
         onClick={() => setShowFiltersModal(true)}
         aria-label="Edit filters"
         data-testid="edit-filters-button"
       >
-        <IconFilterEdit size={14} />
+        <IconFilterEdit size={16} />
       </ActionIcon>
     </Tooltip>
-  ) : undefined;
+  ) : null;
 
   const queryToolbar = (
-    <Flex
+    <Stack
       gap="xs"
-      wrap="wrap"
       component="form"
       onSubmit={e => {
         e.preventDefault();
@@ -348,71 +347,72 @@ function ServicesDashboardPage() {
         return false;
       }}
     >
-      <Group gap="xs" wrap="wrap">
-        <SourceSelectControlled
-          control={control}
-          name="source"
-          allowedSourceKinds={[SourceKind.Trace]}
-        />
-        <ServiceSelectControlled
+      <Group gap="xs" justify="space-between" wrap="nowrap">
+        <Group gap="xs" wrap="nowrap">
+          <SourceSelectControlled
+            control={control}
+            name="source"
+            allowedSourceKinds={[SourceKind.Trace]}
+          />
+          <ServiceSelectControlled
+            sourceId={sourceId}
+            control={control}
+            name="service"
+            dateRange={searchedTimeRange}
+          />
+        </Group>
+        {editFilters}
+      </Group>
+      <Group gap="xs" justify="space-between" wrap="nowrap" align="flex-start">
+        <SearchWhereInput
+          tableConnection={tcFromSource(source)}
           sourceId={sourceId}
-          control={control}
-          name="service"
           dateRange={searchedTimeRange}
+          control={control}
+          name="where"
+          onSubmit={onSubmit}
+          enableHotkey
+          data-testid="services-search-input"
+          minWidth={300}
         />
-      </Group>
-      <SearchWhereInput
-        tableConnection={tcFromSource(source)}
-        sourceId={sourceId}
-        dateRange={searchedTimeRange}
-        control={control}
-        name="where"
-        onSubmit={onSubmit}
-        enableHotkey
-        data-testid="services-search-input"
-        minWidth={300}
-      />
-      <Group gap="xs" wrap="nowrap" ml="auto">
-        <TimePicker
-          inputValue={displayedTimeInputValue}
-          setInputValue={setDisplayedTimeInputValue}
-          onSearch={onSearch}
-        />
-        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-          <ActionIcon
-            onClick={refresh}
-            loading={manualRefreshCooloff}
-            disabled={manualRefreshCooloff}
-            variant="secondary"
-            title="Refresh dashboard"
-            aria-label="Refresh dashboard"
-            size="input-sm"
+        <Group gap="xs" wrap="nowrap">
+          <TimePicker
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={onSearch}
+          />
+          <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+            <ActionIcon
+              onClick={refresh}
+              loading={manualRefreshCooloff}
+              disabled={manualRefreshCooloff}
+              variant="secondary"
+              title="Refresh dashboard"
+              aria-label="Refresh dashboard"
+              size="input-sm"
+            >
+              <IconRefresh size={16} />
+            </ActionIcon>
+          </Tooltip>
+          <Button
+            variant="primary"
+            type="submit"
+            size="sm"
+            leftSection={<IconPlayerPlay size={16} />}
+            style={{ flexShrink: 0 }}
           >
-            <IconRefresh size={16} />
-          </ActionIcon>
-        </Tooltip>
-        <Button
-          variant="primary"
-          type="submit"
-          size="sm"
-          leftSection={<IconPlayerPlay size={16} />}
-          style={{ flexShrink: 0 }}
-        >
-          Run
-        </Button>
+            Run
+          </Button>
+        </Group>
       </Group>
-    </Flex>
+    </Stack>
   );
 
   return (
     <PageLayout
       data-testid="services-dashboard-page"
       header={
-        <PageHeader
-          leading={servicesBreadcrumb}
-          actions={servicesActions}
-          stickyRow={queryToolbar}
-        />
+        <PageHeader leading={servicesBreadcrumb} stickyRow={queryToolbar} />
       }
       padded
       content={
