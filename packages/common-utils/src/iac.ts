@@ -93,6 +93,11 @@ export type { IacImportManifest };
 // carry an entry without one.
 export type IacConnectionRef = IacImportManifest['connections'][number];
 
+// Cloud connections and those of unknown provenance are reference-only.
+export function isImportableConnection(connection: IacConnectionRef): boolean {
+  return connection.platformProvisioned === false;
+}
+
 /**
  * Terraform addresses are derived from the id, never the name.
  *
@@ -138,9 +143,7 @@ export const IAC_RESOURCE_ID_RE = /^[0-9a-fA-F]{24}$/;
  */
 function assertResourceId(id: string, label = 'id'): string {
   if (!IAC_RESOURCE_ID_RE.test(id)) {
-    throw new Error(
-      `Refusing to emit Terraform for a non-ObjectId ${label}: ${id}`,
-    );
+    throw new Error(`Refusing to export a non-ObjectId ${label}: ${id}`);
   }
   return id;
 }
@@ -151,12 +154,66 @@ function assertResourceId(id: string, label = 'id'): string {
  * team's resource to read. The team stays out of the Terraform address (see
  * terraformResourceLabel) — it belongs to the lookup, not the identity.
  */
+function importId(teamId: string, id: string): string {
+  return `${assertResourceId(teamId, 'team id')}/${assertResourceId(id, 'resource id')}`;
+}
+
 export function buildImportBlock(ref: IacResourceRef, teamId: string): string {
   const name = commentSafeName(ref.name);
   return `${name ? `# ${name}\n` : ''}import {
   to = ${TERRAFORM_RESOURCE_TYPES[ref.type]}.${terraformResourceLabel(ref)}
-  id = "${assertResourceId(teamId, 'team id')}/${assertResourceId(ref.id, 'resource id')}"
+  id = "${importId(teamId, ref.id)}"
 }`;
+}
+
+// Keep this at or above TERRAFORM_PROVIDER_TILE_ALERT_VERSION_CONSTRAINT.
+// Verify tokens and parameterization with `pulumi package get-schema` when upgrading.
+const PULUMI_CLICKHOUSE_VERSION = '3.50.1';
+const PULUMI_BRIDGE_VERSION = '1.5.1';
+const PULUMI_PROVIDER_SOURCE = TERRAFORM_PROVIDER_SOURCE.toLowerCase();
+export const PULUMI_PACKAGE_ADD = `pulumi package add terraform-provider@${PULUMI_BRIDGE_VERSION} ${PULUMI_PROVIDER_SOURCE} ${PULUMI_CLICKHOUSE_VERSION}`;
+const PULUMI_RESOURCE_TYPES: Record<IacResourceType, string> = {
+  dashboard: 'clickhouse:index/clickstackDashboard:ClickstackDashboard',
+  alert: 'clickhouse:index/clickstackAlert:ClickstackAlert',
+  saved_search: 'clickhouse:index/clickstackSavedSearch:ClickstackSavedSearch',
+  source: 'clickhouse:index/clickstackSource:ClickstackSource',
+  connection: 'clickhouse:index/clickstackConnection:ClickstackConnection',
+  webhook: 'clickhouse:index/clickstackWebhook:ClickstackWebhook',
+};
+
+export function buildPulumiImportFile({
+  teamId,
+  resources,
+}: {
+  teamId: string;
+  resources: IacResourceRef[];
+}): string {
+  // Without this on each resource, Pulumi looks for the unrelated ClickHouse Cloud plugin.
+  const parameterization = {
+    pluginName: 'terraform-provider',
+    pluginVersion: PULUMI_BRIDGE_VERSION,
+    value: btoa(
+      JSON.stringify({
+        remote: {
+          url: `registry.opentofu.org/${PULUMI_PROVIDER_SOURCE}`,
+          version: PULUMI_CLICKHOUSE_VERSION,
+        },
+      }),
+    ),
+  };
+  return JSON.stringify(
+    {
+      resources: resources.map(ref => ({
+        type: PULUMI_RESOURCE_TYPES[ref.type],
+        name: terraformResourceLabel(ref),
+        id: importId(teamId, ref.id),
+        version: PULUMI_CLICKHOUSE_VERSION,
+        parameterization,
+      })),
+    },
+    null,
+    2,
+  );
 }
 
 /**
@@ -438,7 +495,7 @@ export function collectImportableResources(
   const connectionLocals: IacConnectionRef[] = [];
   if (connectionsSelected) {
     for (const c of manifest.connections) {
-      if (c.platformProvisioned === false) {
+      if (isImportableConnection(c)) {
         resources.push({ type: 'connection', id: c.id, name: c.name });
       } else {
         connectionLocals.push(c);

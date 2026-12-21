@@ -1,19 +1,37 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildImportFile,
+  buildPulumiImportFile,
   collectImportableResources,
   IAC_MANIFEST_LIMIT,
   type IacImportManifest,
   type IacResourceType,
   providerEndpoint,
 } from '@hyperdx/common-utils/dist/iac';
-import { Alert, Box, Button, Card, Checkbox, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Group,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
 
 import api from '@/api';
 import { useIacImportManifest } from '@/components/Iac/useIacImportManifest';
 import { BASE_PATH } from '@/config';
 import { downloadTextFile } from '@/utils/downloadFile';
+
+import {
+  connectionOptions,
+  type ExportFormat,
+  IacFormatPicker,
+  IacImportInstructions,
+  IMPORT_FILES,
+  PulumiExportLimitations,
+} from './IacExportFormat';
 
 // Keyed by IacResourceType rather than a plain array, so adding a seventh
 // provider resource type fails to compile here instead of shipping a type that
@@ -81,7 +99,7 @@ const SKIP_RULES: readonly {
     noun: 'alert',
     count: c => c.skippedAlerts,
     reason:
-      'the provider models saved-search and dashboard tile alerts, and an alerted tile needs a unique, non-blank name on a dashboard Terraform can own',
+      'only saved-search alerts and alerts on uniquely named tiles in importable dashboards can be exported',
   },
   {
     key: 'dashboards',
@@ -94,27 +112,24 @@ const SKIP_RULES: readonly {
     key: 'sources',
     noun: 'PromQL source',
     count: c => c.skippedSources,
-    reason: 'the provider models only ClickHouse-backed sources',
+    reason: 'only ClickHouse-backed sources are exported',
   },
 ];
 
-function skippedRules(
-  counts: SkipCounts,
-  { willBeSkipped = false }: { willBeSkipped?: boolean } = {},
-): { key: string; text: string }[] {
+function skippedRules(counts: SkipCounts, target: 'banner' | 'file') {
   return SKIP_RULES.map(rule => ({ rule, count: rule.count(counts) }))
     .filter(({ count }) => count > 0)
     .map(({ rule, count }) => ({
       key: rule.key,
       text: `${count} ${rule.noun}${count === 1 ? '' : 's'}${
-        willBeSkipped ? ' will be skipped' : ''
+        target === 'banner' ? ' will be skipped' : ''
       } — ${rule.reason}.`,
     }));
 }
 
 /**
- * Renders the "Export to Terraform" section on the Team Settings page
- * (API & Agents tab). Downloads a Terraform import file for the selected
+ * Renders the "Export resources" section on the Team Settings page.
+ * Downloads a Terraform or Pulumi import file for the selected
  * resource types, built entirely client-side from the lean id+name manifest
  * served by `GET /iac/import-manifest`.
  */
@@ -134,51 +149,53 @@ export default function IacMigrationSection({
   // Prefixes every import id — see buildImportBlock. Same team the manifest is
   // scoped to; both come from the session.
   const teamId = api.useMe().data?.team.id;
-  const [selected, setSelected] = useState<IacResourceType[]>([
+  const [format, setFormat] = useState<ExportFormat>('Terraform');
+  const pulumi = format === 'Pulumi';
+  const [requested, setRequested] = useState<IacResourceType[]>([
     'dashboard',
     'alert',
     'saved_search',
   ]);
 
+  // Keep choices across formats, but don't let a refresh add unchecked types.
+  const connections = connectionOptions(format, manifest?.connections);
+  const { available, selected } = useMemo(() => {
+    const available = RESOURCE_TYPE_ORDER.filter(type =>
+      type === 'connection'
+        ? connections?.available
+        : manifest?.[RESOURCE_TYPE_OPTIONS[type].key].length,
+    );
+    return {
+      available,
+      selected: requested.filter(type => available.includes(type)),
+    };
+  }, [manifest, connections?.available, requested]);
+  const selection = useMemo(
+    () => manifest && collectImportableResources(manifest, selected),
+    [manifest, selected],
+  );
+  const count = selection
+    ? selection.resources.length +
+      (pulumi ? 0 : selection.connectionLocals.length)
+    : 0;
   // Banner copy, from the cached manifest. The downloaded file gets its own
   // check off the refetched payload — see onDownload.
   const truncatedSelected = truncatedLabels(
     manifest?.truncatedTypes ?? [],
     selected,
   );
-
-  const {
-    resources,
-    connectionLocals,
-    skippedAlerts,
-    skippedDashboards,
-    skippedSources,
-  } = useMemo(
-    () =>
-      manifest
-        ? collectImportableResources(manifest, selected)
-        : {
-            resources: [],
-            connectionLocals: [],
-            skippedAlerts: 0,
-            skippedDashboards: 0,
-            skippedSources: 0,
-          },
-    [manifest, selected],
-  );
-  const [downloadError, setDownloadError] = useState(false);
-
-  const skipNotices = skippedRules(
-    { skippedAlerts, skippedDashboards, skippedSources },
-    { willBeSkipped: true },
-  );
+  const skipNotices = selection ? skippedRules(selection, 'banner') : [];
+  const [downloadError, setDownloadError] = useState<'empty' | 'failed'>();
+  const downloadingRef = useRef(false);
 
   const onDownload = async () => {
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
     // The whole body is guarded: this is an async click handler, so anything
     // that throws past it becomes an unhandled rejection the user never sees —
     // they click Download and nothing happens. buildImportFile in particular
     // throws by design on a non-ObjectId id.
-    setDownloadError(false);
+    setDownloadError(undefined);
     try {
       // Built from a refetch, not from the 60s-stale cache. A resource deleted
       // inside that window would be written out as a dangling id, and
@@ -192,13 +209,26 @@ export default function IacMigrationSection({
       const result = await refetch();
       if (!result.isSuccess || !result.data || !teamId) return;
       const freshSelection = collectImportableResources(result.data, selected);
+      const { resources, connectionLocals } = freshSelection;
+      if (!resources.length && (pulumi || !connectionLocals.length)) {
+        setDownloadError('empty');
+        return;
+      }
+      if (pulumi) {
+        downloadTextFile(
+          buildPulumiImportFile({ teamId, resources }),
+          IMPORT_FILES.Pulumi,
+          'application/json',
+        );
+        return;
+      }
 
       downloadTextFile(
         buildImportFile({
           endpoint: providerEndpoint(window.location.origin, BASE_PATH),
           teamId,
-          resources: freshSelection.resources,
-          connectionLocals: freshSelection.connectionLocals,
+          resources,
+          connectionLocals,
           // From the refetched payload, not the banner's cached one: a listing
           // that only became truncated on this refetch would otherwise save a
           // partial file carrying no indication that it is partial.
@@ -206,43 +236,52 @@ export default function IacMigrationSection({
           // Recomputed from the refetched payload, like truncatedTypes: the
           // banner above is cached-manifest state, the file must describe what
           // was actually written.
-          skipNotices: skippedRules(freshSelection).map(n => n.text),
+          skipNotices: skippedRules(freshSelection, 'file').map(n => n.text),
         }),
-        'hyperdx-import.tf',
+        IMPORT_FILES.Terraform,
       );
     } catch (e) {
-      console.error('Failed to build the Terraform import file', e);
-      setDownloadError(true);
+      console.error(`Failed to build the ${format} export file`, e);
+      setDownloadError('failed');
+    } finally {
+      downloadingRef.current = false;
     }
   };
 
   return (
-    <Box id="iac_migration" data-testid="iac-migration-section">
+    <Stack id="iac_migration" data-testid="iac-migration-section">
+      <IacFormatPicker
+        format={format}
+        onChange={value => {
+          setDownloadError(undefined);
+          setFormat(value);
+        }}
+        disabled={isRefetching}
+      />
       <Card>
-        <Text size="sm" style={{ color: 'var(--color-text-muted)' }} mb="md">
-          Download a Terraform import file for this team&apos;s resources. Add
-          it to your Terraform project, then run{' '}
-          <Text span ff="monospace" size="xs">
-            terraform plan -generate-config-out=generated.tf
-          </Text>{' '}
-          to generate resource configuration using the ClickHouse provider.
-        </Text>
+        <Group justify="space-between" mb="sm">
+          <Text fw={600}>Resources</Text>
+          <Text size="xs" c="var(--color-text-muted)" aria-live="polite">
+            {isLoading ? 'Loading…' : !isError && `${count} selected`}
+          </Text>
+        </Group>
         <Stack gap="xs" mb="md">
           {RESOURCE_TYPE_ORDER.map(type => {
             const opt = RESOURCE_TYPE_OPTIONS[type];
+            const total = manifest?.[opt.key].length ?? 0;
+            const connection = type === 'connection' ? connections : undefined;
             return (
               <Checkbox
                 key={type}
-                label={`${opt.label} (${manifest?.[opt.key]?.length ?? 0})`}
-                description={
-                  type === 'connection'
-                    ? 'Exported as reference-only locals — connections are platform-managed on ClickHouse Cloud'
-                    : undefined
-                }
+                label={`${opt.label} (${total})`}
+                aria-describedby={connection && 'iac-connections'}
+                description={connection?.description}
+                disabled={!available.includes(type) || isRefetching}
                 checked={selected.includes(type)}
                 onChange={e => {
+                  setDownloadError(undefined);
                   const checked = e.currentTarget.checked;
-                  setSelected(s =>
+                  setRequested(s =>
                     checked ? [...s, type] : s.filter(t => t !== type),
                   );
                 }}
@@ -271,40 +310,38 @@ export default function IacMigrationSection({
             {IAC_MANIFEST_LIMIT.toLocaleString()} of each are in this file.
           </Alert>
         )}
-        {/* Surfaced rather than silently dropped: a user who expects 12
-            dashboards and gets 10 needs to know why. */}
-        {downloadError && (
+        {downloadError === 'empty' && (
+          <Alert variant="info" title="No resources left to export" mb="sm">
+            The selected resources are no longer available. Nothing was
+            downloaded.
+          </Alert>
+        )}
+        {downloadError === 'failed' && (
           <Alert variant="danger" title="Couldn't build the file" mb="sm">
-            Something went wrong generating the import file. Nothing was
+            Something went wrong generating the export file. Nothing was
             downloaded. Reload the page and try again.
           </Alert>
         )}
+        {/* Surfaced rather than silently dropped: a user who expects 12
+            dashboards and gets 10 needs to know why. */}
         {skipNotices.map(({ key, text }) => (
-          <Text
-            key={key}
-            size="xs"
-            style={{ color: 'var(--color-text-muted)' }}
-            mb="sm"
-          >
+          <Text key={key} size="xs" c="var(--color-text-muted)" mb="sm">
             {text}
           </Text>
         ))}
+        {pulumi && <PulumiExportLimitations />}
         <Button
           variant="primary"
           leftSection={<IconDownload size={16} />}
           onClick={onDownload}
           loading={isRefetching}
-          disabled={
-            isLoading ||
-            isError ||
-            !teamId ||
-            (resources.length === 0 && connectionLocals.length === 0)
-          }
+          disabled={isLoading || isError || !teamId || count === 0}
           data-testid="iac-download-button"
         >
-          Download import file
+          Download {IMPORT_FILES[format]}
         </Button>
       </Card>
-    </Box>
+      <IacImportInstructions format={format} />
+    </Stack>
   );
 }
