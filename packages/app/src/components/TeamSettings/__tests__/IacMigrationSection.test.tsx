@@ -1,7 +1,13 @@
 import React from 'react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 
 import IacMigrationSection, {
   RESOURCE_TYPE_OPTIONS,
@@ -157,8 +163,11 @@ describe('IacMigrationSection', () => {
   it('downloads only once while the selection is refreshing', async () => {
     renderSection();
     const button = screen.getByTestId('iac-download-button');
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Both clicks must reach the handler before React disables the button.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(refetch).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
     fireEvent.click(button);
