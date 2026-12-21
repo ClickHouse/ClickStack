@@ -52,6 +52,11 @@ mongoose.connection.on('reconnectFailed', () => {
   logger.error('Failed to reconnect to MongoDB');
 });
 
+// Resolves on the first successful connect, which connectDBWithRetry keeps retrying.
+export const mongooseOpened = new Promise<void>(resolve =>
+  mongoose.connection.once('open', () => resolve()),
+);
+
 export const connectDB = async (options?: mongoose.ConnectOptions) => {
   // breadcrumbs for future greppers: aws4 is included as a dependency of the api so that
   // users can use AWS auth in their mongo connection string here, e.g.

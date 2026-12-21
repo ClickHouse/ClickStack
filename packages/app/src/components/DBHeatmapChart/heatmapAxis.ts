@@ -1,7 +1,8 @@
 import type uPlot from 'uplot';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 
 import { NumberFormat } from '@/types';
-import { formatDurationMsCompact, formatNumber, truncateMiddle } from '@/utils';
+import { formatDurationMsCompact, truncateMiddle } from '@/utils';
 
 import type { HeatmapScaleType } from './heatmapGrid';
 

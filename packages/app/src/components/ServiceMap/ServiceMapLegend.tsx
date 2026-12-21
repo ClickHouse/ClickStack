@@ -1,7 +1,6 @@
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { TTraceSource } from '@hyperdx/common-utils/dist/types';
 import { Group, Stack, Text } from '@mantine/core';
-
-import { formatDurationMs } from '@/utils';
 
 import type { ServiceMapMetricMax } from './ServiceMapMetricContext';
 import {

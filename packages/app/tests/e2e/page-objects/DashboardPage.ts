@@ -15,6 +15,12 @@ import {
 } from '../utils/locators';
 import { switchWhereLanguage } from '../utils/lucene-autocomplete';
 
+const TILE_CELL_ACTION_NAMES = {
+  include: 'Toggle filter for this value',
+  exclude: 'Exclude this value',
+  copy: 'Copy field value',
+} as const;
+
 /** The "Dropdown values filter" on a dashboard filter, and its language. */
 export type FilterWhereOptions = {
   value: string;
@@ -1895,13 +1901,10 @@ export class DashboardPage {
     tile: Locator,
     action: 'include' | 'exclude' | 'copy',
   ): Locator {
-    const name = {
-      include: 'Toggle filter for this value',
-      exclude: 'Exclude this value',
-      copy: 'Copy field value',
-    }[action];
     // The previous cell's popover can still be closing
-    return tile.getByRole('button', { name }).last();
+    return tile
+      .getByRole('button', { name: TILE_CELL_ACTION_NAMES[action] })
+      .last();
   }
 
   /** Hover a tile cell showing `value` and return one of its actions. */
@@ -1909,9 +1912,20 @@ export class DashboardPage {
     tile: Locator,
     value: string | RegExp,
     action: 'include' | 'exclude' | 'copy',
+    timeout?: number,
   ): Promise<Locator> {
-    await tile.getByText(value, { exact: true }).first().hover();
-    return this.getTileCellActionButton(tile, action);
+    const cell = tile.getByText(value, { exact: true }).first();
+    await cell.hover({ timeout });
+    // The actions render in a popover portaled into the table, not inside the
+    // cell. When the rows re-render, another row can slide under the mouse and
+    // open its own popover, so take the buttons from the dropdown this cell's
+    // aria-controls points at (only set while open), not from the whole tile.
+    const target = cell.locator('xpath=ancestor-or-self::*[@aria-controls][1]');
+    await expect(target).toHaveAttribute('aria-controls', /.+/, { timeout });
+    const dropdownId = await target.getAttribute('aria-controls', { timeout });
+    return this.page
+      .locator(`[id="${dropdownId}"]`)
+      .getByRole('button', { name: TILE_CELL_ACTION_NAMES[action] });
   }
 
   /** Hover a tile cell showing `value` and click its include / exclude action. */
@@ -1920,7 +1934,11 @@ export class DashboardPage {
     value: string,
     action: 'include' | 'exclude',
   ) {
-    await (await this.getTileCellAction(tile, value, action)).click();
+    // A click that times out never fired, so retrying can't toggle twice.
+    await expect(async () => {
+      const button = await this.getTileCellAction(tile, value, action, 2000);
+      await button.click({ timeout: 2000 });
+    }).toPass({ timeout: 15000 });
   }
 
   /**

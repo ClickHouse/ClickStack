@@ -101,9 +101,19 @@
     "on-headers": "^1.1.0",
     "systeminformation": "^5.33.19",
     "@asyncapi/specs": "6.11.1",
-    "gaxios@7.1.3": "^7.3.1"
+    "gaxios@7.1.3": "^7.3.1",
+    "semver@~7.0.0": "^7.8.6",
+    "cross-spawn@^5.1.0": "^7.1.1",
+    "undici@7.29.0": "^7.30.2",
+    "semver@7.8.5": "^7.8.6",
+    "semver@~7.7.0": "^7.8.6"
   },
   "resolutionsNotes": {
-    "@stryker-mutator/core/minimatch": "Dev tooling, not a CVE override. Added when a blanket `brace-expansion` pin forced v2 (CJS) while minimatch v10 needs v5's named exports. That blanket pin is gone — it broke `nx affected` the same way — so brace-expansion now resolves per consumer and Stryker would most likely work on minimatch v10. The pin stays because no CI job runs `yarn dev:mutation`, so nothing would catch it if that guess is wrong. Drop it once someone has run the mutation suite on v10. See CONTRIBUTING.md#mutation-tests."
+    "@stryker-mutator/core/minimatch": "Dev tooling, not a CVE override. Added when a blanket `brace-expansion` pin forced v2 (CJS) while minimatch v10 needs v5's named exports. That blanket pin is gone — it broke `nx affected` the same way — so brace-expansion now resolves per consumer and Stryker would most likely work on minimatch v10. The pin stays because no CI job runs `yarn dev:mutation`, so nothing would catch it if that guess is wrong. Drop it once someone has run the mutation suite on v10. See CONTRIBUTING.md#mutation-tests.",
+    "semver@~7.0.0": "GHSA-c2qf-rxjj-qqgw and GHSA-rfgr-cjwv-66j6. nodemon's simple-update-notifier pins ~7.0.0, which has no fixed release. Dev tooling only.",
+    "cross-spawn@^5.1.0": "GHSA-ghv9-86vm-4v8m and two more, Windows only. changesets' spawndamnit asks for ^5, which has no fixed release; the spawn API is unchanged in 7. Dev tooling only.",
+    "undici@7.29.0": "GHSA-2m5v-pch6-74hx and others fixed in 7.30.1. nx pins undici to exactly 7.29.0, so it can't be re-resolved. Dev tooling only. Drop when nx stops pinning it.",
+    "semver@~7.7.0": "GHSA-rfgr-cjwv-66j6. Stryker pins ~7.7.0, which has no fixed release. Dev tooling only; drop with the next Stryker bump.",
+    "semver@7.8.5": "GHSA-rfgr-cjwv-66j6. nx pins semver to exactly 7.8.5. Dev tooling only. Drop when nx stops pinning it."
   }
 }

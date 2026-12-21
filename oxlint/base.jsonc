@@ -121,6 +121,7 @@
               "Avatar",
               "Badge",
               "Divider",
+              "HoverCard",
               "InputLabel",
               "Radio",
               "Title"
