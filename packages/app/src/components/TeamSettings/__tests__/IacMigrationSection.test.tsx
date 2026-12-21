@@ -347,6 +347,31 @@ describe('IacMigrationSection', () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([true, false])(
+    'preserves the selection until the download finishes (refresh succeeded: %s)',
+    async isSuccess => {
+      // An offline refresh stays pending without setting isRefetching.
+      const refresh = Promise.withResolvers();
+      refetch.mockReturnValueOnce(refresh.promise);
+      renderSection();
+      const connections = screen.getByLabelText(/Connections/);
+      const download = screen.getByTestId('iac-download-button');
+      fireEvent.click(connections);
+      fireEvent.click(download);
+
+      for (const checkbox of screen.getAllByRole('checkbox')) {
+        expect(checkbox).toBeDisabled();
+      }
+      expect(download).toBeDisabled();
+      expect(connections).toBeChecked();
+
+      refresh.resolve({ data: MANIFEST, isSuccess });
+      await waitFor(() => expect(connections).toBeEnabled());
+      expect(connections).toBeChecked();
+      expect(downloadTextFile).toHaveBeenCalledTimes(isSuccess ? 1 : 0);
+    },
+  );
+
   it('disables the download button when nothing is selected', () => {
     renderSection();
 
