@@ -1,11 +1,7 @@
 import { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/node';
 import { getValueColumnNumberFormats } from '@hyperdx/common-utils/dist/core/chartNumberFormat';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
-import {
-  countDecimalPlaces,
-  fitMantissa,
-  formatNumber,
-} from '@hyperdx/common-utils/dist/core/numberFormat';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { getPromqlSeries } from '@hyperdx/common-utils/dist/core/promql';
 import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import { buildSearchChartConfig } from '@hyperdx/common-utils/dist/core/searchChartConfig';
@@ -293,6 +289,15 @@ export const isAlertResolved = (state?: AlertState): boolean => {
 const stateTitleEmoji = (state?: AlertState): string =>
   isAlertResolved(state) ? '✅ ' : '🚨 ';
 
+const countDecimalPlaces = (n: number): number => {
+  const formatted = new Intl.NumberFormat('en-US', {
+    maximumSignificantDigits: 21,
+    useGrouping: false,
+  }).format(n);
+  const decimalIndex = formatted.indexOf('.');
+  return decimalIndex === -1 ? 0 : formatted.length - decimalIndex - 1;
+};
+
 /**
  * Formats the value to match the decimal precision of the threshold.
  * This ensures consistent display of numbers in alert messages.
@@ -335,39 +340,61 @@ const getAlertNumberFormat = (
   );
 };
 
+// toFixed throws outside this range, and numbro prints "ERROR: invalid format"
+// below it.
+const clampMantissa = (mantissa: number) =>
+  Math.min(Math.max(mantissa, 0), 100);
+
+// Shows a number as the chart does, followed by the raw number, which the
+// chart's format may round: "6s (6000000000)".
+const withRaw = (formatted: string, raw: string) =>
+  formatted === raw ? raw : `${formatted} (${raw})`;
+
 // Formats the value and threshold of a tile or inline alert as the chart
-// displays them. Without a chart format, the value is rounded to the
-// threshold's precision instead.
+// displays them, each followed by its raw number. Without a chart format,
+// only the raw numbers are shown, the value rounded to the threshold's
+// precision.
 const formatAlertValues = (
   view: AlertMessageTemplateDefaultView,
 ): { value: string; threshold: string } => {
   const { alert, dashboard, source, value } = view;
-  const unformatted = () => ({
-    value: formatValueToMatchThreshold(value, alert.threshold),
-    threshold: describeThreshold(alert),
-  });
+  const rawValue = formatValueToMatchThreshold(value, alert.threshold);
+  const unformatted = { value: rawValue, threshold: describeThreshold(alert) };
   const chartFormat = getAlertNumberFormat(alert, dashboard, source);
   if (!chartFormat) {
-    return unformatted();
+    return unformatted;
   }
-  const bounds = [alert.threshold];
-  if (isRangeThresholdType(alert.thresholdType) && alert.thresholdMax != null) {
-    bounds.push(alert.thresholdMax);
-  }
-  const numberFormat = fitMantissa(chartFormat, bounds);
+  const numberFormat = {
+    ...chartFormat,
+    mantissa: clampMantissa(chartFormat.mantissa ?? 0),
+  };
   const format = (n: number) => formatNumber(n, numberFormat);
+  const numbers = [value, alert.threshold];
+  if (isRangeThresholdType(alert.thresholdType) && alert.thresholdMax != null) {
+    numbers.push(alert.thresholdMax);
+  }
   // A format the chart cannot render must not cost the notification.
   try {
+    // Rounding keeps numbers in order, so the formatted text can only
+    // contradict the raw numbers by printing two different ones the same,
+    // e.g. "1 KiB (1100) falls below 1 KiB (1500)".
+    const printed = numbers.map(format);
+    const contradicts = numbers.some((n, i) =>
+      numbers.some((m, j) => n !== m && printed[i] === printed[j]),
+    );
+    if (contradicts) {
+      return unformatted;
+    }
     return {
-      value: format(value),
-      threshold: describeThreshold(alert, format),
+      value: withRaw(printed[0], rawValue),
+      threshold: describeThreshold(alert, n => withRaw(format(n), String(n))),
     };
   } catch (e) {
     logger.error(
       { err: e, alertId: alert.id, numberFormat },
       'Failed to format alert values with the chart number format',
     );
-    return unformatted();
+    return unformatted;
   }
 };
 

@@ -4,6 +4,7 @@ import {
   BuilderSavedChartConfig,
   Filter,
   NumberFormat,
+  NumericUnit,
   SourceKind,
   Tile,
 } from '@hyperdx/common-utils/dist/types';
@@ -660,7 +661,9 @@ describe('enriched message fields', () => {
       thresholdMax: 3e9,
       value: 2e9,
     });
-    expect(dispatched[0].message.body).toContain('2s falls between 1s and 3s');
+    expect(dispatched[0].message.body).toContain(
+      '2s (2000000000) falls between 1s (1000000000) and 3s (3000000000)',
+    );
   });
 
   // A chart alert is commonly defined purely by the series condition, with the
@@ -1293,9 +1296,11 @@ describe('chart number format', () => {
     const view = formattedTileView({ select: [formatSeries(NS_DURATION)] });
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+      'Alert for "My Dashboard - Test Chart" - 6s (6000000000) exceeds 1s (1000000000)',
     );
-    expect(await render(view, AlertState.ALERT)).toContain('6s exceeds 1s');
+    expect(await render(view, AlertState.ALERT)).toContain(
+      '6s (6000000000) exceeds 1s (1000000000)',
+    );
   });
 
   it('falls back to the chart-level format', () => {
@@ -1305,38 +1310,100 @@ describe('chart number format', () => {
     );
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 50% exceeds 25%',
+      'Alert for "My Dashboard - Test Chart" - 50% (0.50) exceeds 25% (0.25)',
     );
   });
 
-  it("raises the format's decimals so the threshold is not rounded", () => {
+  it('omits the raw number when it reads the same', () => {
+    const view = formattedTileView(
+      { select: [formatSeries({ output: 'number' })] },
+      { threshold: 5, value: 6 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 6 exceeds 5',
+    );
+  });
+
+  // The raw numbers carry the precision, so the formatted ones may round.
+  it.each<[string, NumberFormat, number, number, string]>([
+    [
+      'a threshold with more decimals than the chart shows',
+      { output: 'number', thousandSeparated: true },
+      1234.5678,
+      0.25,
+      '1,235 (1234.57) exceeds 0 (0.25)',
+    ],
+    [
+      'an abbreviated number',
+      { output: 'number', average: true },
+      2600,
+      1400,
+      '3k (2600) exceeds 1k (1400)',
+    ],
+  ])(
+    'lets the formatted text round %s',
+    (_name, format, value, threshold, expected) => {
+      const view = formattedTileView(
+        { select: [formatSeries(format)] },
+        { threshold, value },
+      );
+
+      expect(buildAlertMessageTemplateTitle({ view })).toBe(
+        `Alert for "My Dashboard - Test Chart" - ${expected}`,
+      );
+    },
+  );
+
+  it('keeps the formatted text for a value equal to the threshold', () => {
+    const view = formattedTileView(
+      { select: [formatSeries(NS_DURATION)] },
+      { thresholdType: AlertThresholdType.EQUAL, threshold: 1e9, value: 1e9 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 1s (1000000000) equals 1s (1000000000)',
+    );
+  });
+
+  // "1 KiB (1100) falls below 1 KiB (1500)" reads as a contradiction.
+  it('drops the formatted text when it prints different numbers the same', async () => {
     const view = formattedTileView(
       {
-        select: [formatSeries()],
-        numberFormat: { output: 'number', thousandSeparated: true },
+        select: [
+          formatSeries({ output: 'byte', numericUnit: NumericUnit.BytesIEC }),
+        ],
       },
-      { threshold: 0.25, value: 1234.5678 },
+      { thresholdType: AlertThresholdType.BELOW, threshold: 1500, value: 1100 },
     );
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 1,234.57 exceeds 0.25',
+      'Alert for "My Dashboard - Test Chart" - 1100 falls below 1500',
+    );
+    expect(await render(view, AlertState.ALERT)).toContain(
+      '1100 falls below 1500',
     );
   });
 
-  it('raises percent decimals by the scaled threshold', () => {
+  it('drops the formatted text when the range bounds print the same', async () => {
     const view = formattedTileView(
-      { select: [formatSeries()], numberFormat: PERCENT },
-      { threshold: 0.125, value: 0.5 },
+      { select: [formatSeries(NS_DURATION)] },
+      {
+        thresholdType: AlertThresholdType.BETWEEN,
+        threshold: 1e9,
+        thresholdMax: 1.001e9,
+        value: 1.0005e9,
+      },
     );
 
-    expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 50.0% exceeds 12.5%',
+    expect(await render(view, AlertState.ALERT)).toContain(
+      '1000500000 falls between 1000000000 and 1001000000',
     );
   });
 
   // Not schema-valid, but numbro throws on a non-integer mantissa, and the
   // notification still has to go out.
-  it('falls back to the unformatted text when the format throws', () => {
+  it('falls back to the raw numbers when the format throws', () => {
     const view = formattedTileView(
       { select: [formatSeries({ output: 'number', mantissa: 1.5 })] },
       { threshold: 1, value: 2.5 },
@@ -1344,6 +1411,25 @@ describe('chart number format', () => {
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
       'Alert for "My Dashboard - Test Chart" - 3 exceeds 1',
+    );
+  });
+
+  it('clamps a mantissa formatNumber rejects', () => {
+    const view = formattedTileView(
+      {
+        select: [
+          formatSeries({
+            output: 'data_rate',
+            numericUnit: NumericUnit.MegabytesSec,
+            mantissa: -1,
+          }),
+        ],
+      },
+      { threshold: 1, value: 2 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 2 MB/s (2) exceeds 1 MB/s (1)',
     );
   });
 
@@ -1366,7 +1452,7 @@ describe('chart number format', () => {
     });
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+      'Alert for "My Dashboard - Test Chart" - 6s (6000000000) exceeds 1s (1000000000)',
     );
   });
 
@@ -1377,7 +1463,7 @@ describe('chart number format', () => {
     });
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+      'Alert for "My Dashboard - Test Chart" - 6s (6000000000) exceeds 1s (1000000000)',
     );
   });
 
@@ -1393,7 +1479,7 @@ describe('chart number format', () => {
     );
 
     expect(await render(view, AlertState.ALERT)).toContain(
-      '2s falls between 1s and 3s',
+      '2s (2000000000) falls between 1s (1000000000) and 3s (3000000000)',
     );
   });
 
@@ -1408,7 +1494,7 @@ describe('chart number format', () => {
     };
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+      'Alert for "My Dashboard - Test Chart" - 6s (6000000000) exceeds 1s (1000000000)',
     );
   });
 
@@ -1430,8 +1516,10 @@ describe('chart number format', () => {
     };
 
     expect(buildAlertMessageTemplateTitle({ view })).toBe(
-      'Alert for "Chart Alert Query" - 6s exceeds 1s',
+      'Alert for "Chart Alert Query" - 6s (6000000000) exceeds 1s (1000000000)',
     );
-    expect(await render(view, AlertState.ALERT)).toContain('6s exceeds 1s');
+    expect(await render(view, AlertState.ALERT)).toContain(
+      '6s (6000000000) exceeds 1s (1000000000)',
+    );
   });
 });
