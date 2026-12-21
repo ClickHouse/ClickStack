@@ -264,6 +264,67 @@ export const formatNumber = (
   );
 };
 
+/** The number of decimal places needed to print `n` exactly. */
+export const countDecimalPlaces = (n: number): number => {
+  const formatted = new Intl.NumberFormat('en-US', {
+    maximumSignificantDigits: 21,
+    useGrouping: false,
+  }).format(n);
+  const decimalIndex = formatted.indexOf('.');
+  return decimalIndex === -1 ? 0 : formatted.length - decimalIndex - 1;
+};
+
+// How many places formatNumber shifts the decimal point before applying the
+// mantissa, or undefined when it scales adaptively (durations, auto-scaled
+// bytes, abbreviations) and no fixed mantissa can show a value exactly.
+const mantissaShift = (format: NumberFormat): number | undefined => {
+  // formatNumber honors `average` only on numbro's paths. A unit output keeps a
+  // stale flag from an earlier output, and ignores it.
+  switch (format.output) {
+    case 'number':
+    case 'currency':
+      return format.average ? undefined : 0;
+    case 'percent':
+      return format.average ? undefined : 2;
+    case 'byte':
+      return isFixedNumericUnit(format.numericUnit) ? 0 : undefined;
+    case 'data_rate':
+    case 'throughput':
+      return !format.numericUnit || isFixedNumericUnit(format.numericUnit)
+        ? 0
+        : undefined;
+    case 'time':
+    case 'duration':
+      return undefined;
+    default:
+      format.output satisfies never;
+      return undefined;
+  }
+};
+
+// toFixed throws outside this range, and numbro prints "ERROR: invalid format"
+// below it. A tiny value alone can ask for more than 100 places.
+const MAX_MANTISSA = 100;
+
+/**
+ * Raises `format`'s mantissa so formatNumber prints each of `values` without
+ * rounding it, e.g. a 0.25 threshold on a chart that shows no decimals.
+ * Formats that scale adaptively keep their own mantissa. The result is always
+ * within the range formatNumber accepts.
+ */
+export const fitMantissa = (
+  format: NumberFormat,
+  values: number[],
+): NumberFormat => {
+  const shift = mantissaShift(format);
+  const needed =
+    shift == null || values.length === 0
+      ? 0
+      : Math.max(...values.map(v => countDecimalPlaces(v) - shift));
+  const mantissa = Math.max(format.mantissa ?? 0, needed, 0);
+  return { ...format, mantissa: Math.min(mantissa, MAX_MANTISSA) };
+};
+
 /**
  * Formats a duration value given in milliseconds into a human-readable
  * adaptive string (e.g. "120.41s", "45ms", "3µs"). Mirrors the trace

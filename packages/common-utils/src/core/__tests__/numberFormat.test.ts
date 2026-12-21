@@ -1,4 +1,8 @@
-import { formatDurationMs, formatNumber } from '@/core/numberFormat';
+import {
+  fitMantissa,
+  formatDurationMs,
+  formatNumber,
+} from '@/core/numberFormat';
 import { NumberFormat, NumericUnit } from '@/types';
 
 describe('formatNumber', () => {
@@ -455,6 +459,150 @@ describe('formatNumber', () => {
       ).toBe('not a number');
     });
   });
+});
+
+describe('fitMantissa', () => {
+  // Asserted through formatNumber so a change to its scaling breaks these.
+  const formatBoth = (format: NumberFormat, value: number, bound: number) => {
+    const fitted = fitMantissa(format, [bound]);
+    return `${formatNumber(value, fitted)} / ${formatNumber(bound, fitted)}`;
+  };
+
+  it.each<[string, NumberFormat, number, number, string]>([
+    ['plain numbers', { output: 'number' }, 1234.5678, 0.25, '1234.57 / 0.25'],
+    [
+      'currency',
+      { output: 'currency', mantissa: 2 },
+      1234.5,
+      0.125,
+      '$1234.500 / $0.125',
+    ],
+    [
+      'percent, by the scaled value',
+      { output: 'percent', mantissa: 0 },
+      0.5,
+      0.125,
+      '50.0% / 12.5%',
+    ],
+    [
+      'a fixed byte unit',
+      { output: 'byte', numericUnit: NumericUnit.Megabytes },
+      6,
+      0.25,
+      '6.00 MB / 0.25 MB',
+    ],
+    [
+      'a data rate without a unit',
+      { output: 'data_rate' },
+      2,
+      0.25,
+      '2.00 / 0.25',
+    ],
+    [
+      'a fixed unit with a stale large-number flag',
+      {
+        output: 'data_rate',
+        numericUnit: NumericUnit.MegabytesSec,
+        average: true,
+      },
+      2,
+      0.25,
+      '2.00 MB/s / 0.25 MB/s',
+    ],
+  ])('raises the mantissa of %s', (_name, format, value, bound, expected) => {
+    expect(formatBoth(format, value, bound)).toBe(expected);
+  });
+
+  it.each<[string, NumberFormat, number, number, string]>([
+    [
+      'an auto-scaled byte unit',
+      { output: 'byte', numericUnit: NumericUnit.BytesIEC, mantissa: 1 },
+      3072,
+      1536.25,
+      '3.0 KiB / 1.5 KiB',
+    ],
+    [
+      'bytes without a unit',
+      { output: 'byte', mantissa: 1 },
+      3072,
+      1536.25,
+      '3.0 KB / 1.5 KB',
+    ],
+    [
+      'an auto-scaled throughput unit',
+      {
+        output: 'throughput',
+        numericUnit: NumericUnit.BytesSecSI,
+        mantissa: 1,
+      },
+      2000,
+      1000.125,
+      '2.0 KB/s / 1.0 KB/s',
+    ],
+    [
+      'the large-number format',
+      { output: 'number', average: true, mantissa: 1 },
+      2500,
+      1500.25,
+      '2.5k / 1.5k',
+    ],
+    [
+      'a duration',
+      { output: 'duration', factor: 1e-9 },
+      6e9,
+      1.5e9,
+      '6s / 1.5s',
+    ],
+  ])('keeps the mantissa of %s', (_name, format, value, bound, expected) => {
+    expect(formatBoth(format, value, bound)).toBe(expected);
+  });
+
+  it('fits the bound with the most decimals', () => {
+    expect(fitMantissa({ output: 'number' }, [0.5, 0.125, 3]).mantissa).toBe(3);
+  });
+
+  it('never lowers the mantissa', () => {
+    expect(fitMantissa({ output: 'number', mantissa: 4 }, [0.5]).mantissa).toBe(
+      4,
+    );
+  });
+
+  it.each<[string, NumberFormat, number[], number]>([
+    [
+      'a negative mantissa',
+      {
+        output: 'data_rate',
+        numericUnit: NumericUnit.MegabytesSec,
+        mantissa: -1,
+      },
+      [1],
+      0,
+    ],
+    [
+      'a mantissa over 100',
+      {
+        output: 'data_rate',
+        numericUnit: NumericUnit.MegabytesSec,
+        mantissa: 101,
+      },
+      [1],
+      100,
+    ],
+    [
+      'a value needing over 100 places',
+      { output: 'data_rate', numericUnit: NumericUnit.MegabytesSec },
+      [1e-200],
+      100,
+    ],
+  ])(
+    'clamps %s to what formatNumber accepts',
+    (_name, format, values, mantissa) => {
+      const fitted = fitMantissa(format, values);
+
+      expect(fitted.mantissa).toBe(mantissa);
+      expect(() => formatNumber(values[0], fitted)).not.toThrow();
+    },
+  );
 });
 
 describe('formatDurationMs', () => {

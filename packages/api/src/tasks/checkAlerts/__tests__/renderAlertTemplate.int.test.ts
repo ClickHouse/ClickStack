@@ -1,7 +1,9 @@
 import {
   AlertState,
   AlertThresholdType,
+  BuilderSavedChartConfig,
   Filter,
+  NumberFormat,
   SourceKind,
   Tile,
 } from '@hyperdx/common-utils/dist/types';
@@ -162,7 +164,13 @@ const makeSearchView = (
   value: overrides.value ?? 10,
 });
 
-const testTile = makeTile({ id: 'test-tile-id' });
+// Without the fixture's chart-level number format, so these cases cover the
+// unformatted path; the chart number format cases below add their own.
+const baseTile = makeTile({ id: 'test-tile-id' });
+const testTile: Tile = {
+  ...baseTile,
+  config: { ...baseTile.config, numberFormat: undefined },
+};
 const makeTileView = (
   overrides: ViewOverrides = {},
 ): AlertMessageTemplateDefaultView => ({
@@ -625,6 +633,34 @@ describe('enriched message fields', () => {
       alertType: 'dashboard_chart',
       sourceQuery: RAW_SQL_ALERT_TEMPLATE,
     });
+  });
+
+  // Receivers parse these as numbers, so the chart's display format stays out.
+  it('reports the raw value and thresholds of a formatted chart', async () => {
+    const { dispatched } = await renderWithWebhook(
+      AlertState.ALERT,
+      {
+        thresholdType: AlertThresholdType.BETWEEN,
+        threshold: 1e9,
+        thresholdMax: 3e9,
+        value: 2e9,
+        tile: {
+          ...testTile,
+          config: {
+            ...testTile.config,
+            numberFormat: { output: 'duration', factor: 1e-9 },
+          },
+        },
+      },
+      makeTileView,
+    );
+
+    expect(dispatched[0].message).toMatchObject({
+      threshold: 1e9,
+      thresholdMax: 3e9,
+      value: 2e9,
+    });
+    expect(dispatched[0].message.body).toContain('2s falls between 1s and 3s');
   });
 
   // A chart alert is commonly defined purely by the series condition, with the
@@ -1222,5 +1258,180 @@ describe('notification targets are resolved once per webhook', () => {
     expect(dispatched).toHaveLength(1);
     expect(failures).toHaveLength(1);
     expect(String(failures[0].error)).toContain('not a webhook channel');
+  });
+});
+
+describe('chart number format', () => {
+  const NS_DURATION: NumberFormat = { output: 'duration', factor: 1e-9 };
+  const PERCENT: NumberFormat = { output: 'percent', mantissa: 0 };
+
+  const formattedTileView = (
+    config: Partial<BuilderSavedChartConfig>,
+    overrides: ViewOverrides = {},
+  ) =>
+    makeTileView({
+      thresholdType: AlertThresholdType.ABOVE_EXCLUSIVE,
+      threshold: 1e9,
+      value: 6e9,
+      ...overrides,
+      tile: fromAny({
+        ...testTile,
+        id: 'formatted-tile',
+        config: { ...testTile.config, ...config },
+      }),
+    });
+
+  const formatSeries = (numberFormat?: NumberFormat) => ({
+    aggFn: 'avg' as const,
+    aggCondition: '',
+    aggConditionLanguage: 'lucene' as const,
+    valueExpression: 'Duration',
+    numberFormat,
+  });
+
+  it("formats a tile alert's value and threshold with the series format", async () => {
+    const view = formattedTileView({ select: [formatSeries(NS_DURATION)] });
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+    );
+    expect(await render(view, AlertState.ALERT)).toContain('6s exceeds 1s');
+  });
+
+  it('falls back to the chart-level format', () => {
+    const view = formattedTileView(
+      { select: [formatSeries()], numberFormat: PERCENT },
+      { threshold: 0.25, value: 0.5 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 50% exceeds 25%',
+    );
+  });
+
+  it("raises the format's decimals so the threshold is not rounded", () => {
+    const view = formattedTileView(
+      {
+        select: [formatSeries()],
+        numberFormat: { output: 'number', thousandSeparated: true },
+      },
+      { threshold: 0.25, value: 1234.5678 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 1,234.57 exceeds 0.25',
+    );
+  });
+
+  it('raises percent decimals by the scaled threshold', () => {
+    const view = formattedTileView(
+      { select: [formatSeries()], numberFormat: PERCENT },
+      { threshold: 0.125, value: 0.5 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 50.0% exceeds 12.5%',
+    );
+  });
+
+  // Not schema-valid, but numbro throws on a non-integer mantissa, and the
+  // notification still has to go out.
+  it('falls back to the unformatted text when the format throws', () => {
+    const view = formattedTileView(
+      { select: [formatSeries({ output: 'number', mantissa: 1.5 })] },
+      { threshold: 1, value: 2.5 },
+    );
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 3 exceeds 1',
+    );
+  });
+
+  it('leaves {{value}} and {{alert.threshold}} raw in a custom title', () => {
+    const view = formattedTileView({ select: [formatSeries(NS_DURATION)] });
+
+    expect(
+      buildAlertMessageTemplateTitle({
+        view: {
+          ...view,
+          alert: { ...view.alert, name: '{{value}} over {{alert.threshold}}' },
+        },
+      }),
+    ).toBe('6000000000 over 1000000000');
+  });
+
+  it('uses the last series, which is the one alerted on', () => {
+    const view = formattedTileView({
+      select: [formatSeries(PERCENT), formatSeries(NS_DURATION)],
+    });
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+    );
+  });
+
+  it('uses the last formula when the chart has formulas', () => {
+    const view = formattedTileView({
+      select: [formatSeries(PERCENT)],
+      formulas: [{ expression: 'A', numberFormat: NS_DURATION }],
+    });
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+    );
+  });
+
+  it('formats both bounds of a range threshold', async () => {
+    const view = formattedTileView(
+      { select: [formatSeries(NS_DURATION)] },
+      {
+        thresholdType: AlertThresholdType.BETWEEN,
+        threshold: 1e9,
+        thresholdMax: 3e9,
+        value: 2e9,
+      },
+    );
+
+    expect(await render(view, AlertState.ALERT)).toContain(
+      '2s falls between 1s and 3s',
+    );
+  });
+
+  it('infers the duration format of a trace duration series', () => {
+    const view: AlertMessageTemplateDefaultView = {
+      ...formattedTileView({ select: [formatSeries()] }),
+      source: fromAny({
+        kind: SourceKind.Trace,
+        durationExpression: 'Duration',
+        durationPrecision: 9,
+      }),
+    };
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "My Dashboard - Test Chart" - 6s exceeds 1s',
+    );
+  });
+
+  it("formats an inline alert with its chart config's format", async () => {
+    const base = makeInlineView({
+      thresholdType: AlertThresholdType.ABOVE_EXCLUSIVE,
+      threshold: 1e9,
+      value: 6e9,
+    });
+    const view: AlertMessageTemplateDefaultView = {
+      ...base,
+      alert: {
+        ...base.alert,
+        chartConfig: fromAny({
+          ...base.alert.chartConfig,
+          select: [formatSeries(NS_DURATION)],
+        }),
+      },
+    };
+
+    expect(buildAlertMessageTemplateTitle({ view })).toBe(
+      'Alert for "Chart Alert Query" - 6s exceeds 1s',
+    );
+    expect(await render(view, AlertState.ALERT)).toContain('6s exceeds 1s');
   });
 });
