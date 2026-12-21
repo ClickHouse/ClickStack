@@ -48,8 +48,11 @@ const COMPLETION_FORMATS: Record<
   lucene: {},
   // Markdown has no auto-complete
   markdown: {},
-  // Option regexes are a plain text input
-  regex: {},
+  regex: {
+    regex:
+      'The default format, written out. Regex escaped, so values match literally; several values become an alternation. e.g. (a|b|c)',
+    csv: 'Comma-separated and inserted as written, so a value is read as regex.',
+  },
 };
 
 /** A completion for each of `formats`, for the given variable. */
@@ -154,11 +157,16 @@ function getReferenceVariableCompletions(
   variable: ChartVariable,
   reference: ChartReferenceVariable,
   language: TemplateLanguage,
+  { textFieldsOnly = false } = {},
 ): SQLCompletion[] {
   const { name } = variable;
   const buildCompletion = variableCompletionFactory(variable, language);
-  return getReferenceFieldReferences(name, reference).map(
-    ({ field, reference: label }) => {
+  return getReferenceFieldReferences(name, reference)
+    .filter(
+      ({ field }) =>
+        !textFieldsOnly || reference.fields[field]?.type === 'text',
+    )
+    .map(({ field, reference: label }) => {
       if (field === 'select') {
         return buildCompletion(
           label,
@@ -171,8 +179,7 @@ function getReferenceVariableCompletions(
           ? `The ${reference.noun} ${name} selects.`
           : `The ${field} of the ${reference.noun} ${name} selects.`,
       );
-    },
-  );
+    });
 }
 
 /** Every reference form available in SQL for the given variable, each with its current expansion. */
@@ -259,6 +266,45 @@ export function buildPromqlVariableCompletions(
   if (!variables?.length) return [];
 
   return variables.flatMap(getPromqlVariableCompletions);
+}
+
+/** Every reference form a regex can use for the given variable, each with its current expansion. */
+function getRegexVariableCompletions(variable: ChartVariable): SQLCompletion[] {
+  const { name } = variable;
+  if (variable.reference) {
+    // Tables and select expressions mean nothing when matching names
+    return getReferenceVariableCompletions(
+      variable,
+      variable.reference,
+      'regex',
+      { textFieldsOnly: true },
+    );
+  }
+  const reference = variableCompletionFactory(variable, 'regex');
+
+  return [
+    reference(
+      `$${name}`,
+      `The selected values of ${name}, regex escaped so they match literally. Matches anything when nothing is selected.`,
+    ),
+    reference(
+      `\${${name}}`,
+      `The same as $${name}, but delimited — use it when the reference runs into following word characters.`,
+    ),
+    ...formatCompletions(name, COMPLETION_FORMATS.regex, reference),
+  ];
+}
+
+/**
+ * Auto-completions for the variables a data source or connection variable's
+ * regex can reference: every reference form of each variable.
+ */
+export function buildRegexVariableCompletions(
+  variables: ChartVariable[] | undefined,
+): SQLCompletion[] {
+  if (!variables?.length) return [];
+
+  return variables.flatMap(getRegexVariableCompletions);
 }
 
 /** Completions for the macros a PromQL chart expression can use. */

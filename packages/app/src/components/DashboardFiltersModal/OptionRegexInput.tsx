@@ -1,20 +1,17 @@
-import { useFormState } from 'react-hook-form';
+import { useMemo } from 'react';
+import { Controller, useFormState } from 'react-hook-form';
 import { OptionRegexUnavailableVariable } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   ChartVariable,
   DashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
-import {
-  ActionIcon,
-  Code,
-  Popover,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { ActionIcon, Code, Popover, Stack, Table, Text } from '@mantine/core';
 import { IconHelpCircle } from '@tabler/icons-react';
 
+import RegexInput from '@/components/RegexInput/RegexInput';
+import { buildRegexVariableCompletions } from '@/components/SQLEditor/variableCompletions';
+
+import { TOOLTIP_PORTAL_TARGET } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { FilterFormControl } from './filterFormState';
 import { OptionRegexMatches, OptionRegexTarget } from './OptionRegexMatches';
@@ -97,6 +94,10 @@ export const OptionRegexInput = ({
   unavailableVariables,
 }: OptionRegexInputProps) => {
   const { errors } = useFormState({ control });
+  const completions = useMemo(
+    () => buildRegexVariableCompletions(variables),
+    [variables],
+  );
 
   return (
     <CustomInputWrapper
@@ -105,16 +106,27 @@ export const OptionRegexInput = ({
       error={errors.regex}
     >
       <Stack gap={4}>
-        <TextInput
-          rightSection={<OptionRegexExamples />}
-          // Mantine passes clicks in the right section to the input by default
-          rightSectionPointerEvents="all"
-          placeholder={`Regex on ${target === 'sources' ? 'source' : 'connection'} names, e.g. ^prod`}
-          data-testid="filter-option-regex-input"
-          {...control.register('regex', {
+        <Controller
+          control={control}
+          name="regex"
+          rules={{
             validate: (value, values) =>
               validateOptionRegex(value, values, { otherFilters, variables }),
-          })}
+          }}
+          render={({ field }) => (
+            <RegexInput
+              ref={field.ref}
+              value={field.value ?? ''}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              completions={completions}
+              rightSection={<OptionRegexExamples />}
+              error={!!errors.regex}
+              parentRef={TOOLTIP_PORTAL_TARGET}
+              placeholder={`Regex on ${target === 'sources' ? 'source' : 'connection'} names, e.g. ^prod${completions.length > 0 ? '. Type $ for variables.' : ''}`}
+              data-testid="filter-option-regex-input"
+            />
+          )}
         />
         {/* The field's error above already says why it can't be used */}
         {!errors.regex && (
