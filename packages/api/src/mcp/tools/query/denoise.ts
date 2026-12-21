@@ -213,11 +213,16 @@ export async function denoiseSearchResults(
     return { rows, removedPatterns: [] };
   }
 
+  // Noisy must hold by sampled rows too: on sampled sources one heavily
+  // weighted row can carry a large weighted share on its own.
+  const noisyByRows = new Set(
+    selectNoisyPatterns(patterns, p => p.sampleCount, sampleRows.length),
+  );
   const noisy = selectNoisyPatterns(
     patterns,
     p => p.sampleWeight,
     sampledWeight,
-  );
+  ).filter(p => noisyByRows.has(p));
   const noisyTemplates = new Set(noisy.map(p => p.pattern));
   const removedPatterns: DenoiseResult['removedPatterns'] = noisy.map(p => ({
     pattern: p.pattern,

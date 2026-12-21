@@ -2,23 +2,18 @@ import { classifyShift } from '@/mcp/tools/query/emergingSignals';
 
 describe('classifyShift', () => {
   const RATIO = 3;
-  // Two sampled rows' worth of share for a 10k-row window (the tool's default
-  // brand-new floor: 2 / sampledCount).
-  const FLOOR = 2 / 10_000;
 
   describe('brand-new patterns (baseShare === 0)', () => {
-    it('emerges when current share clears the floor', () => {
+    it('emerges when it has enough sampled rows', () => {
       expect(
-        classifyShift({ curShare: FLOOR, baseShare: 0 }, RATIO, FLOOR),
-      ).toBe('emerging');
-      expect(
-        classifyShift({ curShare: 0.05, baseShare: 0 }, RATIO, FLOOR),
+        classifyShift({ curShare: 2 / 10_000, baseShare: 0 }, RATIO, true),
       ).toBe('emerging');
     });
 
-    it('is ignored when current share is a lone row below the floor', () => {
+    it('is ignored without enough sampled rows, whatever its share', () => {
+      // One heavily weighted row on a sampled source.
       expect(
-        classifyShift({ curShare: FLOOR / 2, baseShare: 0 }, RATIO, FLOOR),
+        classifyShift({ curShare: 0.09, baseShare: 0 }, RATIO, false),
       ).toBeNull();
     });
   });
@@ -30,28 +25,28 @@ describe('classifyShift', () => {
       // admits it. This is the exact case Greptile flagged.
       const baseShare = 1 / 10_000;
       const curShare = 3 / 10_000;
-      expect(classifyShift({ curShare, baseShare }, RATIO, FLOOR)).toBe(
+      expect(classifyShift({ curShare, baseShare }, RATIO, true)).toBe(
         'emerging',
       );
     });
 
     it('reports an exact 3× shift at a small sample too', () => {
       expect(
-        classifyShift({ curShare: 3 / 500, baseShare: 1 / 500 }, RATIO, FLOOR),
+        classifyShift({ curShare: 3 / 500, baseShare: 1 / 500 }, RATIO, true),
       ).toBe('emerging');
     });
 
     it('does NOT report a pattern clearly under ratio×', () => {
       const baseShare = 1 / 500;
       const curShare = 2 / 500; // 2× < 3×
-      expect(classifyShift({ curShare, baseShare }, RATIO, FLOOR)).toBeNull();
+      expect(classifyShift({ curShare, baseShare }, RATIO, true)).toBeNull();
     });
 
     it('does NOT over-admit just-below-threshold shifts (tolerance is tiny)', () => {
       // 2.9× must stay out — the relative tolerance is 1e-9, not a fudge factor.
       const baseShare = 1 / 10_000;
       const curShare = 2.9 / 10_000;
-      expect(classifyShift({ curShare, baseShare }, RATIO, FLOOR)).toBeNull();
+      expect(classifyShift({ curShare, baseShare }, RATIO, true)).toBeNull();
     });
 
     it('reports a pattern well above ratio×', () => {
@@ -59,7 +54,7 @@ describe('classifyShift', () => {
         classifyShift(
           { curShare: 10 / 10_000, baseShare: 1 / 10_000 },
           RATIO,
-          FLOOR,
+          true,
         ),
       ).toBe('emerging');
     });
@@ -72,7 +67,7 @@ describe('classifyShift', () => {
         classifyShift(
           { curShare: 3.01 / 10_000, baseShare: 1 / 10_000 },
           RATIO,
-          FLOOR,
+          true,
         ),
       ).toBe('emerging');
     });
@@ -80,16 +75,16 @@ describe('classifyShift', () => {
 
   describe('disappeared', () => {
     it('reports a pattern absent from the current window', () => {
-      expect(
-        classifyShift({ curShare: 0, baseShare: 0.02 }, RATIO, FLOOR),
-      ).toBe('disappeared');
+      expect(classifyShift({ curShare: 0, baseShare: 0.02 }, RATIO, true)).toBe(
+        'disappeared',
+      );
     });
 
     it('reports a pattern that dropped at/above ratio× rarer', () => {
       // 3 baseline rows vs 1 current row → 3× rarer now.
       const baseShare = 3 / 500;
       const curShare = 1 / 500;
-      expect(classifyShift({ curShare, baseShare }, RATIO, FLOOR)).toBe(
+      expect(classifyShift({ curShare, baseShare }, RATIO, true)).toBe(
         'disappeared',
       );
     });
@@ -97,7 +92,7 @@ describe('classifyShift', () => {
     it('reports an EXACTLY 3× drop at a 10k sample (float-boundary case)', () => {
       const baseShare = 3 / 10_000;
       const curShare = 1 / 10_000;
-      expect(classifyShift({ curShare, baseShare }, RATIO, FLOOR)).toBe(
+      expect(classifyShift({ curShare, baseShare }, RATIO, true)).toBe(
         'disappeared',
       );
     });
@@ -105,14 +100,14 @@ describe('classifyShift', () => {
     it('does NOT report a pattern clearly under ratio× rarer', () => {
       const baseShare = 2 / 500; // 2× < 3×
       const curShare = 1 / 500;
-      expect(classifyShift({ curShare, baseShare }, RATIO, FLOOR)).toBeNull();
+      expect(classifyShift({ curShare, baseShare }, RATIO, true)).toBeNull();
     });
   });
 
   describe('stable patterns', () => {
     it('returns null for a pattern with similar share in both windows', () => {
       expect(
-        classifyShift({ curShare: 0.01, baseShare: 0.01 }, RATIO, FLOOR),
+        classifyShift({ curShare: 0.01, baseShare: 0.01 }, RATIO, true),
       ).toBeNull();
     });
 
@@ -121,12 +116,12 @@ describe('classifyShift', () => {
       // tolerance would make curShare >= 1 * baseShare * (1 - eps) true for a
       // stable pattern and flood the report with steady-state templates.
       expect(
-        classifyShift({ curShare: 0.01, baseShare: 0.01 }, 1, FLOOR),
+        classifyShift({ curShare: 0.01, baseShare: 0.01 }, 1, true),
       ).toBeNull();
     });
 
     it('still reports a genuine increase at minShareRatio=1', () => {
-      expect(classifyShift({ curShare: 0.02, baseShare: 0.01 }, 1, FLOOR)).toBe(
+      expect(classifyShift({ curShare: 0.02, baseShare: 0.01 }, 1, true)).toBe(
         'emerging',
       );
     });

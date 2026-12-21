@@ -18,16 +18,12 @@
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
 import {
-  sampleWeightSql,
   weightedCountSql,
   weightedQuantileSql,
   weightedSumSql,
 } from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
-import {
-  getSampleWeightExpression,
-  SourceKind,
-} from '@hyperdx/common-utils/dist/types';
+import { SourceKind } from '@hyperdx/common-utils/dist/types';
 
 import type { ClickhouseClient } from '@/clickhouse';
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
@@ -38,6 +34,7 @@ import {
   MCP_REQUEST_TIMEOUT,
   parseTimeRange,
 } from '@/mcp/tools/query/helpers';
+import { sourceSampleWeightSql } from '@/mcp/tools/query/sampleWeight';
 import {
   TRACE_BREAKDOWN_DESCRIPTION,
   type TraceBreakdownInput,
@@ -162,12 +159,9 @@ export function registerTraceBreakdown({
       // contribution), and aggregates by service+operation.
       // Sampled sources: each span stands for its sample rate. in_parents
       // counts the sampled parent traces themselves, so it stays unweighted.
-      const sampleWeightExpression = getSampleWeightExpression(source);
-      const weight = sampleWeightExpression
-        ? sampleWeightSql(sampleWeightExpression)
-        : undefined;
+      const weight = sourceSampleWeightSql(source);
       const aggregates = weight
-        ? `${weightedSumSql(durationExpr, weight)} / {divisor:Float64} AS total_time_ms,
+        ? `${weightedSumSql(`toFloat64(${durationExpr})`, weight)} / {divisor:Float64} AS total_time_ms,
   ${weightedCountSql(weight)} AS calls,
   uniqExact(${traceIdExpr}) AS in_parents,
   ${weightedQuantileSql(0.5, durationExpr, weight)} / {divisor:Float64} AS p50_ms,

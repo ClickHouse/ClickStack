@@ -19,6 +19,10 @@ import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 const RUN = `sr${Date.now()}`;
 const MAIN = `${RUN}-main`;
 const BREAKDOWN = `${RUN}-breakdown`;
+const EXPR_BREAKDOWN = `${RUN}-expr-breakdown`;
+const HUGE_BREAKDOWN = `${RUN}-huge-breakdown`;
+const LONE = `${RUN}-lone`;
+const PARTIAL = `${RUN}-partial`;
 const MS = 1e6;
 
 type Span = {
@@ -40,15 +44,32 @@ const CHARGE_RATE = 10;
 const CHARGE_EVENTS = CHARGES * CHARGE_RATE;
 const TOTAL_EVENTS = HEARTBEATS + CHARGE_EVENTS;
 
+// LONE service: 24 heartbeats in each window, plus one current-window refund
+// sampled 1-in-1000. One row with most of the weight is not a pattern signal.
+const LONE_HEARTBEATS = 24;
+const LONE_RATE = 1000;
+
+// PARTIAL service: more rows than the sample size, with mixed weights.
+const PARTIAL_HITS = 15;
+const PARTIAL_MISSES = 15;
+const PARTIAL_MISS_RATE = 10;
+const PARTIAL_EVENTS = PARTIAL_HITS + PARTIAL_MISSES * PARTIAL_MISS_RATE;
+const PARTIAL_SAMPLE_SIZE = 10;
+
+// Large enough that 50ms (5e7ns) * rate overflows UInt64 (~1.8e19).
+const HUGE_RATE = 1e12;
+
 describe('MCP tools respect the trace source sample rate', () => {
   const server = getServer();
   let client: Client;
   let source: SourceDocument;
+  let sourceFields: Record<string, unknown>;
   const now = Date.now();
   const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
   const current = { startTime: minutesAgo(5), endTime: minutesAgo(0) };
   const baseline = { startTime: minutesAgo(10), endTime: minutesAgo(5) };
   const mainWhere = `ServiceName = '${MAIN}'`;
+  const loneWhere = `ServiceName = '${LONE}'`;
 
   async function insertSpans(minutes: number, spans: Span[]) {
     await bulkInsertData(
@@ -89,14 +110,40 @@ describe('MCP tools respect the trace source sample rate', () => {
       })),
     ]);
     await insertSpans(7, heartbeats());
-    await insertSpans(3, [
-      { name: 'checkout', service: BREAKDOWN, traceId: `${RUN}-bd` },
+    const breakdownTrace = (service: string, rate: string): Span[] => [
+      { name: 'checkout', service, traceId: `${service}-trace` },
       ...Array.from({ length: 2 }, () => ({
         name: 'db query',
-        service: BREAKDOWN,
-        traceId: `${RUN}-bd`,
-        rate: '10',
+        service,
+        traceId: `${service}-trace`,
+        rate,
         durationMs: 50,
+      })),
+    ];
+    await insertSpans(3, [
+      ...breakdownTrace(BREAKDOWN, '10'),
+      ...breakdownTrace(EXPR_BREAKDOWN, '10'),
+      ...breakdownTrace(HUGE_BREAKDOWN, String(HUGE_RATE)),
+    ]);
+    const loneHeartbeats = (): Span[] =>
+      Array.from({ length: LONE_HEARTBEATS }, () => ({
+        name: 'heartbeat',
+        service: LONE,
+      }));
+    await insertSpans(1, [
+      ...loneHeartbeats(),
+      { name: 'refund issued', service: LONE, rate: String(LONE_RATE) },
+    ]);
+    await insertSpans(8, loneHeartbeats());
+    await insertSpans(4, [
+      ...Array.from({ length: PARTIAL_HITS }, () => ({
+        name: 'cache hit',
+        service: PARTIAL,
+      })),
+      ...Array.from({ length: PARTIAL_MISSES }, () => ({
+        name: 'cache miss',
+        service: PARTIAL,
+        rate: String(PARTIAL_MISS_RATE),
       })),
     ]);
   });
@@ -110,7 +157,7 @@ describe('MCP tools respect the trace source sample rate', () => {
       username: config.CLICKHOUSE_USER,
       password: config.CLICKHOUSE_PASSWORD,
     });
-    source = await Source.create({
+    sourceFields = {
       kind: SourceKind.Trace,
       team: team._id,
       from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_TRACES_TABLE },
@@ -128,7 +175,8 @@ describe('MCP tools respect the trace source sample rate', () => {
       statusCodeExpression: 'StatusCode',
       statusMessageExpression: 'StatusMessage',
       sampleRateExpression: "SpanAttributes['SampleRate']",
-    });
+    };
+    source = await Source.create(sourceFields);
     client = await createTestClient({
       teamId: team._id.toString(),
       userId: user._id.toString(),
@@ -257,6 +305,26 @@ describe('MCP tools respect the trace source sample rate', () => {
     expect(charge.shareOfTotal).toBeCloseTo(CHARGE_EVENTS / TOTAL_EVENTS, 4);
   });
 
+  it('clickstack_event_patterns scales weighted estimates to a partial sample', async () => {
+    const output = await call('clickstack_event_patterns', {
+      where: `ServiceName = '${PARTIAL}'`,
+      whereLanguage: 'sql',
+      sampleSize: PARTIAL_SAMPLE_SIZE,
+      ...current,
+    });
+    expect(output.summary.totalCount).toBe(PARTIAL_EVENTS);
+    expect(output.summary.sampledCount).toBe(PARTIAL_SAMPLE_SIZE);
+    // Which rows are sampled varies, but the weighted estimates always add up
+    // to the weighted total (each pattern rounds, so allow 1 per pattern).
+    const estimated = output.patterns.reduce(
+      (sum: number, p: { estimatedCount: number }) => sum + p.estimatedCount,
+      0,
+    );
+    expect(Math.abs(estimated - PARTIAL_EVENTS)).toBeLessThanOrEqual(
+      output.patterns.length,
+    );
+  });
+
   it('clickstack_emerging_signals weights shares and counts', async () => {
     const output = await call('clickstack_emerging_signals', {
       where: mainWhere,
@@ -276,6 +344,23 @@ describe('MCP tools respect the trace source sample rate', () => {
       currentEstimatedCount: CHARGE_EVENTS,
     });
     expect(charge.currentShare).toBeCloseTo(CHARGE_EVENTS / TOTAL_EVENTS, 4);
+  });
+
+  it('clickstack_emerging_signals does not report one heavily weighted row as new', async () => {
+    const output = await call('clickstack_emerging_signals', {
+      where: loneWhere,
+      whereLanguage: 'sql',
+      currentStartTime: current.startTime,
+      currentEndTime: current.endTime,
+      baselineStartTime: baseline.startTime,
+      baselineEndTime: baseline.endTime,
+    });
+    expect(output.summary.currentWindow.total).toBe(
+      LONE_HEARTBEATS + LONE_RATE,
+    );
+    expect(
+      output.emerging.map((e: { pattern: string }) => e.pattern),
+    ).not.toContain('refund issued');
   });
 
   it('clickstack_event_deltas weights value shares', async () => {
@@ -322,6 +407,17 @@ describe('MCP tools respect the trace source sample rate', () => {
     });
   });
 
+  it('clickstack_search with denoise keeps a pattern backed by one weighted row', async () => {
+    const output = await call('clickstack_search', {
+      where: loneWhere,
+      whereLanguage: 'sql',
+      denoise: true,
+      ...current,
+    });
+    expect(output.denoised.removedPatterns).toEqual([]);
+    expect(output.denoised.filteredRowCount).toBe(LONE_HEARTBEATS + 1);
+  });
+
   it('clickstack_trace_top_time_consuming_ops weights child calls and time', async () => {
     const output = await call('clickstack_trace_top_time_consuming_ops', {
       parentFilter: `ServiceName = '${BREAKDOWN}' AND SpanName = 'checkout'`,
@@ -335,6 +431,41 @@ describe('MCP tools respect the trace source sample rate', () => {
         inParents: 1,
         totalTimeMs: 1000,
         p50Ms: 50,
+      }),
+    ]);
+  });
+
+  it('clickstack_trace_top_time_consuming_ops weights a compound duration expression', async () => {
+    const exprSource = await Source.create({
+      ...sourceFields,
+      name: 'Traces (duration expression)',
+      // Not a single column, so the weight must multiply the whole expression.
+      durationExpression: 'Duration + 0',
+    });
+    const output = await run('clickstack_trace_top_time_consuming_ops', {
+      sourceId: exprSource._id.toString(),
+      parentFilter: `ServiceName = '${EXPR_BREAKDOWN}' AND SpanName = 'checkout'`,
+      ...current,
+    });
+    expect(output.operations).toEqual([
+      expect.objectContaining({
+        operation: 'db query',
+        calls: 20,
+        totalTimeMs: 1000,
+      }),
+    ]);
+  });
+
+  it('clickstack_trace_top_time_consuming_ops does not overflow on large sample rates', async () => {
+    const output = await call('clickstack_trace_top_time_consuming_ops', {
+      parentFilter: `ServiceName = '${HUGE_BREAKDOWN}' AND SpanName = 'checkout'`,
+      ...current,
+    });
+    expect(output.operations).toEqual([
+      expect.objectContaining({
+        operation: 'db query',
+        calls: 2 * HUGE_RATE,
+        totalTimeMs: 2 * HUGE_RATE * 50,
       }),
     ]);
   });

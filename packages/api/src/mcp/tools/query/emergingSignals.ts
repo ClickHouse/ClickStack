@@ -23,7 +23,7 @@ import { sourceIdSchema, whereLanguageSchema, whereSchema } from './schemas';
  * windows makes it emerging, disappeared, or neither. Pure so the exact
  * threshold behavior is unit-testable.
  *
- * - emerging: absent from baseline and clears `newPatternShareFloor`, OR
+ * - emerging: absent from baseline with `hasNewPatternSupport`, OR
  *   `curShare / baseShare >= ratio`.
  * - disappeared: absent from the current window, OR
  *   `baseShare / curShare >= ratio`.
@@ -45,11 +45,11 @@ const RATIO_REL_TOLERANCE = 1e-9;
 export function classifyShift(
   shares: { curShare: number; baseShare: number },
   ratio: number,
-  newPatternShareFloor: number,
+  hasNewPatternSupport: boolean,
 ): 'emerging' | 'disappeared' | null {
   const { curShare, baseShare } = shares;
   if (baseShare === 0) {
-    return curShare >= newPatternShareFloor ? 'emerging' : null;
+    return curShare > 0 && hasNewPatternSupport ? 'emerging' : null;
   }
   const tol = 1 - RATIO_REL_TOLERANCE;
   // Require a real directional change in addition to meeting the ratio. Without
@@ -282,6 +282,9 @@ export function registerEmergingSignals({
         baseShare: number;
         curCount: number;
         baseCount: number;
+        // Sampled rows behind curShare. Gates brand-new patterns: on sampled
+        // sources one heavily weighted row can carry a large share.
+        curRows: number;
         sample: string;
         // Set on a new message that Drain merged into a baseline pattern.
         variant?: { baselinePattern: string; share: number };
@@ -302,6 +305,7 @@ export function registerEmergingSignals({
               baseShare: 0,
               curCount: 0,
               baseCount: 0,
+              curRows: 0,
               sample: p.samples?.[0]
                 ? String(p.samples[0].__hdx_pattern_body ?? '')
                 : p.pattern,
@@ -313,6 +317,7 @@ export function registerEmergingSignals({
           if (which === 'cur') {
             a.curShare += share;
             a.curCount += p.estimatedCount;
+            a.curRows += p.sampleCount;
           } else {
             a.baseShare += share;
             a.baseCount += p.estimatedCount;
@@ -447,17 +452,12 @@ export function registerEmergingSignals({
       });
 
       const ratio = input.minShareRatio;
-      // Minimum share for a BRAND-NEW pattern (absent from baseline) to count
-      // as emerging. A single sampled row that Drain happened to cluster on its
-      // own is not a signal — require roughly two sampled rows' worth of share
-      // so one-off log lines don't get reported as novel "new" patterns. Uses
-      // the current window's sample size; falls back to 0 (no floor) when the
-      // window sampled nothing so we never divide by zero.
-      const newPatternShareFloor =
-        curRes.sampledCount > 0 ? 2 / curRes.sampledCount : 0;
+      // A BRAND-NEW pattern (absent from baseline) needs two sampled rows to
+      // count as emerging, so one-off lines Drain clustered on their own are
+      // not reported as novel. Counted in rows, not weighted share.
+      const minNewPatternRows = 2;
       const emerging: Agg[] = [];
       const disappeared: Agg[] = [];
-      const sampled = curRes.sampledCount || 1;
       const sampledWeight = curRes.sampledWeight || 1;
       const baseSampledWeight = baseRes.sampledWeight || 1;
       for (const [key, a] of byKey) {
@@ -465,17 +465,18 @@ export function registerEmergingSignals({
         // one-row new pattern: classify the cluster as a whole. A gone variant
         // gets the same floor of 2 rows, in the baseline window.
         const found = variants.get(key);
-        const v =
-          found && found.rows / sampled >= newPatternShareFloor
-            ? found
-            : undefined;
+        const v = found && found.rows >= minNewPatternRows ? found : undefined;
         const foundGone = goneVariants.get(key);
         const gone =
           foundGone && foundGone.rows >= 2 && foundGone.fit > 0
             ? foundGone
             : undefined;
         if (!v && !gone) {
-          const verdict = classifyShift(a, ratio, newPatternShareFloor);
+          const verdict = classifyShift(
+            a,
+            ratio,
+            a.curRows >= minNewPatternRows,
+          );
           if (verdict === 'emerging') emerging.push(a);
           else if (verdict === 'disappeared') disappeared.push(a);
           continue;
@@ -495,6 +496,7 @@ export function registerEmergingSignals({
             baseShare: 0,
             curCount: variantCount,
             baseCount: 0,
+            curRows: v.rows,
             sample: v.sample,
             variant: { baselinePattern, share: v.weight / sampledWeight },
           });
@@ -506,6 +508,7 @@ export function registerEmergingSignals({
             baseShare: a.baseShare,
             curCount: Math.max(a.curCount - variantCount, 0),
             baseCount: a.baseCount,
+            curRows: Math.max(a.curRows - v.rows, 0),
             sample: b?.sample ?? baselinePattern,
           };
         }
@@ -517,6 +520,7 @@ export function registerEmergingSignals({
             baseShare: gone.weight / baseSampledWeight,
             curCount: 0,
             baseCount: goneCount,
+            curRows: 0,
             sample: gone.sample,
             goneVariant: {
               currentPattern: gone.currentPattern,
@@ -529,10 +533,15 @@ export function registerEmergingSignals({
             baseShare: gone.fitWeight / baseSampledWeight,
             curCount: rest.curCount,
             baseCount: Math.max(rest.baseCount - goneCount, 0),
+            curRows: rest.curRows,
             sample: gone.fitSample,
           };
         }
-        const restVerdict = classifyShift(rest, ratio, newPatternShareFloor);
+        const restVerdict = classifyShift(
+          rest,
+          ratio,
+          rest.curRows >= minNewPatternRows,
+        );
         if (restVerdict === 'emerging') emerging.push(rest);
         else if (restVerdict === 'disappeared') disappeared.push(rest);
       }

@@ -1,4 +1,7 @@
-import { sampleWeightSql } from '@hyperdx/common-utils/dist/core/sampleWeight';
+import {
+  sampleWeightSql,
+  weightedCountSql,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { getSampleWeightExpression } from '@hyperdx/common-utils/dist/types';
 
 /**
@@ -16,22 +19,32 @@ export function sampleRowWeight(row: Record<string, unknown>): number {
   return Number.isFinite(w) && w > 0 ? w : 1;
 }
 
+type SampledSource = Parameters<typeof getSampleWeightExpression>[0];
+
+/** Per-row weight SQL for a sampled trace source; undefined when unsampled. */
+export function sourceSampleWeightSql(
+  source: SampledSource,
+): string | undefined {
+  const weightExpr = getSampleWeightExpression(source);
+  return weightExpr ? sampleWeightSql(weightExpr) : undefined;
+}
+
 /**
  * Select list and total for one window. On a sampled trace source each row
  * also selects its weight, and the total is the weighted (estimated) count.
  */
 export function sampleSelects(
-  source: Parameters<typeof getSampleWeightExpression>[0],
+  source: SampledSource,
   sampleSelect: string,
-): { sampleSelect: string; countSelect: string } {
-  const weightExpr = getSampleWeightExpression(source);
-  if (!weightExpr) {
-    return { sampleSelect, countSelect: 'count() as total' };
+): { sampleSelect: string; countSelect: string; weighted: boolean } {
+  const weight = sourceSampleWeightSql(source);
+  if (!weight) {
+    return { sampleSelect, countSelect: 'count() as total', weighted: false };
   }
-  const weight = sampleWeightSql(weightExpr);
   return {
     sampleSelect: `${sampleSelect}, ${weight} as ${SAMPLE_WEIGHT_COLUMN}`,
-    countSelect: `sum(${weight}) as total`,
+    countSelect: `${weightedCountSql(weight)} as total`,
+    weighted: true,
   };
 }
 
@@ -40,9 +53,12 @@ export function splitWeights(rows: Record<string, unknown>[]): {
   rows: Record<string, unknown>[];
   weights: number[];
 } {
-  const weights = rows.map(sampleRowWeight);
-  return {
-    rows: rows.map(({ [SAMPLE_WEIGHT_COLUMN]: _weight, ...rest }) => rest),
-    weights,
-  };
+  const stripped: Record<string, unknown>[] = [];
+  const weights: number[] = [];
+  for (const row of rows) {
+    const { [SAMPLE_WEIGHT_COLUMN]: _weight, ...rest } = row;
+    stripped.push(rest);
+    weights.push(sampleRowWeight(row));
+  }
+  return { rows: stripped, weights };
 }

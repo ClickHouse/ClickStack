@@ -7,7 +7,6 @@ import { renderChartConfig } from '@hyperdx/common-utils/dist/core/renderChartCo
 import {
   type BuilderChartConfigWithDateRange,
   DisplayType,
-  getSampleWeightExpression,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
@@ -276,7 +275,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           : 'rand()';
 
       const sampleSize = input.sampleSize;
-      const sampleWeightExpression = getSampleWeightExpression(source);
+      const { sampleSelect, weighted } = sampleSelects(source, '*');
 
       const buildSampleConfig = (
         group: { where: string; whereLanguage: 'lucene' | 'sql' },
@@ -286,7 +285,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
         displayType: DisplayType.Search,
         // SELECT * so the algorithm sees all columns (it flattens nested
         // Maps/Arrays internally).
-        select: sampleSelects(source, '*').sampleSelect,
+        select: sampleSelect,
         from: source.from,
         where: group.where,
         whereLanguage: group.where ? group.whereLanguage : 'sql',
@@ -387,8 +386,13 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
         return clickHouseErrorResult(e, 'Failed to sample rows');
       }
 
-      const target = splitWeights(targetRows);
-      const baseline = splitWeights(baselineRows);
+      // Unsampled rows have no weight column to strip and all weigh 1.
+      const target = weighted
+        ? splitWeights(targetRows)
+        : { rows: targetRows, weights: undefined };
+      const baseline = weighted
+        ? splitWeights(baselineRows)
+        : { rows: baselineRows, weights: undefined };
       const ranked = rankProperties({
         targetRows: target.rows,
         baselineRows: baseline.rows,
@@ -451,7 +455,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           propertiesScored: ranked.ranked.length,
           propertiesVisible: visible.length,
           propertiesHidden: hidden.length,
-          ...(sampleWeightExpression ? { sampleRateCorrected: true } : {}),
+          ...(weighted ? { sampleRateCorrected: true } : {}),
           ...(columnMetaUnavailable ? { columnMetaUnavailable: true } : {}),
           ...(targetRows.length === 0 || baselineRows.length === 0
             ? {
@@ -470,7 +474,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
           'Properties with `semanticBoost: true` are well-known OTel attrs. ' +
           'Hidden properties (ID/timestamp arrays + high-cardinality fields) ' +
           'are dropped by default — set includeHidden:true to inspect them.' +
-          (sampleWeightExpression
+          (weighted
             ? ' This source is sampled upstream, so each row counts as its ' +
               'sample rate in every share and score; targetCount and ' +
               'baselineCount still count sampled rows.'

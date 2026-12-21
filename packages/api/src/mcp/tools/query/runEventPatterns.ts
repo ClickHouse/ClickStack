@@ -18,11 +18,7 @@ import type {
   ChartConfigWithDateRange,
   ChartVariable,
 } from '@hyperdx/common-utils/dist/types';
-import {
-  DisplayType,
-  getSampleWeightExpression,
-  SourceKind,
-} from '@hyperdx/common-utils/dist/types';
+import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
 import { trace } from '@opentelemetry/api';
 
 import type { ClickhouseClient } from '@/clickhouse';
@@ -360,7 +356,7 @@ export async function fetchWindowSample(
     startDate,
     endDate,
     drilldown,
-    sampleRateCorrected: getSampleWeightExpression(source) != null,
+    sampleRateCorrected: selects.weighted,
   };
 }
 

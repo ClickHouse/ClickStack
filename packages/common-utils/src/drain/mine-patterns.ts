@@ -199,6 +199,8 @@ export function minePatterns<TRow extends Record<string, unknown>>(
       samples: TRow[];
       template: string;
       bucketCounts: Map<number, number>;
+      sampleCount: number;
+      sampleWeight: number;
     }
   >();
 
@@ -208,6 +210,8 @@ export function minePatterns<TRow extends Record<string, unknown>>(
       : 0;
     const existing = groups.get(clusterId);
     if (existing) {
+      existing.sampleCount++;
+      existing.sampleWeight += weight;
       if (existing.samples.length < maxSamples) {
         existing.samples.push(row);
       }
@@ -226,6 +230,8 @@ export function minePatterns<TRow extends Record<string, unknown>>(
         samples: [row],
         template: cluster?.getTemplate() ?? bodyText,
         bucketCounts,
+        sampleCount: 1,
+        sampleWeight: weight,
       });
     }
   }
@@ -234,22 +240,11 @@ export function minePatterns<TRow extends Record<string, unknown>>(
   const sampleMultiplier =
     totalCount > 0 && sampledWeight > 0 ? totalCount / sampledWeight : 1;
 
-  // Pre-compute per-cluster counts
-  const clusterCounts = new Map<number, number>();
-  const clusterWeights = new Map<number, number>();
-  for (const { clusterId, weight } of clustered) {
-    clusterCounts.set(clusterId, (clusterCounts.get(clusterId) ?? 0) + 1);
-    clusterWeights.set(
-      clusterId,
-      (clusterWeights.get(clusterId) ?? 0) + weight,
-    );
-  }
-
   const patterns: PatternGroup<TRow>[] = [];
-  for (const [id, { samples, template, bucketCounts }] of groups) {
-    const sampleCount = clusterCounts.get(id) ?? 0;
-    const sampleWeight = clusterWeights.get(id) ?? 0;
-
+  for (const [
+    id,
+    { samples, template, bucketCounts, sampleCount, sampleWeight },
+  ] of groups) {
     const trend: TrendBucket[] = allBuckets.map(bucketTs => ({
       ts: bucketTs,
       count: Math.round((bucketCounts.get(bucketTs) ?? 0) * sampleMultiplier),
