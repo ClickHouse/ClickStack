@@ -22,7 +22,7 @@ import {
 } from '@/mcp/utils/timeout';
 
 import { resolveBodyExpression } from './helpers';
-import { sampleRowWeight, sampleSelects } from './runEventPatterns';
+import { sampleRowWeight, sampleSelects } from './sampleWeight';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 

@@ -12,11 +12,8 @@ import { mcpUserError } from '@/mcp/utils/errors';
 import { type Reduction, trimToolResponse } from '@/utils/trimToolResponse';
 
 import { parseTimeRange } from './helpers';
-import {
-  fetchWindowSample,
-  mineWindowSample,
-  sampleRowWeight,
-} from './runEventPatterns';
+import { fetchWindowSample, mineWindowSample } from './runEventPatterns';
+import { sampleRowWeight } from './sampleWeight';
 import { sourceIdSchema, whereLanguageSchema, whereSchema } from './schemas';
 
 // ─── Classification ────────────────────────────────────────────────────────

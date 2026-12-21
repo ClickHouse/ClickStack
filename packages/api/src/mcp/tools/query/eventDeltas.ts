@@ -8,7 +8,6 @@ import {
   type BuilderChartConfigWithDateRange,
   DisplayType,
   getSampleWeightExpression,
-  sampleWeightSql,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
@@ -27,7 +26,11 @@ import { trimToolResponse } from '@/utils/trimToolResponse';
 
 import { PREFER_BUILDER_OVER_SQL_NUDGE } from './builderCatalog';
 import { clickHouseErrorResult, parseTimeRange } from './helpers';
-import { SAMPLE_WEIGHT_COLUMN, sampleRowWeight } from './runEventPatterns';
+import {
+  SAMPLE_WEIGHT_COLUMN,
+  sampleRowWeight,
+  sampleSelects,
+} from './sampleWeight';
 
 /** Split the sample weight column off fetched rows, so it is not ranked as a property. */
 function splitWeights(rows: Record<string, any>[]): {
@@ -299,9 +302,7 @@ export function registerEventDeltas({ context, registerTool }: ToolRegistrar) {
         displayType: DisplayType.Search,
         // SELECT * so the algorithm sees all columns (it flattens nested
         // Maps/Arrays internally).
-        select: sampleWeightExpression
-          ? `*, ${sampleWeightSql(sampleWeightExpression)} AS ${SAMPLE_WEIGHT_COLUMN}`
-          : '*',
+        select: sampleSelects(source, '*').sampleSelect,
         from: source.from,
         where: group.where,
         whereLanguage: group.where ? group.whereLanguage : 'sql',
