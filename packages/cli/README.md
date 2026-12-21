@@ -19,7 +19,7 @@ npm install -g @hyperdx/cli    # installs the `hdx` binary
 npx @hyperdx/cli --help
 ```
 
-Requires Node.js >= 26.15.1.
+Requires Node.js >= 22.16 (Node 26 must be 26.15.1 or later).
 
 ## Quickstart
 
