@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import * as config from '@/config';
 import { getLoggedInAgent, getServer } from '@/fixtures';
 import Alert from '@/models/alert';
 import Webhook, { WebhookService } from '@/models/webhook';
@@ -1432,6 +1433,7 @@ describe('webhooks router', () => {
       // Pinned to the literals in the route, not expect.any: a regression that
       // blanked sourceQuery back to '' is exactly what this guards.
       expect(genericSpy.mock.calls[0][1]).toMatchObject({
+        hdxLink: config.FRONTEND_URL,
         alertId: 'test-alert-id',
         status: 'firing',
         alertType: 'search',
