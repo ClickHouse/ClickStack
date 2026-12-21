@@ -1,9 +1,9 @@
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { ChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
 import { Text } from '@mantine/core';
 import { keepPreviousData } from '@tanstack/react-query';
 
 import { useExplainQuery } from '@/hooks/useExplainQuery';
-import { formatDurationMs } from '@/utils';
 
 type SearchNumRowsProps = {
   config: ChartConfigWithDateRange;

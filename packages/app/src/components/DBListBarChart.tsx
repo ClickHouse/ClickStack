@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import Link from 'next/link';
 import { omit } from 'lodash';
 import { HoverCard } from '@clickhouse/click-ui';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
 import type { FloatingPosition } from '@mantine/core';
 import { Box, Flex, getDefaultZIndex, Text } from '@mantine/core';
@@ -11,7 +12,7 @@ import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useChartNumberFormats, useSource } from '@/source';
 import type { NumberFormat } from '@/types';
-import { formatNumber, semanticKeyedColor } from '@/utils';
+import { semanticKeyedColor } from '@/utils';
 import { useZIndex } from '@/zIndex';
 
 import ChartContainer from './charts/ChartContainer';
