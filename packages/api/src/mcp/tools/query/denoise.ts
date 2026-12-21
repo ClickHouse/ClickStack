@@ -38,6 +38,8 @@ export interface DenoiseResult {
     estimatedCount: number;
     sampleCount: number;
   }>;
+  /** Set when estimatedCount is corrected by the source's sample rate. */
+  sampleRateCorrected?: true;
   /**
    * When non-null, denoising was skipped and rows are returned unmodified.
    * The value describes why (e.g. "body_column_not_in_results").
@@ -257,6 +259,7 @@ export async function denoiseSearchResults(
   return {
     rows: filteredRows,
     removedPatterns,
+    ...(selects.weighted ? { sampleRateCorrected: true as const } : {}),
   };
 }
 

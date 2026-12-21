@@ -220,6 +220,7 @@ describe('MCP tools respect the trace source sample rate', () => {
       whereLanguage: 'sql',
       ...current,
     });
+    expect(output.sampleRateCorrected).toBe(true);
     const [row] = output.result.data;
     expect(Number(row.n)).toBe(TOTAL_EVENTS);
     expect(Number(row.total)).toBe(
@@ -251,6 +252,7 @@ describe('MCP tools respect the trace source sample rate', () => {
       whereLanguage: 'sql',
       ...current,
     });
+    expect(output.sampleRateCorrected).toBe(true);
     const total = output.result.data.reduce(
       (sum: number, r: Record<string, unknown>) => sum + Number(r.n),
       0,
@@ -283,6 +285,7 @@ describe('MCP tools respect the trace source sample rate', () => {
       tileId,
       ...current,
     });
+    expect(tile.sampleRateCorrected).toBe(true);
     expect(countOf(tile.result.data)).toBe(TOTAL_EVENTS);
   });
 
@@ -398,6 +401,9 @@ describe('MCP tools respect the trace source sample rate', () => {
       denoise: true,
       ...current,
     });
+    expect(output.denoised.sampleRateCorrected).toBe(true);
+    // Search rows are raw spans, so the search result itself is not corrected.
+    expect(output.sampleRateCorrected).toBeUndefined();
     const charge = output.denoised.removedPatterns.find(
       (p: { pattern: string }) => p.pattern === 'charge card failed',
     );
@@ -500,5 +506,12 @@ describe('MCP tools respect the trace source sample rate', () => {
     );
     expect(trace.keyColumns.sampleRate).toBe("SpanAttributes['SampleRate']");
     expect(parsed.sampleRateUsage).toBeDefined();
+  });
+
+  it('clickstack_describe_source exposes the sample rate', async () => {
+    const output = await call('clickstack_describe_source', {});
+    expect(output.source.keyColumns.sampleRate).toBe(
+      "SpanAttributes['SampleRate']",
+    );
   });
 });

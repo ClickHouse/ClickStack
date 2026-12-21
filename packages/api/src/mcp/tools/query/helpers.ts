@@ -311,16 +311,20 @@ function isEmptyResult(result: unknown): boolean {
   return false;
 }
 
+const SAMPLE_RATE_NOTE =
+  "This source is sampled upstream (1-in-N), so count, sum, avg and quantile results are corrected by each span's sample rate: they are estimates of the real events. count_distinct, min and max are not weighted.";
+
 function formatQueryResult(
   result: unknown,
   maxResponseChars?: number,
   partial?: SearchCoverage,
+  sampleRateCorrected?: boolean,
 ) {
   // Trimmed under its response key, so note paths read `result.data…`.
   return formatTrimmedQueryResult(
     result,
     trimToolResponse({ result }, maxResponseChars),
-    { partial },
+    { partial, sampleRateCorrected },
   );
 }
 
@@ -333,8 +337,13 @@ function formatTrimmedQueryResult(
   }: TrimResult<{ result: unknown }>,
   {
     partial,
+    sampleRateCorrected,
     trimmedNote = 'Result was trimmed for context size. Narrow the time range or add filters to reduce data.',
-  }: { partial?: SearchCoverage; trimmedNote?: string } = {},
+  }: {
+    partial?: SearchCoverage;
+    sampleRateCorrected?: boolean;
+    trimmedNote?: string;
+  } = {},
 ) {
   const empty = isEmptyResult(result);
   // A partial empty result did not search the whole range, so "no data
@@ -360,6 +369,9 @@ function formatTrimmedQueryResult(
                 }
               : {}),
             ...(partial ? { partial } : {}),
+            ...(sampleRateCorrected
+              ? { sampleRateCorrected: true, sampleRateNote: SAMPLE_RATE_NOTE }
+              : {}),
             ...(hints.length > 0 ? { hints } : {}),
           },
           null,
@@ -710,7 +722,13 @@ export async function runConfigTile(
           abort_signal: options?.abortSignal,
         },
       });
-      return formatQueryResult(result, options?.maxResponseChars);
+      // Search rows are raw spans; only aggregates are weighted.
+      return formatQueryResult(
+        result,
+        options?.maxResponseChars,
+        undefined,
+        !isSearch && chartConfig.sampleWeightExpression != null,
+      );
     } catch (e) {
       return clickHouseErrorResult(e);
     }
