@@ -3330,14 +3330,21 @@ function DBDashboardPage({
   );
 
   const dashboardBreadcrumb = (
-    <Breadcrumbs fz="sm">
+    // `miw={0}` and `nowrap` let a long name truncate instead of wrapping or
+    // running into the header actions.
+    <Breadcrumbs fz="sm" miw={0} style={{ flexWrap: 'nowrap' }}>
       <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
         Dashboards
       </Anchor>
-      <Group gap="xs" wrap="nowrap">
+      <Group gap="xs" wrap="nowrap" miw={0}>
         {dashboardName}
         {isLocalDashboard && (
-          <Badge size="sm" text="Temporary" state="neutral" />
+          <Badge
+            size="sm"
+            text="Temporary"
+            state="neutral"
+            style={{ flexShrink: 0 }}
+          />
         )}
       </Group>
     </Breadcrumbs>
