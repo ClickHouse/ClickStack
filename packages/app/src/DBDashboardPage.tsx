@@ -3548,9 +3548,8 @@ function DBDashboardPage({
   ) : null;
 
   const queryToolbar = (
-    <Flex
+    <Stack
       gap="xs"
-      wrap="wrap"
       component="form"
       onSubmit={e => {
         e.preventDefault();
@@ -3568,40 +3567,9 @@ function DBDashboardPage({
         }
         enableHotkey
         allowMultiline
-        minWidth={300}
         data-testid="search-input"
       />
-      <TimePicker
-        inputValue={displayedTimeInputValue}
-        setInputValue={setDisplayedTimeInputValue}
-        onSearch={range => {
-          onSearch(range);
-        }}
-      />
-      <GranularityPickerControlled control={control} name="granularity" />
-      <DashboardLiveButton
-        isLive={isLive}
-        onToggleLive={() => setIsLive(prev => !prev)}
-        refreshInterval={refreshInterval}
-        isAutoRefreshInterval={isAutoRefreshInterval}
-        defaultRefreshInterval={granularityOverride}
-        refreshIntervalOptions={refreshIntervalOptions}
-        onRefreshIntervalChange={onRefreshIntervalChange}
-      />
-      <Group gap="xs" wrap="nowrap">
-        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-          <ActionIcon
-            onClick={refresh}
-            loading={manualRefreshCooloff}
-            disabled={manualRefreshCooloff}
-            variant="secondary"
-            title="Refresh dashboard"
-            aria-label="Refresh dashboard"
-            size="input-sm"
-          >
-            <IconRefresh size={16} />
-          </ActionIcon>
-        </Tooltip>
+      <Group gap="xs" justify="space-between" wrap="wrap" align="center">
         <Tooltip
           withArrow
           label="Edit filters and variables"
@@ -3618,18 +3586,52 @@ function DBDashboardPage({
             <IconFilterEdit size={16} />
           </ActionIcon>
         </Tooltip>
-        <Button
-          data-testid="search-submit-button"
-          variant="primary"
-          type="submit"
-          size="sm"
-          leftSection={<IconPlayerPlay size={16} />}
-          style={{ flexShrink: 0 }}
-        >
-          Run
-        </Button>
+        <Group gap="xs" wrap="wrap" align="center">
+          <TimePicker
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={range => {
+              onSearch(range);
+            }}
+          />
+          <GranularityPickerControlled control={control} name="granularity" />
+          <DashboardLiveButton
+            isLive={isLive}
+            onToggleLive={() => setIsLive(prev => !prev)}
+            refreshInterval={refreshInterval}
+            isAutoRefreshInterval={isAutoRefreshInterval}
+            defaultRefreshInterval={granularityOverride}
+            refreshIntervalOptions={refreshIntervalOptions}
+            onRefreshIntervalChange={onRefreshIntervalChange}
+          />
+          <Group gap="xs" wrap="nowrap">
+            <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+              <ActionIcon
+                onClick={refresh}
+                loading={manualRefreshCooloff}
+                disabled={manualRefreshCooloff}
+                variant="secondary"
+                title="Refresh dashboard"
+                aria-label="Refresh dashboard"
+                size="input-sm"
+              >
+                <IconRefresh size={16} />
+              </ActionIcon>
+            </Tooltip>
+            <Button
+              data-testid="search-submit-button"
+              variant="primary"
+              type="submit"
+              size="sm"
+              leftSection={<IconPlayerPlay size={16} />}
+              style={{ flexShrink: 0 }}
+            >
+              Run
+            </Button>
+          </Group>
+        </Group>
       </Group>
-    </Flex>
+    </Stack>
   );
 
   // Extracted for the same reason as `KubernetesDashboardPage`: keeps the
