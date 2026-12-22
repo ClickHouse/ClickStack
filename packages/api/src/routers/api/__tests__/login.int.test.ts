@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
 import {
   LOGIN_MAX_FAILED_ATTEMPTS,
@@ -136,5 +138,34 @@ describe('POST /login/password rate limit', () => {
     expect(res.status).toBe(429);
     expect(res.body.error).toBe('tooManyAttempts');
     expect(res.body.message).toMatch(/too many failed login attempts/i);
+  });
+});
+
+describe('session store', () => {
+  const server = getServer();
+
+  beforeAll(() => server.start());
+
+  afterAll(async () => {
+    await server.clearDBs();
+    await server.stop();
+  });
+
+  it('saves a session with a TTL index and removes it on logout', async () => {
+    const { agent } = await getLoggedInAgent(server, MOCK_USER);
+    await agent.get('/me').expect(200);
+
+    const sessions = mongoose.connection.collection('sessions');
+    const [saved] = await sessions
+      .find({ session: /passport/ })
+      .sort({ expires: -1 })
+      .toArray();
+    expect(saved.expires.getTime()).toBeGreaterThan(Date.now());
+    expect(await sessions.indexes()).toContainEqual(
+      expect.objectContaining({ key: { expires: 1 }, expireAfterSeconds: 0 }),
+    );
+
+    await agent.get('/logout');
+    await agent.get('/me').expect(401);
   });
 });
