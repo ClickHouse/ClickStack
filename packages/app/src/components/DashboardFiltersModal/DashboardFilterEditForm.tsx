@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import {
   deriveVariableName,
   getFilterVariableName,
@@ -17,7 +18,6 @@ import {
   Alert,
   Box,
   Button,
-  Divider,
   Group,
   Modal,
   Select,
@@ -44,6 +44,7 @@ import {
   toFormValues,
   toSavedFilter,
 } from './filterFormState';
+import { OptionRegexInput } from './OptionRegexInput';
 import { PromqlLabelFilterEditForm } from './PromqlLabelFilterEditForm';
 import { QueryExpressionFilterEditForm } from './QueryExpressionFilterEditForm';
 import { SqlQueryFilterEditForm } from './SqlQueryFilterEditForm';
@@ -299,14 +300,25 @@ export const DashboardFilterEditForm = ({
             showErrorMessage
           >
             {formFilterType === 'CONNECTION' ? (
-              <VariableNameInput
-                control={control}
-                otherFilters={otherFilters}
-              />
+              <>
+                <OptionRegexInput
+                  control={control}
+                  otherFilters={otherFilters}
+                  target="connections"
+                  variables={otherVariables}
+                  unavailableVariables={unavailableVariables}
+                />
+                <VariableNameInput
+                  control={control}
+                  otherFilters={otherFilters}
+                />
+              </>
             ) : formFilterType === 'DATA_SOURCE' ? (
               <DataSourceFilterEditForm
                 control={control}
                 otherFilters={otherFilters}
+                variables={otherVariables}
+                unavailableVariables={unavailableVariables}
               />
             ) : formFilterType === 'STATIC_LIST' ? (
               <StaticListFilterEditForm
@@ -354,7 +366,7 @@ export const DashboardFilterEditForm = ({
 
           {showSelectionOptions && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
               <CheckBoxControlled
                 control={control}
                 name="isSingleSelect"
@@ -384,7 +396,7 @@ export const DashboardFilterEditForm = ({
           )}
           {isReferenceVariable && showGlobalRequirementOption && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
               {globalRequirementCheckbox}
             </Stack>
           )}

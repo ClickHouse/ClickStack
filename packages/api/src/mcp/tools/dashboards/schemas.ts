@@ -13,6 +13,7 @@ import {
   DASHBOARD_MAX_CONTAINERS,
   DASHBOARD_VARIABLE_NAME_MAX_LENGTH,
   DASHBOARD_VARIABLE_NAME_PATTERN_ANCHORED,
+  DASHBOARD_VARIABLE_REGEX_MAX_LENGTH,
   DashboardContainerSchema,
   DashboardFilterType,
   HeatmapScaleTypeSchema,
@@ -1919,9 +1920,10 @@ const mcpSqlQueryFilterSchema = z
     ),
     allowAll: SqlQueryDashboardFilterSchema.shape.allowAll.describe(
       'Set true to add an "All" choice to the dropdown, which selects every ' +
-        'option the query returns, up to 1,000; tiles show an error above that, ' +
-        'so add a LIMIT if the query can return more. Multi-select filters only ' +
-        '(rejected with maxSelections: 1). With "All" selected, $variableName and ' +
+        'option the query returns, up to 1,000. Tiles show an error above that ' +
+        '(add a LIMIT if the query can return more) or when it returns none. ' +
+        'Multi-select filters only (rejected with maxSelections: 1). ' +
+        'With "All" selected, $variableName and ' +
         "$__filter use every option, in tiles and in other filters' queries, " +
         'and $__conditionalAll expands to 1=1. Filters whose queries reference ' +
         'each other in a loop with an "All" filter are disabled.',
@@ -2046,6 +2048,32 @@ const mcpReferenceVariableBaseShape = {
     'Block EVERY tile on the dashboard until a value is selected, not just ' +
       'the ones that reference this variable.',
   ),
+  optionsFilter: z
+    .object({
+      type: z
+        .literal('regex')
+        .describe('How options are matched. Only "regex" is supported.'),
+      pattern: z
+        .string()
+        .min(1)
+        .max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH)
+        .describe(
+          'JavaScript regex; the dropdown only offers options whose target it ' +
+            'matches (partial match, ignoring case; write it as /regex/ to match case). ' +
+            'May reference other variables: `$env` inserts their values regex-escaped, ' +
+            '`${env:csv}` raw, and `${src.name}` the name a DATA_SOURCE or CONNECTION ' +
+            'variable selects. Variables must not depend on themselves through ' +
+            'patterns or connectionId.',
+        ),
+      target: z
+        .literal('label')
+        .describe(
+          'What each option is compared on: "label", the source or connection name.',
+        ),
+    })
+    .strict()
+    .optional()
+    .describe('Optional filter narrowing the options the dropdown offers.'),
 };
 
 const mcpDataSourceFilterSchema = z

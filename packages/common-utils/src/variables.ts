@@ -455,7 +455,8 @@ export function expandTemplate(
 
 export type TemplateLanguage =
   | NonNullable<SearchConditionLanguage>
-  | 'markdown';
+  | 'markdown'
+  | 'regex';
 
 export type VariableContext = {
   variables: ChartVariable[];
@@ -505,6 +506,12 @@ const LANGUAGE_SETTINGS: Record<TemplateLanguage, LanguageSettings> = {
     defaultFormat: 'markdown',
     disableMacros: true,
     // Markdown doesn't have SQL comments, we wouldn't want to skip # ... (a markdown header)
+    skipSqlComments: false,
+  },
+  // A data source or connection variable's option regex
+  regex: {
+    defaultFormat: 'regex',
+    disableMacros: true,
     skipSqlComments: false,
   },
 };
@@ -668,8 +675,17 @@ function formatFieldReference(name: string, key: string): string {
 
 /** The segments a field renders, joined by `.`; undefined while it has no value. */
 function getFieldSegments(field: ChartReferenceField): string[] | undefined {
-  if (field.type === 'identifier') return field.parts;
-  return field.text != null ? [field.text] : undefined;
+  switch (field.type) {
+    case 'identifier':
+      return field.parts;
+    case 'text':
+      return field.text != null ? [field.text] : undefined;
+    case 'expression':
+      return field.expression != null ? [field.expression] : undefined;
+    default:
+      field satisfies never;
+      return undefined;
+  }
 }
 
 /** A reference to a data source or connection variable, paired with the field it reads. */
@@ -751,7 +767,7 @@ export function getReferenceFieldReferences(
 /**
  * The format a value reference renders in: the requested one, else the
  * language's default. In SQL a reference variable's identifier field renders
- * as an identifier, and its text as a string.
+ * as an identifier, its text as a string, and its expression as written.
  */
 function getEffectiveFormat(
   parsed: ParsedReference | undefined,
@@ -760,7 +776,15 @@ function getEffectiveFormat(
 ): VariableFormat {
   if (requestedFormat != null) return requestedFormat;
   if (parsed && language === 'sql') {
-    return parsed.field.type === 'text' ? 'sqlstring' : 'sqlidentifier';
+    switch (parsed.field.type) {
+      case 'text':
+        return 'sqlstring';
+      case 'expression':
+        // csv renders a single value as written.
+        return 'csv';
+      case 'identifier':
+        return 'sqlidentifier';
+    }
   }
   return languageSettings(language).defaultFormat;
 }
@@ -1460,7 +1484,9 @@ export function validateVariableReferencesInTemplate(
         ? `${macros} has no meaning in a PromQL expression — it is left as written and sent to Prometheus verbatim. Reference the variable directly, as in {<label>=~"$${name}"}.`
         : language === 'markdown'
           ? `${macros} has no meaning in markdown — it is left as written. Reference the variable directly, as in $${name}.`
-          : `${macros} has no meaning in a Lucene expression — it is left as written and matched as literal text. Switch this input to SQL, or reference the variable directly, as in <field>:$${name}.`,
+          : language === 'regex'
+            ? `${macros} has no meaning in a regex — it is matched as literal text. Reference the variable directly, as in ^$${name}.`
+            : `${macros} has no meaning in a Lucene expression — it is left as written and matched as literal text. Switch this input to SQL, or reference the variable directly, as in <field>:$${name}.`,
     );
   }
 

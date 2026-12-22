@@ -1,5 +1,9 @@
 import { getTickValuesFixedDomain } from 'recharts/lib/util/scale/getNiceTickValues';
 import {
+  formatNumber,
+  isFixedNumericUnit,
+} from '@hyperdx/common-utils/dist/core/numberFormat';
+import {
   convertGranularityToSeconds,
   toWallClock,
 } from '@hyperdx/common-utils/dist/core/utils';
@@ -7,11 +11,7 @@ import {
 import { getLocalTimeZone } from '@/timeZone';
 import type { NumberFormat } from '@/types';
 import type { DateFormat } from '@/useFormatTime';
-import {
-  formatDurationMsCompact,
-  formatNumber,
-  isFixedNumericUnit,
-} from '@/utils';
+import { formatDurationMsCompact } from '@/utils';
 
 // Cap on the axis mantissa search - configured Decimals can go up to 10
 // (NumberFormat.tsx), but 2 already distinguishes values >= 0.005 from 0.

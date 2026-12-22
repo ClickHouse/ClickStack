@@ -11,7 +11,7 @@ import { objectIdSchema } from '@/utils/zod';
 
 import {
   expandSqlQueryAllVariables,
-  getTileAllWarnings,
+  getTileAllMessages,
 } from './sqlQueryAllValues';
 import {
   getRawSqlTileMacroWarnings,
@@ -128,6 +128,14 @@ export function registerQueryTile({
         return mcpUserError(resolvedTile.error);
       }
       const { tile } = resolvedTile;
+      const unavailable = getTileAllMessages(
+        tile,
+        expandedVariables.variables,
+        expandedVariables.unavailable,
+      );
+      if (unavailable.length > 0) {
+        return mcpUserError(unavailable.join(' '));
+      }
 
       const result = await runConfigTile(context, tile, startDate, endDate, {
         variables: expandedVariables.variables,
@@ -139,7 +147,7 @@ export function registerQueryTile({
       const warnings = [
         ...getRawSqlTileMacroWarnings([tile]),
         ...getTileVariableWarnings([tile], externalDashboard.filters),
-        ...getTileAllWarnings(
+        ...getTileAllMessages(
           tile,
           expandedVariables.variables,
           expandedVariables.warnings,

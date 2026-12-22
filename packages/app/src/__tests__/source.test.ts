@@ -5,7 +5,6 @@ import {
   NumberFormat,
   RawSqlConfigWithDateRange,
   SourceKind,
-  TLogSource,
   TTraceSource,
 } from '@hyperdx/common-utils/dist/types';
 import { notifications } from '@mantine/notifications';
@@ -16,7 +15,6 @@ import {
   getBuilderValueColumnCount,
   getEventBody,
   getSourceValidationNotificationId,
-  getTraceDurationNumberFormat,
   inferTableSourceConfig,
   pickTimeSeriesTable,
   useChartNumberFormats,
@@ -177,121 +175,6 @@ describe('getEventBody', () => {
   it('returns spanNameExpression for trace kind source when both bodyExpression and spanNameExpression are present', () => {
     const result = getEventBody(TRACE_SOURCE);
     expect(result).toBe('SpanName');
-  });
-});
-
-describe('getTraceDurationNumberFormat', () => {
-  it('returns undefined for non-trace sources', () => {
-    const logSource = fromPartial<TLogSource>({
-      kind: SourceKind.Log,
-      id: 'log-source',
-    });
-    const result = getTraceDurationNumberFormat(logSource, {
-      valueExpression: 'count()',
-    });
-    expect(result).toBeUndefined();
-  });
-
-  it('returns undefined when source is undefined', () => {
-    const result = getTraceDurationNumberFormat(undefined, {
-      valueExpression: 'count()',
-    });
-    expect(result).toBeUndefined();
-  });
-
-  it('returns undefined when select expression does not reference duration', () => {
-    const result = getTraceDurationNumberFormat(TRACE_SOURCE, {
-      valueExpression: 'count()',
-    });
-    expect(result).toBeUndefined();
-  });
-
-  // --- exact match ---
-
-  it('matches when valueExpression exactly equals durationExpression', () => {
-    expect(
-      getTraceDurationNumberFormat(TRACE_SOURCE, {
-        valueExpression: 'Duration',
-        aggFn: 'avg',
-      }),
-    ).toEqual({ output: 'duration', factor: 1e-9 });
-  });
-
-  it('matches without aggFn (raw expression passed through)', () => {
-    expect(
-      getTraceDurationNumberFormat(TRACE_SOURCE, {
-        valueExpression: 'Duration',
-      }),
-    ).toEqual({ output: 'duration', factor: 1e-9 });
-  });
-
-  // --- non-matching expressions ---
-
-  it('does not match expressions that only contain the duration name', () => {
-    expect(
-      getTraceDurationNumberFormat(TRACE_SOURCE, {
-        valueExpression: 'avg(Duration)',
-      }),
-    ).toBeUndefined();
-  });
-
-  it.each(['Duration/1e6', '(Duration)/1e6', 'Duration / 1e9'])(
-    'does not match division expression %s',
-    valueExpression => {
-      expect(
-        getTraceDurationNumberFormat(TRACE_SOURCE, { valueExpression }),
-      ).toBeUndefined();
-    },
-  );
-
-  it.each(['Duration * 2', 'LongerDuration', 'round(Duration / 1e6, 2)'])(
-    'does not match modified or similar-named expression %s',
-    valueExpression => {
-      expect(
-        getTraceDurationNumberFormat(TRACE_SOURCE, { valueExpression }),
-      ).toBeUndefined();
-    },
-  );
-
-  // --- aggFn filtering ---
-
-  it('returns undefined for count aggFn', () => {
-    expect(
-      getTraceDurationNumberFormat(TRACE_SOURCE, {
-        valueExpression: 'Duration',
-        aggFn: 'count',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined for count_distinct aggFn', () => {
-    expect(
-      getTraceDurationNumberFormat(TRACE_SOURCE, {
-        valueExpression: 'Duration',
-        aggFn: 'count_distinct',
-      }),
-    ).toBeUndefined();
-  });
-
-  it.each(['sum', 'min', 'max', 'quantile', 'avg', 'any', 'last_value'])(
-    'detects duration with %s aggFn',
-    aggFn => {
-      expect(
-        getTraceDurationNumberFormat(TRACE_SOURCE, {
-          valueExpression: 'Duration',
-          aggFn,
-        }),
-      ).toEqual({ output: 'duration', factor: 1e-9 });
-    },
-  );
-
-  it('detects duration with combinator aggFn like avgIf', () => {
-    expect(
-      getTraceDurationNumberFormat(TRACE_SOURCE, {
-        valueExpression: 'Duration',
-        aggFn: 'avgIf',
-      }),
-    ).toEqual({ output: 'duration', factor: 1e-9 });
   });
 });
 
