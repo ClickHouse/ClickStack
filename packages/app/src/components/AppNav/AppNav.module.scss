@@ -295,10 +295,6 @@ $transition-slow: 0.2s ease;
   transition: color $transition-slow;
 }
 
-.navItemBadge {
-  margin-left: auto;
-}
-
 /* Sparkles scattered over the Help "?" icon when there's an unseen release,
    so the icon reads as "shiny". Monochrome, in the theme's brand colour
    (HyperDX green in dark mode). */
@@ -539,6 +535,10 @@ $transition-slow: 0.2s ease;
 
     @include interactive-press;
   }
+}
+
+.userMenuAvatar {
+  flex-shrink: 0;
 }
 
 .userMenuInfo {

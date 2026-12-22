@@ -1,9 +1,11 @@
 import { memo } from 'react';
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { Box, Flex, ScrollArea, Text } from '@mantine/core';
 
+import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
 import type { NumberFormat } from '@/types';
-import { formatNumber, truncateMiddle } from '@/utils';
+import { truncateMiddle } from '@/utils';
 
 import {
   CategoricalChartProps,
@@ -100,10 +102,15 @@ export const DBPieChart = (props: CategoricalChartProps) => {
     error,
     chartData,
     responseFormatError,
+    entryCells,
+    onEntryClick,
+    isPinned,
+    pinnedTooltipProps,
   } = useCategoricalChart(props);
 
   return (
     <ChartContainer title={title} toolbarItems={toolbarItems}>
+      <ChartTooltipOverlay {...pinnedTooltipProps} />
       {isLoading && !data ? (
         <ChartEmptyState isLoading />
       ) : isError && error ? (
@@ -131,12 +138,12 @@ export const DBPieChart = (props: CategoricalChartProps) => {
                 dataKey="value"
                 fill="#8884d8"
                 nameKey="label"
+                onClick={onEntryClick}
               >
-                {chartData.map(entry => (
-                  <Cell key={entry.label} fill={entry.color} stroke="none" />
-                ))}
+                {entryCells}
               </Pie>
               <Tooltip
+                active={isPinned ? false : undefined}
                 content={
                   <PieChartTooltip numberFormat={resolvedNumberFormat} />
                 }

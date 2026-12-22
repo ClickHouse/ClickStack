@@ -42,6 +42,13 @@ else
   start_postgres
 fi
 
+# Integration tests write documents with timestamps far in the past, so the
+# once-a-minute TTL purge can delete them mid-test.
+if [ "${DOCDB_DISABLE_TTL:-false}" = true ]; then
+  psql -h /tmp -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 \
+    -c "SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'documentdb_ttl_task';" >/dev/null
+fi
+
 echo "postgresql://postgres@localhost:5432/postgres" > /tmp/pg-url
 mkdir -p /tmp/tls
 export DOCUMENTDB_PG_URL_FILE=/tmp/pg-url DOCUMENTDB_TLS_STATE_DIR=/tmp/tls

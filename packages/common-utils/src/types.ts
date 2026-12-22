@@ -1,6 +1,8 @@
 import objectHash from 'object-hash';
 import { z } from 'zod/v3';
 
+import { EXTENSION_ONBOARDING_TASK_IDS } from './extensions/onboardingTasks';
+
 // Basic Enums
 export enum MetricsDataType {
   Gauge = 'gauge',
@@ -1341,6 +1343,8 @@ export const VariableFilterValueSchema = z.object({
   type: z.literal('variable'),
   name: z.string().min(1).max(1024),
   values: z.array(z.string().max(10000)).max(1000),
+  /** When true, represents a selection of "all available values", and `values` is ignored. */
+  all: z.literal(true).optional(),
 });
 
 export type VariableFilterValue = z.infer<typeof VariableFilterValueSchema>;
@@ -1970,6 +1974,11 @@ export const ChartReferenceFieldSchema = z.discriminatedUnion('type', [
     type: z.literal('text'),
     text: z.string().optional(),
   }),
+  z.object({
+    /** A SQL expression, rendered as written in SQL. */
+    type: z.literal('expression'),
+    expression: z.string().optional(),
+  }),
 ]);
 
 export type ChartReferenceField = z.infer<typeof ChartReferenceFieldSchema>;
@@ -2004,6 +2013,11 @@ export const ChartVariableSchema = z.object({
   values: z.array(z.string()),
   /** The filter's selection cap; 1 means the variable is single-select. */
   maxSelections: z.number().optional(),
+  /**
+   * Set when "All" is selected. `values` holds every option once expanded by
+   * `expandAllSelections`, and is empty until then.
+   */
+  all: z.literal(true).optional(),
   /** Set for a variable that supports ${var.field} references. */
   reference: ChartReferenceVariableSchema.optional(),
 });
@@ -2545,6 +2559,12 @@ export const QueryExpressionDashboardFilterSchema =
     isVariableEnabled: z.boolean().optional(),
   });
 
+/**
+ * Whether the dropdown offers an "All" option, which selects every option the
+ * filter lists. Multi-select filters only (`validateDashboardFilterFieldGating`).
+ */
+const dashboardFilterAllowAllSchema = z.boolean().optional();
+
 /** A filter whose dropdown offers a hand-authored list. */
 export const StaticListDashboardFilterSchema = dashboardFilterBaseSchema.extend(
   {
@@ -2553,6 +2573,7 @@ export const StaticListDashboardFilterSchema = dashboardFilterBaseSchema.extend(
       .array(z.string().min(1).max(10000))
       .min(1)
       .max(DASHBOARD_STATIC_FILTER_MAX_OPTIONS),
+    allowAll: dashboardFilterAllowAllSchema,
     isBroadcastEnabled: z.literal(false),
     isVariableEnabled: z.literal(true),
   },
@@ -2595,6 +2616,7 @@ export const SqlQueryDashboardFilterSchema = dashboardFilterBaseSchema.extend({
    */
   source: z.string().min(1).optional(),
   sqlTemplate: z.string().min(1),
+  allowAll: dashboardFilterAllowAllSchema,
   // Variable-only: there is no column to broadcast
   isBroadcastEnabled: z.literal(false),
   isVariableEnabled: z.literal(true),
@@ -2635,6 +2657,34 @@ export const AdhocDashboardFilterSchema = dashboardFilterBaseSchema
   })
   .strict();
 
+export const DASHBOARD_VARIABLE_REGEX_MAX_LENGTH = 1000;
+
+/**
+ * Narrows the options a filter's dropdown offers. Discriminated on `type`, the
+ * kind of matcher, so others can be added; `target` is what each option is
+ * compared on.
+ */
+export const DashboardFilterOptionsFilterSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('regex'),
+      /**
+       * Matched with `RegExp.test`, ignoring case unless written as `/regex/`
+       * (`parseOptionRegex`). `$name` references to other variables are
+       * substituted first, escaped as literal text unless a format such as
+       * `${name:csv}` asks for the raw value.
+       */
+      pattern: z.string().min(1).max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH),
+      /** The option's display label: a source's or connection's name. */
+      target: z.literal('label'),
+    })
+    .strict(),
+]);
+
+export type DashboardFilterOptionsFilter = z.infer<
+  typeof DashboardFilterOptionsFilterSchema
+>;
+
 /**
  * A variable whose single selected value is a source ID. Tiles and other
  * filters reference it as `$variableName` in place of a source ID. Always
@@ -2650,6 +2700,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
      * `$name` reference to a connection variable.
      */
     connection: z.string().min(1).optional(),
+    optionsFilter: DashboardFilterOptionsFilterSchema.optional(),
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -2665,6 +2716,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
 export const ConnectionDashboardFilterSchema = dashboardFilterBaseSchema
   .extend({
     type: z.literal(DashboardFilterType.enum.CONNECTION),
+    optionsFilter: DashboardFilterOptionsFilterSchema.optional(),
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -3068,6 +3120,11 @@ export const SessionSourceSchema = BaseSourceSchema.extend({
 
   // Optional fields for sessions
   resourceAttributesExpression: z.string().optional(),
+  /**
+   * Seek the replay player without rrweb's virtual DOM. Off by
+   * default because long jumps can be slower without it.
+   */
+  disableReplayVirtualDom: z.boolean().optional(),
 });
 
 /**
@@ -3571,16 +3628,24 @@ export type InstallationApiResponse = z.infer<
 //
 // SSOT for product-usage tasks. UI copy/hrefs live in the frontend registry
 // (typed Record<OnboardingTaskId>), which compile-errors until a new key gets
-// copy + a link. Declaration order is the checklist display order; membership
-// (not order) is what the API enum and persisted subdoc rely on.
-export const ONBOARDING_TASK_IDS = [
+// copy + a link. Membership is what the API enum and persisted subdoc rely on;
+// the checklist's display order is CHECKLIST_TASK_ORDER in the frontend.
+const BASE_ONBOARDING_TASK_IDS = [
   'advancedQuery',
   'dashboard',
   'alert',
   'mcp',
 ] as const;
 
+export const ONBOARDING_TASK_IDS = [
+  ...BASE_ONBOARDING_TASK_IDS,
+  ...EXTENSION_ONBOARDING_TASK_IDS,
+] as const;
+
 export type OnboardingTaskId = (typeof ONBOARDING_TASK_IDS)[number];
+export type BaseOnboardingTaskId = (typeof BASE_ONBOARDING_TASK_IDS)[number];
+export type ExtensionOnboardingTaskId =
+  (typeof EXTENSION_ONBOARDING_TASK_IDS)[number];
 
 // True only for a real 24-hex Mongo ObjectId. The all-in-one-noauth image
 // injects a synthetic `_local_user_` id server-side, which mongoose casts to an

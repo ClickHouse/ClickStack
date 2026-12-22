@@ -3,14 +3,24 @@ import {
   AdhocDashboardFilter,
   AdhocFilterCondition,
   BroadcastFilter,
+  ChartVariable,
   DashboardFilter,
+  DashboardFilterOptionsFilter,
   DashboardFilterValue,
   QueryExpressionDashboardFilter,
   SourceKind,
+  StaticListDashboardFilter,
 } from '@hyperdx/common-utils/dist/types';
+import { substituteVariables } from '@hyperdx/common-utils/dist/variables';
 import { act, renderHook } from '@testing-library/react';
 
 import useDashboardFilters from '@/hooks/useDashboardFilters';
+
+const regexOptionsFilter = (pattern: string): DashboardFilterOptionsFilter => ({
+  type: 'regex',
+  pattern,
+  target: 'label',
+});
 
 // Mock nuqs useQueryState with a simple useState-like implementation
 let mockState: DashboardFilterValue[] | null = null;
@@ -1073,6 +1083,90 @@ describe('useDashboardFilters', () => {
     });
   });
 
+  describe('"All" selection', () => {
+    const envFilter: StaticListDashboardFilter = {
+      id: 'env',
+      type: 'STATIC_LIST',
+      name: 'Environment',
+      options: ['staging', 'prod'],
+      allowAll: true,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+      variableName: 'env',
+    };
+    const allEntry: DashboardFilterValue = {
+      type: 'variable',
+      name: 'env',
+      values: [],
+      all: true,
+    };
+
+    it('stores "All" as an all entry', () => {
+      const { result } = renderHook(() => useDashboardFilters([envFilter]));
+
+      act(() => {
+        result.current.setFilterValue('env', { all: true });
+      });
+
+      expect(mockState).toEqual([allEntry]);
+    });
+
+    it('keeps "All" when a sibling filter changes', () => {
+      mockState = [allEntry];
+      const filters = [envFilter, mockFilters[1]];
+      const { result } = renderHook(() => useDashboardFilters(filters));
+
+      act(() => {
+        result.current.setFilterValue('filter2', ['api']);
+      });
+
+      expect(mockState).toEqual([
+        { type: 'sql', condition: "service.name IN ('api')" },
+        allEntry,
+      ]);
+    });
+
+    it('drops "All" for a filter that does not offer it', () => {
+      mockState = [allEntry];
+      const filters = [{ ...envFilter, allowAll: false }, mockFilters[1]];
+      const { result } = renderHook(() => useDashboardFilters(filters));
+
+      act(() => {
+        result.current.setFilterValue('filter2', ['api']);
+      });
+
+      expect(mockState).toEqual([
+        { type: 'sql', condition: "service.name IN ('api')" },
+      ]);
+    });
+
+    it('expands a static list to every option on the variable', () => {
+      mockState = [allEntry];
+
+      const { result } = renderHook(() => useDashboardFilters([envFilter]));
+
+      expect(result.current.variables).toEqual([
+        {
+          name: 'env',
+          expression: undefined,
+          values: ['prod', 'staging'],
+          maxSelections: undefined,
+          all: true,
+        },
+      ]);
+    });
+
+    it('satisfies a required filter', () => {
+      mockState = [allEntry];
+
+      const { result } = renderHook(() =>
+        useDashboardFilters([{ ...envFilter, minSelections: 1 }]),
+      );
+
+      expect(result.current.unsatisfiedRequiredFilters).toEqual([]);
+    });
+  });
+
   describe('ad hoc filters', () => {
     const adhocFilter: AdhocDashboardFilter = {
       id: 'adhoc1',
@@ -1525,6 +1619,9 @@ describe('useDashboardFilters', () => {
     });
   });
   describe('data source variables', () => {
+    const expandSql = (template: string, variables: ChartVariable[]) =>
+      substituteVariables(template, { variables, inputLanguage: 'sql' });
+
     const dataSourceFilter: DashboardFilter = {
       id: 'ds',
       type: 'DATA_SOURCE',
@@ -1544,8 +1641,17 @@ describe('useDashboardFilters', () => {
       source: '$logs',
       appliesToSourceIds: ['$logs'],
     };
+    const logsSources = [
+      {
+        id: 'src-1',
+        name: 'My logs',
+        kind: SourceKind.Log,
+        connection: 'conn-1',
+        from: { databaseName: 'default', tableName: 'otel_logs' },
+      },
+    ];
 
-    it('exposes the selected source by variable name, not as a text variable', () => {
+    it('exposes the selected source by variable name', () => {
       mockState = [{ type: 'variable', name: 'logs', values: ['src-1'] }];
       const { result } = renderHook(() =>
         useDashboardFilters([dataSourceFilter]),
@@ -1554,9 +1660,68 @@ describe('useDashboardFilters', () => {
       expect(result.current.referenceVariableValues).toEqual(
         new Map([['logs', 'src-1']]),
       );
-      expect(result.current.variables).toEqual([]);
       expect(result.current.ignoredVariableNames).toEqual([]);
+    });
+
+    it('blocks tiles while the selected source is loading', () => {
+      mockState = [{ type: 'variable', name: 'logs', values: ['src-1'] }];
+      const { result, rerender } = renderHook(
+        ({ sources }: { sources?: typeof logsSources }) =>
+          useDashboardFilters([dataSourceFilter], { sources }),
+        { initialProps: {} },
+      );
+
+      expect(expandSql('FROM $logs', result.current.variables)).toBe('FROM ');
+      expect(result.current.unsatisfiedRequiredFilters.map(f => f.id)).toEqual([
+        'ds',
+      ]);
+
+      rerender({ sources: logsSources });
       expect(result.current.unsatisfiedRequiredFilters).toEqual([]);
+    });
+
+    it('blocks tiles while the selected connection is unknown', () => {
+      const connectionFilter: DashboardFilter = {
+        id: 'conn',
+        type: 'CONNECTION',
+        name: 'Cluster',
+        variableName: 'cluster',
+        minSelections: 1,
+        maxSelections: 1,
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+      mockState = [{ type: 'variable', name: 'cluster', values: ['conn-c'] }];
+      const { result } = renderHook(() =>
+        useDashboardFilters([connectionFilter], {
+          connections: [{ id: 'conn-a', name: 'Cluster A' }],
+        }),
+      );
+
+      expect(result.current.unsatisfiedRequiredFilters.map(f => f.id)).toEqual([
+        'conn',
+      ]);
+    });
+
+    it('exposes the selected source to text references', () => {
+      mockState = [{ type: 'variable', name: 'logs', values: ['src-1'] }];
+      const { result } = renderHook(() =>
+        useDashboardFilters([dataSourceFilter], {
+          sources: [
+            {
+              id: 'src-1',
+              name: 'My logs',
+              kind: SourceKind.Log,
+              connection: 'conn-1',
+              from: { databaseName: 'default', tableName: 'otel_logs' },
+            },
+          ],
+        }),
+      );
+
+      expect(
+        expandSql('SELECT ${logs.name} FROM $logs', result.current.variables),
+      ).toBe("SELECT 'My logs' FROM `default`.`otel_logs`");
     });
 
     it('exposes connection variables and resolves filter connections', () => {
@@ -1585,7 +1750,10 @@ describe('useDashboardFilters', () => {
       expect(result.current.resolvedFilters[1]).toMatchObject({
         connection: 'conn-1',
       });
-      expect(result.current.variables).toEqual([]);
+      expect(result.current.variables.map(({ name }) => name)).toEqual([
+        'cluster',
+        'logs',
+      ]);
     });
 
     describe('a selection the variable no longer offers', () => {
@@ -1609,12 +1777,14 @@ describe('useDashboardFilters', () => {
           name: 'Logs A',
           kind: SourceKind.Log,
           connection: 'conn-a',
+          from: { databaseName: 'default', tableName: 'logs' },
         },
         {
           id: 'traces-a',
           name: 'Traces A',
           kind: SourceKind.Trace,
           connection: 'conn-a',
+          from: { databaseName: 'default', tableName: 'logs' },
         },
       ];
       const render = (
@@ -1633,8 +1803,15 @@ describe('useDashboardFilters', () => {
             : []),
           { type: 'variable', name: 'logs', values: [selection.logs] },
         ];
-        return renderHook(() => useDashboardFilters(filters, { sources }))
-          .result.current;
+        return renderHook(() =>
+          useDashboardFilters(filters, {
+            sources,
+            connections: [
+              { id: 'conn-a', name: 'Cluster A' },
+              { id: 'conn-b', name: 'Cluster B' },
+            ],
+          }),
+        ).result.current;
       };
 
       it('applies a source on the selected connection', () => {
@@ -1676,6 +1853,262 @@ describe('useDashboardFilters', () => {
       });
     });
 
+    describe('a regex', () => {
+      const envFilter: StaticListDashboardFilter = {
+        id: 'env',
+        type: 'STATIC_LIST',
+        name: 'Env',
+        variableName: 'env',
+        options: ['prod', 'dev'],
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+      const connectionFilter: DashboardFilter = {
+        id: 'conn',
+        type: 'CONNECTION',
+        name: 'Cluster',
+        variableName: 'cluster',
+        minSelections: 1,
+        maxSelections: 1,
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+      const source = (id: string, name: string, connection: string) => ({
+        id,
+        name,
+        kind: SourceKind.Log,
+        connection,
+        from: { databaseName: 'default', tableName: id },
+      });
+      const sources = [
+        source('prod-logs', 'prod logs', 'conn-prod'),
+        source('dev-logs', 'dev logs', 'conn-dev'),
+      ];
+      const connections = [
+        { id: 'conn-prod', name: 'prod cluster' },
+        { id: 'conn-dev', name: 'dev cluster' },
+      ];
+      const render = (
+        filters: DashboardFilter[],
+        selections: Record<string, string>,
+      ) => {
+        mockState = Object.entries(selections).map(([name, value]) => ({
+          type: 'variable' as const,
+          name,
+          values: [value],
+        }));
+        return renderHook(() =>
+          useDashboardFilters(filters, { sources, connections }),
+        ).result.current;
+      };
+
+      it('keeps a source whose name matches with the other variables substituted', () => {
+        const result = render(
+          [
+            envFilter,
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^$env '),
+            },
+          ],
+          { env: 'prod', logs: 'prod-logs' },
+        );
+        expect(result.referenceVariableValues.get('logs')).toBe('prod-logs');
+        expect(result.optionRegexByFilterId.get('ds')).toEqual({
+          kind: 'ready',
+          regex: /^(?:prod) /i,
+        });
+      });
+
+      it("drops a source whose name doesn't match", () => {
+        const result = render(
+          [
+            envFilter,
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^$env '),
+            },
+          ],
+          { env: 'prod', logs: 'dev-logs' },
+        );
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+        expect(result.unsatisfiedRequiredFilters.map(f => f.id)).toEqual([
+          'ds',
+        ]);
+      });
+
+      it('matches case only when the variable asks to', () => {
+        const filters = (matchCase: boolean) => [
+          envFilter,
+          {
+            ...dataSourceFilter,
+            optionsFilter: regexOptionsFilter(
+              matchCase ? '/^PROD /' : '^PROD ',
+            ),
+          },
+        ];
+        const selections = { env: 'prod', logs: 'prod-logs' };
+        expect(
+          render(filters(false), selections).referenceVariableValues.get(
+            'logs',
+          ),
+        ).toBe('prod-logs');
+        expect(
+          render(filters(true), selections).referenceVariableValues.get('logs'),
+        ).toBeUndefined();
+      });
+
+      it('drops a connection, and the sources limited to it, when it stops matching', () => {
+        const result = render(
+          [
+            envFilter,
+            {
+              ...connectionFilter,
+              optionsFilter: regexOptionsFilter('^$env '),
+            },
+            { ...dataSourceFilter, connection: '$cluster' },
+          ],
+          { env: 'dev', cluster: 'conn-prod', logs: 'prod-logs' },
+        );
+        expect(result.referenceVariableValues.get('cluster')).toBeUndefined();
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+      });
+
+      it('reads a variable declared after it', () => {
+        const result = render(
+          [
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^${cluster.name}'),
+            },
+            connectionFilter,
+          ],
+          { cluster: 'conn-prod', logs: 'dev-logs' },
+        );
+        expect(result.optionRegexByFilterId.get('ds')).toEqual({
+          kind: 'ready',
+          regex: /^(?:prod cluster)/i,
+        });
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+      });
+
+      it('offers nothing while a variable it reads is unselected', () => {
+        const result = render(
+          [
+            connectionFilter,
+            {
+              ...dataSourceFilter,
+              optionsFilter: regexOptionsFilter('^${cluster.name}'),
+            },
+          ],
+          { logs: 'prod-logs' },
+        );
+        expect(result.optionRegexByFilterId.get('ds')).toEqual({
+          kind: 'pending',
+          variables: ['cluster'],
+        });
+        expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+      });
+
+      it('restores the selection once the variable it reads is selected', () => {
+        const filters = [
+          envFilter,
+          {
+            ...dataSourceFilter,
+            optionsFilter: regexOptionsFilter('^${env:csv} '),
+          },
+        ];
+        mockState = [{ type: 'variable', name: 'logs', values: ['dev-logs'] }];
+        const { result, rerender } = renderHook(() =>
+          useDashboardFilters(filters, { sources, connections }),
+        );
+        expect(result.current.referenceVariableValues.get('logs')).toBe(
+          undefined,
+        );
+
+        mockState = [
+          { type: 'variable', name: 'env', values: ['dev'] },
+          { type: 'variable', name: 'logs', values: ['dev-logs'] },
+        ];
+        rerender();
+        expect(result.current.referenceVariableValues.get('logs')).toBe(
+          'dev-logs',
+        );
+      });
+
+      describe('reading "All" on a SQL query variable', () => {
+        const sqlEnvFilter: DashboardFilter = {
+          id: 'env',
+          type: 'SQL_QUERY',
+          name: 'Env',
+          variableName: 'env',
+          connection: 'conn-prod',
+          sqlTemplate: 'SELECT env FROM envs',
+          allowAll: true,
+          isBroadcastEnabled: false,
+          isVariableEnabled: true,
+        };
+        const filters = [
+          sqlEnvFilter,
+          { ...dataSourceFilter, optionsFilter: regexOptionsFilter('^$env ') },
+        ];
+        const renderWithAll = (
+          allOptions?: ReadonlyMap<string, string[]>,
+          allFailures?: ReadonlyMap<string, string>,
+        ) => {
+          mockState = [
+            { type: 'variable', name: 'env', values: [], all: true },
+            { type: 'variable', name: 'logs', values: ['dev-logs'] },
+          ];
+          return renderHook(() =>
+            useDashboardFilters(filters, {
+              sources,
+              connections,
+              allOptions,
+              allFailures,
+            }),
+          ).result.current;
+        };
+
+        it('offers nothing when the options fail to load', () => {
+          const result = renderWithAll(
+            undefined,
+            new Map([['env', 'Too many options.']]),
+          );
+          expect(result.optionRegexByFilterId.get('ds')).toMatchObject({
+            kind: 'unavailable',
+          });
+          expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+        });
+
+        it('keeps the selection while the options load', () => {
+          const result = renderWithAll();
+          expect(result.optionRegexByFilterId.get('ds')).toEqual({
+            kind: 'loading',
+            variables: ['env'],
+          });
+          expect(result.referenceVariableValues.get('logs')).toBe('dev-logs');
+        });
+
+        it('applies once the options load, even to none', () => {
+          const result = renderWithAll(new Map([['env', []]]));
+          expect(result.optionRegexByFilterId.get('ds')).toMatchObject({
+            kind: 'ready',
+          });
+          expect(result.referenceVariableValues.get('logs')).toBe('dev-logs');
+        });
+
+        it('matches only the loaded options', () => {
+          const result = renderWithAll(new Map([['env', ['prod']]]));
+          expect(result.optionRegexByFilterId.get('ds')).toEqual({
+            kind: 'ready',
+            regex: /^(?:prod) /i,
+          });
+          expect(result.referenceVariableValues.get('logs')).toBeUndefined();
+        });
+      });
+    });
+
     describe('a selection by name', () => {
       const connectionFilter: DashboardFilter = {
         id: 'conn',
@@ -1701,18 +2134,21 @@ describe('useDashboardFilters', () => {
           name: 'Logs',
           kind: SourceKind.Log,
           connection: 'conn-a',
+          from: { databaseName: 'default', tableName: 'logs' },
         },
         {
           id: 'logs-b',
           name: 'Logs',
           kind: SourceKind.Log,
           connection: 'conn-b',
+          from: { databaseName: 'default', tableName: 'logs' },
         },
         {
           id: 'traces-a',
           name: 'Traces',
           kind: SourceKind.Trace,
           connection: 'conn-a',
+          from: { databaseName: 'default', tableName: 'logs' },
         },
       ];
       const render = (
@@ -1781,10 +2217,10 @@ describe('useDashboardFilters', () => {
     it('reports an unmet required filter scoped to the variable with its selected source', () => {
       mockState = [{ type: 'variable', name: 'logs', values: ['src-1'] }];
       const { result } = renderHook(() =>
-        useDashboardFilters([
-          dataSourceFilter,
-          { ...scopedFilter, minSelections: 1 },
-        ]),
+        useDashboardFilters(
+          [dataSourceFilter, { ...scopedFilter, minSelections: 1 }],
+          { sources: logsSources },
+        ),
       );
 
       expect(result.current.unsatisfiedRequiredFilters).toEqual([
@@ -1832,6 +2268,7 @@ describe('useDashboardFilters', () => {
           name: 'Metrics',
           kind: SourceKind.Metric,
           connection: 'conn-a',
+          from: { databaseName: 'default', tableName: 'logs' },
         },
       ];
       mockState = [{ type: 'variable', name: 'logs', values: ['metric-1'] }];

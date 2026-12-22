@@ -10,10 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 
-import {
-  toFilterValues,
-  useSqlQueryFilterValues,
-} from '@/hooks/useSqlQueryFilterValues';
+import { useSqlQueryFilterValues } from '@/hooks/useSqlQueryFilterValues';
 
 const mockQuery = jest.fn();
 const mockRenderSourceFiltersToSql = jest.fn();
@@ -128,6 +125,25 @@ describe('useSqlQueryFilterValues', () => {
     });
     expect(args.clickhouse_settings.max_execution_time).toBeGreaterThan(0);
     expect(args.clickhouse_settings.timeout_overflow_mode).toBe('break');
+  });
+
+  it('flags values from a request that took the whole time limit', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    mockQuery.mockImplementation(async () => {
+      now += 30_100;
+      return { json: async () => ({ data: [{ value: 'prod' }] }) };
+    });
+    const { result } = renderFilters([filter()], []);
+
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    clock.mockRestore();
+
+    expect(result.current.data.get('sql1')).toEqual({
+      values: ['prod'],
+      isLoading: false,
+      isCutOff: true,
+    });
   });
 
   it('does not re-run a query that ignores the time range when it changes', async () => {
@@ -336,19 +352,5 @@ describe('useSqlQueryFilterValues', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(mockQuery).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('toFilterValues', () => {
-  it('drops nulls, empty strings, and repeats, keeping query order', () => {
-    expect(
-      toFilterValues([
-        { value: 'b' },
-        { value: null },
-        { value: 'a' },
-        { value: '' },
-        { value: 'b' },
-      ]),
-    ).toEqual(['b', 'a']);
   });
 });

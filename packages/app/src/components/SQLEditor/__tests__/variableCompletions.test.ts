@@ -1,4 +1,9 @@
-import { ChartVariable } from '@hyperdx/common-utils/dist/types';
+import { buildReferenceChartVariables } from '@hyperdx/common-utils/dist/referenceVariables';
+import {
+  ChartVariable,
+  MetricsDataType,
+  SourceKind,
+} from '@hyperdx/common-utils/dist/types';
 
 import {
   buildLuceneVariableSuggestions,
@@ -11,6 +16,35 @@ const SERVICE: ChartVariable = {
   values: ['api', 'web'],
   expression: 'ServiceName',
 };
+
+const [METRICS] = buildReferenceChartVariables(
+  [
+    {
+      type: 'DATA_SOURCE',
+      name: 'Metrics source',
+      variableName: 'm',
+      allowedSourceKinds: [SourceKind.Metric],
+    },
+  ],
+  {
+    values: new Map([['m', 'metrics']]),
+    sources: [
+      {
+        id: 'metrics',
+        name: 'Metrics',
+        kind: SourceKind.Metric,
+        from: { databaseName: 'default', tableName: '' },
+        metricTables: {
+          [MetricsDataType.Gauge]: 'otel_gauge',
+          [MetricsDataType.Histogram]: '',
+          [MetricsDataType.Sum]: 'otel_sum',
+          [MetricsDataType.Summary]: '',
+          [MetricsDataType.ExponentialHistogram]: '',
+        },
+      },
+    ],
+  },
+);
 
 const labels = (variables: ChartVariable[] | undefined) =>
   buildSqlVariableCompletions(variables).map(completion => completion.label);
@@ -51,6 +85,55 @@ describe('buildSqlVariableCompletions', () => {
         '${service:lucene}',
         '${service:sqlidentifier}',
       ]),
+    );
+  });
+
+  it('offers the fields the selected source renders', () => {
+    expect(labels([METRICS])).toEqual([
+      '$__filter',
+      '$__conditionalAll',
+      '${m.table.gauge}',
+      '${m.table.sum}',
+      '${m.database}',
+      '${m.name}',
+      '${m.id}',
+    ]);
+    expect(footnoteOf([METRICS], '${m.table.sum}')).toBe(
+      'Expands to: `otel_sum`',
+    );
+  });
+
+  it("offers a log source's default select", () => {
+    const [logs] = buildReferenceChartVariables(
+      [
+        {
+          type: 'DATA_SOURCE',
+          name: 'Logs source',
+          variableName: 'src',
+          allowedSourceKinds: [SourceKind.Log],
+        },
+      ],
+      {
+        values: new Map([['src', 'logs']]),
+        sources: [
+          {
+            id: 'logs',
+            name: 'Logs',
+            kind: SourceKind.Log,
+            from: { databaseName: 'default', tableName: 'otel_logs' },
+            defaultTableSelectExpression: 'Timestamp, Body',
+          },
+        ],
+      },
+    );
+    const completion = buildSqlVariableCompletions([logs]).find(
+      ({ label }) => label === '${src.select}',
+    );
+    const info = completion?.info;
+    const rendered = typeof info === 'function' ? info() : undefined;
+    expect(rendered instanceof HTMLElement && rendered.textContent).toBe(
+      'The default select expression of the selected data source.' +
+        'Expands to: Timestamp, Body',
     );
   });
 
@@ -114,6 +197,10 @@ describe('buildLuceneVariableSuggestions', () => {
     ['on a dashboard that defines none', [] as ChartVariable[]],
   ])('offers nothing %s', (_label, variables) => {
     expect(buildLuceneVariableSuggestions(variables)).toEqual([]);
+  });
+
+  it('leaves out data source variables', () => {
+    expect(buildLuceneVariableSuggestions([METRICS])).toEqual([]);
   });
 
   it('offers the bare reference and nothing else', () => {

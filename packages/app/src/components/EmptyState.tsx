@@ -1,4 +1,5 @@
 import { ReactNode } from 'react';
+import { Title } from '@clickhouse/click-ui';
 import {
   type BoxProps,
   Center,
@@ -7,8 +8,9 @@ import {
   Stack,
   Text,
   ThemeIcon,
-  Title,
 } from '@mantine/core';
+
+import styles from './EmptyState.module.scss';
 
 type EmptyStateBaseProps = {
   icon?: ReactNode;
@@ -46,7 +48,7 @@ export default function EmptyState({
         </ThemeIcon>
       )}
       {!!title && (
-        <Title order={3} fw={600} size="xl" maw={600}>
+        <Title type="h3" size="lg" align="center" className={styles.title}>
           {title}
         </Title>
       )}

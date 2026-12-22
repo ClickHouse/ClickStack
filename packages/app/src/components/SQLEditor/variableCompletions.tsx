@@ -4,8 +4,13 @@ import {
   MacroSuggestion,
   VARIABLE_MACRO_SUGGESTIONS,
 } from '@hyperdx/common-utils/dist/macros';
-import { ChartVariable } from '@hyperdx/common-utils/dist/types';
 import {
+  ChartReferenceVariable,
+  ChartVariable,
+} from '@hyperdx/common-utils/dist/types';
+import {
+  getReferenceFieldReferences,
+  hasSelection,
   isFilterSingleSelect,
   substituteVariables,
   TemplateLanguage,
@@ -43,6 +48,11 @@ const COMPLETION_FORMATS: Record<
   lucene: {},
   // Markdown has no auto-complete
   markdown: {},
+  regex: {
+    regex:
+      'The default format, written out. Regex escaped, so values match literally; several values become an alternation. e.g. (a|b|c)',
+    csv: 'Comma-separated and inserted as written, so a value is read as regex.',
+  },
 };
 
 /** A completion for each of `formats`, for the given variable. */
@@ -139,9 +149,45 @@ function variableCompletionFactory(
   };
 }
 
+/**
+ * The field references a data source or connection variable offers, each with
+ * its current expansion.
+ */
+function getReferenceVariableCompletions(
+  variable: ChartVariable,
+  reference: ChartReferenceVariable,
+  language: TemplateLanguage,
+  { textFieldsOnly = false } = {},
+): SQLCompletion[] {
+  const { name } = variable;
+  const buildCompletion = variableCompletionFactory(variable, language);
+  return getReferenceFieldReferences(name, reference)
+    .filter(
+      ({ field }) =>
+        !textFieldsOnly || reference.fields[field]?.type === 'text',
+    )
+    .map(({ field, reference: label }) => {
+      if (field === 'select') {
+        return buildCompletion(
+          label,
+          'The default select expression of the selected data source.',
+        );
+      }
+      return buildCompletion(
+        label,
+        field === ''
+          ? `The ${reference.noun} ${name} selects.`
+          : `The ${field} of the ${reference.noun} ${name} selects.`,
+      );
+    });
+}
+
 /** Every reference form available in SQL for the given variable, each with its current expansion. */
 function getSqlVariableCompletions(variable: ChartVariable): SQLCompletion[] {
   const { name } = variable;
+  if (variable.reference) {
+    return getReferenceVariableCompletions(variable, variable.reference, 'sql');
+  }
   const buildCompletion = variableCompletionFactory(variable, 'sql');
 
   return [
@@ -186,6 +232,13 @@ function getPromqlVariableCompletions(
   variable: ChartVariable,
 ): SQLCompletion[] {
   const { name } = variable;
+  if (variable.reference) {
+    return getReferenceVariableCompletions(
+      variable,
+      variable.reference,
+      'promql',
+    );
+  }
   const reference = variableCompletionFactory(variable, 'promql');
 
   return [
@@ -215,6 +268,45 @@ export function buildPromqlVariableCompletions(
   return variables.flatMap(getPromqlVariableCompletions);
 }
 
+/** Every reference form a regex can use for the given variable, each with its current expansion. */
+function getRegexVariableCompletions(variable: ChartVariable): SQLCompletion[] {
+  const { name } = variable;
+  if (variable.reference) {
+    // Tables and select expressions mean nothing when matching names
+    return getReferenceVariableCompletions(
+      variable,
+      variable.reference,
+      'regex',
+      { textFieldsOnly: true },
+    );
+  }
+  const reference = variableCompletionFactory(variable, 'regex');
+
+  return [
+    reference(
+      `$${name}`,
+      `The selected values of ${name}, regex escaped so they match literally. Matches anything when nothing is selected.`,
+    ),
+    reference(
+      `\${${name}}`,
+      `The same as $${name}, but delimited — use it when the reference runs into following word characters.`,
+    ),
+    ...formatCompletions(name, COMPLETION_FORMATS.regex, reference),
+  ];
+}
+
+/**
+ * Auto-completions for the variables a data source or connection variable's
+ * regex can reference: every reference form of each variable.
+ */
+export function buildRegexVariableCompletions(
+  variables: ChartVariable[] | undefined,
+): SQLCompletion[] {
+  if (!variables?.length) return [];
+
+  return variables.flatMap(getRegexVariableCompletions);
+}
+
 /** Completions for the macros a PromQL chart expression can use. */
 export const PROMQL_MACRO_COMPLETIONS: SQLCompletion[] =
   PROMQL_MACROS.map(toMacroCompletion);
@@ -232,7 +324,8 @@ const substituteLucene = (text: string, variables: ChartVariable[]) =>
 
 /**
  * Suggestions for a Lucene expression: the bare `$name` reference of each
- * variable, and nothing else.
+ * value variable, and nothing else. A data source or connection variable is
+ * left out, since its table or name is rarely a useful Lucene term.
  *
  * The macros are deliberately absent — they expand to SQL predicates, and
  * the lucene format empty state `("")` is safe without needing macros.
@@ -240,15 +333,17 @@ const substituteLucene = (text: string, variables: ChartVariable[]) =>
 export function buildLuceneVariableSuggestions(
   variables: ChartVariable[] | undefined,
 ): LuceneVariableSuggestion[] {
-  return (variables ?? []).map(variable => {
-    const reference = `$${variable.name}`;
-    const expansion = substituteLucene(reference, [variable]);
-    return {
-      value: reference,
-      label: reference,
-      description: `The selected values of ${variable.name}. Expands to: ${expansion} by default, or (Field:"value1" OR Field:"value2") when quoted like Field:"$${variable.name}".`,
-    };
-  });
+  return (variables ?? [])
+    .filter(variable => variable.reference == null)
+    .map(variable => {
+      const reference = `$${variable.name}`;
+      const expansion = substituteLucene(reference, [variable]);
+      return {
+        value: reference,
+        label: reference,
+        description: `The selected values of ${variable.name}. Expands to: ${expansion} by default, or (Field:"value1" OR Field:"value2") when quoted like Field:"$${variable.name}".`,
+      };
+    });
 }
 
 /**
@@ -269,9 +364,7 @@ export function expandLuceneVariablesForEnglishDisplay(
   text: string,
   variables: ChartVariable[] | undefined,
 ): string {
-  const selected = (variables ?? []).filter(
-    variable => variable.values.length > 0,
-  );
+  const selected = (variables ?? []).filter(hasSelection);
   if (selected.length === 0) return text;
   try {
     return substituteLucene(text, selected);

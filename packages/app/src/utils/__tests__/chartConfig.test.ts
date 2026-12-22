@@ -1,6 +1,9 @@
 import { PromqlReducer } from '@hyperdx/common-utils/dist/types';
 
-import { stripClientSideConfigFields } from '@/utils/chartConfig';
+import {
+  getQueryShape,
+  stripClientSideConfigFields,
+} from '@/utils/chartConfig';
 
 describe('stripClientSideConfigFields', () => {
   const promqlConfig = {
@@ -42,5 +45,37 @@ describe('stripClientSideConfigFields', () => {
     };
 
     expect(stripClientSideConfigFields(config)).toBe(config);
+  });
+});
+
+describe('getQueryShape', () => {
+  const config = {
+    configType: 'promql' as const,
+    connection: 'conn',
+    source: 'source-promql',
+    promqlExpression: [{ expression: 'up' }],
+  };
+
+  it('is the same for every time window', () => {
+    expect(
+      getQueryShape({
+        ...config,
+        dateRange: [new Date(0), new Date(1000)],
+        granularity: '1 minute',
+        dateRangeEndInclusive: true,
+      }),
+    ).toEqual(
+      getQueryShape({
+        ...config,
+        dateRange: [new Date(5000), new Date(9000)],
+        granularity: 'auto',
+      }),
+    );
+  });
+
+  it('changes with the query', () => {
+    expect(getQueryShape(config)).not.toEqual(
+      getQueryShape({ ...config, promqlExpression: [{ expression: 'down' }] }),
+    );
   });
 });

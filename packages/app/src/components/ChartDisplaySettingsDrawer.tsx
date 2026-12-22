@@ -34,7 +34,10 @@ import {
 import { IconHelpCircle } from '@tabler/icons-react';
 
 import { shouldFillNullsWithZero } from '@/ChartUtils';
-import { MAX_RENDERED_TIME_CHART_SERIES } from '@/defaults';
+import {
+  MAX_DEFAULT_STACKED_BARS,
+  MAX_RENDERED_TIME_CHART_SERIES,
+} from '@/defaults';
 import { FormatTime } from '@/useFormatTime';
 
 import { HeatmapScaleControl } from './DBHeatmapChart/HeatmapScaleControl';
@@ -271,6 +274,12 @@ export default function ChartDisplaySettingsDrawer({
   const showSeriesLimit = isTimeChart;
   const isClientSideSeriesLimit =
     showSeriesLimit && (configType === 'sql' || configType === 'promql');
+  // Stacked bars default to a bar budget rather than a fixed series count (see
+  // getStackedBarSeriesCap).
+  const isStackedBar = displayType === DisplayType.StackedBar;
+  const seriesLimitDefault = isStackedBar
+    ? `as many as fit in ${MAX_DEFAULT_STACKED_BARS.toLocaleString()} bars`
+    : `${MAX_RENDERED_TIME_CHART_SERIES}`;
 
   const isDistributionHeatmap =
     displayType === DisplayType.Heatmap && heatmapMode === 'distribution';
@@ -446,10 +455,14 @@ export default function ChartDisplaySettingsDrawer({
                       label="Series Limit"
                       description={
                         isClientSideSeriesLimit
-                          ? `Maximum number of series rendered, keeping those with the largest values. Leave empty for the default (${MAX_RENDERED_TIME_CHART_SERIES}); set 0 for unlimited.`
-                          : `Maximum number of series fetched for a group-by chart, keeping those with the largest values. Leave empty for the default (${MAX_RENDERED_TIME_CHART_SERIES}); set 0 for unlimited.`
+                          ? `Maximum number of series rendered, keeping those with the largest values. Leave empty for the default (${seriesLimitDefault}); set 0 for unlimited.`
+                          : `Maximum number of series fetched for a group-by chart, keeping those with the largest values. Leave empty for the default (${seriesLimitDefault}); set 0 for unlimited.`
                       }
-                      placeholder={`Default (${MAX_RENDERED_TIME_CHART_SERIES})`}
+                      placeholder={
+                        isStackedBar
+                          ? 'Default (auto)'
+                          : `Default (${MAX_RENDERED_TIME_CHART_SERIES})`
+                      }
                       min={0}
                       allowDecimal={false}
                       value={value ?? ''}

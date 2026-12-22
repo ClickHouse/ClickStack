@@ -16,7 +16,7 @@ jest.mock('@/utils/logger', () => ({
   default: mockLogger,
 }));
 
-import { connectDBWithRetry } from '@/models';
+import { connectDBWithRetry, mongooseOpened } from '@/models';
 
 describe('connectDBWithRetry', () => {
   let connectSpy: jest.SpyInstance;
@@ -100,5 +100,20 @@ describe('connectDBWithRetry', () => {
 
     expect(connectSpy).not.toHaveBeenCalled();
     expect(mockCounterAdd).not.toHaveBeenCalled();
+  });
+});
+
+describe('mongooseOpened', () => {
+  it('stays pending until the connection opens', async () => {
+    const pending = Symbol('pending');
+    const settle = () =>
+      Promise.race([
+        mongooseOpened.then(() => 'opened'),
+        new Promise(resolve => setImmediate(() => resolve(pending))),
+      ]);
+
+    await expect(settle()).resolves.toBe(pending);
+    mongoose.connection.emit('open');
+    await expect(settle()).resolves.toBe('opened');
   });
 });

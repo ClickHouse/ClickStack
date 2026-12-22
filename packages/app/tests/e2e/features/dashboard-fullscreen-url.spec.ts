@@ -146,7 +146,7 @@ test.describe(
           await dashboardPage.dashboardTimePickerInput.inputValue(),
         );
         await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
-          '5 Minutes Granularity',
+          '5m',
         );
       });
 
@@ -190,9 +190,9 @@ test.describe(
 
       await test.step('Fullscreen picker changes keep the tile open and leave dashboard params alone', async () => {
         await dashboardPage.selectFullscreenRelativeTime('Last 15 minutes');
-        await dashboardPage.changeFullscreenGranularity('1 Minute Granularity');
+        await dashboardPage.changeFullscreenGranularity('1m');
         await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
-          '1 Minute Granularity',
+          '1m',
         );
         await expectFullscreenShowing('tile-a');
         expect(dashboardPage.getUrlParamsExceptFullscreen()).toMatchObject(
@@ -231,7 +231,7 @@ test.describe(
         await expect
           .poll(() => dashboardPage.getFullscreenViewParams().from)
           .not.toBeNull();
-        await dashboardPage.changeFullscreenGranularity('1 Minute Granularity');
+        await dashboardPage.changeFullscreenGranularity('1m');
         await expect
           .poll(() => dashboardPage.getFullscreenViewParams().granularity)
           .toBe('1 minute');
@@ -255,7 +255,7 @@ test.describe(
           fullscreenParams,
         );
         await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
-          '1 Minute Granularity',
+          '1m',
         );
         await expect(dashboardPage.fullscreenTimePickerInput).not.toHaveValue(
           dashboardRangeText,
@@ -269,7 +269,7 @@ test.describe(
         await dashboardPage.goBack();
         await expectFullscreenShowing('tile-a');
         await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
-          '5 Minutes Granularity',
+          '5m',
         );
         await dashboardPage.goBack();
         await expectFullscreenShowing('tile-a');
@@ -380,10 +380,8 @@ test.describe(
 
       await dashboardPage.openFullscreenForTileId('tile-a');
       await dashboardPage.selectFullscreenRelativeTime('Last 15 minutes');
-      await dashboardPage.changeFullscreenGranularity('1 Minute Granularity');
-      await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
-        '1 Minute Granularity',
-      );
+      await dashboardPage.changeFullscreenGranularity('1m');
+      await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue('1m');
       const fullscreenRange =
         await dashboardPage.fullscreenTimePickerInput.inputValue();
 
@@ -391,9 +389,7 @@ test.describe(
       await dashboardPage.setTabHidden(false);
 
       await expectFullscreenShowing('tile-a');
-      await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue(
-        '1 Minute Granularity',
-      );
+      await expect(dashboardPage.fullscreenGranularityPicker).toHaveValue('1m');
       await expect(dashboardPage.fullscreenTimePickerInput).toHaveValue(
         fullscreenRange,
       );

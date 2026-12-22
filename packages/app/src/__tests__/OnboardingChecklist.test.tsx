@@ -1,7 +1,4 @@
-import {
-  ONBOARDING_TASK_IDS,
-  OnboardingTaskId,
-} from '@hyperdx/common-utils/dist/types';
+import { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
@@ -12,7 +9,11 @@ import api from '@/api';
 import { useConnections } from '@/connection';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import OnboardingChecklist from '@/OnboardingChecklist';
-import { PRODUCT_TASKS } from '@/OnboardingChecklist/onboardingTasks';
+import {
+  type OnboardingTaskOverrides,
+  PRODUCT_TASK_ORDER,
+  PRODUCT_TASKS,
+} from '@/OnboardingChecklist/onboardingTasks';
 import { useSources } from '@/source';
 
 jest.mock('@/api', () => ({
@@ -30,6 +31,14 @@ jest.mock('@/hooks/useChartConfig', () => ({
 }));
 jest.mock('@/brand', () => ({
   useBrandDisplayName: () => 'ClickStack',
+}));
+const NO_OVERRIDES: OnboardingTaskOverrides = { isReady: true, overrides: {} };
+const mockOverrides = { current: NO_OVERRIDES };
+// Pin the overrides so this suite covers the checklist's own behavior, whatever
+// the extension point provides.
+jest.mock('@/extensions/onboardingTasks', () => ({
+  ...jest.requireActual('@/extensions/onboardingTasks'),
+  useOnboardingTaskOverrides: () => mockOverrides.current,
 }));
 
 const mockUseMe = jest.mocked(api.useMe);
@@ -139,6 +148,7 @@ function renderChecklist() {
 describe('OnboardingChecklist', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockOverrides.current = NO_OVERRIDES;
     setTeamAgeDays(0);
     mockUseDismiss.mockReturnValue(
       fromPartial({
@@ -169,8 +179,9 @@ describe('OnboardingChecklist', () => {
     expect(screen.getByText('Get started with ClickStack')).toBeInTheDocument();
     expect(screen.getByText('Build a dashboard')).toBeInTheDocument();
     expect(screen.getByText('Explore your data')).toBeInTheDocument();
-    // 1 of 4 product tasks complete.
-    expect(screen.getByText('1/4')).toBeInTheDocument();
+    expect(
+      screen.getByText(`1/${PRODUCT_TASK_ORDER.length}`),
+    ).toBeInTheDocument();
   });
 
   it('surfaces a task description on hover for a non-completed task', async () => {
@@ -218,7 +229,7 @@ describe('OnboardingChecklist', () => {
     // Completion from a past session is derived, not a persisted flag: the card
     // just doesn't render. No dismiss is written.
     setMe({
-      completedTasks: ['advancedQuery', 'dashboard', 'alert', 'mcp'],
+      completedTasks: [...PRODUCT_TASK_ORDER],
       isDismissed: false,
     });
     setSetup(true);
@@ -238,7 +249,7 @@ describe('OnboardingChecklist', () => {
       // Mount while the setup queries are still loading, even though the user is
       // already fully complete. Nothing should render yet.
       setMe({
-        completedTasks: ['advancedQuery', 'dashboard', 'alert', 'mcp'],
+        completedTasks: [...PRODUCT_TASK_ORDER],
         isDismissed: false,
       });
       setSetup(true, /* loading */ true);
@@ -275,7 +286,7 @@ describe('OnboardingChecklist', () => {
     try {
       // Mount with one task still open.
       setMe({
-        completedTasks: ['advancedQuery', 'dashboard', 'alert'],
+        completedTasks: PRODUCT_TASK_ORDER.slice(0, -1),
         isDismissed: false,
       });
       setSetup(true);
@@ -284,7 +295,7 @@ describe('OnboardingChecklist', () => {
 
       // Finish the last task -> celebration appears.
       setMe({
-        completedTasks: ['advancedQuery', 'dashboard', 'alert', 'mcp'],
+        completedTasks: [...PRODUCT_TASK_ORDER],
         isDismissed: false,
       });
       rerender(
@@ -314,7 +325,7 @@ describe('OnboardingChecklist', () => {
     // derive "done" instead of persisting it.
     setMe({
       // Every id EXCEPT one is complete (stands in for a newly-added task).
-      completedTasks: ['advancedQuery', 'dashboard', 'alert'],
+      completedTasks: PRODUCT_TASK_ORDER.slice(0, -1),
       isDismissed: false,
     });
     setSetup(true);
@@ -322,11 +333,15 @@ describe('OnboardingChecklist', () => {
     renderChecklist();
 
     expect(screen.getByText('Get started with ClickStack')).toBeInTheDocument();
-    expect(screen.getByText('3/4')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `${PRODUCT_TASK_ORDER.length - 1}/${PRODUCT_TASK_ORDER.length}`,
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('renders one row per ONBOARDING_TASK_IDS entry (SSOT is fully covered)', () => {
-    // Guards the exhaustiveness contract: every id in ONBOARDING_TASK_IDS must
+  it('renders one row per PRODUCT_TASK_ORDER entry (render list is fully covered)', () => {
+    // Guards the exhaustiveness contract: every id in PRODUCT_TASK_ORDER must
     // produce a rendered row via PRODUCT_TASKS, so a task can't be silently
     // dropped from the UI. Asserting on the rendered titles (not the derived
     // "n/N" badge, which is built from the same array and can't catch a drop).
@@ -335,9 +350,75 @@ describe('OnboardingChecklist', () => {
 
     renderChecklist();
 
-    for (const id of ONBOARDING_TASK_IDS) {
+    for (const id of PRODUCT_TASK_ORDER) {
       expect(screen.getByText(PRODUCT_TASKS[id].title)).toBeInTheDocument();
     }
+  });
+
+  describe('task overrides', () => {
+    it('hides a task an override marks hidden', () => {
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { hidden: true } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      expect(
+        screen.queryByText(PRODUCT_TASKS.dashboard.title),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(`0/${PRODUCT_TASK_ORDER.length - 1}`),
+      ).toBeInTheDocument();
+    });
+
+    it("replaces a task's link with an override's onClick", async () => {
+      const onClick = jest.fn();
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { onClick } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      const row = screen.getByText(PRODUCT_TASKS.dashboard.title);
+      expect(row.closest('a')).toBeNull();
+      await userEvent.click(row);
+      expect(onClick).toHaveBeenCalled();
+    });
+
+    it("runs an override's onClick even when it also sets href", async () => {
+      const onClick = jest.fn();
+      mockOverrides.current = {
+        isReady: true,
+        overrides: { dashboard: { href: '/elsewhere', onClick } },
+      };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      const row = screen.getByText(PRODUCT_TASKS.dashboard.title);
+      expect(row.closest('a')).toBeNull();
+      await userEvent.click(row);
+      expect(onClick).toHaveBeenCalled();
+    });
+
+    it('waits for the overrides to be ready', () => {
+      mockOverrides.current = { isReady: false, overrides: {} };
+      setMe({ completedTasks: [], isDismissed: false });
+      setSetup(true);
+
+      renderChecklist();
+
+      expect(
+        screen.queryByText('Get started with ClickStack'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('dismisses when the dismiss button is clicked', async () => {

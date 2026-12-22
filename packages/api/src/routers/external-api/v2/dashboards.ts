@@ -104,6 +104,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             type: string
  *             maxLength: 10000
  *           example: ["hdx-oss-dev-api"]
+ *         all:
+ *           type: boolean
+ *           enum: [true]
+ *           description: >
+ *             Set to true to select "All"; `values` is then ignored, so send
+ *             an empty array. Only allowed for filters that set allowAll.
+ *           example: true
  *     AdhocSavedFilterValue:
  *       type: object
  *       required: [type, name, conditions]
@@ -2589,6 +2596,42 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Optional connection the offered sources are limited to: a
  *             connection ID, or `$name` of a CONNECTION filter on the dashboard.
  *           example: "$conn"
+ *         optionsFilter:
+ *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the sources the dropdown offers.
+ *
+ *     DashboardFilterOptionsFilter:
+ *       type: object
+ *       description: |
+ *         Optional filter narrowing the options a variable's dropdown offers.
+ *       required:
+ *         - type
+ *         - pattern
+ *         - target
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [regex]
+ *           description: How options are matched.
+ *           example: "regex"
+ *         pattern:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 1000
+ *           description: |
+ *             JavaScript regex. The dropdown only offers options whose target
+ *             it matches (partial match, ignoring case; write it as `/regex/`
+ *             to match case). It may reference other variables: `$env`
+ *             inserts their values regex-escaped, `${env:csv}` inserts them
+ *             raw, and `${src.name}` inserts the name a data source or
+ *             connection variable selects. Variables must not depend on
+ *             themselves through patterns or connectionId.
+ *           example: "^$env"
+ *         target:
+ *           type: string
+ *           enum: [label]
+ *           description: What each option is compared on. `label` is the source or connection name.
+ *           example: "label"
  *
  *     ConnectionFilterInput:
  *       type: object
@@ -2624,6 +2667,9 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Blocks every tile on the dashboard until a value is selected. False
  *             (the default) blocks only the tiles that reference the variable.
  *           example: true
+ *         optionsFilter:
+ *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the connections the dropdown offers.
  *         minSelections:
  *           type: integer
  *           enum: [1]
@@ -2799,6 +2845,14 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             The values this filter's dropdown offers. Must be non-empty and
  *             free of duplicates.
  *           example: ["prod", "staging", "dev"]
+ *         allowAll:
+ *           type: boolean
+ *           description: |
+ *             Adds an "All" choice to the dropdown, which selects every option.
+ *             Only allowed on multi-select filters (not with maxSelections 1).
+ *             With "All" selected, `$variableName` and `$__filter` use every
+ *             option, and `$__conditionalAll` expands to 1=1.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]
@@ -3003,6 +3057,17 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             `$__filters` need a `sourceId`; `$__filters` expands to the
  *             dashboard's broadcast filter selections for that source.
  *           example: "SELECT DISTINCT env FROM default.envs ORDER BY env"
+ *         allowAll:
+ *           type: boolean
+ *           description: |
+ *             Adds an "All" choice to the dropdown, which selects every option
+ *             the query returns, up to 1,000. Tiles show an error above that
+ *             (add a LIMIT if the query can return more) or when the query
+ *             returns no options. Only allowed on
+ *             multi-select filters (not with maxSelections 1). With "All"
+ *             selected, `$variableName` and `$__filter` use every option, and
+ *             `$__conditionalAll` expands to 1=1.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]

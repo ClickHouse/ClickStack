@@ -1,6 +1,6 @@
+import { Badge } from '@clickhouse/click-ui';
 import {
   ActionIcon,
-  Badge,
   Button,
   Group,
   Select,
@@ -99,9 +99,7 @@ export function DashboardsListToolbar({
               leftSection={<IconTags size={16} />}
               rightSection={
                 tagFilter.length > 0 ? (
-                  <Badge size="sm" circle>
-                    {tagFilter.length}
-                  </Badge>
+                  <Badge size="sm" text={tagFilter.length} state="info" />
                 ) : null
               }
               // Fixed so the toolbar doesn't shift as the count appears.

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { useWatch } from 'react-hook-form';
-import { Stack } from '@mantine/core';
+import { Controller, useWatch } from 'react-hook-form';
+import { Flex, Stack, Switch } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 
 import { useBrandDisplayName } from '@/brand';
@@ -12,6 +12,9 @@ import { isValidSessionsTable } from '@/source';
 import { DEFAULT_DATABASE } from './constants';
 import { FormRow } from './FormRow';
 import { TableModelProps } from './types';
+
+const SEEK_COMPATIBILITY_MODE_HELP_TEXT =
+  "Turn this on if replays lose their styling after skipping forward. Skipped events are then applied directly to the page instead of through rrweb's virtual DOM, so long jumps may be slower.";
 
 export function SessionTableModelForm({ control }: TableModelProps) {
   const brandName = useBrandDisplayName();
@@ -89,6 +92,25 @@ export function SessionTableModelForm({ control }: TableModelProps) {
             name="resourceAttributesExpression"
             placeholder="ResourceAttributes"
           />
+        </FormRow>
+        <FormRow
+          label="Compatibility mode for seeking"
+          helpText={SEEK_COMPATIBILITY_MODE_HELP_TEXT}
+        >
+          <Flex h={36} align="center">
+            <Controller
+              control={control}
+              name="disableReplayVirtualDom"
+              render={({ field: { value, onChange } }) => (
+                <Switch
+                  size="sm"
+                  checked={value ?? false}
+                  onChange={event => onChange(event.currentTarget.checked)}
+                  aria-label="Compatibility mode for seeking"
+                />
+              )}
+            />
+          </Flex>
         </FormRow>
       </Stack>
     </>

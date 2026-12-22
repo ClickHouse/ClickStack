@@ -1,4 +1,5 @@
 import {
+  MATERIALIZED_COLUMN_RULE,
   NOT_REASONS_TO_USE_SQL,
   SQL_FALLBACK_CRITERIA,
 } from '@/mcp/tools/query/builderCatalog';
@@ -53,6 +54,8 @@ describe('MCP tool descriptions', () => {
       expect(text).toContain(NOT_REASONS_TO_USE_SQL);
       expect(text).not.toContain('CTEs');
     }
+
+    expect(sql).toContain(MATERIALIZED_COLUMN_RULE);
 
     expect(SQL_FALLBACK_CRITERIA).toContain('per-row ordering');
     expect(SQL_FALLBACK_CRITERIA).toContain('already-aggregated result');

@@ -7,6 +7,7 @@ import {
   isFilterVariableEnabled,
   isReferenceVariableFilterType,
 } from '@hyperdx/common-utils/dist/filters';
+import { getOptionRegexPattern } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   AdhocDashboardFilter,
   DashboardFilter,
@@ -57,8 +58,10 @@ export type FilterFormValues = {
     | 'maxSelections'
   > &
   Pick<AdhocDashboardFilter, 'sourceType' | 'sources'> &
-  Pick<DataSourceDashboardFilter, 'allowedSourceKinds' | 'connection'> &
-  Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
+  Pick<DataSourceDashboardFilter, 'allowedSourceKinds' | 'connection'> & {
+    /** A data source or connection variable's options filter regex; empty for none. */
+    regex?: string;
+  } & Pick<SqlQueryDashboardFilter, 'connection' | 'sqlTemplate'>;
 
 export type FilterFormControl = Control<FilterFormValues>;
 
@@ -71,6 +74,7 @@ export const toFormValues = (
   const promqlLabel = filter?.type === 'PROMETHEUS_LABEL' ? filter : undefined;
   const adhoc = filter?.type === 'ADHOC' ? filter : undefined;
   const dataSource = filter?.type === 'DATA_SOURCE' ? filter : undefined;
+  const connection = filter?.type === 'CONNECTION' ? filter : undefined;
   const sqlQuery = filter?.type === 'SQL_QUERY' ? filter : undefined;
 
   return {
@@ -105,6 +109,9 @@ export const toFormValues = (
     // STATIC_LIST fields
     options: staticList?.options ?? [],
 
+    // STATIC_LIST and SQL_QUERY fields
+    allowAll: staticList?.allowAll ?? sqlQuery?.allowAll ?? false,
+
     // PROMETHEUS_LABEL fields
     label: promqlLabel?.label ?? '',
     match: promqlLabel?.match ?? '',
@@ -119,6 +126,9 @@ export const toFormValues = (
     // DATA_SOURCE and SQL_QUERY fields
     connection: dataSource?.connection ?? sqlQuery?.connection ?? '',
 
+    // DATA_SOURCE and CONNECTION fields
+    regex: getOptionRegexPattern(dataSource ?? connection ?? {}) ?? '',
+
     // SQL_QUERY fields
     sqlTemplate: sqlQuery?.sqlTemplate ?? '',
   };
@@ -127,7 +137,8 @@ export const toFormValues = (
 /** Normalizes the form values into the filter that gets stored. */
 export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
   // Pulled out of the spread below so no key is stored unless it's relevant
-  const { isRequired, isGlobalRequirement, isSingleSelect, ...rest } = values;
+  const { isRequired, isGlobalRequirement, isSingleSelect, allowAll, ...rest } =
+    values;
   const selectionLimits = {
     ...(isRequired
       ? {
@@ -138,10 +149,14 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
     ...(isSingleSelect ? { maxSelections: 1 } : {}),
   };
 
+  // Single-select filters don't offer "All", and false isn't stored
+  const allowAllValue = allowAll && !isSingleSelect ? true : undefined;
+
   if (values.type === 'STATIC_LIST') {
     return DashboardFilterSchema.parse({
       ...rest,
       options: values.options.map(option => option.trim()),
+      allowAll: allowAllValue,
       isBroadcastEnabled: false,
       isVariableEnabled: true,
       variableName: getFilterVariableName(values),
@@ -166,6 +181,7 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
       ...rest,
       source: values.source || undefined,
       sqlTemplate: values.sqlTemplate.trim(),
+      allowAll: allowAllValue,
       isBroadcastEnabled: false,
       isVariableEnabled: true,
       variableName: getFilterVariableName(values),
@@ -186,6 +202,10 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
             connection: values.connection || undefined,
           }
         : {}),
+      // Spaces can be part of the pattern, so only a blank regex is dropped
+      optionsFilter: values.regex?.trim()
+        ? { type: 'regex', pattern: values.regex, target: 'label' }
+        : undefined,
       minSelections: 1,
       maxSelections: 1,
       ...(isGlobalRequirement ? { isGlobalRequirement: true } : {}),

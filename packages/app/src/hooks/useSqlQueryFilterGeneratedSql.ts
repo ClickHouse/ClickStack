@@ -21,10 +21,9 @@ export type SqlQueryFilterPreviewOptions = DashboardState & {
 };
 
 /**
- * A filter's own SQL as its values query runs it, with variables and macros
- * expanded and the time range inlined, but without the values wrapper. Runs
- * nothing on ClickHouse. No data while the template can't expand, since the
- * values query reports why.
+ * A filter's values query as it runs, with variables and macros expanded and
+ * the time range inlined. Runs nothing on ClickHouse. No data while the
+ * template can't expand, since the values query reports why.
  */
 export function useSqlQueryFilterGeneratedSql({
   filter,
@@ -62,12 +61,12 @@ export function useSqlQueryFilterGeneratedSql({
     ],
     queryFn: call
       ? async () => {
-          const { expandedSql, params } = await renderValuesCall(call, {
+          const { sql, params } = await renderValuesCall(call, {
             metadata,
             variables,
             dateRange,
           });
-          return parameterizedQueryToSql({ sql: expandedSql, params });
+          return parameterizedQueryToSql({ sql, params });
         }
       : skipToken,
     staleTime: 1000 * 60 * 5,

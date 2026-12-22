@@ -1036,6 +1036,14 @@
             "example": [
               "hdx-oss-dev-api"
             ]
+          },
+          "all": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Set to true to select \"All\"; `values` is then ignored, so send an empty array. Only allowed for filters that set allowAll.\n",
+            "example": true
           }
         }
       },
@@ -4223,6 +4231,44 @@
             "type": "string",
             "description": "Optional connection the offered sources are limited to: a\nconnection ID, or `$name` of a CONNECTION filter on the dashboard.\n",
             "example": "$conn"
+          },
+          "optionsFilter": {
+            "$ref": "#/components/schemas/DashboardFilterOptionsFilter",
+            "description": "Optional filter narrowing the sources the dropdown offers."
+          }
+        }
+      },
+      "DashboardFilterOptionsFilter": {
+        "type": "object",
+        "description": "Optional filter narrowing the options a variable's dropdown offers.\n",
+        "required": [
+          "type",
+          "pattern",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "regex"
+            ],
+            "description": "How options are matched.",
+            "example": "regex"
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "JavaScript regex. The dropdown only offers options whose target\nit matches (partial match, ignoring case; write it as `/regex/`\nto match case). It may reference other variables: `$env`\ninserts their values regex-escaped, `${env:csv}` inserts them\nraw, and `${src.name}` inserts the name a data source or\nconnection variable selects. Variables must not depend on\nthemselves through patterns or connectionId.\n",
+            "example": "^$env"
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "label"
+            ],
+            "description": "What each option is compared on. `label` is the source or connection name.",
+            "example": "label"
           }
         }
       },
@@ -4260,6 +4306,10 @@
             "default": false,
             "description": "Blocks every tile on the dashboard until a value is selected. False\n(the default) blocks only the tiles that reference the variable.\n",
             "example": true
+          },
+          "optionsFilter": {
+            "$ref": "#/components/schemas/DashboardFilterOptionsFilter",
+            "description": "Optional filter narrowing the connections the dropdown offers."
           },
           "minSelections": {
             "type": "integer",
@@ -4455,6 +4505,11 @@
               "dev"
             ]
           },
+          "allowAll": {
+            "type": "boolean",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option.\nOnly allowed on multi-select filters (not with maxSelections 1).\nWith \"All\" selected, `$variableName` and `$__filter` use every\noption, and `$__conditionalAll` expands to 1=1.\n",
+            "example": true
+          },
           "isBroadcastEnabled": {
             "type": "boolean",
             "enum": [
@@ -4638,6 +4693,11 @@
             "minLength": 1,
             "description": "Query whose first column populates the dropdown. May use the time\nmacros and other filters' variables. `$__sourceTable` and\n`$__filters` need a `sourceId`; `$__filters` expands to the\ndashboard's broadcast filter selections for that source.\n",
             "example": "SELECT DISTINCT env FROM default.envs ORDER BY env"
+          },
+          "allowAll": {
+            "type": "boolean",
+            "description": "Adds an \"All\" choice to the dropdown, which selects every option\nthe query returns, up to 1,000. Tiles show an error above that\n(add a LIMIT if the query can return more) or when the query\nreturns no options. Only allowed on\nmulti-select filters (not with maxSelections 1). With \"All\"\nselected, `$variableName` and `$__filter` use every option, and\n`$__conditionalAll` expands to 1=1.\n",
+            "example": true
           },
           "isBroadcastEnabled": {
             "type": "boolean",
@@ -6347,6 +6407,11 @@
             "type": "string",
             "description": "Expression to extract resource-level attributes.",
             "example": "ResourceAttributes"
+          },
+          "disableReplayVirtualDom": {
+            "type": "boolean",
+            "description": "When true, the replay player applies skipped events directly to the page when seeking forward instead of through rrweb's virtual DOM. Long jumps may be slower. Defaults to false.",
+            "example": false
           }
         }
       },

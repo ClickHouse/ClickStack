@@ -28,6 +28,9 @@ const mockRouterPush = jest.fn();
 
 jest.mock('@/HDXMultiSeriesTimeChart', () => ({
   __esModule: true,
+  ...jest.requireActual<typeof import('@/HDXMultiSeriesTimeChart')>(
+    '@/HDXMultiSeriesTimeChart',
+  ),
   MemoChart: (props: ChartProps) => mockChart(props),
 }));
 

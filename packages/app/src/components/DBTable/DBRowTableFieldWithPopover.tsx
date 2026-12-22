@@ -35,6 +35,8 @@ interface DBRowTableFieldWithPopoverProps {
   inline?: boolean;
   /** Overrides the side panel context's filter handler. */
   onPropertyAddClick?: CellFilterHandler;
+  /** Shown before the actions, for cells whose value isn't rendered as text. */
+  popoverLabel?: React.ReactNode;
 }
 
 const DBRowTableFieldWithPopover = ({
@@ -47,6 +49,7 @@ const DBRowTableFieldWithPopover = ({
   isChart = false,
   inline = false,
   onPropertyAddClick: onPropertyAddClickProp,
+  popoverLabel,
 }: DBRowTableFieldWithPopoverProps) => {
   const [opened, { close, open }] = useDisclosure(false);
   const [isCopied, setIsCopied] = useState(false);
@@ -171,7 +174,11 @@ const DBRowTableFieldWithPopover = ({
       })}
     >
       <Popover
-        width={buttonSize * numberOfButtons + gapSize * numberOfGaps}
+        width={
+          popoverLabel != null
+            ? 'max-content'
+            : buttonSize * numberOfButtons + gapSize * numberOfGaps
+        }
         position="top-start"
         offset={5}
         opened={opened}
@@ -203,6 +210,14 @@ const DBRowTableFieldWithPopover = ({
               alignItems: 'center',
             }}
           >
+            {popoverLabel != null && (
+              <div
+                className={styles.fieldTextPopoverLabel}
+                data-testid="field-popover-label"
+              >
+                {popoverLabel}
+              </div>
+            )}
             <DBRowTableIconButton
               onClick={copyFieldValue}
               variant="copy"

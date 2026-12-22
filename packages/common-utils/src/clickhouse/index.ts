@@ -23,9 +23,11 @@ import {
   setChartSelectsAlias,
 } from '@/core/renderChartConfig';
 import {
+  escapeSqlString,
   extractSettingsClauseFromEnd,
   hashCode,
   type QuotedIdentifierReplacements,
+  quoteSqlIdentifier,
   replaceBacktickedIdentifiers,
   replaceJsonExpressions,
   restoreReplacements,
@@ -515,6 +517,12 @@ export type ClickhouseClientOptions = {
   customLogger?: Logger;
   /** Tags every query this client issues. */
   attribution?: QueryAttribution;
+  /**
+   * Most sockets the Node client opens to ClickHouse at once, so the most
+   * queries in flight (`max_open_connections`). Unset keeps the client's
+   * default of 10. Only the alert client in the API sets it.
+   */
+  maxOpenConnections?: number;
 };
 
 export abstract class BaseClickhouseClient {
@@ -930,7 +938,9 @@ export function parameterizedQueryToSql({
 }) {
   return Object.entries(params).reduce((acc, [key, value]) => {
     return acc.replace(new RegExp(`{${key}:(\\w+)}`, 'g'), (_, type) => {
-      return type === 'String' ? `'${value}'` : String(value);
+      if (type === 'String') return `'${escapeSqlString(String(value))}'`;
+      if (type === 'Identifier') return quoteSqlIdentifier(String(value));
+      return String(value);
     });
   }, sql);
 }

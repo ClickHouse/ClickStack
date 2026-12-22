@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { useController, UseControllerProps } from 'react-hook-form';
 import { Granularity } from '@hyperdx/common-utils/dist/core/utils';
-import { Select } from '@mantine/core';
+import { Select, Tooltip } from '@mantine/core';
 
 export function GranularityPicker({
   value,
@@ -13,60 +13,65 @@ export function GranularityPicker({
   disabled?: boolean;
 }) {
   return (
-    <Select
-      disabled={disabled}
-      data-testid="granularity-picker"
-      data={[
-        {
-          value: 'auto' as const,
-          label: 'Auto Granularity',
-        },
-        {
-          value: Granularity.ThirtySecond,
-          label: '30 Seconds Granularity',
-        },
-        {
-          value: Granularity.OneMinute,
-          label: '1 Minute Granularity',
-        },
-        {
-          value: Granularity.FiveMinute,
-          label: '5 Minutes Granularity',
-        },
-        {
-          value: Granularity.TenMinute,
-          label: '10 Minutes Granularity',
-        },
-        {
-          value: Granularity.FifteenMinute,
-          label: '15 Minutes Granularity',
-        },
-        {
-          value: Granularity.ThirtyMinute,
-          label: '30 Minutes Granularity',
-        },
-        {
-          value: Granularity.OneHour,
-          label: '1 Hour Granularity',
-        },
-        {
-          value: Granularity.TwelveHour,
-          label: '12 Hours Granularity',
-        },
-        {
-          value: Granularity.OneDay,
-          label: '1 Day Granularity',
-        },
-        {
-          value: Granularity.SevenDay,
-          label: '7 Day Granularity',
-        },
-      ]}
-      onChange={v =>
-        onChange((v ?? undefined) as Granularity | 'auto' | undefined)
-      }
-      value={value}
-    />
+    <Tooltip withArrow label="Granularity" fz="xs" color="gray">
+      <Select
+        disabled={disabled}
+        aria-label="Granularity"
+        size="sm"
+        w={96}
+        data-testid="granularity-picker"
+        data={[
+          {
+            value: 'auto' as const,
+            label: 'Auto',
+          },
+          {
+            value: Granularity.ThirtySecond,
+            label: '30s',
+          },
+          {
+            value: Granularity.OneMinute,
+            label: '1m',
+          },
+          {
+            value: Granularity.FiveMinute,
+            label: '5m',
+          },
+          {
+            value: Granularity.TenMinute,
+            label: '10m',
+          },
+          {
+            value: Granularity.FifteenMinute,
+            label: '15m',
+          },
+          {
+            value: Granularity.ThirtyMinute,
+            label: '30m',
+          },
+          {
+            value: Granularity.OneHour,
+            label: '1h',
+          },
+          {
+            value: Granularity.TwelveHour,
+            label: '12h',
+          },
+          {
+            value: Granularity.OneDay,
+            label: '1d',
+          },
+          {
+            value: Granularity.SevenDay,
+            label: '7d',
+          },
+        ]}
+        onChange={v =>
+          onChange((v ?? undefined) as Granularity | 'auto' | undefined)
+        }
+        value={value}
+      />
+    </Tooltip>
   );
 }
 

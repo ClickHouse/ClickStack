@@ -5,7 +5,8 @@ import { parameterizedQueryToSql } from '@/clickhouse';
 import { ClickhouseClient as HdxClickhouseClient } from '@/clickhouse/node';
 import { Metadata, MetadataCache } from '@/core/metadata';
 import { renderChartConfig } from '@/core/renderChartConfig';
-import { ChartConfigWithOptDateRange } from '@/types';
+import { filtersToQuery } from '@/filters';
+import { ChartConfigWithOptDateRange, Filter } from '@/types';
 
 // Runs the Map['k'] = 'v' -> has(items, concat(...)) rewrite against a real
 // ClickHouse table, so a literal that is escaped differently from the source
@@ -35,13 +36,14 @@ describe('KV items rewrite integration', () => {
 
   const msgOf = (id: number) => ROWS.find(r => r.Id === id)!.LogAttributes.msg;
 
-  const queryIds = async (where: string) => {
+  const queryIds = async (where: string, filters: Filter[] = []) => {
     const config: ChartConfigWithOptDateRange = {
       connection: 'test-connection',
       from: { databaseName: DATABASE, tableName: TABLE_NAME },
       select: 'Id',
       where,
       whereLanguage: 'sql',
+      filters,
       timestampValueExpression: 'Timestamp',
       dateRange: [new Date('2025-01-01'), new Date('2025-01-02')],
       orderBy: 'Id',
@@ -135,6 +137,77 @@ describe('KV items rewrite integration', () => {
     const { sql, ids } = await queryIds(`LogAttributes['k\\'y'] = 'v'`);
     expect(sql).toContain('has(`LogAttributeItems`');
     expect(ids).toEqual([7]);
+  });
+
+  describe('NOT IN on a Map key', () => {
+    const exclusion = (key: string, values: string[]) =>
+      filtersToQuery({
+        [`LogAttributes['${key}']`]: {
+          included: new Set(),
+          excluded: new Set(values),
+        },
+      });
+    const ALL_IDS = ROWS.map(r => r.Id);
+
+    // Row 7 has no `msg` key. It reads as '' and so is kept, as with NOT IN.
+    it.each([
+      ['plain value', 1],
+      ['double quotes', 2],
+      ['single quote', 3],
+      ['backslashes', 4],
+      ['newline', 5],
+      ['JSON with escaped quotes', 6],
+    ])(
+      'drops only the row with %s and keeps rows without the key',
+      async (_, id) => {
+        const { sql, ids } = await queryIds('', exclusion('msg', [msgOf(id)]));
+        expect(sql).toContain('NOT has(`LogAttributeItems`');
+        expect(sql).not.toContain('NOT IN');
+        expect(ids).toEqual(ALL_IDS.filter(i => i !== id));
+      },
+    );
+
+    it('drops the rows for several values, row for row like NOT IN', async () => {
+      const dropped = [2, 4, 6];
+      const filtered = await queryIds(
+        '',
+        exclusion(
+          'msg',
+          dropped.map(id => msgOf(id)),
+        ),
+      );
+      // arrayElement() is not rewritten, so it shows what the filter should match.
+      const baseline = await queryIds(
+        `arrayElement(LogAttributes, 'msg') NOT IN (${dropped
+          .map(id => SqlString.escape(msgOf(id)))
+          .join(', ')})`,
+      );
+
+      expect(filtered.sql).toContain('NOT hasAny(`LogAttributeItems`');
+      expect(baseline.sql).not.toContain('LogAttributeItems');
+      expect(filtered.ids).toEqual([1, 3, 5, 7]);
+      expect(baseline.ids).toEqual(filtered.ids);
+    });
+
+    it('drops the row when the map key contains an escaped quote', async () => {
+      const { sql, ids } = await queryIds('', [
+        { type: 'sql', condition: `LogAttributes['k\\'y'] NOT IN ('v')` },
+      ]);
+      expect(sql).toContain('NOT has(`LogAttributeItems`');
+      expect(ids).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+
+    it.each([
+      ['a bare key', "LogAttributes['msg']"],
+      ['a toString() key', "toString(LogAttributes['msg'])"],
+    ])('rewrites NOT IN on %s in a typed where', async (_, key) => {
+      const values = [2, 4, 6]
+        .map(id => SqlString.escape(msgOf(id)))
+        .join(', ');
+      const { sql, ids } = await queryIds(`${key} NOT IN (${values})`);
+      expect(sql).toContain('NOT hasAny(`LogAttributeItems`');
+      expect(ids).toEqual([1, 3, 5, 7]);
+    });
   });
 
   it('finds the row for a side panel rowWhere with JSON in an attribute', async () => {

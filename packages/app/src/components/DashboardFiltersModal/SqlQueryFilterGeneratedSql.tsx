@@ -1,3 +1,6 @@
+import { SQL_QUERY_FILTER_VALUES_LIMIT } from '@hyperdx/common-utils/dist/filters';
+import { Stack, Text } from '@mantine/core';
+
 import { SQLPreview } from '@/components/ChartSQLPreview';
 import { QueryPreviewAccordion } from '@/components/DBEditTimeChartForm/QueryPreviewAccordion';
 import {
@@ -5,7 +8,7 @@ import {
   useSqlQueryFilterGeneratedSql,
 } from '@/hooks/useSqlQueryFilterGeneratedSql';
 
-/** The previewed SQL with variables and macros filled in. */
+/** The previewed values query with variables and macros filled in. */
 export const SqlQueryFilterGeneratedSql = (
   props: SqlQueryFilterPreviewOptions,
 ) => {
@@ -23,12 +26,19 @@ export const SqlQueryFilterGeneratedSql = (
         label="Generated SQL"
         variant="noPadding"
       >
-        <SQLPreview
-          data={sql}
-          enableCopy
-          copyButtonSize="xs"
-          enableLineWrapping
-        />
+        <Stack gap="xs">
+          <Text size="xs" c="dimmed">
+            The dropdown wraps your query to list the distinct values of its
+            first column, as text, up to{' '}
+            {SQL_QUERY_FILTER_VALUES_LIMIT.toLocaleString('en-US')}.
+          </Text>
+          <SQLPreview
+            data={sql}
+            enableCopy
+            copyButtonSize="xs"
+            enableLineWrapping
+          />
+        </Stack>
       </QueryPreviewAccordion>
     </div>
   );

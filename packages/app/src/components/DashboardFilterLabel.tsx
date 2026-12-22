@@ -29,6 +29,10 @@ export const getIncompatibleVariablesTooltip = (
   }. Select a different source.`;
 };
 
+/** Explain a SQL query filter whose values query was cut off at its time limit. */
+export const getValuesCutOffTooltip = (seconds: number): string =>
+  `The options query stopped after ${seconds} s, so this list may be incomplete. Narrow the query or add a LIMIT.`;
+
 /** One of the caution icons a filter's label row can carry, with its tooltip. */
 export const FilterCaution = ({
   label,

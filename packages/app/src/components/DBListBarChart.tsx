@@ -1,16 +1,19 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { omit } from 'lodash';
+import { HoverCard } from '@clickhouse/click-ui';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
 import type { FloatingPosition } from '@mantine/core';
-import { Box, Flex, HoverCard, Text } from '@mantine/core';
+import { Box, Flex, getDefaultZIndex, Text } from '@mantine/core';
 
 import { buildMVDateRangeIndicator } from '@/ChartUtils';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useChartNumberFormats, useSource } from '@/source';
 import type { NumberFormat } from '@/types';
-import { formatNumber, semanticKeyedColor } from '@/utils';
+import { semanticKeyedColor } from '@/utils';
+import { useZIndex } from '@/zIndex';
 
 import ChartContainer from './charts/ChartContainer';
 import ChartEmptyState from './charts/ChartEmptyState';
@@ -18,6 +21,26 @@ import ChartErrorState, {
   ChartErrorStateVariant,
 } from './charts/ChartErrorState';
 import MVOptimizationIndicator from './MaterializedViews/MVOptimizationIndicator';
+
+type HoverCardSide = 'top' | 'right' | 'bottom' | 'left';
+type HoverCardAlign = 'start' | 'center' | 'end';
+
+function parseFloatingPosition(position: FloatingPosition): {
+  side: HoverCardSide;
+  align: HoverCardAlign;
+} {
+  const [rawSide, rawAlign] = position.split('-');
+  const side: HoverCardSide =
+    rawSide === 'top' ||
+    rawSide === 'right' ||
+    rawSide === 'bottom' ||
+    rawSide === 'left'
+      ? rawSide
+      : 'right';
+  const align: HoverCardAlign =
+    rawAlign === 'start' || rawAlign === 'end' ? rawAlign : 'center';
+  return { side, align };
+}
 
 function ListItem({
   title,
@@ -34,8 +57,15 @@ function ListItem({
   hoverCardContent?: React.ReactNode;
   hoverCardPosition?: FloatingPosition;
 }) {
+  const contextZIndex = useZIndex();
+  const hoverCardZIndex = Math.max(
+    getDefaultZIndex('popover'),
+    contextZIndex + 1,
+  );
+  const { side, align } = parseFloatingPosition(hoverCardPosition);
+
   const item = (
-    <Box>
+    <Box w="100%">
       <Flex justify="space-between">
         <Text
           size="sm"
@@ -60,14 +90,16 @@ function ListItem({
     </Box>
   );
   return hoverCardContent ? (
-    <HoverCard
-      width={380}
-      shadow="md"
-      position={hoverCardPosition}
-      withinPortal
-    >
-      <HoverCard.Target>{item}</HoverCard.Target>
-      <HoverCard.Dropdown>{hoverCardContent}</HoverCard.Dropdown>
+    <HoverCard openDelay={150} closeDelay={150}>
+      <HoverCard.Trigger asChild>{item}</HoverCard.Trigger>
+      <HoverCard.Content
+        side={side}
+        align={align}
+        sideOffset={8}
+        style={{ width: 380, zIndex: hoverCardZIndex }}
+      >
+        {hoverCardContent}
+      </HoverCard.Content>
     </HoverCard>
   ) : (
     item

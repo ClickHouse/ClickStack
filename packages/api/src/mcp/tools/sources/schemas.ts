@@ -41,13 +41,13 @@ const highlightedAttributeExpressionsSchema = () =>
       sqlExpression: z
         .string()
         .describe(
-          "ClickHouse SQL expression for the attribute, e.g. ResourceAttributes['http.host'].",
+          "ClickHouse SQL expression for the attribute, e.g. SpanAttributes['server.address'].",
         ),
       luceneExpression: z
         .string()
         .optional()
         .describe(
-          'Lucene version of sqlExpression, e.g. ResourceAttributes.http.host. ' +
+          'Lucene version of sqlExpression, e.g. SpanAttributes.server.address. ' +
             'When set, it is used when searching for this attribute value.',
         ),
       alias: z
@@ -436,6 +436,16 @@ const mcpSaveSourceSchema = z.object({
     .describe(
       'Trace sources. ID of the session source holding related session ' +
         'replays. Get IDs from clickstack_list_sources.',
+    ),
+
+  // ── Session ──
+  disableReplayVirtualDom: z
+    .boolean()
+    .optional()
+    .describe(
+      'Session sources. When true, the replay player applies skipped events ' +
+        'directly to the page when seeking forward instead of through ' +
+        "rrweb's virtual DOM. Long jumps may be slower. Defaults to false.",
     ),
 
   // ── Metric ──

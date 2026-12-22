@@ -207,6 +207,41 @@ describe('parseAsSortingStateString', () => {
       });
     });
 
+    it('returns null for a multi-key sort', () => {
+      expect(
+        parseAsSortingStateString.parse('Duration DESC, Timestamp DESC'),
+      ).toBeNull();
+    });
+
+    it('returns null for mixed-direction multi-key sorts', () => {
+      expect(parseAsSortingStateString.parse('a ASC, b DESC')).toBeNull();
+    });
+
+    it('keeps commas inside a function call as one key', () => {
+      expect(
+        parseAsSortingStateString.parse(
+          'toStartOfInterval(Timestamp, INTERVAL 1 DAY) DESC',
+        ),
+      ).toEqual({
+        id: 'toStartOfInterval(Timestamp, INTERVAL 1 DAY)',
+        desc: true,
+      });
+    });
+
+    it('keeps a quoted name with spaces as one key', () => {
+      expect(parseAsSortingStateString.parse('"duration min" ASC')).toEqual({
+        id: '"duration min"',
+        desc: false,
+      });
+    });
+
+    it('keeps a tuple sort as one key', () => {
+      expect(parseAsSortingStateString.parse('(a, b) DESC')).toEqual({
+        id: '(a, b)',
+        desc: true,
+      });
+    });
+
     it('is case-insensitive on the direction', () => {
       expect(parseAsSortingStateString.parse('Timestamp desc')).toEqual({
         id: 'Timestamp',

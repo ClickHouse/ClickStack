@@ -17,6 +17,7 @@ import {
   McpConnectionNotFoundError,
 } from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
+import { createQueryBudget } from '@/mcp/utils/timeout';
 import { trimToolResponse } from '@/utils/trimToolResponse';
 
 import { collectErrors } from './collect';
@@ -113,12 +114,15 @@ export function registerServiceHealth({
       );
 
       const abort = new AbortController();
+      // Up to four query stages run one after another; they share the budget.
+      const budget = createQueryBudget();
       const ctx: QueryContext = {
         client,
         metadata: getMetadata(client),
         source,
         input,
-        signal: abort.signal,
+        signal: AbortSignal.any([abort.signal, budget.signal]),
+        budget,
       };
 
       try {
@@ -208,7 +212,10 @@ export function registerServiceHealth({
         abort.abort();
         return clickHouseErrorResult(e, {
           prefix: 'Failed to compute service health',
-          suffix: isQueryOutOfTime(e) ? TIMEOUT_SUFFIX : undefined,
+          suffix:
+            isQueryOutOfTime(e) || budget.signal.aborted
+              ? TIMEOUT_SUFFIX
+              : undefined,
         });
       }
     },

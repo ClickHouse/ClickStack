@@ -211,11 +211,16 @@ export class TimePickerComponent {
     // the element it resolved goes stale during the actionability wait, so
     // retry the visible-wait + click as a unit until it lands.
     let lastError: unknown;
+    let clicked = false;
+    let disabled = false;
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         await intervalButton.waitFor({ state: 'visible', timeout: 5000 });
+        disabled =
+          (await intervalButton.getAttribute('aria-disabled')) === 'true';
         await intervalButton.click({ timeout: 5000 });
-        return;
+        clicked = true;
+        break;
       } catch (error) {
         lastError = error;
         // The popover may have closed (e.g. a swallowed render); make sure it
@@ -223,7 +228,13 @@ export class TimePickerComponent {
         await this.open();
       }
     }
-    throw lastError;
+    if (!clicked) throw lastError;
+    // An enabled option closes the popover. Wait for the close to finish:
+    // isPopoverStablyOpen() can't tell a closing popover from an open one, so
+    // an open() called mid-close returns a popover that then disappears.
+    if (!disabled) {
+      await expect(this.pickerPopover).toBeHidden();
+    }
   }
 
   /**

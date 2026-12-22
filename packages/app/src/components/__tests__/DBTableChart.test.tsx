@@ -46,7 +46,6 @@ jest.mock('@/source', () => ({
   // group-by column inference under test matches production behavior.
   getBuilderValueColumnCount:
     jest.requireActual('@/source').getBuilderValueColumnCount,
-  getFormulaConfig: jest.requireActual('@/source').getFormulaConfig,
 }));
 
 jest.mock('@/HDXMultiSeriesTableChart', () => ({

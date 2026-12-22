@@ -7,6 +7,9 @@ import {
   convertToDashboardDocument,
   convertToDashboardTemplate,
   convertToNumberChartConfig,
+  ensureQuotedSqlIdentifier,
+  escapeLuceneField,
+  escapeLucenePhrase,
   extractSettingsClauseFromEnd,
   findJsonExpressions,
   formatDate,
@@ -28,6 +31,7 @@ import {
   parseToNumber,
   parseToStartOfFunction,
   pickBucketTimestampColumn,
+  quoteSqlIdentifier,
   replaceJsonExpressions,
   resolvePercentileAggFn,
   splitAndTrimCSV,
@@ -55,6 +59,60 @@ describe('utils', () => {
   });
   afterAll(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('escapeLucenePhrase', () => {
+    it.each([
+      ['plain', 'plain'],
+      ['a"b', 'a\\"b'],
+      ['a\\', 'a\\\\'],
+      ['x" OR y:"z', 'x\\" OR y:\\"z'],
+    ])('escapes %j as %j', (input, expected) => {
+      expect(escapeLucenePhrase(input)).toBe(expected);
+    });
+  });
+
+  describe('escapeLuceneField', () => {
+    it.each([
+      ['k8s.pod.name', 'k8s.pod.name'],
+      ['user-id', 'user-id'],
+      ['a b', 'a\\ b'],
+      ['f(x):"y"', 'f\\(x\\)\\:\\"y\\"'],
+      ['a\\ OR b', 'a\\\\\\ OR\\ b'],
+      ['a[0]{b}^~', 'a\\[0\\]\\{b\\}\\^\\~'],
+      ['a\tb\nc', 'a\\ b\\ c'],
+      ['-neg', '\\-neg'],
+      ['!x', '\\!x'],
+    ])('escapes %j as %j', (input, expected) => {
+      expect(escapeLuceneField(input)).toBe(expected);
+    });
+  });
+
+  describe('quoteSqlIdentifier', () => {
+    it.each([
+      ['otel_logs', '`otel_logs`'],
+      ['my.table', '`my.table`'],
+      ['a`b', '`a\\`b`'],
+      ['a\\b', '`a\\\\b`'],
+      ['a\\`b', '`a\\\\\\`b`'],
+      ['spans` WHERE 1=1 --', '`spans\\` WHERE 1=1 --`'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(quoteSqlIdentifier(input)).toBe(expected);
+    });
+  });
+
+  describe('ensureQuotedSqlIdentifier', () => {
+    it.each([
+      ['name', '`name`'],
+      ['`name`', '`name`'],
+      ['`a``b`', '`a``b`'],
+      ['`a\\`b`', '`a\\`b`'],
+      ['`', '`\\``'],
+      ['`a` OR 1=1 OR `b`', '`\\`a\\` OR 1=1 OR \\`b\\``'],
+      ['`a\\`', '`\\`a\\\\\\``'],
+    ])('quotes %j as %j', (input, expected) => {
+      expect(ensureQuotedSqlIdentifier(input)).toBe(expected);
+    });
   });
 
   describe('formatDate', () => {
@@ -764,6 +822,83 @@ describe('utils', () => {
       } as BuilderChartConfigWithDateRange;
 
       expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false if a multi-key sort is collapsed into one valueExpression with a non-timestamp leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: 'Duration DESC, Timestamp', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false if only a later key in a tuple is the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Duration, Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a multi-key string whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Duration DESC, Timestamp DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return false for a tuple valueExpression whose leading key is not the timestamp', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: [
+          { valueExpression: '(Duration, Timestamp)', ordering: 'DESC' },
+        ],
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true when the timestamp leads a multi-key sort', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: 'Timestamp ASC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should not split on commas inside the leading key function', () => {
+      const config = {
+        timestampValueExpression:
+          'toStartOfInterval(Timestamp, INTERVAL 1 DAY)',
+        orderBy: 'toStartOfInterval(Timestamp, INTERVAL 1 DAY) DESC, Duration',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
+    });
+
+    it('should ignore parentheses inside quoted strings when unwrapping the leading key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: "(concat(')', Duration), Timestamp) DESC",
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(false);
+    });
+
+    it('should return true for a parenthesized single timestamp key', () => {
+      const config = {
+        timestampValueExpression: 'Timestamp',
+        orderBy: '(Timestamp) DESC',
+      } as BuilderChartConfigWithDateRange;
+
+      expect(isTimestampExpressionInFirstOrderBy(config)).toBe(true);
     });
 
     it('should return true if the first ordering column is the timestampValueExpression', () => {
@@ -3507,6 +3642,19 @@ describe('utils', () => {
         makeMetadata('MergeTree() ORDER BY id'),
       );
       expect(result).toBeUndefined();
+    });
+
+    it('parses an engine_full that ends with a SETTINGS clause', () => {
+      const result = getDistributedTableArgs(
+        makeMetadata(
+          "Distributed('cluster', 'db', 'tbl', rand()) SETTINGS fsync_after_insert = 0, bytes_to_delay_insert = 100000",
+        ),
+      );
+      expect(result).toEqual({
+        cluster: 'cluster',
+        database: 'db',
+        table: 'tbl',
+      });
     });
 
     it('handles a complex sharding expression with nested parentheses', () => {
