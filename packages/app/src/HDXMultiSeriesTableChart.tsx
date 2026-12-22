@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
 import cx from 'classnames';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { MAX_TABLE_ROWS } from '@hyperdx/common-utils/dist/core/utils';
 import {
   ChartPaletteToken,
@@ -38,11 +39,7 @@ import type { RowAction } from './hooks/useOnClickLinkBuilder';
 import { useBrandDisplayName } from './brand';
 import { UNDEFINED_WIDTH } from './tableUtils';
 import type { NumberFormat } from './types';
-import {
-  formatNumber,
-  getColorFromCSSToken,
-  resolveConditionalColor,
-} from './utils';
+import { getColorFromCSSToken, resolveConditionalColor } from './utils';
 
 import styles from './HDXMultiSeriesTableChart.module.scss';
 import focusStyles from '@styles/focus.module.scss';
