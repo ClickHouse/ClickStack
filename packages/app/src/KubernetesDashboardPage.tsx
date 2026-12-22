@@ -1260,7 +1260,7 @@ function KubernetesDashboardPage() {
 
   const queryToolbar = (
     <Group gap="xs" justify="space-between" wrap="wrap">
-      <Group gap="xs" wrap="wrap">
+      <Group gap="xs" wrap="nowrap">
         <SourceSelectControlled
           name="logSourceId"
           control={control}
