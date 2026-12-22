@@ -30,4 +30,25 @@ describe('ResourceInfoPopover', () => {
     renderWithMantine(<ResourceInfoPopover />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  it('ignores malformed updatedAt without throwing', async () => {
+    const { unmount } = renderWithMantine(
+      <ResourceInfoPopover updatedAt="not-a-date" />,
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    unmount();
+
+    renderWithMantine(
+      <ResourceInfoPopover
+        label="About this dashboard"
+        createdBy={{ name: 'Ada' }}
+        updatedAt="not-a-date"
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'About this dashboard' }),
+    );
+    expect(await screen.findByText('Ada')).toBeInTheDocument();
+    expect(screen.queryByText('Last updated')).not.toBeInTheDocument();
+  });
 });

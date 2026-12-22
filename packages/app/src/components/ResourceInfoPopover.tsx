@@ -33,8 +33,13 @@ export function ResourceInfoPopover({
 }) {
   const creator = formatUser(createdBy);
   const updater = formatUser(updatedBy);
+  const parsedUpdatedAt = updatedAt ? new Date(updatedAt) : null;
+  const validUpdatedAt =
+    parsedUpdatedAt && !Number.isNaN(parsedUpdatedAt.getTime())
+      ? parsedUpdatedAt
+      : null;
 
-  if (!creator && !updatedAt) return null;
+  if (!creator && !validUpdatedAt) return null;
 
   return (
     <Popover position="bottom-end" withArrow shadow="md" width={260}>
@@ -60,14 +65,16 @@ export function ResourceInfoPopover({
               <Text size="xs">{creator}</Text>
             </Stack>
           )}
-          {updatedAt && (
+          {validUpdatedAt && (
             <Stack gap={2}>
               <Text size="xs" c="dimmed">
                 Last updated
               </Text>
-              <Tooltip label={<FormatTime value={updatedAt} format="short" />}>
+              <Tooltip
+                label={<FormatTime value={validUpdatedAt} format="short" />}
+              >
                 <Text size="xs">
-                  {formatDistanceToNow(new Date(updatedAt), {
+                  {formatDistanceToNow(validUpdatedAt, {
                     addSuffix: true,
                   })}
                   {updater ? ` by ${updater}` : ''}
