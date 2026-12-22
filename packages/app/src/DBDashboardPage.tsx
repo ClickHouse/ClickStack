@@ -3569,7 +3569,7 @@ function DBDashboardPage({
         allowMultiline
         data-testid="search-input"
       />
-      <Group gap="xs" justify="space-between" wrap="wrap" align="center">
+      <Group gap="xs" justify="space-between" wrap="nowrap" align="flex-start">
         <Tooltip
           withArrow
           label="Edit filters and variables"
@@ -3586,14 +3586,23 @@ function DBDashboardPage({
             <IconFilterEdit size={16} />
           </ActionIcon>
         </Tooltip>
-        <Group gap="xs" wrap="wrap" align="center">
-          <TimePicker
-            inputValue={displayedTimeInputValue}
-            setInputValue={setDisplayedTimeInputValue}
-            onSearch={range => {
-              onSearch(range);
-            }}
-          />
+        <Group
+          gap="xs"
+          justify="flex-end"
+          wrap="wrap"
+          align="center"
+          style={{ flex: '1 1 auto', minWidth: 0 }}
+        >
+          <Box style={{ flex: '1 1 200px', maxWidth: 350, minWidth: 180 }}>
+            <TimePicker
+              width="100%"
+              inputValue={displayedTimeInputValue}
+              setInputValue={setDisplayedTimeInputValue}
+              onSearch={range => {
+                onSearch(range);
+              }}
+            />
+          </Box>
           <GranularityPickerControlled control={control} name="granularity" />
           <DashboardLiveButton
             isLive={isLive}
