@@ -259,6 +259,7 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
           service: 'generic',
           url: webhookUrl,
           description: 'E2E test webhook with secrets',
+          queryParams: { token: 'e2e-query-token' },
           headers: {
             Authorization: 'Bearer e2e-secret-token',
             'X-Api-Key': 'e2e-api-key-value',
@@ -323,6 +324,7 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
       expect(Object.keys(webhook.headers)).toContain('X-Api-Key');
       expect(webhook.headers.Authorization).toBe('****');
       expect(webhook.headers['X-Api-Key']).toBe('****');
+      expect(webhook.queryParams).toEqual({ token: '****' });
     });
 
     await test.step('Clean up — delete webhook', async () => {
