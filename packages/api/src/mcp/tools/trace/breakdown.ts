@@ -161,7 +161,7 @@ export function registerTraceBreakdown({
       // counts the sampled parent traces themselves, so it stays unweighted.
       const weight = sourceSampleWeightSql(source);
       const aggregates = weight
-        ? `${weightedSumSql(`toFloat64(${durationExpr})`, weight)} / {divisor:Float64} AS total_time_ms,
+        ? `${weightedSumSql(durationExpr, weight)} / {divisor:Float64} AS total_time_ms,
   ${weightedCountSql(weight)} AS calls,
   uniqExact(${traceIdExpr}) AS in_parents,
   ${weightedQuantileSql(0.5, durationExpr, weight)} / {divisor:Float64} AS p50_ms,

@@ -19,14 +19,14 @@ export function weightedCountSql(weight: string, cond?: string): string {
   return cond ? `sumIf(${weight}, ${cond})` : `sum(${weight})`;
 }
 
+/** Casts `value` to Float64 so an integer value times the UInt64 weight cannot wrap. */
 export function weightedSumSql(
   value: string,
   weight: string,
   cond?: string,
 ): string {
-  return cond
-    ? `sumIf(${value} * ${weight}, ${cond})`
-    : `sum(${value} * ${weight})`;
+  const product = `toFloat64(${value}) * ${weight}`;
+  return cond ? `sumIf(${product}, ${cond})` : `sum(${product})`;
 }
 
 /** `cond` is required: it must exclude rows whose value is NULL from the divisor. */
