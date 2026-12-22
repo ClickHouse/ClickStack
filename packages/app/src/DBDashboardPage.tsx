@@ -25,6 +25,7 @@ import {
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { Badge } from '@clickhouse/click-ui';
 import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
@@ -3333,7 +3334,12 @@ function DBDashboardPage({
       <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
         Dashboards
       </Anchor>
-      {dashboardName}
+      <Group gap="xs" wrap="nowrap">
+        {dashboardName}
+        {isLocalDashboard && (
+          <Badge size="sm" text="Temporary" state="neutral" />
+        )}
+      </Group>
     </Breadcrumbs>
   );
 
