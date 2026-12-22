@@ -6,7 +6,7 @@ feature-specific test suites.
 
 ## Prerequisites
 
-- Node.js (>=22.16.0 as specified in package.json)
+- Node.js (>=26.15.1 as specified in package.json)
 - Dependencies installed via `yarn install`
 - Development server running (automatically handled by test configuration)
 

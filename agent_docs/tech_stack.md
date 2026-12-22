@@ -14,7 +14,7 @@
 
 ## Backend (`packages/api`)
 
-- **Runtime**: Node.js 22+ with TypeScript
+- **Runtime**: Node.js 26+ with TypeScript
 - **Framework**: Express.js
 - **Database**: ClickHouse (telemetry data), MongoDB via Mongoose (metadata)
 - **Authentication**: Passport.js with local strategy

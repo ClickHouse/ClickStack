@@ -7,7 +7,7 @@
 # - Mongo
 # - Otel Collector (otelcol)
 
-ARG NODE_VERSION=22.23.5
+ARG NODE_VERSION=26.15.1
 ARG CLICKHOUSE_VERSION=26.10.3.7
 ARG OTEL_COLLECTOR_VERSION=0.165.0
 ARG OTEL_COLLECTOR_CORE_VERSION=1.71.0
@@ -57,6 +57,10 @@ COPY ./packages/app/jest.config.js ./packages/app/tsconfig.json ./packages/app/t
 
 # Check https://github.com/nodejs/docker-node/tree/b4117f9333da4138b03a546ec926ef50a31506c3#nodealpine to understand why libc6-compat might be needed.
 RUN apk add --no-cache libc6-compat
+
+# Node 25+ images ship neither yarn nor corepack. Install the version pinned in
+# package.json's `packageManager` so it can't drift from the vendored release.
+RUN npm install -g "@yarnpkg/cli-dist@$(node -p "require('./package.json').packageManager.split('@')[1]")"
 
 # Use BuildKit cache mount to persist Yarn download cache across builds,
 # so unchanged packages aren't re-downloaded even when yarn.lock changes.
@@ -201,11 +205,11 @@ COPY --from=gomplate /bin/gomplate /usr/local/bin/gomplate
 COPY --from=migrate-builder /migrate /usr/local/bin/migrate
 
 # Install MongoDB and other dependencies (consolidated into a single RUN command).
-# libstdc++/libgcc are the Node.js runtime deps, installed before the v3.9
+# libstdc++/libgcc/libatomic are the Node.js runtime deps (libatomic since Node 26), installed before the v3.9
 # repositories are appended so they resolve from this image's own Alpine release,
 # as does the upgrade that picks up security fixes newer than the base image.
 RUN apk upgrade --no-cache && \
-  apk add --no-cache libstdc++ libgcc && \
+  apk add --no-cache libstdc++ libgcc libatomic && \
   echo 'http://dl-cdn.alpinelinux.org/alpine/v3.9/main' >> /etc/apk/repositories && \
   echo 'http://dl-cdn.alpinelinux.org/alpine/v3.9/community' >> /etc/apk/repositories && \
   apk update && \
@@ -216,7 +220,7 @@ RUN apk upgrade --no-cache && \
   mkdir -p /data/db && \
   install -d -m 0777 -o ${USER_UID} -g ${USER_GID} /etc/otel/supervisor-data && \
   rm -rf /var/cache/apk/* && \
-  rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+  rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/@yarnpkg \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
