@@ -7,6 +7,9 @@ set -euo pipefail
 if [ "$(id -u)" = 0 ]; then
   # Volumes may be root-owned or hold lost+found, and initdb needs an empty dir it owns.
   install -d -o postgres -g postgres -m 700 "$PGDATA"
+  # Data dirs created before postgres was pinned to UID 70 hold files under the old UID.
+  # Hardlinks are skipped so a planted link can't hand postgres a root-owned file.
+  find "$PGDATA" -xdev ! -user postgres \( -type d -o -links 1 \) -exec chown -h postgres:postgres {} +
   exec su-exec postgres "$0" "$@"
 fi
 
@@ -57,8 +60,19 @@ documentdb-gateway run --config /etc/documentdb/gateway/SetupConfiguration.json 
 gateway=$!
 # Stop Postgres cleanly on docker stop so persistent volumes skip crash recovery.
 trap 'kill "$gateway" 2>/dev/null || true; pg_ctl -D "$PGDATA" -m fast stop >/dev/null; exit 0' TERM INT
+# The gateway keeps its port open if Postgres dies, so watch both and exit when either stops.
+while kill -0 "$gateway" 2>/dev/null && pg_ctl -D "$PGDATA" status >/dev/null 2>&1; do
+  sleep 5 & wait $!
+done
 # Keep the gateway's exit code so a crash shows as a failed container, not a clean exit.
 rc=0
-wait "$gateway" || rc=$?
-pg_ctl -D "$PGDATA" -m fast stop >/dev/null || true
+if kill -0 "$gateway" 2>/dev/null; then
+  echo "Postgres stopped unexpectedly:" >&2
+  tail -n 50 "$PGDATA/postgresql.log" >&2 || true
+  kill "$gateway" 2>/dev/null || true
+  rc=1
+else
+  wait "$gateway" || rc=$?
+fi
+pg_ctl -D "$PGDATA" -m fast stop >/dev/null 2>&1 || true
 exit "$rc"
