@@ -26,6 +26,7 @@ import {
   PromqlLabelDashboardFilterSchema,
   PromqlQueryTypeSchema,
   PromqlReducerSchema,
+  SavedDateRangeSchema,
   SearchConditionTrimmedLanguageSchema,
   SourceKind,
   SQLIntervalSchema,
@@ -40,6 +41,7 @@ import {
 } from '@/mcp/tools/query/schemas';
 import { QUERYABLE_METRIC_KINDS } from '@/mcp/tools/sources/metricKinds';
 import { mcpUnion } from '@/mcp/utils/errors';
+import { refineSavedDateRange } from '@/routers/external-api/v2/utils/dashboards';
 import {
   externalAdhocSavedFilterValueSchema,
   externalSqlSavedFilterValueSchema,
@@ -2356,6 +2358,30 @@ export const mcpSavedFilterValuesParam = z
 
 export type McpSavedFilterValues = z.infer<typeof mcpSavedFilterValuesParam>;
 
+const [relativeSavedDateRange, historicalSavedDateRange] =
+  SavedDateRangeSchema.options;
+
+export const mcpSavedDateRangeParam = refineSavedDateRange(
+  z.discriminatedUnion('type', [
+    relativeSavedDateRange.extend({
+      type: relativeSavedDateRange.shape.type.describe('A range ending now.'),
+      value: relativeSavedDateRange.shape.value.describe(
+        'Duration in seconds.',
+      ),
+    }),
+    historicalSavedDateRange.extend({
+      type: historicalSavedDateRange.shape.type.describe('A fixed range.'),
+      value: historicalSavedDateRange.shape.value.describe(
+        '[startMs, endMs] in epoch milliseconds, start before end.',
+      ),
+    }),
+  ]),
+)
+  .nullish()
+  .describe(
+    'Default dashboard time range as relative seconds, a historical [startMs, endMs] pair in epoch milliseconds, or null to clear it.',
+  );
+
 const mcpPatchDashboardSchema = z.object({
   dashboardId: objectIdSchema.describe(
     'ID of the dashboard to patch, from clickstack_get_dashboard (no id lists ' +
@@ -2370,6 +2396,7 @@ const mcpPatchDashboardSchema = z.object({
     'New tag list; replaces all existing tags. Omit to keep the current tags.',
   ),
   savedFilterValues: mcpSavedFilterValuesParam.optional(),
+  savedDateRange: mcpSavedDateRangeParam,
   tileId: z
     .string()
     .optional()
