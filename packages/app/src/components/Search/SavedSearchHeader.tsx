@@ -163,6 +163,7 @@ export function SavedSearchHeader({
               data-testid="tags-button"
               variant="secondary"
               size="xs"
+              px="xs"
               style={{ flexShrink: 0 }}
             >
               <IconTags size={14} className="me-1" />

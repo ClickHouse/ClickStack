@@ -38,8 +38,8 @@ export function ResourceInfoPopover({
 
   return (
     <Popover position="bottom-end" withArrow shadow="md" width={260}>
-      <Popover.Target>
-        <Tooltip label={label}>
+      <Tooltip label={label}>
+        <Popover.Target>
           <ActionIcon
             variant="secondary"
             size={size}
@@ -48,8 +48,8 @@ export function ResourceInfoPopover({
           >
             <IconInfoCircle size={iconSize} />
           </ActionIcon>
-        </Tooltip>
-      </Popover.Target>
+        </Popover.Target>
+      </Tooltip>
       <Popover.Dropdown>
         <Stack gap={6}>
           {creator && (

@@ -168,10 +168,10 @@ import { DBTimeChart } from '@/components/DBTimeChart';
 import { FavoriteButton } from '@/components/FavoriteButton';
 import FullscreenPanelModal from '@/components/FullscreenPanelModal';
 import ResourceTerraformPopover from '@/components/Iac/ResourceTerraformPopover';
-import { ResourceInfoPopover } from '@/components/ResourceInfoPopover';
 import { InlineNameInput } from '@/components/InlineNameInput/InlineNameInput';
 import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
+import { ResourceInfoPopover } from '@/components/ResourceInfoPopover';
 import { ReferenceVariablesProvider } from '@/components/sourceSelectUtils';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { TimePicker } from '@/components/TimePicker';
@@ -3374,24 +3374,6 @@ function DBDashboardPage({
           </Button>
         </Tags>
       )}
-      {canEditDashboards && (
-        <Tooltip
-          withArrow
-          label="Edit filters and variables"
-          fz="xs"
-          color="gray"
-        >
-          <ActionIcon
-            variant="secondary"
-            size="input-xs"
-            aria-label="Edit filters and variables"
-            onClick={() => setShowFiltersModal(true)}
-            data-testid="edit-filters-button"
-          >
-            <IconFilterEdit size={14} />
-          </ActionIcon>
-        </Tooltip>
-      )}
       {/* Shared predicate, not an inline `!provisioned` check, so this and the
           bulk manifest cannot disagree about which dashboards are eligible. */}
       {dashboard?.id &&
@@ -3416,6 +3398,7 @@ function DBDashboardPage({
           <ActionIcon
             variant="secondary"
             size="input-xs"
+            aria-label="Dashboard actions"
             data-testid="dashboard-menu-button"
           >
             <IconDotsVertical size={14} />
@@ -3605,28 +3588,47 @@ function DBDashboardPage({
         refreshIntervalOptions={refreshIntervalOptions}
         onRefreshIntervalChange={onRefreshIntervalChange}
       />
-      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-        <ActionIcon
-          onClick={refresh}
-          loading={manualRefreshCooloff}
-          disabled={manualRefreshCooloff}
-          variant="secondary"
-          title="Refresh dashboard"
-          size="input-sm"
+      <Group gap="xs" wrap="nowrap">
+        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+          <ActionIcon
+            onClick={refresh}
+            loading={manualRefreshCooloff}
+            disabled={manualRefreshCooloff}
+            variant="secondary"
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+            size="input-sm"
+          >
+            <IconRefresh size={16} />
+          </ActionIcon>
+        </Tooltip>
+        <Tooltip
+          withArrow
+          label="Edit filters and variables"
+          fz="xs"
+          color="gray"
         >
-          <IconRefresh size={16} />
-        </ActionIcon>
-      </Tooltip>
-      <Button
-        data-testid="search-submit-button"
-        variant="primary"
-        type="submit"
-        size="sm"
-        leftSection={<IconPlayerPlay size={16} />}
-        style={{ flexShrink: 0 }}
-      >
-        Run
-      </Button>
+          <ActionIcon
+            variant="secondary"
+            size="input-sm"
+            aria-label="Edit filters and variables"
+            onClick={() => setShowFiltersModal(true)}
+            data-testid="edit-filters-button"
+          >
+            <IconFilterEdit size={16} />
+          </ActionIcon>
+        </Tooltip>
+        <Button
+          data-testid="search-submit-button"
+          variant="primary"
+          type="submit"
+          size="sm"
+          leftSection={<IconPlayerPlay size={16} />}
+          style={{ flexShrink: 0 }}
+        >
+          Run
+        </Button>
+      </Group>
     </Flex>
   );
 
