@@ -65,6 +65,9 @@
   // Aligns the text with content around it, so only the hover border sits
   // outside the column. Equals the input's padding plus border.
   margin-inline-start: -7px;
+  // Compensate for the negative start margin so a shrink-to-fit flex parent
+  // does not clamp the field 7px narrower than its own text.
+  max-width: calc(100% + 7px);
 }
 
 .xs {
