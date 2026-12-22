@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { Exemplar, NumberFormat } from '@hyperdx/common-utils/dist/types';
 import { Button, CloseButton, Group, Paper, Stack, Text } from '@mantine/core';
 
 import type { PositionedExemplar } from '@/components/Exemplars/exemplarPoints';
 import type { ExemplarTraceMeta } from '@/hooks/useExemplars';
 import { useFormatTime } from '@/useFormatTime';
-import { formatNumber } from '@/utils';
 
 type ExemplarHoverCardProps = {
   /** The hovered exemplar plus its on-screen position; null hides the card. */

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import * as config from '@/config';
 import { getLoggedInAgent, getServer } from '@/fixtures';
 import Alert from '@/models/alert';
 import Webhook, { WebhookService } from '@/models/webhook';
@@ -1018,6 +1019,109 @@ describe('webhooks router', () => {
       expect(stored!.name).toBe('Renamed Only');
     });
 
+    it('PUT - renaming keeps omitted settings, but an empty map clears query parameters', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({
+        ...MOCK_WEBHOOK,
+        team: team._id,
+        service: WebhookService.Generic,
+        titleEmoji: false,
+      });
+      const update = {
+        name: 'Renamed',
+        service: webhook.service,
+        url: 'https://hooks.slack.com/****',
+      };
+      const path = `/webhooks/${webhook._id}`;
+      const response = await agent.put(path).send(update).expect(200);
+      expect(response.body.data.queryParams).toEqual({ param1: '****' });
+      expect(await Webhook.findById(webhook._id).lean()).toMatchObject({
+        ...MOCK_WEBHOOK,
+        name: update.name,
+        service: webhook.service,
+        titleEmoji: false,
+      });
+      await agent
+        .put(path)
+        .send({ ...update, queryParams: {} })
+        .expect(200);
+      expect(
+        (await Webhook.findById(webhook._id))?.queryParams,
+      ).toBeUndefined();
+    });
+
+    it.each([
+      { url: 'https://hooks.slack.com/****' },
+      { url: MOCK_WEBHOOK.url, headers: { 'X-Custom-Header': '****' } },
+      { url: MOCK_WEBHOOK.url, queryParams: { param1: '****' } },
+    ])(
+      'PUT - rejects masked secrets when only the service changes: %j',
+      async fields => {
+        const { agent, team } = await getLoggedInAgent(server);
+        const webhook = await Webhook.create({
+          ...MOCK_WEBHOOK,
+          team: team._id,
+        });
+        await agent
+          .put(`/webhooks/${webhook._id}`)
+          .send({
+            name: webhook.name,
+            service: WebhookService.Generic,
+            ...fields,
+          })
+          .expect(400);
+        expect(await Webhook.findById(webhook._id).lean()).toMatchObject(
+          MOCK_WEBHOOK,
+        );
+      },
+    );
+
+    it('PUT - service changes drop omitted settings but accept fresh credentials', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({ ...MOCK_WEBHOOK, team: team._id });
+      const headers = { Authorization: 'replacement' };
+      await agent
+        .put(`/webhooks/${webhook._id}`)
+        .send({
+          name: webhook.name,
+          service: WebhookService.Generic,
+          url: webhook.url,
+          headers,
+        })
+        .expect(200);
+      const stored = await Webhook.findById(webhook._id).lean();
+      expect(stored?.headers).toEqual(headers);
+      expect(stored?.queryParams).toBeUndefined();
+      expect(stored?.body).toBeUndefined();
+    });
+
+    it('PUT - rejects a masked update after a concurrent service change', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({ ...MOCK_WEBHOOK, team: team._id });
+      await Webhook.updateOne(
+        { _id: webhook._id },
+        { service: WebhookService.Generic },
+      );
+      const spy = jest.spyOn(Webhook, 'findOne');
+      // @ts-expect-error simulate a stale read with the awaited document instead of a Mongoose query
+      spy.mockReturnValueOnce(Promise.resolve(webhook));
+      try {
+        await agent
+          .put(`/webhooks/${webhook._id}`)
+          .send({
+            name: 'Renamed',
+            service: webhook.service,
+            url: 'https://hooks.slack.com/****',
+          })
+          .expect(409);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await Webhook.findById(webhook._id))?.service).toBe(
+        WebhookService.Generic,
+      );
+    });
+
     it('PUT - new URL replaces existing URL', async () => {
       const { agent, team } = await getLoggedInAgent(server);
 
@@ -1432,6 +1536,7 @@ describe('webhooks router', () => {
       // Pinned to the literals in the route, not expect.any: a regression that
       // blanked sourceQuery back to '' is exactly what this guards.
       expect(genericSpy.mock.calls[0][1]).toMatchObject({
+        hdxLink: config.FRONTEND_URL,
         alertId: 'test-alert-id',
         status: 'firing',
         alertType: 'search',

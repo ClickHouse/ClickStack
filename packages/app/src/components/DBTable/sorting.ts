@@ -2,12 +2,13 @@ import {
   ColumnMetaType,
   convertCHDataTypeToJSType,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import { getFormulaConfig } from '@hyperdx/common-utils/dist/core/chartNumberFormat';
 import { isComposedMetricChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
 import { BuilderChartConfig } from '@hyperdx/common-utils/dist/types';
 import { Row, SortingFnOption } from '@tanstack/react-table';
 
 import { getBuilderGroupByColumns } from '@/hooks/useResultColumnFilterKeys';
-import { getBuilderValueColumnCount, getFormulaConfig } from '@/source';
+import { getBuilderValueColumnCount } from '@/source';
 
 export const numericRowSortingFn = ((
   a: Row<unknown>,
