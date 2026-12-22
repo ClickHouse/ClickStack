@@ -10,13 +10,11 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 
-import {
-  toFilterValues,
-  useSqlQueryFilterValues,
-} from '@/hooks/useSqlQueryFilterValues';
+import { useSqlQueryFilterValues } from '@/hooks/useSqlQueryFilterValues';
 
 const mockQuery = jest.fn();
 const mockRenderSourceFiltersToSql = jest.fn();
+const mockIsKvItemsScopeError = jest.fn();
 let mockSources: { data?: TSource[]; isLoading: boolean } = {
   data: [],
   isLoading: false,
@@ -34,6 +32,7 @@ jest.mock('@/hooks/useMetadata', () => ({
 jest.mock('@hyperdx/common-utils/dist/core/renderChartConfig', () => ({
   renderSourceFiltersToSql: (...args: unknown[]) =>
     mockRenderSourceFiltersToSql(...args),
+  isKvItemsScopeError: (...args: unknown[]) => mockIsKvItemsScopeError(...args),
 }));
 
 const logs: TSource = {
@@ -93,6 +92,7 @@ describe('useSqlQueryFilterValues', () => {
   beforeEach(() => {
     mockSources = { data: [logs], isLoading: false };
     mockRenderSourceFiltersToSql.mockReset();
+    mockIsKvItemsScopeError.mockReset().mockResolvedValue(false);
     mockQuery.mockReset();
     respondWith([{ value: 'prod' }, { value: 'dev' }]);
     const queryClient = new QueryClient({
@@ -125,6 +125,25 @@ describe('useSqlQueryFilterValues', () => {
     });
     expect(args.clickhouse_settings.max_execution_time).toBeGreaterThan(0);
     expect(args.clickhouse_settings.timeout_overflow_mode).toBe('break');
+  });
+
+  it('flags values from a request that took the whole time limit', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    mockQuery.mockImplementation(async () => {
+      now += 30_100;
+      return { json: async () => ({ data: [{ value: 'prod' }] }) };
+    });
+    const { result } = renderFilters([filter()], []);
+
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    clock.mockRestore();
+
+    expect(result.current.data.get('sql1')).toEqual({
+      values: ['prod'],
+      isLoading: false,
+      isCutOff: true,
+    });
   });
 
   it('does not re-run a query that ignores the time range when it changes', async () => {
@@ -223,6 +242,49 @@ describe('useSqlQueryFilterValues', () => {
       );
     });
 
+    it('re-expands $__filters without the KV items rewrite when its column is out of scope', async () => {
+      mockRenderSourceFiltersToSql
+        .mockResolvedValueOnce("(has(`LogAttributeItems`, 'k=v'))")
+        .mockResolvedValueOnce("(LogAttributes['k'] = 'v')");
+      mockIsKvItemsScopeError.mockResolvedValue(true);
+      mockQuery
+        .mockRejectedValueOnce(
+          new ClickHouseQueryError(
+            'Unknown expression or function identifier `LogAttributeItems`',
+            'SELECT',
+          ),
+        )
+        .mockResolvedValueOnce({
+          json: async () => ({ data: [{ value: 'v' }] }),
+        });
+
+      const { result } = renderFilters(
+        [
+          filter({
+            source: 'logs',
+            sqlTemplate:
+              'SELECT 1 FROM (SELECT * FROM $__sourceTable) WHERE $__filters',
+          }),
+        ],
+        [],
+        () => [{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }],
+      );
+
+      await waitFor(() => expect(result.current.isFetching).toBe(false));
+
+      expect(result.current.isError).toBe(false);
+      expect(result.current.data.get('sql1')?.values).toEqual(['v']);
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+      expect(mockQuery.mock.calls[1][0].query).toContain(
+        "(LogAttributes['k'] = 'v')",
+      );
+      expect(mockRenderSourceFiltersToSql).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          options: { filtersKvItemsRewrite: false },
+        }),
+      );
+    });
+
     it('waits for the sources to load', () => {
       mockSources = { data: undefined, isLoading: true };
 
@@ -290,19 +352,5 @@ describe('useSqlQueryFilterValues', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(mockQuery).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('toFilterValues', () => {
-  it('drops nulls, empty strings, and repeats, keeping query order', () => {
-    expect(
-      toFilterValues([
-        { value: 'b' },
-        { value: null },
-        { value: 'a' },
-        { value: '' },
-        { value: 'b' },
-      ]),
-    ).toEqual(['b', 'a']);
   });
 });

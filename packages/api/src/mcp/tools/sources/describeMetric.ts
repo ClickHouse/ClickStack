@@ -49,7 +49,7 @@ const METRIC_ATTR_KEYS_SAMPLE_SIZE = 100_000;
 // Attribute keys and value sampling run back to back, so each gets under half
 // the wall-clock budget; with timeout_overflow_mode: 'break' both return
 // partial results before DESCRIBE_TIMEOUT_MS fires.
-const METRIC_ATTR_KEYS_MAX_EXEC_SECONDS = 14;
+const METRIC_ATTR_KEYS_MAX_EXEC_SECONDS = DESCRIBE_TIMEOUT_MS / 1000 / 2 - 1;
 
 // Max sampled values per attribute key (when sampleValues is true).
 const MAX_ATTR_VALUES = 10;
@@ -374,7 +374,7 @@ async function sampleAttributeValues({
   tableName: string;
   connectionId: string;
   metricName: string;
-  // attributeKeys is shape { mapColumn: keyName[] } e.g. { Attributes: ['http.method', 'http.route'] }
+  // attributeKeys is shape { mapColumn: keyName[] } e.g. { Attributes: ['http.request.method', 'http.route'] }
   attributeKeys: Record<string, string[]>;
   startDate: Date;
   endDate: Date;

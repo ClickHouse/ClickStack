@@ -1,5 +1,9 @@
 import {
+  createQueryBudget,
   DeadlineExceededError,
+  MCP_QUERY_MAX_EXECUTION_SEC,
+  MCP_TIMEOUT_GRACE_MS,
+  MCP_TOOL_TIMEOUT_MS,
   runWithTimeout,
   withDeadline,
 } from '@/mcp/utils/timeout';
@@ -177,5 +181,57 @@ describe('withDeadline', () => {
     };
     await expect(withDeadline(work, Date.now() + 1000)).resolves.toBe('done');
     expect(captured?.aborted).toBe(true);
+  });
+});
+
+describe('createQueryBudget', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('gives each query only the time left, never below one second', () => {
+    const budget = createQueryBudget(10_000);
+    expect(budget.maxExecutionSec()).toBe(10);
+    jest.setSystemTime(Date.now() + 6_500);
+    expect(budget.maxExecutionSec()).toBe(3);
+    jest.setSystemTime(Date.now() + 10_000);
+    expect(budget.maxExecutionSec()).toBe(1);
+  });
+
+  it('holds back reserved time for later queries', () => {
+    const budget = createQueryBudget(30_000);
+    expect(budget.maxExecutionSec(10_000)).toBe(20);
+    jest.setSystemTime(Date.now() + 25_000);
+    expect(budget.maxExecutionSec(10_000)).toBe(1);
+    expect(budget.maxExecutionSec()).toBe(5);
+  });
+
+  it('aborts its signal at the deadline plus grace', async () => {
+    // Fake timers don't drive AbortSignal.timeout.
+    jest.useRealTimers();
+    const start = Date.now();
+    const budget = createQueryBudget(50);
+    expect(budget.signal.aborted).toBe(false);
+    await new Promise(resolve =>
+      budget.signal.addEventListener('abort', resolve),
+    );
+    expect(Date.now() - start).toBeGreaterThanOrEqual(
+      50 + MCP_TIMEOUT_GRACE_MS - 20,
+    );
+  });
+
+  it('aborts a reserving query at its own cap, before the budget', async () => {
+    jest.useRealTimers();
+    const budget = createQueryBudget(MCP_TOOL_TIMEOUT_MS);
+    const limits = budget.reserving(MCP_TOOL_TIMEOUT_MS - 1_000);
+    expect(limits.maxExecutionSec).toBe(1);
+    await new Promise(resolve =>
+      limits.signal.addEventListener('abort', resolve),
+    );
+    expect(budget.signal.aborted).toBe(false);
+  });
+
+  it('caps a query at the builder max_execution_time', () => {
+    const budget = createQueryBudget(MCP_TOOL_TIMEOUT_MS * 2);
+    expect(budget.maxExecutionSec()).toBe(MCP_QUERY_MAX_EXECUTION_SEC);
   });
 });

@@ -12,9 +12,12 @@ export function AlertPanelButton({
   onAddAlert,
   error,
   warning,
+  disabledReason,
 }: {
   hasAlert: boolean;
   onAddAlert: () => void;
+  /** Why the chart can't have an alert; disables the button and explains it. */
+  disabledReason?: string;
   /**
    * The alert's error and warning. Their badges render in the panel, which an
    * existing alert opens closed, so the button carries them while it is.
@@ -26,11 +29,13 @@ export function AlertPanelButton({
   const isConfirmed = hasAlert && !alertPanel?.isDraft;
   const issue =
     hasAlert && !alertPanel?.opened ? (error ?? warning) : undefined;
+  const isDisabled = disabledReason != null;
+  const tooltip = disabledReason ?? issue;
 
   return (
     <Tooltip
-      label={issue}
-      disabled={issue == null}
+      label={tooltip}
+      disabled={tooltip == null}
       withArrow
       multiline
       maw={400}
@@ -38,7 +43,11 @@ export function AlertPanelButton({
       <Button
         variant="subtle"
         size="sm"
+        // Not `disabled`: a disabled button gets no hover, so no tooltip
+        data-disabled={isDisabled || undefined}
+        aria-disabled={isDisabled || undefined}
         onClick={() => {
+          if (isDisabled) return;
           if (hasAlert) {
             // Only opens: closing from here would cancel the panel's changes
             // without the user asking to.

@@ -3,6 +3,7 @@ import cx from 'classnames';
 import throttle from 'lodash/throttle';
 import { parseAsInteger, useQueryState } from 'nuqs';
 import { useForm } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   ChartConfigWithOptDateRange,
@@ -15,7 +16,6 @@ import {
 import {
   ActionIcon,
   Button,
-  Divider,
   Group,
   SegmentedControl,
   Tooltip,
@@ -521,6 +521,7 @@ export default function SessionSubpanel({
             }}
             playerSpeed={playerSpeed}
             skipInactive={skipInactive}
+            disableVirtualDom={sessionSource.disableReplayVirtualDom}
             setPlayerStartTimestamp={setPlayerStartTs}
             setPlayerEndTimestamp={setPlayerEndTs}
             setPlayerFullWidth={setPlayerFullWidth}
@@ -622,7 +623,14 @@ export default function SessionSubpanel({
               onClick={() => setSkipInactive(!skipInactive)}
             >
               Skip Idle
-              <Divider orientation="vertical" ml="sm" />
+              <Separator
+                orientation="vertical"
+                size="xs"
+                style={{
+                  marginLeft: 'var(--mantine-spacing-sm)',
+                  alignSelf: 'stretch',
+                }}
+              />
             </Button>
             <Button
               size="compact-sm"
@@ -634,7 +642,14 @@ export default function SessionSubpanel({
               onClick={handleSetPlayerSpeed}
             >
               Speed
-              <Divider orientation="vertical" ml="sm" />
+              <Separator
+                orientation="vertical"
+                size="xs"
+                style={{
+                  marginLeft: 'var(--mantine-spacing-sm)',
+                  alignSelf: 'stretch',
+                }}
+              />
             </Button>
           </Group>
         </div>

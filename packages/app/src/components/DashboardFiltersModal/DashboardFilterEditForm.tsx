@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import {
   deriveVariableName,
   getFilterVariableName,
@@ -12,11 +13,11 @@ import {
   DashboardFilterType,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 import {
   Alert,
   Box,
   Button,
-  Divider,
   Group,
   Modal,
   Select,
@@ -29,10 +30,12 @@ import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { CheckBoxControlled } from '@/components/InputControlled';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { IS_PROMQL_ENABLED } from '@/config';
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
 import { useConfirm } from '@/useConfirm';
 import { useZIndex } from '@/zIndex';
 
 import { AdhocFilterEditForm } from './AdhocFilterEditForm';
+import { AllOptionCheckbox, isAllOptionFilterType } from './AllOptionCheckbox';
 import { MODAL_SIZE } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
 import { DataSourceFilterEditForm } from './DataSourceFilterEditForm';
@@ -41,6 +44,7 @@ import {
   toFormValues,
   toSavedFilter,
 } from './filterFormState';
+import { OptionRegexInput } from './OptionRegexInput';
 import { PromqlLabelFilterEditForm } from './PromqlLabelFilterEditForm';
 import { QueryExpressionFilterEditForm } from './QueryExpressionFilterEditForm';
 import { SqlQueryFilterEditForm } from './SqlQueryFilterEditForm';
@@ -80,6 +84,8 @@ interface DashboardFilterEditFormProps {
   showRequiredFilterOptions: boolean;
   /** The dashboard's current variable state, if any */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable, which filter previews wait on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
   /** The dashboard's date range, which filter previews run over */
   dateRange?: [Date, Date];
   /** The dashboard filter selections that broadcast to the given source */
@@ -102,6 +108,7 @@ export const DashboardFilterEditForm = ({
   showVariableOptions,
   showRequiredFilterOptions,
   variables,
+  unavailableVariables,
   dateRange,
   getDashboardFilters,
   onSave,
@@ -245,6 +252,14 @@ export const DashboardFilterEditForm = ({
         onSubmit={handleSubmit(values => {
           try {
             const validated = toSavedFilter(values);
+            const loopError = getAllOptionsLoopErrors([
+              ...otherFilters,
+              validated,
+            ]).get(validated);
+            if (loopError) {
+              setError('root', { message: loopError });
+              return;
+            }
             onSave(validated);
           } catch {
             // The field rules should make this unreachable
@@ -285,14 +300,25 @@ export const DashboardFilterEditForm = ({
             showErrorMessage
           >
             {formFilterType === 'CONNECTION' ? (
-              <VariableNameInput
-                control={control}
-                otherFilters={otherFilters}
-              />
+              <>
+                <OptionRegexInput
+                  control={control}
+                  otherFilters={otherFilters}
+                  target="connections"
+                  variables={otherVariables}
+                  unavailableVariables={unavailableVariables}
+                />
+                <VariableNameInput
+                  control={control}
+                  otherFilters={otherFilters}
+                />
+              </>
             ) : formFilterType === 'DATA_SOURCE' ? (
               <DataSourceFilterEditForm
                 control={control}
                 otherFilters={otherFilters}
+                variables={otherVariables}
+                unavailableVariables={unavailableVariables}
               />
             ) : formFilterType === 'STATIC_LIST' ? (
               <StaticListFilterEditForm
@@ -315,6 +341,7 @@ export const DashboardFilterEditForm = ({
                   otherFilters={otherFilters}
                   dateRange={dateRange}
                   getDashboardFilters={getDashboardFilters}
+                  unavailableVariables={unavailableVariables}
                 />
               </SqlVariablesProvider>
             ) : formFilterType === 'PROMETHEUS_LABEL' ? (
@@ -339,7 +366,7 @@ export const DashboardFilterEditForm = ({
 
           {showSelectionOptions && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
               <CheckBoxControlled
                 control={control}
                 name="isSingleSelect"
@@ -348,6 +375,12 @@ export const DashboardFilterEditForm = ({
                 description="Only one value can be selected at a time."
                 data-testid="filter-single-select-checkbox"
               />
+              {isAllOptionFilterType(formFilterType) && (
+                <AllOptionCheckbox
+                  control={control}
+                  filterType={formFilterType}
+                />
+              )}
               <CheckBoxControlled
                 control={control}
                 name="isRequired"
@@ -363,7 +396,7 @@ export const DashboardFilterEditForm = ({
           )}
           {isReferenceVariable && showGlobalRequirementOption && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
               {globalRequirementCheckbox}
             </Stack>
           )}

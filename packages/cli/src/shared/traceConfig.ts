@@ -13,6 +13,7 @@
  * @source packages/app/src/components/DBTraceWaterfallChart.tsx (getConfig)
  */
 
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import type { SelectList } from '@hyperdx/common-utils/dist/types';
 
 import type { SourceResponse } from '@/api/client';
@@ -72,7 +73,7 @@ export function buildTraceSpansConfig(opts: {
   return {
     select,
     from: source.from,
-    where: `${traceIdExpr} = '${traceId}'`,
+    where: `${traceIdExpr} = '${escapeSqlString(traceId)}'`,
     limit: { limit: 10000 },
     connection: source.connection,
     ...(dateRange != null
@@ -119,7 +120,7 @@ export function buildTraceLogsConfig(opts: {
   return {
     select,
     from: source.from,
-    where: `${traceIdExpr} = '${traceId}'`,
+    where: `${traceIdExpr} = '${escapeSqlString(traceId)}'`,
     limit: { limit: 10000 },
     connection: source.connection,
     ...(dateRange != null
@@ -156,11 +157,11 @@ export function buildTraceRowDetailConfig(opts: {
     'TimestampTime';
 
   const clauses = [
-    `${traceIdExpr} = '${traceId}'`,
-    `${tsExpr} = parseDateTime64BestEffort('${timestamp}', 9)`,
+    `${traceIdExpr} = '${escapeSqlString(traceId)}'`,
+    `${tsExpr} = parseDateTime64BestEffort('${escapeSqlString(timestamp)}', 9)`,
   ];
   if (spanId) {
-    clauses.push(`${spanIdExpr} = '${spanId}'`);
+    clauses.push(`${spanIdExpr} = '${escapeSqlString(spanId)}'`);
   }
 
   return {

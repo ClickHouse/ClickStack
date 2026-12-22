@@ -72,7 +72,6 @@ type NavLinkConfig = {
   label: string;
   href: string;
   icon: React.ReactNode;
-  isBeta?: boolean;
   cloudOnly?: boolean; // Only show when not in local mode
 };
 
@@ -104,7 +103,6 @@ const NAV_LINKS: NavLinkConfig[] = [
     label: 'Service map',
     href: '/service-map',
     icon: <IconSitemap size={16} />,
-    isBeta: true,
   },
 ];
 
@@ -501,7 +499,6 @@ export default function AppNav({ fixed = false }: { fixed?: boolean }) {
                   label={link.label}
                   href={link.href}
                   icon={link.icon}
-                  isBeta={link.isBeta}
                 />
               ),
             )}

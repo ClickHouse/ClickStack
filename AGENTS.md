@@ -72,6 +72,9 @@ directory:
   not sufficient.
 - `agent_docs/naming_objects.md` - How users name and rename objects
   (`InlineNameInput`). Read before adding or changing any name field
+- `agent_docs/beta_features.md` - Beta badges go on the page, next to the
+  page name. Read before adding or moving a Beta badge, or before adding a
+  nav item for an unfinished feature
 - `agent_docs/observability.md` - Instrumentation standards (tracing, metrics,
   context) and the shared helpers (read when adding or changing a feature)
 
@@ -117,7 +120,12 @@ before stopping.
    them). Use the shared helpers in
    `packages/api/src/utils/instrumentation.ts`. See
    [`agent_docs/observability.md`](agent_docs/observability.md).
-8. **Communication**: Be concise and straightforward - in chat, in code
+8. **Mongo reads can be stale**: some deployments read from Mongo replicas. A
+   read that can depend on a write earlier in the same request, event, or task
+   (including after a duplicate-key error) must use the write's result,
+   in-memory state, or `.read('primary')`. See `agent_docs/architecture.md` →
+   "Reads can be stale".
+9. **Communication**: Be concise and straightforward - in chat, in code
    comments, in commits, and in PR descriptions. See
    [Communication style](#communication-style) below.
 

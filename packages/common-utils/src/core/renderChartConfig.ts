@@ -7,6 +7,7 @@ import {
   chSql,
   concatChSql,
   isCHIntegerType,
+  isMissingColumnError,
   wrapChSqlIfNotEmpty,
 } from '@/clickhouse';
 import { stripTypeWrappers } from '@/core/eventDeltas';
@@ -450,7 +451,7 @@ export const rewriteSqlFilterWithKvItems = (
     ): void => {
       if (!('operator' in node)) return;
       const op = String(node.operator ?? '').toUpperCase();
-      if (op !== '=' && op !== 'IN') return;
+      if (op !== '=' && op !== 'IN' && op !== 'NOT IN') return;
       const left = node.left && unwrapToString(node.left);
       if (
         left?.type !== 'column_ref' ||
@@ -501,9 +502,10 @@ export const rewriteSqlFilterWithKvItems = (
           valueNodes.push(item);
         }
       }
-      // Bail on empty values: `Map['k']='' ` also matches absent keys because
-      // Map(String, String)'s subscript default is '', which `has(items, 'k=')`
-      // alone does not preserve. Same rationale for empty entries in IN lists.
+      // Bail on empty values: `Map['k']=''` also matches absent keys (and
+      // `NOT IN ('')` drops them) because Map(String, String)'s subscript
+      // default is '', which `has(items, 'k=')` alone does not preserve. Same
+      // rationale for empty entries in IN lists.
       if (valueNodes.length === 0 || valueNodes.some(v => v.value === '')) {
         return;
       }
@@ -529,6 +531,7 @@ export const rewriteSqlFilterWithKvItems = (
           .map(v => `has(${columnSql}, ${concatSql(v)})`)
           .join(' OR ')})`;
       }
+      if (op === 'NOT IN') replacement = `NOT ${replacement}`;
 
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- astify returns union type, we expect Select
       const replAst = parser.astify(`${prefix}${replacement}`, {
@@ -807,7 +810,7 @@ const aggFnExpr = ({
  */
 export function isRatioChartConfig(
   selectList: SelectList,
-  chartConfig: BuilderChartConfigWithOptDateRangeEx,
+  chartConfig: Pick<BuilderChartConfigWithOptDateRangeEx, 'seriesReturnType'>,
 ): boolean {
   return chartConfig.seriesReturnType === 'ratio' && selectList.length === 2;
 }
@@ -2743,6 +2746,15 @@ async function translateMetricChartConfig(
   throw new Error(`no query support for metric type=${metricType}`);
 }
 
+export type RenderChartConfigOptions = {
+  /**
+   * Whether SQL filters expanded by `$__filters` get the Map-KV items rewrite.
+   * Defaults to true. `renderKvItemsFallback` turns it off when the items
+   * column is out of scope where the SQL placed `$__filters`.
+   */
+  filtersKvItemsRewrite?: boolean;
+};
+
 /** Renders the config's filters into a SQL condition string */
 async function renderFiltersToSql(
   chartConfig: Pick<
@@ -2756,6 +2768,7 @@ async function renderFiltersToSql(
     | 'useTextIndexForImplicitColumn'
   >,
   metadata: Metadata,
+  options?: RenderChartConfigOptions,
 ): Promise<string | undefined> {
   if (
     !chartConfig.filters?.length ||
@@ -2764,6 +2777,23 @@ async function renderFiltersToSql(
   ) {
     return undefined;
   }
+
+  // The same Map-KV rewrite as builder tiles get in renderWhere. Like the
+  // Lucene serializer's rewrite, it needs the items ALIAS column to be visible
+  // where the SQL places $__filters. Read through the metadata cache, since
+  // the fallback path reads the same lookup again.
+  const { databaseName, tableName } = chartConfig.from;
+  const textIndexInfoLookup: TextIndexInfoLookup =
+    options?.filtersKvItemsRewrite !== false &&
+    databaseName &&
+    tableName &&
+    chartConfig.filters.some(f => f.type === 'sql')
+      ? await metadata.getMapColumnTextIndexes({
+          databaseName,
+          tableName,
+          connectionId: chartConfig.connection,
+        })
+      : new Map();
 
   const conditions = (
     await Promise.all(
@@ -2785,7 +2815,13 @@ async function renderFiltersToSql(
           hasSourceTable
         ) {
           const condition = await renderWhereExpressionStr({
-            condition: filter.condition,
+            condition:
+              filter.type === 'sql'
+                ? rewriteSqlFilterWithKvItems(
+                    filter.condition,
+                    textIndexInfoLookup,
+                  )
+                : filter.condition,
             from: chartConfig.from!,
             language: filter.type,
             implicitColumnExpression: chartConfig.implicitColumnExpression,
@@ -2812,10 +2848,12 @@ export function renderSourceFiltersToSql({
   source,
   filters,
   metadata,
+  options,
 }: {
   source: TSource;
   filters: Filter[];
   metadata: Metadata;
+  options?: RenderChartConfigOptions;
 }): Promise<string | undefined> {
   const isLogOrTrace = isLogSource(source) || isTraceSource(source);
   return renderFiltersToSql(
@@ -2833,16 +2871,98 @@ export function renderSourceFiltersToSql({
         : undefined,
     },
     metadata,
+    options,
   );
+}
+
+// Reads the rejected column out of ClickHouse's two wordings:
+//   analyzer: Unknown expression or function identifier `X` in scope SELECT ...
+//   legacy:   Missing columns: 'X' while processing query: 'SELECT ...'
+// Only the quoted name right after the lead phrase is used. The rest of the
+// message repeats the query, which contains the items column whenever a
+// filter was rewritten, so a search over the whole message would match any
+// unknown identifier.
+const MISSING_IDENTIFIER_RE =
+  /(?:identifier|Missing columns:) [`']([^`']+)[`']/;
+
+/**
+ * Whether `error` is ClickHouse rejecting a KV items column that the
+ * `$__filters` rewrite referenced. ALIAS and MATERIALIZED columns don't pass
+ * through `SELECT *`, so this happens when raw SQL places `$__filters` above a
+ * subquery or CTE over the source table.
+ */
+export async function isKvItemsScopeError({
+  error,
+  metadata,
+  from,
+  connectionId,
+}: {
+  error: unknown;
+  metadata: Metadata;
+  from: { databaseName: string; tableName: string };
+  connectionId: string;
+}): Promise<boolean> {
+  if (!isMissingColumnError(error)) return false;
+  if (!from.databaseName || !from.tableName) return false;
+  const message = error instanceof Error ? error.message : String(error);
+  const identifier = MISSING_IDENTIFIER_RE.exec(message)?.[1];
+  if (!identifier) return false;
+  const lookup = await metadata.getMapColumnTextIndexes({
+    databaseName: from.databaseName,
+    tableName: from.tableName,
+    connectionId,
+  });
+  for (const entry of lookup.values()) {
+    if (entry.kv?.columnName === identifier) return true;
+  }
+  return false;
+}
+
+/**
+ * The raw SQL config rendered without the `$__filters` KV items rewrite, for
+ * retrying after `error`. Undefined when the error isn't that rewrite's column
+ * being out of scope, or when rendering without it changes nothing.
+ */
+export async function renderKvItemsFallback({
+  config,
+  metadata,
+  querySettings,
+  error,
+  rendered,
+}: {
+  config: ChartConfigWithOptDateRangeEx;
+  metadata: Metadata;
+  querySettings: QuerySettings | undefined;
+  error: unknown;
+  rendered: ChSql;
+}): Promise<ChSql | undefined> {
+  if (
+    !isRawSqlChartConfig(config) ||
+    !config.from ||
+    !config.filters?.some(f => f.type === 'sql') ||
+    !(await isKvItemsScopeError({
+      error,
+      metadata,
+      from: config.from,
+      connectionId: config.connection,
+    }))
+  ) {
+    return undefined;
+  }
+  const fallback = await renderChartConfig(config, metadata, querySettings, {
+    filtersKvItemsRewrite: false,
+  });
+  return fallback.sql === rendered.sql ? undefined : fallback;
 }
 
 export async function renderRawSqlChartConfig(
   chartConfig: RawSqlChartConfig & Partial<DateRange>,
   metadata: Metadata,
+  options?: RenderChartConfigOptions,
 ): Promise<ChSql> {
   const displayType = chartConfig.displayType ?? DisplayType.Table;
 
-  const filtersSQL = await renderFiltersToSql(chartConfig, metadata);
+  const filtersSQL = await renderFiltersToSql(chartConfig, metadata, options);
   const sqlWithMacrosReplaced = replaceMacros(chartConfig, filtersSQL);
 
   // eslint-disable-next-line security/detect-object-injection
@@ -3487,6 +3607,7 @@ export async function renderChartConfig(
   rawChartConfig: ChartConfigWithOptDateRangeEx,
   metadata: Metadata,
   querySettings: QuerySettings | undefined,
+  options?: RenderChartConfigOptions,
 ): Promise<ChSql> {
   if (isPromqlChartConfig(rawChartConfig)) {
     // PromQL queries are executed server-side via the Prometheus API route,
@@ -3494,7 +3615,7 @@ export async function renderChartConfig(
     return { sql: '', params: {} };
   }
   if (isRawSqlChartConfig(rawChartConfig)) {
-    return renderRawSqlChartConfig(rawChartConfig, metadata);
+    return renderRawSqlChartConfig(rawChartConfig, metadata, options);
   }
 
   // Expand dashboard variables before anything reads the config's expressions,

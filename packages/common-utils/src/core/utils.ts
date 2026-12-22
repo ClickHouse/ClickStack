@@ -31,9 +31,11 @@ import {
 } from '@/macros';
 import { QUERY_PARAMS, RawSqlQueryParam } from '@/rawSqlParams';
 import {
+  buildReferenceChartVariables,
   configUsesReferenceVariable,
   getObjectName,
   getReferenceVariableFilters,
+  ReferenceVariableFilter,
 } from '@/referenceVariables';
 import {
   BuilderChartConfig,
@@ -57,7 +59,10 @@ import {
   TileTemplateSchema,
   TSource,
 } from '@/types';
-import { validateVariableReferencesInTemplate } from '@/variables';
+import {
+  configReferencesReferenceVariable,
+  validateVariableReferencesInTemplate,
+} from '@/variables';
 
 import { SkipIndexMetadata, TableMetadata } from './metadata';
 
@@ -164,6 +169,30 @@ export function splitAndTrimCSV(input: string): string[] {
 /** Escape a value for embedding in a single-quoted ClickHouse string literal. */
 export const escapeSqlString = (value: string) =>
   value.replace(/\\/g, '\\\\').replace(/'/g, "''");
+
+/** Escape a value for embedding in a double-quoted Lucene phrase. */
+export const escapeLucenePhrase = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/**
+ * Escape a string for use as a Lucene field name. The grammar has no escape
+ * for tabs or newlines, so those become escaped spaces.
+ */
+export const escapeLuceneField = (field: string) =>
+  field
+    .replace(/[\\ :(){}[\]"^~]/g, '\\$&')
+    .replace(/[\t\r\n\f\v]/g, '\\ ')
+    .replace(/^[-+!]/, '\\$&');
+
+/** Backtick-quote a ClickHouse identifier, escaping `\` and `` ` ``. */
+export const quoteSqlIdentifier = (value: string) =>
+  `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
+
+const QUOTED_SQL_IDENTIFIER = /^`(?:[^`\\]|\\.|``)*`$/;
+
+/** Keep a well-formed backtick-quoted identifier as is, otherwise quote it. */
+export const ensureQuotedSqlIdentifier = (value: string) =>
+  QUOTED_SQL_IDENTIFIER.test(value) ? value : quoteSqlIdentifier(value);
 
 export function isQuoteEscapedByBackslash(
   input: string,
@@ -1232,6 +1261,54 @@ export const removeTrailingDirection = (s: string) => {
   return s;
 };
 
+/**
+ * Index of the `)` closing the `(` at `start`, or -1 when it is unclosed.
+ *
+ * Quote-aware: parens inside single- or double-quoted strings don't count, so
+ * `$__conditionalAll(col = 'a)b', $name)` terminates where it should.
+ */
+export function findBalancedParens(input: string, start: number): number {
+  let depth = 0;
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+
+  for (let i = start; i < input.length; i++) {
+    const c = input.charAt(i);
+
+    if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
+      inDoubleQuote = !inDoubleQuote;
+      continue;
+    }
+    if (c === "'" && !inDoubleQuote && !isQuoteEscapedByBackslash(input, i)) {
+      inSingleQuote = !inSingleQuote;
+      continue;
+    }
+    if (inSingleQuote || inDoubleQuote) continue;
+
+    if (c === '(') {
+      depth++;
+    } else if (c === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+
+  return -1;
+}
+
+// A sort expression can hold several keys ("a DESC, b DESC") or a tuple
+// ("(a, b) DESC"); only the first key decides the leading sort.
+const getLeadingSortKey = (expression: string): string => {
+  let key = splitAndTrimWithBracket(expression)[0] ?? '';
+  key = removeTrailingDirection(key);
+
+  if (key.startsWith('(') && findBalancedParens(key, 0) === key.length - 1) {
+    key = splitAndTrimWithBracket(key.slice(1, -1))[0] ?? '';
+  }
+
+  return key;
+};
+
 export const isTimestampExpressionInFirstOrderBy = (
   config: BuilderChartConfigWithOptTimestamp,
 ) => {
@@ -1248,9 +1325,9 @@ export const isTimestampExpressionInFirstOrderBy = (
     config.timestampValueExpression,
   );
 
-  return timestampValueExpressions.some(tve =>
-    firstOrderingExpression.includes(tve),
-  );
+  const leadingKey = getLeadingSortKey(firstOrderingExpression);
+
+  return timestampValueExpressions.some(tve => leadingKey.includes(tve));
 };
 
 export const isFirstOrderByAscending = (
@@ -1748,8 +1825,17 @@ const stripQuotes = (s: string) => s.replace(/^["'`]|["'`]$/g, '');
 export function getDistributedTableArgs(
   tableMetadata: TableMetadata,
 ): { cluster: string; database: string; table: string } | undefined {
-  const args = tableMetadata.engine_full.match(/Distributed\((.+)\)$/)?.[1];
-  const splitArgs = splitAndTrimWithBracket(args ?? '');
+  const engineFull = tableMetadata.engine_full;
+  // engine_full can continue past the closing paren (e.g. a SETTINGS clause),
+  // so find the matching paren instead of assuming it is the last character.
+  const engineStart = engineFull.indexOf('Distributed(');
+  const openParen =
+    engineStart === -1 ? -1 : engineStart + 'Distributed'.length;
+  const closeParen =
+    openParen === -1 ? -1 : findBalancedParens(engineFull, openParen);
+  const args =
+    closeParen === -1 ? '' : engineFull.slice(openParen + 1, closeParen);
+  const splitArgs = splitAndTrimWithBracket(args);
 
   if (splitArgs.length < 3) {
     console.error(
@@ -1824,14 +1910,35 @@ export function displayTypeSupportsPromQLAlerts(
 }
 
 /**
+ * Whether a config depends on a data source or connection variable: in its
+ * source or connection, or in text (SQL, expressions, markdown) referencing
+ * one that `filters` declare. Alerts run with every variable unselected, so
+ * such a config can't carry one.
+ */
+export function configDependsOnReferenceVariable(
+  config: SavedChartConfig,
+  filters: ReferenceVariableFilter[] | undefined,
+): boolean {
+  return (
+    configUsesReferenceVariable(config) ||
+    configReferencesReferenceVariable(
+      config,
+      buildReferenceChartVariables(filters),
+    )
+  );
+}
+
+/**
  * Whether the alert checker can evaluate an alert on a tile with this config.
  * Shared by every save path so alerts are never stored where they cannot run.
  */
 export function savedChartConfigSupportsAlerts(
   config: SavedChartConfig,
+  /** The dashboard's filters, so text references to its variables count. */
+  filters?: ReferenceVariableFilter[],
 ): boolean {
   // An alert must query one fixed source, not the viewer's current selection.
-  if (configUsesReferenceVariable(config)) return false;
+  if (configDependsOnReferenceVariable(config, filters)) return false;
   if (isPromqlSavedChartConfig(config)) {
     return displayTypeSupportsPromQLAlerts(config.displayType);
   }

@@ -6146,11 +6146,14 @@ describe('External API v2 Dashboards - new format', () => {
       ...overrides,
     });
 
-    const sendFilters = async (filters: Record<string, unknown>[]) => {
-      const payload = createMockDashboardWithIds(
-        traceSource._id.toString(),
-        {},
-      );
+    const sendFilters = async (
+      filters: Record<string, unknown>[],
+      savedFilterValues: Record<string, unknown>[] = [],
+    ) => {
+      const payload = {
+        ...createMockDashboardWithIds(traceSource._id.toString(), {}),
+        savedFilterValues,
+      };
       if (method === 'post') {
         // A create body may not choose filter ids, so the shared fixtures shed
         // theirs on this path.
@@ -6380,6 +6383,57 @@ describe('External API v2 Dashboards - new format', () => {
         ]);
 
         expect(response.status).toBe(200);
+      });
+    });
+
+    describe('"All" option', () => {
+      const allValue = { type: 'variable', name: 'env', values: [], all: true };
+
+      it('accepts allowAll and a saved "all" value on a static list filter', async () => {
+        const response = await sendFilters(
+          [staticFilterInput({ allowAll: true })],
+          [allValue],
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.body.data.filters[0].allowAll).toBe(true);
+        expect(response.body.data.savedFilterValues).toEqual([allValue]);
+      });
+
+      it('rejects allowAll on a single-select filter', async () => {
+        const response = await sendFilters([
+          staticFilterInput({ allowAll: true, maxSelections: 1 }),
+        ]);
+
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(response.body)).toContain(
+          'sets allowAll but is single-select',
+        );
+      });
+
+      it('rejects a saved "all" value for a filter without allowAll', async () => {
+        const response = await sendFilters([staticFilterInput()], [allValue]);
+
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(response.body)).toContain(
+          'sets all: true, but its filter does not offer',
+        );
+      });
+
+      it('accepts allowAll on a SQL query filter', async () => {
+        const response = await sendFilters([
+          {
+            id: new ObjectId().toString(),
+            type: 'SQL_QUERY' as const,
+            name: 'Environment',
+            connectionId: connection._id.toString(),
+            sqlTemplate: 'SELECT DISTINCT env FROM envs',
+            allowAll: true,
+          },
+        ]);
+
+        expect(response.status).toBe(200);
+        expect(response.body.data.filters[0].allowAll).toBe(true);
       });
     });
 
@@ -9015,6 +9069,71 @@ describe('External API v2 Dashboards - new format', () => {
       },
     };
 
+    it('round-trips option regexes and rejects ones that cannot be used', async () => {
+      const filters = [
+        {
+          ...connectionFilter,
+          optionsFilter: { type: 'regex', pattern: '/^Prod/', target: 'label' },
+        },
+        {
+          ...dataSourceFilter,
+          optionsFilter: {
+            type: 'regex',
+            pattern: '^${conn.name}-',
+            target: 'label',
+          },
+        },
+      ];
+      const created = await authRequest('post', BASE_URL)
+        .send({
+          name: 'Regex Dashboard',
+          tiles: [rawSqlTile],
+          tags: [],
+          filters,
+        })
+        .expect(200);
+      const fetched = await authRequest(
+        'get',
+        `${BASE_URL}/${created.body.data.id}`,
+      ).expect(200);
+      expect(fetched.body.data.filters).toEqual(
+        filters.map(filter => expect.objectContaining(filter)),
+      );
+
+      for (const invalid of [
+        [
+          {
+            ...connectionFilter,
+            optionsFilter: {
+              type: 'regex',
+              pattern: '^(a+)+$',
+              target: 'label',
+            },
+          },
+        ],
+        [
+          {
+            ...connectionFilter,
+            optionsFilter: {
+              type: 'regex',
+              pattern: '${traces.name}',
+              target: 'label',
+            },
+          },
+          dataSourceFilter,
+        ],
+      ]) {
+        await authRequest('post', BASE_URL)
+          .send({
+            name: 'Regex Dashboard',
+            tiles: [rawSqlTile],
+            tags: [],
+            filters: invalid,
+          })
+          .expect(400);
+      }
+    });
+
     it('round-trips the variables, their values and the tiles that use them', async () => {
       const globalConnectionFilter = {
         ...connectionFilter,
@@ -9361,6 +9480,84 @@ describe('External API v2 Dashboards - new format', () => {
 
       expect(await Alert.findById(alert._id)).toBeNull();
     });
+
+    describe('tiles whose text references the variable', () => {
+      const where = 'SpanName:"${traces.name}"';
+      const createTileAlert = async (dashboardId: string, tileId: string) => {
+        const webhook = await Webhook.create({
+          name: `Webhook ${tileId}`,
+          service: WebhookService.Slack,
+          url: 'https://hooks.slack.com/test',
+          team: team._id,
+        });
+        return Alert.create({
+          team: team._id,
+          dashboard: dashboardId,
+          tileId,
+          source: AlertSource.TILE,
+          threshold: 100,
+          interval: '1h',
+          thresholdType: AlertThresholdType.ABOVE,
+          channel: { type: 'webhook', webhookId: webhook._id.toString() },
+        });
+      };
+      const withWhere = (tile: ExternalDashboardTile) => ({
+        ...tile,
+        config: {
+          ...tile.config,
+          select: [{ aggFn: 'count', where, whereLanguage: 'lucene' }],
+        },
+      });
+
+      it('deletes the alert of a tile whose text starts referencing the variable', async () => {
+        const created = await authRequest('post', BASE_URL)
+          .send({
+            name: 'Variable Dashboard',
+            tiles: [makeExternalTile({ sourceId: traceSource._id.toString() })],
+            tags: [],
+            filters: [connectionFilter, dataSourceFilter],
+          })
+          .expect(200);
+        const { id: dashboardId, tiles } = created.body.data;
+        const alert = await createTileAlert(dashboardId, tiles[0].id);
+
+        await authRequest('put', `${BASE_URL}/${dashboardId}`)
+          .send({ ...created.body.data, tiles: [withWhere(tiles[0])] })
+          .expect(200);
+
+        expect(await Alert.findById(alert._id)).toBeNull();
+      });
+
+      it('deletes only that alert when a filter edit declares the variable', async () => {
+        const tile = makeExternalTile({ sourceId: traceSource._id.toString() });
+        const created = await authRequest('post', BASE_URL)
+          .send({
+            name: 'Variable Dashboard',
+            tiles: [withWhere(tile), tile],
+            tags: [],
+          })
+          .expect(200);
+        const { id: dashboardId, tiles } = created.body.data;
+        const referencingAlert = await createTileAlert(
+          dashboardId,
+          tiles[0].id,
+        );
+        const otherAlert = await createTileAlert(dashboardId, tiles[1].id);
+
+        await authRequest('put', `${BASE_URL}/${dashboardId}`)
+          .send({
+            ...created.body.data,
+            filters: [connectionFilter, dataSourceFilter].map(filter => ({
+              ...filter,
+              id: new ObjectId().toString(),
+            })),
+          })
+          .expect(200);
+
+        expect(await Alert.findById(referencingAlert._id)).toBeNull();
+        expect(await Alert.findById(otherAlert._id)).not.toBeNull();
+      });
+    });
   });
 
   describe('ad hoc filters', () => {
@@ -9595,11 +9792,13 @@ describe('External API v2 Dashboards - new format', () => {
       ['a SQL filter over a Metric source', () => adhocFilter(), 'metric'],
       ['a PromQL filter over a Trace source', promqlAdhocFilter, 'trace'],
     ] as const)('rejects %s', async (_label, makeFilter, kind) => {
-      const sourceId = {
-        promql: promqlSource,
-        metric: metricSource,
-        trace: traceSource,
-      }[kind]._id.toString();
+      const source =
+        kind === 'promql'
+          ? promqlSource
+          : kind === 'metric'
+            ? metricSource
+            : traceSource;
+      const sourceId = source._id.toString();
       const response = await authRequest('post', BASE_URL)
         .send(
           createMockDashboard(traceSource._id.toString(), {

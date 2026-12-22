@@ -21,6 +21,20 @@ export class MacroExpansionError extends Error {
 }
 
 /**
+ * Thrown when a field reference like `${src.table}` can't render because it
+ * references a field the variable doesn't have.
+ */
+export class VariableFieldReferenceError extends Error {
+  constructor(
+    public readonly variableName: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'VariableFieldReferenceError';
+  }
+}
+
+/**
  * Thrown during expansion when `$__filter` / `$__conditionalAll` names a
  * variable that the context does not declare.
  */

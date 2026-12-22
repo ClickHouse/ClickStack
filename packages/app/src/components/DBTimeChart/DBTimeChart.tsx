@@ -1,6 +1,10 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { differenceInSeconds } from 'date-fns';
-import { getAlignedDateRange } from '@hyperdx/common-utils/dist/core/utils';
+import {
+  convertGranularityToSeconds,
+  getAlignedDateRange,
+  hasPositiveSeriesLimit,
+} from '@hyperdx/common-utils/dist/core/utils';
 import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
   BuilderChartConfigWithDateRange,
@@ -27,10 +31,16 @@ import ChartErrorState, {
 import { ExemplarHoverCard } from '@/components/Exemplars';
 import {
   DEFAULT_MAX_EXEMPLARS,
+  getStackedBarSeriesCap,
   MAX_LOADABLE_TIME_CHART_SERIES,
   resolveRenderedSeriesCap,
 } from '@/defaults';
-import { type ActiveClickPayload, MemoChart } from '@/HDXMultiSeriesTimeChart';
+import {
+  type ActiveClickPayload,
+  getVisibleLineData,
+  HARD_LINES_LIMIT,
+  MemoChart,
+} from '@/HDXMultiSeriesTimeChart';
 import {
   getMinGranularitySeconds,
   useQueriedChartConfig,
@@ -40,6 +50,7 @@ import { useResultColumnFilterKeys } from '@/hooks/useResultColumnFilterKeys';
 import { useChartNumberFormats, useSource } from '@/source';
 import { useTimeZoneLinkParam } from '@/timeZoneOverride';
 import type { TileFilterHandler } from '@/types';
+import { getQueryShape } from '@/utils/chartConfig';
 
 import { ChartTooltipOverlay } from './ChartTooltipOverlay';
 import { useCrossChartPinDismiss } from './crossChartPin';
@@ -226,11 +237,7 @@ function DBTimeChartComponent({
   // them on unrelated re-renders / every live tick. Stripping the time fields
   // yields a value that changes only when the user re-authors the query.
   const queryShapeIdentity = useMemo(() => {
-    // Serialize every top-level field except the sliding time window.
-    const shape: Record<string, unknown> = { ...queriedConfig };
-    delete shape.dateRange;
-    delete shape.granularity;
-    delete shape.dateRangeEndInclusive;
+    const shape = getQueryShape(queriedConfig);
     // Builder configs normalize both `0` and null seriesLimit to `undefined`,
     // which JSON.stringify drops — so a null<->0 edit wouldn't change the shape
     // and the reset effect below wouldn't fire. Fold in the raw value so the
@@ -370,6 +377,7 @@ function DBTimeChartComponent({
     lineData,
     hiddenSeriesCount,
     renderedSeriesCount,
+    groupKeyByDataKey,
   } = useMemo(() => {
     const defaultResponse = {
       error: null,
@@ -381,6 +389,7 @@ function DBTimeChartComponent({
       isSingleValueColumn: true,
       hiddenSeriesCount: 0,
       renderedSeriesCount: 0,
+      groupKeyByDataKey: new Map<string, string>(),
     };
 
     if (data == null || !isSuccess) {
@@ -463,6 +472,59 @@ function DBTimeChartComponent({
     displayTypeProp,
     setDisplayType,
   ]);
+
+  // Most lines the chart draws. Stacked bars draw one rect per line per
+  // bucket, so by default they draw only as many as fit the bar budget for the
+  // time range. An explicit Series Limit (which already caps the series
+  // loaded) or "load all" lifts that to the regular cap.
+  const maxDrawnLines = useMemo(() => {
+    if (
+      displayType !== DisplayType.StackedBar ||
+      showAllSeries ||
+      config.seriesLimit === 0 ||
+      hasPositiveSeriesLimit(config.seriesLimit)
+    ) {
+      return HARD_LINES_LIMIT;
+    }
+    return getStackedBarSeriesCap(
+      Math.ceil(
+        (dateRange[1].getTime() - dateRange[0].getTime()) /
+          (convertGranularityToSeconds(granularity) * 1000),
+      ),
+    );
+  }, [displayType, showAllSeries, dateRange, granularity, config.seriesLimit]);
+
+  // Series drawn now, and once "load all" lifts a lower stacked bar limit, in
+  // the same unit as renderedSeriesCount. Ignores the legend selection: the
+  // hidden-series notice describes the query.
+  const { drawnSeriesCount, loadAllDrawCount } = useMemo(() => {
+    const countDrawn = (maxLines: number) =>
+      new Set(
+        getVisibleLineData(
+          lineData,
+          undefined,
+          graphResults,
+          maxLines,
+          groupKeyByDataKey,
+        ).map(
+          line => groupKeyByDataKey.get(line.dataKey) ?? line.currentPeriodKey,
+        ),
+      ).size;
+    const drawn = countDrawn(maxDrawnLines);
+    return {
+      drawnSeriesCount: drawn,
+      loadAllDrawCount:
+        maxDrawnLines < HARD_LINES_LIMIT ? countDrawn(HARD_LINES_LIMIT) : drawn,
+    };
+  }, [lineData, graphResults, maxDrawnLines, groupKeyByDataKey]);
+  const undrawnSeriesCount = renderedSeriesCount - drawnSeriesCount;
+
+  // "Load all" helps when it brings back dropped series or draws more of the
+  // loaded ones; otherwise clicking it would change nothing.
+  const noticeLoadAllHandler =
+    hiddenSeriesCount > 0 || loadAllDrawCount > drawnSeriesCount
+      ? loadAllHandler
+      : undefined;
 
   // The chart replaces its whole subtree — marker layer and exemplar card
   // included — for the loading, error and empty states. Derived here from the
@@ -677,10 +739,12 @@ function DBTimeChartComponent({
     exemplarNotice,
     handleSetDisplayType,
     hiddenSeriesCount,
-    loadAllHandler,
+    loadAllHandler: noticeLoadAllHandler,
     mvOptimizationData,
     queriedConfig,
     renderedSeriesCount,
+    undrawnSeriesCount,
+    loadAllDrawCount,
     showDateRangeIndicator,
     showDisplaySwitcher,
     showMVOptimizationIndicator,
@@ -751,6 +815,8 @@ function DBTimeChartComponent({
             graphResults={graphResults}
             isClickActive={activeClickPayload}
             lineData={lineData}
+            maxDrawnLines={maxDrawnLines}
+            groupKeyByDataKey={groupKeyByDataKey}
             isLoading={isLoadingOrPlaceholder}
             logReferenceTimestamp={logReferenceTimestamp}
             axisNumberFormat={axisNumberFormat}

@@ -414,10 +414,23 @@ follows the app color mode and never writes its own theme to localStorage.
 Storybook and `renderWithMantine` in tests get the provider for free.
 
 - **Do**: Prefer a click-ui component over a new Mantine one when click-ui has
-  an equivalent for a simple primitive (`Link`, `Text`, `Title`, `Container`,
-  `Badge`, `Separator`, `Spacer`, `Icon`). Import from `@clickhouse/click-ui`.
+  an equivalent for a simple primitive (`Avatar`, `Badge`, `Container`,
+  `HoverCard`, `Icon`, `Label`, `Link`, `RadioGroup`, `Separator`, `Spacer`,
+  `Text`, `Title`). Import from `@clickhouse/click-ui`.
 - **Do not**: Mix both libraries inside one small component, and do not
   replace working Mantine code outside the change you were asked to make.
+- **Locking in a completed migration**: After finishing a component migration
+  from `@mantine/core` to `@clickhouse/click-ui`:
+  1. Add the Mantine component name to `@mantine/core`'s `importNames` in
+     `oxlint/base.jsonc`, and keep the same list in sync in any
+     `no-restricted-imports` override in `packages/app/.oxlintrc.json` (oxlint
+     overrides replace rather than merge the rule).
+  2. If a small set of call sites is blocked on a click-ui gap (e.g., labeled
+     `Divider`), allowlist those exact files via an override in
+     `packages/app/.oxlintrc.json` instead of adding `eslint-disable` comments
+     (which trip `scripts/ci/ratchet.mjs`).
+  3. Remove the component's theme override from
+     `packages/app/src/theme/mantineTheme.ts` once zero usages remain.
 - **`Container` is not a `Box`**: click-ui has no plain-wrapper equivalent of
   Mantine `Box`. `Container` is a flex layout, closer to `Group` or `Stack`. It
   defaults to `display="flex"`, `orientation="horizontal"`, and

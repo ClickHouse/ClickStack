@@ -10,11 +10,12 @@ import {
 import cx from 'classnames';
 import throttle from 'lodash/throttle';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { HoverCard } from '@clickhouse/click-ui';
 import {
   ActionIcon,
   CopyButton,
+  getDefaultZIndex,
   Group,
-  HoverCard,
   Tooltip,
 } from '@mantine/core';
 import { Replayer } from '@rrweb/replay';
@@ -36,6 +37,7 @@ import {
   RRWebStreamRow,
 } from '@/utils/rrwebChunkAssembler';
 import type { SessionIdKey } from '@/utils/sessionId';
+import { useZIndex } from '@/zIndex';
 
 import { FieldExpressionGenerator } from './hooks/useFieldExpressionGenerator';
 
@@ -46,6 +48,12 @@ function getPlayerCurrentTime(player: Replayer) {
 }
 
 const URLHoverCard = memo(({ url }: { url: string }) => {
+  const contextZIndex = useZIndex();
+  const hoverCardZIndex = Math.max(
+    getDefaultZIndex('popover'),
+    contextZIndex + 1,
+  );
+
   let parsedUrl: URL | undefined;
   try {
     parsedUrl = new URL(url);
@@ -65,12 +73,17 @@ const URLHoverCard = memo(({ url }: { url: string }) => {
   }
 
   return (
-    <HoverCard shadow="md" position="bottom-start">
-      <HoverCard.Target>
+    <HoverCard openDelay={150} closeDelay={150}>
+      <HoverCard.Trigger asChild>
         <div className={styles.playerHeaderUrl}>{url || 'Session Player'}</div>
-      </HoverCard.Target>
+      </HoverCard.Trigger>
       {url && (
-        <HoverCard.Dropdown>
+        <HoverCard.Content
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          style={{ zIndex: hoverCardZIndex }}
+        >
           <table className="table fs-8 mb-0">
             <tr>
               <td>
@@ -95,7 +108,7 @@ const URLHoverCard = memo(({ url }: { url: string }) => {
                 </tr>
               ))}
           </table>
-        </HoverCard.Dropdown>
+        </HoverCard.Content>
       )}
     </HoverCard>
   );
@@ -109,6 +122,7 @@ export default function DOMPlayer({
   setPlayerState,
   playerSpeed,
   skipInactive,
+  disableVirtualDom = false,
   setPlayerStartTimestamp,
   setPlayerEndTimestamp,
   setPlayerFullWidth,
@@ -131,6 +145,7 @@ export default function DOMPlayer({
   setPlayerStartTimestamp?: (ts: number) => void;
   setPlayerEndTimestamp?: (ts: number) => void;
   skipInactive: boolean;
+  disableVirtualDom?: boolean;
   resizeKey?: string;
   setPlayerFullWidth: (fullWidth: boolean) => void;
   playerFullWidth: boolean;
@@ -389,6 +404,12 @@ export default function DOMPlayer({
     }
   }, [playerState, playerSpeed, skipInactive, pause, play]);
 
+  // rrweb reads useVirtualDom on every seek, so a source change applies to an
+  // already-open player without rebuilding it.
+  useEffect(() => {
+    replayerRef.current?.setConfig({ useVirtualDom: !disableVirtualDom });
+  }, [disableVirtualDom]);
+
   const handleResize = useCallback(() => {
     if (wrapperRef.current == null || playerContainerRef.current == null) {
       return;
@@ -444,6 +465,7 @@ export default function DOMPlayer({
       pauseAnimation: false,
       showWarning: debug,
       skipInactive: true,
+      useVirtualDom: !disableVirtualDom,
     });
     setIsReplayerInitialized(true);
 
@@ -498,6 +520,7 @@ export default function DOMPlayer({
     playerState,
     play,
     debug,
+    disableVirtualDom,
   ]);
 
   // Set player to the correct time based on focus

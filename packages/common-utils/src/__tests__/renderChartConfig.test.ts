@@ -5,13 +5,16 @@ import {
   EXEMPLAR_QUERY_LIMIT,
   exemplarScanBucketing,
   isExemplarEligible,
+  isKvItemsScopeError,
   isPromqlExemplarEligible,
   renderChartConfig,
+  renderKvItemsFallback,
   renderMetricExemplarsChartConfig,
   timeFilterExpr,
 } from '@/core/renderChartConfig';
 import { convertToCategoricalChartConfig } from '@/core/utils';
 import { adhocConditionsToFilters, filtersToQuery } from '@/filters';
+import { buildTextIndexInfoLookup } from '@/queryParser';
 import {
   BuilderChartConfig,
   ChartConfigWithOptDateRange,
@@ -57,6 +60,12 @@ describe('renderChartConfig', () => {
       getSkipIndices: jest.fn().mockResolvedValue([]),
       getSetting: jest.fn().mockResolvedValue(undefined),
       isClickHouseCloud: jest.fn().mockResolvedValue(false),
+      // Uncached, so a test's per-case column and index stubs take effect.
+      getMapColumnTextIndexes: jest
+        .fn()
+        .mockImplementation(args =>
+          buildTextIndexInfoLookup({ metadata: mockMetadata, ...args }),
+        ),
     } as unknown as jest.Mocked<Metadata>;
   });
 
@@ -779,8 +788,7 @@ describe('renderChartConfig', () => {
     expect(sql).not.toContain('$__');
     expect(sql).toContain('fromUnixTimestamp64Milli(');
     expect(sql).toContain('INTERVAL 5 minute');
-    // parameterizedQueryToSql inlines Identifier params without backticks
-    expect(sql).toContain('FROM default.logs');
+    expect(sql).toContain('FROM `default`.`logs`');
   });
 
   describe('seriesLimit (group-by series cap)', () => {
@@ -1886,7 +1894,7 @@ describe('renderChartConfig', () => {
       const sql = parameterizedQueryToSql(generatedSql);
 
       // Alias is defined in the rebuilt pattern query...
-      expect(sql).toContain('(ServiceName) AS service');
+      expect(sql).toContain('(ServiceName) AS `service`');
       // ...and the filter still references it.
       expect(sql).toContain("service = 'api'");
     });
@@ -2151,6 +2159,448 @@ describe('renderChartConfig', () => {
         "hasAny(`LogAttributeItems`, array(concat('env', '=', 'prod'), concat('env', '=', 'dev')))",
       );
       expect(sql).not.toContain("toString(LogAttributes['env'])");
+    });
+
+    describe('NOT IN on a Map key', () => {
+      const exclude = (...values: string[]) =>
+        filtersToQuery({
+          "LogAttributes['file']": {
+            included: new Set(),
+            excluded: new Set(values),
+          },
+        });
+      const render = async (config: ChartConfigWithOptDateRange) =>
+        parameterizedQueryToSql(
+          await renderChartConfig(config, mockMetadata, querySettings),
+        );
+
+      it('renders NOT has() when a KV items column exists', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(buildFiltersConfig(exclude('LDSLF4J.java')));
+        expect(sql).toContain(
+          "(NOT has(`LogAttributeItems`, concat('file', '=', 'LDSLF4J.java')))",
+        );
+        expect(sql).not.toContain('NOT IN');
+      });
+
+      it('renders several values as NOT hasAny() on ClickHouse >= 26.5', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig(exclude('a.java', 'b.java')),
+        );
+        expect(sql).toContain(
+          "(NOT hasAny(`LogAttributeItems`, array(concat('file', '=', 'a.java'), concat('file', '=', 'b.java'))))",
+        );
+      });
+
+      it('renders several values as a negated has() chain on older ClickHouse', async () => {
+        stubKvItemsMetadata();
+        mockMetadata.getServerVersion = jest
+          .fn()
+          .mockResolvedValue([26, 4, 3, 37]);
+        const sql = await render(
+          buildFiltersConfig(exclude('a.java', 'b.java')),
+        );
+        expect(sql).toContain(
+          "NOT(has(`LogAttributeItems`, concat('file', '=', 'a.java')) OR has(`LogAttributeItems`, concat('file', '=', 'b.java')))",
+        );
+        expect(sql).not.toContain('hasAny(');
+      });
+
+      it('keeps the SQL escaping of the key and value', async () => {
+        stubKvItemsMetadata();
+        const [filter] = filtersToQuery({
+          "LogAttributes['say hi']": {
+            included: new Set(),
+            excluded: new Set(["it's a \\ b"]),
+          },
+        });
+        const sql = await render(buildFiltersConfig([filter]));
+        expect(sql).toContain(
+          "(NOT has(`LogAttributeItems`, concat('say hi', '=', 'it''s a \\\\ b')))",
+        );
+      });
+
+      it('renders an inclusion and an exclusion on the same key', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig(
+            filtersToQuery({
+              "LogAttributes['env']": {
+                included: new Set(['prod']),
+                excluded: new Set(['dev']),
+              },
+            }),
+          ),
+        );
+        expect(sql).toContain(
+          "(has(`LogAttributeItems`, concat('env', '=', 'prod'))) AND (NOT has(`LogAttributeItems`, concat('env', '=', 'dev')))",
+        );
+      });
+
+      it('keeps NOT IN when the table has no KV items column', async () => {
+        mockMetadata.getColumns = jest.fn().mockResolvedValue([
+          {
+            name: 'LogAttributes',
+            type: 'Map(String, String)',
+            default_type: '',
+            default_expression: '',
+          },
+        ]);
+        mockMetadata.getSkipIndices = jest.fn().mockResolvedValue([]);
+        mockMetadata.getServerVersion = jest
+          .fn()
+          .mockResolvedValue([26, 5, 0, 0]);
+        mockMetadata.getMaterializedColumnsLookupTable = jest
+          .fn()
+          .mockResolvedValue(new Map());
+        const sql = await render(buildFiltersConfig(exclude('LDSLF4J.java')));
+        expect(sql).toContain("LogAttributes['file'] NOT IN ('LDSLF4J.java')");
+        expect(sql).not.toContain('has(');
+      });
+
+      // The items column is there, but without a text(array) index on it
+      // `has()` would compute the items for every row, so NOT IN stays.
+      it.each([
+        ['no skip index', []],
+        [
+          'a text index with another tokenizer',
+          [
+            {
+              name: 'idx_log_attr_items',
+              type: 'text',
+              typeFull: 'text(tokenizer=splitByNonAlpha)',
+              expression: 'LogAttributeItems',
+              granularity: 1,
+            },
+          ],
+        ],
+        [
+          'a text index on another column',
+          [
+            {
+              name: 'idx_body',
+              type: 'text',
+              typeFull: 'text(tokenizer=array)',
+              expression: 'Body',
+              granularity: 1,
+            },
+          ],
+        ],
+        [
+          'a bloom filter index',
+          [
+            {
+              name: 'idx_log_attr_items',
+              type: 'bloom_filter',
+              typeFull: 'bloom_filter(0.01)',
+              expression: 'LogAttributeItems',
+              granularity: 1,
+            },
+          ],
+        ],
+      ])(
+        'keeps NOT IN when the items column has %s',
+        async (_, skipIndices) => {
+          stubKvItemsMetadata();
+          mockMetadata.getSkipIndices = jest
+            .fn()
+            .mockResolvedValue(skipIndices);
+          const sql = await render(buildFiltersConfig(exclude('LDSLF4J.java')));
+          expect(sql).toContain(
+            "LogAttributes['file'] NOT IN ('LDSLF4J.java')",
+          );
+          expect(sql).not.toContain('has(');
+        },
+      );
+
+      it.each([
+        // An absent key reads as '', which a key=value lookup can't match.
+        ["LogAttributes['file'] NOT IN ('')", 'an empty value'],
+        [
+          "LogAttributes['file'] NOT IN ('a', '')",
+          'an empty value among others',
+        ],
+        ["toString(LogAttributes['file']) != 'a'", 'an inequality'],
+        ["OtherMap['file'] NOT IN ('a')", 'a Map with no KV items column'],
+      ])('leaves %s as written (%s)', async condition => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig([{ type: 'sql', condition }]),
+        );
+        expect(sql).toContain(condition);
+        expect(sql).not.toContain('has(');
+      });
+
+      it('rewrites a typed where', async () => {
+        stubKvItemsMetadata();
+        const sql = await render({
+          ...buildFiltersConfig([]),
+          where: "LogAttributes['file'] NOT IN ('a')",
+          whereLanguage: 'sql',
+        });
+        expect(sql).toContain(
+          "(NOT has(`LogAttributeItems`, concat('file', '=', 'a')))",
+        );
+        expect(sql).not.toContain('NOT IN');
+      });
+
+      it('rewrites a dashboard filter, which wraps the key in toString()', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig(
+            filtersToQuery(
+              {
+                "LogAttributes['file']": {
+                  included: new Set(),
+                  excluded: new Set(['a', 'b']),
+                },
+              },
+              { stringifyKeys: true },
+            ),
+          ),
+        );
+        expect(sql).toContain(
+          "(NOT hasAny(`LogAttributeItems`, array(concat('file', '=', 'a'), concat('file', '=', 'b'))))",
+        );
+        expect(sql).not.toContain('NOT IN');
+      });
+
+      it('rewrites the exclusion in a filter that carries more', async () => {
+        stubKvItemsMetadata();
+        const sql = await render(
+          buildFiltersConfig([
+            {
+              type: 'sql',
+              condition:
+                "LogAttributes['file'] NOT IN ('a') AND ServiceName = 'x'",
+            },
+          ]),
+        );
+        expect(sql).toContain(
+          "(NOT has(`LogAttributeItems`, concat('file', '=', 'a')) AND ServiceName = 'x')",
+        );
+      });
+    });
+
+    const rawSqlConfig = (
+      filters: Filter[],
+      tableName = 'otel_logs',
+    ): ChartConfigWithOptDateRangeEx => ({
+      configType: 'sql',
+      sqlTemplate: 'SELECT count() FROM otel_logs WHERE $__filters',
+      connection: 'test-connection',
+      dateRange: [new Date('2025-01-01'), new Date('2025-01-02')],
+      source: 'source-1',
+      from: { databaseName: 'default', tableName },
+      filters,
+    });
+
+    const renderRawSqlFilters = async (
+      filters: Filter[],
+      tableName = 'otel_logs',
+    ) =>
+      (
+        await renderChartConfig(
+          rawSqlConfig(filters, tableName),
+          mockMetadata,
+          querySettings,
+        )
+      ).sql;
+
+    it('renders raw SQL $__filters without the rewrite when the option is off', async () => {
+      stubKvItemsMetadata();
+      const rendered = await renderChartConfig(
+        rawSqlConfig([{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }]),
+        mockMetadata,
+        querySettings,
+        { filtersKvItemsRewrite: false },
+      );
+      expect(rendered.sql).toBe(
+        "SELECT count() FROM otel_logs WHERE ((LogAttributes['k'] = 'v'))",
+      );
+    });
+
+    describe('KV items scope fallback', () => {
+      const scopeError = new Error(
+        'Unknown expression or function identifier `LogAttributeItems` in scope SELECT count() FROM (SELECT * FROM otel_logs)',
+      );
+      const from = { databaseName: 'default', tableName: 'otel_logs' };
+
+      it.each([
+        ['analyzer wording', scopeError],
+        [
+          'legacy wording',
+          new Error(
+            "Missing columns: 'LogAttributeItems' while processing query: 'SELECT count() FROM (SELECT * FROM otel_logs) WHERE has(LogAttributeItems, ...)'",
+          ),
+        ],
+      ])(
+        'recognizes an out-of-scope KV items column (%s)',
+        async (_, error) => {
+          stubKvItemsMetadata();
+          await expect(
+            isKvItemsScopeError({
+              error,
+              metadata: mockMetadata,
+              from,
+              connectionId: 'test-connection',
+            }),
+          ).resolves.toBe(true);
+        },
+      );
+
+      it.each([
+        ['another missing column', new Error("Missing columns: 'Foo'")],
+        [
+          // ClickHouse echoes the query, which names the items column.
+          'a typo in a query whose filters were rewritten',
+          new Error(
+            "Unknown expression or function identifier `Nope` in scope SELECT count() FROM otel_logs WHERE Nope = 1 AND has(LogAttributeItems, concat('k', '=', 'v'))",
+          ),
+        ],
+        ['a different error', new Error('Memory limit exceeded')],
+      ])('ignores %s', async (_, error) => {
+        stubKvItemsMetadata();
+        await expect(
+          isKvItemsScopeError({
+            error,
+            metadata: mockMetadata,
+            from,
+            connectionId: 'test-connection',
+          }),
+        ).resolves.toBe(false);
+      });
+
+      it('ignores the error when the table has no KV items column', async () => {
+        await expect(
+          isKvItemsScopeError({
+            error: scopeError,
+            metadata: mockMetadata,
+            from,
+            connectionId: 'test-connection',
+          }),
+        ).resolves.toBe(false);
+      });
+
+      it('re-renders a raw SQL config without the rewrite', async () => {
+        stubKvItemsMetadata();
+        const config = rawSqlConfig(
+          adhocConditionsToFilters([
+            { key: "LogAttributes['k']", operator: '=', value: 'v' },
+          ]),
+        );
+        const rendered = await renderChartConfig(
+          config,
+          mockMetadata,
+          querySettings,
+        );
+        expect(rendered.sql).toContain('has(`LogAttributeItems`');
+
+        const fallback = await renderKvItemsFallback({
+          config,
+          metadata: mockMetadata,
+          querySettings,
+          error: scopeError,
+          rendered,
+        });
+        expect(fallback?.sql).toBe(
+          "SELECT count() FROM otel_logs WHERE ((toString(LogAttributes['k']) = 'v'))",
+        );
+      });
+
+      it('returns nothing when the rewrite changed nothing', async () => {
+        stubKvItemsMetadata();
+        const config = rawSqlConfig([
+          { type: 'sql', condition: "ServiceName = 'api'" },
+        ]);
+        const rendered = await renderChartConfig(
+          config,
+          mockMetadata,
+          querySettings,
+        );
+        await expect(
+          renderKvItemsFallback({
+            config,
+            metadata: mockMetadata,
+            querySettings,
+            error: scopeError,
+            rendered,
+          }),
+        ).resolves.toBeUndefined();
+      });
+
+      it('returns nothing for a builder config', async () => {
+        stubKvItemsMetadata();
+        const config = buildConfig("LogAttributes['k'] = 'v'");
+        const rendered = await renderChartConfig(
+          config,
+          mockMetadata,
+          querySettings,
+        );
+        await expect(
+          renderKvItemsFallback({
+            config,
+            metadata: mockMetadata,
+            querySettings,
+            error: scopeError,
+            rendered,
+          }),
+        ).resolves.toBeUndefined();
+      });
+    });
+
+    it('rewrites ad hoc filter conditions in raw SQL $__filters', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters(
+          adhocConditionsToFilters([
+            { key: "LogAttributes['country']", operator: '=', value: 'US' },
+            { key: "LogAttributes['env']", operator: 'IN', value: 'prod' },
+            { key: "LogAttributes['env']", operator: 'IN', value: 'dev' },
+            { key: "LogAttributes['path']", operator: '!=', value: '/' },
+          ]),
+        ),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((has(`LogAttributeItems`, concat('country', '=', 'US'))) AND (hasAny(`LogAttributeItems`, array(concat('env', '=', 'prod'), concat('env', '=', 'dev')))) AND (toString(LogAttributes['path']) != '/'))",
+      );
+    });
+
+    it('rewrites a SQL filter in raw SQL $__filters', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters([
+          { type: 'sql', condition: "LogAttributes['k'] = 'v'" },
+        ]),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((has(`LogAttributeItems`, concat('k', '=', 'v'))))",
+      );
+    });
+
+    it('rewrites a NOT IN filter in raw SQL $__filters', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters([
+          {
+            type: 'sql',
+            condition: "toString(LogAttributes['k']) NOT IN ('a')",
+          },
+        ]),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((NOT has(`LogAttributeItems`, concat('k', '=', 'a'))))",
+      );
+    });
+
+    it('leaves raw SQL $__filters unchanged for a source without a table', async () => {
+      stubKvItemsMetadata();
+      expect(
+        await renderRawSqlFilters(
+          [{ type: 'sql', condition: "LogAttributes['k'] = 'v'" }],
+          '',
+        ),
+      ).toBe(
+        "SELECT count() FROM otel_logs WHERE ((LogAttributes['k'] = 'v'))",
+      );
     });
 
     const buildWhereConfig = (where: string): ChartConfigWithOptDateRange => ({
@@ -4891,7 +5341,7 @@ describe('renderChartConfig', () => {
       // substitution runs before the metric translation builds that CTE —
       // afterwards the CTE body is already rendered SQL text.
       expect(sql).toMatch(
-        /FROM default\.otel_metrics_gauge[\s\S]*ServiceName IN \('api', 'web'\)[\s\S]*FROM Bucketed/,
+        /FROM `default`\.`otel_metrics_gauge`[\s\S]*ServiceName IN \('api', 'web'\)[\s\S]*FROM `Bucketed`/,
       );
       expect(sql).not.toContain('$service');
       expect(sql).not.toContain('$__filter');
@@ -4922,7 +5372,7 @@ describe('renderChartConfig', () => {
       // its own CTE scaffolding), each carrying both expansions.
       expect(sql.match(/UNION ALL/g)).toHaveLength(2);
       expect(sql.match(/ServiceName IN \('api', 'web'\)/g)).toHaveLength(6);
-      expect(sql).toContain('FROM default.otel_metrics_sum');
+      expect(sql).toContain('FROM `default`.`otel_metrics_sum`');
       expect(sql).not.toContain('$service');
       expect(sql).not.toContain('$__filter');
     });

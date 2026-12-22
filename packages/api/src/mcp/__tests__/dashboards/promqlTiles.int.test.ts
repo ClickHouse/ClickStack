@@ -1,4 +1,5 @@
 import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
+import { omit } from 'lodash';
 
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
 import Dashboard from '@/models/dashboard';
@@ -75,6 +76,14 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
     isVariableEnabled: true as const,
     variableName: `${sourceType}_conditions`,
   });
+
+  // MCP output leaves out the mode flags the filter type fixes.
+  const returnedAdhocFilter = (sourceType: 'sql' | 'promql') =>
+    omit(
+      storedAdhocFilter(sourceType),
+      'isBroadcastEnabled',
+      'isVariableEnabled',
+    );
 
   const createStoredDashboard = () =>
     new Dashboard({
@@ -245,13 +254,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
       expect(created.isError).toBeFalsy();
       const { id, filters } = parseOutput(created);
-      expect(filters).toEqual([
-        expect.objectContaining({
-          ...filter,
-          isBroadcastEnabled: false,
-          isVariableEnabled: true,
-        }),
-      ]);
+      expect(filters).toEqual([expect.objectContaining(filter)]);
 
       const saved = await callTool(ctx.client!, 'clickstack_save_dashboard', {
         id,
@@ -282,7 +285,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       const { id, filters, warnings } = parseOutput(created);
       expect(warnings ?? []).toEqual([]);
       expect(filters).toEqual([
-        { ...storedAdhocFilter('promql'), id: expect.any(String) },
+        { ...returnedAdhocFilter('promql'), id: expect.any(String) },
       ]);
 
       const saved = await callTool(ctx.client!, 'clickstack_save_dashboard', {
@@ -523,7 +526,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
 
       expect(result.isError).toBeFalsy();
-      expect(parseOutput(result).filters).toEqual([storedAdhocFilter('sql')]);
+      expect(parseOutput(result).filters).toEqual([returnedAdhocFilter('sql')]);
     });
 
     it('keeps hidden PromQL ad hoc filters when clickstack_save_dashboard updates the dashboard', async () => {

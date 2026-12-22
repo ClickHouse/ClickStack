@@ -120,10 +120,10 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify custom SELECT is preserved', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'upper(ServiceName) as service_name',
-        );
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('upper(ServiceName) as service_name');
       });
     },
   );
@@ -162,11 +162,11 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify different source has its own default SELECT', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).not.toContainText(
-          'lower(Body) as body_lower',
-        );
-        await expect(selectEditor).toContainText('Timestamp');
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .not.toContain('lower(Body) as body_lower');
+        await expect.poll(selectValue).toContain('Timestamp');
       });
 
       await test.step('Navigate back to saved search', async () => {
@@ -175,12 +175,12 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify saved search SELECT is restored', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
+        const selectValue = () => searchPage.getSelectValue();
         // Verifies the fix: SELECT restores to saved search's custom value
-        await expect(selectEditor).toContainText('lower(Body) as body_lower');
-        await expect(selectEditor).toContainText(
-          'Timestamp, Body, lower(Body)',
-        );
+        await expect.poll(selectValue).toContain('lower(Body) as body_lower');
+        await expect
+          .poll(selectValue)
+          .toContain('Timestamp, Body, lower(Body)');
       });
     },
   );
@@ -208,11 +208,11 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify SELECT changed to the new source default', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).not.toContainText(
-          'lower(ServiceName) as service_name',
-        );
-        await expect(selectEditor).toContainText('Timestamp');
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .not.toContain('lower(ServiceName) as service_name');
+        await expect.poll(selectValue).toContain('Timestamp');
       });
 
       await test.step('Switch back to original source via dropdown', async () => {
@@ -223,10 +223,10 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify SELECT is search custom SELECT', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'lower(ServiceName) as service_name',
-        );
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('lower(ServiceName) as service_name');
       });
     },
   );
@@ -277,9 +277,9 @@ test.describe('Saved Search Functionality', () => {
         expect(savedSearchParams.has('to')).toBe(false);
 
         await expect(searchPage.input).toHaveValue('SeverityText:info');
-        await expect(searchPage.getOrderByEditor()).toContainText(
-          customOrderBy,
-        );
+        await expect
+          .poll(() => searchPage.getOrderByValue())
+          .toContain(customOrderBy);
 
         // Capture the saved search URL (without query params)
         savedSearchUrl = page.url().split('?')[0];
@@ -311,8 +311,8 @@ test.describe('Saved Search Functionality', () => {
         await expect(whereInput).toHaveValue('SeverityText:info');
 
         // Verify ORDER BY is restored
-        const orderByEditor = searchPage.getOrderByEditor();
-        await expect(orderByEditor).toContainText('ServiceName ASC');
+        const orderByValue = () => searchPage.getOrderByValue();
+        await expect.poll(orderByValue).toContain('ServiceName ASC');
 
         // Verify search results are visible (search executed automatically)
         await searchPage.table.waitForRowsToPopulate();
@@ -365,11 +365,11 @@ test.describe('Saved Search Functionality', () => {
         await searchPage.table.waitForRowsToPopulate(true);
 
         // Verify SELECT content
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'upper(ServiceName) as service_name',
-        );
-        await expect(selectEditor).toContainText('Timestamp, Body');
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('upper(ServiceName) as service_name');
+        await expect.poll(selectValue).toContain('Timestamp, Body');
       });
     },
   );
@@ -423,9 +423,9 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('The tweak survives, in the form and in the URL', async () => {
-        await expect(searchPage.getSELECTEditor()).toContainText(
-          'lower(Body) as body_lower',
-        );
+        await expect
+          .poll(() => searchPage.getSelectValue())
+          .toContain('lower(Body) as body_lower');
         expect(new URL(page.url()).searchParams.get('select')).toContain(
           'lower(Body)',
         );
@@ -449,10 +449,10 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify default SELECT is loaded', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'Timestamp, ServiceName, SeverityText, Body',
-        );
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('Timestamp, ServiceName, SeverityText, Body');
       });
 
       await test.step('Navigate to dashboards page', async () => {
@@ -466,10 +466,10 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify default SELECT is loaded', async () => {
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'Timestamp, ServiceName, SeverityText, Body',
-        );
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('Timestamp, ServiceName, SeverityText, Body');
       });
     },
   );
@@ -560,16 +560,16 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify ORDER BY changed to second source default', async () => {
-        const orderByEditor = searchPage.getOrderByEditor();
+        const orderByValue = () => searchPage.getOrderByValue();
 
         // Should not contain the custom ORDER BY from the saved search
 
-        await expect(orderByEditor).not.toHaveText('Body DESC', {
-          timeout: 5000,
-        });
-        await expect(orderByEditor).toHaveText(/(Timestamp|timestamp)/i, {
-          timeout: 5000,
-        });
+        await expect
+          .poll(orderByValue, { timeout: 5000 })
+          .not.toBe('Body DESC');
+        await expect
+          .poll(orderByValue, { timeout: 5000 })
+          .toMatch(/(Timestamp|timestamp)/i);
       });
 
       await test.step('Switch back to original source', async () => {
@@ -585,8 +585,8 @@ test.describe('Saved Search Functionality', () => {
       });
 
       await test.step('Verify ORDER BY restored to saved search custom value', async () => {
-        const orderByEditor = searchPage.getOrderByEditor();
-        await expect(orderByEditor).toHaveText('Body DESC', { timeout: 5000 });
+        const orderByValue = () => searchPage.getOrderByValue();
+        await expect.poll(orderByValue, { timeout: 5000 }).toBe('Body DESC');
       });
     },
   );
@@ -809,10 +809,10 @@ test.describe('Saved Search Functionality', () => {
 
       await test.step('Verify the new search preserved the SELECT', async () => {
         await searchPage.table.waitForRowsToPopulate();
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'upper(ServiceName) as service_upper',
-        );
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('upper(ServiceName) as service_upper');
       });
 
       await test.step('Verify the new search preserved the WHERE', async () => {
@@ -825,10 +825,88 @@ test.describe('Saved Search Functionality', () => {
         await searchPage.table.waitForRowsToPopulate();
 
         await expect(searchPage.input).toHaveValue('SeverityText:info');
-        const selectEditor = searchPage.getSELECTEditor();
-        await expect(selectEditor).toContainText(
-          'upper(ServiceName) as service_upper',
+        const selectValue = () => searchPage.getSelectValue();
+        await expect
+          .poll(selectValue)
+          .toContain('upper(ServiceName) as service_upper');
+      });
+    },
+  );
+
+  test(
+    'should open a saved search with its saved time range',
+    { tag: ['@search'] },
+    async ({ page }) => {
+      const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+      let savedSearchUrl = '';
+
+      await test.step('Save a search that opens on the past 1 day', async () => {
+        await searchPage.timePicker.selectRelativeTime('Last 1 days');
+        await searchPage.openSaveSearchModal();
+        await searchPage.savedSearchModal.expectOpensWith(
+          'Opens with the past 1 day',
         );
+        await searchPage.savedSearchModal.saveSearchAndWaitForNavigation(
+          `Saved Time Range ${Date.now()}`,
+        );
+        const id = page.url().match(/\/search\/([a-f0-9]+)/)?.[1];
+        expect(id).toBeDefined();
+        savedSearchUrl = `/search/${id}`;
+      });
+
+      await test.step('Open the saved search with no time in the URL', async () => {
+        await page.goto('/search/list');
+        await page.goto(savedSearchUrl);
+        await page.waitForURL(
+          url => url.searchParams.get('isLive') === 'false',
+        );
+        const url = new URL(page.url());
+        const span =
+          Number(url.searchParams.get('to')) -
+          Number(url.searchParams.get('from'));
+        expect(Math.abs(span - ONE_DAY_MS)).toBeLessThanOrEqual(2000);
+      });
+
+      await test.step('Back returns to the previous page', async () => {
+        await page.goBack();
+        await expect(page).toHaveURL(/\/search\/list/);
+      });
+    },
+  );
+
+  test(
+    'should open a saved search in live tail with its saved interval',
+    { tag: ['@search'] },
+    async ({ page }) => {
+      const ONE_HOUR_MS = 60 * 60 * 1000;
+      let savedSearchUrl = '';
+
+      await test.step('Save a search that opens in a 1 hour live tail', async () => {
+        await searchPage.timePicker.open();
+        await searchPage.timePicker.enableRelativeTime();
+        await searchPage.timePicker.selectTimeInterval('Last 1 hour');
+        await searchPage.openSaveSearchModal();
+        await searchPage.savedSearchModal.expectOpensWith(
+          'Opens in live tail for the past 1 hour',
+        );
+        await searchPage.savedSearchModal.saveSearchAndWaitForNavigation(
+          `Saved Live Interval ${Date.now()}`,
+        );
+        const id = page.url().match(/\/search\/([a-f0-9]+)/)?.[1];
+        expect(id).toBeDefined();
+        savedSearchUrl = `/search/${id}`;
+      });
+
+      await test.step('Open the saved search with no time in the URL', async () => {
+        await page.goto('/search/list');
+        await page.goto(savedSearchUrl);
+        await page.waitForURL(
+          url => url.searchParams.get('liveInterval') === String(ONE_HOUR_MS),
+        );
+        expect(new URL(page.url()).searchParams.get('isLive')).not.toBe(
+          'false',
+        );
+        await expect(searchPage.timePicker.input).toHaveValue('Last 1 hour');
       });
     },
   );

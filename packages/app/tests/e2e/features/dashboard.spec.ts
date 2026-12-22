@@ -296,7 +296,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         const currentValue = await granularityDropdown.inputValue();
 
         // Change to a different granularity (e.g., "1m")
-        await dashboardPage.changeGranularity('1 Minute Granularity');
+        await dashboardPage.changeGranularity('1m');
 
         // Verify the value changed
         const newValue = granularityDropdown;
@@ -311,6 +311,15 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
 
   test('should warn when closing tile editor with unsaved changes', async () => {
     await dashboardPage.openNewTileEditor();
+    // In CI, Escape pressed while the new editor was still loading its preview
+    // closed it with no prompt. Wait for the preview to settle first.
+    const editor = dashboardPage.page.getByRole('dialog');
+    await expect(
+      editor
+        .locator('.recharts-responsive-container')
+        .or(editor.getByText('No data found within time range.'))
+        .first(),
+    ).toBeVisible({ timeout: 15000 });
     await dashboardPage.chartEditor.setChartName('My Unsaved Chart');
 
     await dashboardPage.page.keyboard.press('Escape');
@@ -1945,13 +1954,14 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           // entries the popup is empty the moment the brace is typed.
           await dashboardPage.chartEditor.replaceSqlQuery('${');
           const options = dashboardPage.chartEditor.sqlCompletionOptions();
-          await expect(options).toHaveCount(5);
+          await expect(options).toHaveCount(6);
           // Compared as a set: ranking between equally-good matches is
           // CodeMirror's business, not something worth pinning here.
           expect((await options.allTextContents()).sort()).toEqual(
             [
               '${svc}',
               '${svc:sqlstring}',
+              '${svc:sqlidentifier}',
               '${svc:regex}',
               '${svc:csv}',
               '${svc:lucene}',
@@ -2343,7 +2353,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           // put an `accounting` row down roughly every 3.6 minutes — so most
           // buckets are legitimately empty and the search below would have
           // nothing to show. A 30-minute bucket always holds several.
-          await dashboardPage.changeGranularity('30 Minutes Granularity');
+          await dashboardPage.changeGranularity('30m');
         });
 
         await test.step('Save a builder line tile whose WHERE uses $__filter', async () => {

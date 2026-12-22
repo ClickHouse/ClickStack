@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
+import { getFiltersDeclaringVariables } from '@hyperdx/common-utils/dist/dashboardFilterValues';
 import {
-  getDashboardVariableFilters,
   getPendingFilterValuesVariables,
   isAdhocConditionSupported,
   resolveFilterValuesWhere,
@@ -34,6 +34,7 @@ import {
   getPendingVariablesTooltip,
 } from '@/components/DashboardFilterLabel';
 import { FilterPill, getFilterOperatorDisplay } from '@/components/FilterPill';
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
 
 import { AdhocConditionEditor } from './AdhocConditionEditor';
 import {
@@ -61,6 +62,8 @@ type AdhocDashboardFilterProps = {
   unresolvedVariables?: string[];
   /** Those of `unresolvedVariables` selecting a source the filter can't use. */
   incompatibleVariables?: string[];
+  /** Set while the `where` waits on another filter's "All" options. */
+  unavailable?: UnavailableVariable;
 };
 
 const NO_VARIABLES: string[] = [];
@@ -76,6 +79,7 @@ export function AdhocDashboardFilter({
   unsatisfiedRequiredFilters,
   unresolvedVariables = NO_VARIABLES,
   incompatibleVariables = NO_VARIABLES,
+  unavailable,
 }: AdhocDashboardFilterProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -98,11 +102,10 @@ export function AdhocDashboardFilter({
       return {
         suggestionsWhere: resolveFilterValuesWhere(query, variables),
         pendingVariables: getPendingFilterValuesVariables(query, variables),
-        blockingFilterNames: getDashboardVariableFilters(
-          unsatisfiedRequiredFilters,
-        )
-          .filter(({ name }) => referencedNames.has(name))
-          .map(({ filter: blocking }) => blocking.name),
+        blockingFilterNames: getFiltersDeclaringVariables(
+          unsatisfiedRequiredFilters ?? [],
+          referencedNames,
+        ).map(blocking => blocking.name),
       };
     }, [
       filter.sourceType,
@@ -114,7 +117,8 @@ export function AdhocDashboardFilter({
   const dependsOn = blockingFilterNames.length
     ? `This filter depends on: ${blockingFilterNames.join(', ')}`
     : undefined;
-  const disabledReason = dependsOn ?? suggestionsWhere.error;
+  const disabledReason =
+    dependsOn ?? unavailable?.message ?? suggestionsWhere.error;
   const isDisabled = !!disabledReason || unresolvedVariables.length > 0;
   const allPendingVariables = [
     ...unresolvedVariables.filter(

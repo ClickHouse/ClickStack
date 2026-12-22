@@ -10,7 +10,7 @@ import {
   PromqlSavedChartConfig,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { fromAny } from '@total-typescript/shoehorn';
+import { fromAny, fromPartial } from '@total-typescript/shoehorn';
 import mongoose from 'mongoose';
 import { z } from 'zod/v3';
 
@@ -721,13 +721,13 @@ describe('exemplar settings round-trip', () => {
     w: 6,
     h: 4,
     name: 'Latency',
-    config: {
+    config: fromPartial<ConfigTile['config']>({
       displayType,
       sourceId,
       select: [{ aggFn: 'avg', valueExpression: 'Duration' }],
       enableExemplars: true,
       exemplarTraceSourceId: traceSourceId,
-    } as ConfigTile['config'],
+    }),
   });
 
   it.each(['line', 'stacked_bar'] as const)(
@@ -745,12 +745,12 @@ describe('exemplar settings round-trip', () => {
     'returns both settings for a %s tile on the way out',
     displayType => {
       const internal = convertToInternalTileConfig(externalTile(displayType));
-      const dashboard = {
+      const dashboard = fromPartial<DashboardDocument>({
         _id: new mongoose.Types.ObjectId(),
         name: 'D',
         tiles: [{ ...externalTile(displayType), config: internal.config }],
         tags: [],
-      } as unknown as DashboardDocument;
+      });
 
       const [tile] = convertToExternalDashboard(dashboard).tiles;
       expect(tile.config).toMatchObject({

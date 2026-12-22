@@ -207,13 +207,16 @@ function SeriesRow({
 }
 
 export type ChartSeriesTooltipProps = {
-  /** Bucket label (epoch seconds as a string) for the timestamp header. */
-  activeLabel: string;
+  /**
+   * Bucket label (epoch seconds as a string) for the timestamp header;
+   * omitted by charts without a time axis.
+   */
+  activeLabel?: string;
   /** The series drawn at this bucket (current + previous period). */
   activePayload: ActiveClickSeries[];
   fallbackNumberFormat?: NumberFormat;
   /** Per-value-column number formats, keyed by result column name. */
-  numberFormatByKey: Map<string, NumberFormat>;
+  numberFormatByKey?: Map<string, NumberFormat>;
   previousPeriodOffsetSeconds?: number;
   /** Drill-down URL for the whole bucket (no args) or one series (key + value). */
   buildSearchUrl?: (key?: string, value?: number) => string | null;
@@ -387,7 +390,7 @@ export function ChartSeriesTooltip({
           const name = payload.name ?? payload.dataKey ?? '';
           const rowNumberFormat =
             (payload.valueColumnName != null
-              ? numberFormatByKey.get(payload.valueColumnName)
+              ? numberFormatByKey?.get(payload.valueColumnName)
               : undefined) ?? fallbackNumberFormat;
           const seriesFilters = onFilterSeries
             ? getSeriesFilters?.(payload.dataKey)

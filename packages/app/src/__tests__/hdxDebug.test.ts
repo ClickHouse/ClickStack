@@ -4,7 +4,6 @@
 const baseConfig = {
   APP_VERSION: '9.9.9',
   BASE_PATH: '',
-  IS_ALERT_DETAILS_ENABLED: false,
   IS_CLICKHOUSE_BUILD: false,
   IS_LLM_COST_ENABLED: false,
   IS_DEV: false,

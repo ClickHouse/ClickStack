@@ -243,6 +243,22 @@ describe('replaceMacros', () => {
     expect(result).toBe('SELECT * FROM `otel`.`otel_logs`');
   });
 
+  it('should quote special characters in $__sourceTable names', () => {
+    expect(
+      replaceMacros({
+        sqlTemplate: 'SELECT * FROM $__sourceTable',
+        from: { databaseName: 'd`b', tableName: 'spans` WHERE 1=1 --\\' },
+      }),
+    ).toBe('SELECT * FROM `d\\`b`.`spans\\` WHERE 1=1 --\\\\`');
+    expect(
+      replaceMacros({
+        sqlTemplate: 'SELECT * FROM $__sourceTable(gauge)',
+        from: { databaseName: 'otel', tableName: 'otel_logs' },
+        metricTables: { ...ALL_METRIC_TABLES, gauge: 'g`auge' },
+      }),
+    ).toBe('SELECT * FROM `otel`.`g\\`auge`');
+  });
+
   it('should replace $__sourceTable in a complex query', () => {
     const result = replaceMacros({
       sqlTemplate: 'SELECT count() FROM $__sourceTable WHERE $__timeFilter(ts)',

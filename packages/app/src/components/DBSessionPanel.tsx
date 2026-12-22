@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
+import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import { isTraceSource, SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Loader } from '@mantine/core';
 
@@ -94,7 +95,7 @@ export const useSessionId = ({
       timestampValueExpression: source.timestampValueExpression,
       limit: { limit: 10000 },
       connection: source.connection,
-      where: `${source.traceIdExpression} = '${traceId}'`,
+      where: `${source.traceIdExpression} = '${escapeSqlString(traceId)}'`,
       whereLanguage: 'sql' as const,
     };
   }, [source, traceId, getFieldExpression]);

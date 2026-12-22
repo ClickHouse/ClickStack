@@ -4,6 +4,7 @@ import { timeFilterExpr } from '@hyperdx/common-utils/dist/core/renderChartConfi
 import type { QuerySettings } from '@hyperdx/common-utils/dist/types';
 
 import { MCP_CLICKHOUSE_SETTINGS } from '@/mcp/tools/query/helpers';
+import type { QueryBudget } from '@/mcp/utils/timeout';
 
 export function durationDivisor(precision: number): number {
   // durationPrecision is the number of decimal digits in the stored value.
@@ -14,13 +15,18 @@ export function durationDivisor(precision: number): number {
 
 // MCP settings win over source.querySettings so a source can't relax the
 // max_execution_time ceiling, or the readonly guard that blocks DDL/DML
-// injected through raw SQL filters.
-export function mcpQuerySettings(querySettings: QuerySettings | undefined) {
+// injected through raw SQL filters. With a budget, the query gets only the
+// time the budget has left.
+export function mcpQuerySettings(
+  querySettings: QuerySettings | undefined,
+  budget?: QueryBudget,
+) {
   return {
     ...(querySettings
       ? Object.fromEntries(querySettings.map(s => [s.setting, s.value]))
       : {}),
     ...MCP_CLICKHOUSE_SETTINGS,
+    ...(budget && { max_execution_time: budget.maxExecutionSec() }),
   };
 }
 

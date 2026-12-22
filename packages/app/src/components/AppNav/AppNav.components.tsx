@@ -1,14 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import cx from 'classnames';
-import { Badge } from '@clickhouse/click-ui';
+import { Avatar } from '@clickhouse/click-ui';
 import {
   setAttributes,
   setUser,
   startNewSession,
 } from '@clickhouse/clickstack-browser';
 import {
-  Avatar,
   Button,
   Group,
   Menu,
@@ -130,9 +129,7 @@ export const AppNavUserMenu = ({
           })}
         >
           <Group gap="xs" wrap="nowrap" miw={0}>
-            <Avatar size="sm" radius="xl" color="gray">
-              {initials}
-            </Avatar>
+            <Avatar text={initials} className={styles.userMenuAvatar} />
             {!isCollapsed && (
               <>
                 <Tooltip
@@ -307,7 +304,13 @@ export const AppNavHelpMenu = ({
               <span className={styles.navItemIcon}>
                 <HelpSparkle hasUnseen={hasUnseenWhatsNew} />
               </span>
-              {!isCollapsed && <span>Help</span>}
+              {/* As in AppNavLink: keep the label for screen readers when
+                  the collapsed rail shows only the icon. */}
+              {isCollapsed ? (
+                <VisuallyHidden>Help</VisuallyHidden>
+              ) : (
+                <span>Help</span>
+              )}
             </span>
           </UnstyledButton>
         </Menu.Target>
@@ -388,7 +391,6 @@ export const AppNavLink = ({
   href,
   isExpanded,
   onToggle,
-  isBeta,
   isActive,
 }: {
   className?: string;
@@ -397,7 +399,6 @@ export const AppNavLink = ({
   href: string;
   isExpanded?: boolean;
   onToggle?: () => void;
-  isBeta?: boolean;
   isActive?: boolean;
 }) => {
   const { pathname, isCollapsed } = React.use(AppNavContext);
@@ -437,14 +438,6 @@ export const AppNavLink = ({
           <span>{label}</span>
         )}
       </span>
-      {!isCollapsed && isBeta && (
-        <Badge
-          size="sm"
-          text="Beta"
-          state="info"
-          className={styles.navItemBadge}
-        />
-      )}
       {!isCollapsed && onToggle && (
         <Tooltip
           label={isExpanded ? 'Hide favorites' : 'Show favorites'}

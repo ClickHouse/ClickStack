@@ -8,6 +8,7 @@ import {
   UseFormSetValue,
   useWatch,
 } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { displayTypeSupportsBuilderAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
@@ -18,7 +19,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { Button, Divider, Flex, Group, Switch, Text } from '@mantine/core';
+import { Button, Flex, Group, Switch, Text } from '@mantine/core';
 import { IconCirclePlus, IconMathFunction } from '@tabler/icons-react';
 
 import {
@@ -74,6 +75,8 @@ type ChartEditorControlsProps = {
   additionalWarnings?: string[];
   /** Whether this editor offers an alert (see EditTimeChartForm.enableAlerts). */
   alertsEnabled?: boolean;
+  /** Why an alert can't be added; shows the alert button disabled. */
+  alertsDisabledReason?: string;
   /** Hides the alert editor's remove control. */
   isAlertRequired?: boolean;
   isRawSqlInput: boolean;
@@ -110,6 +113,7 @@ export function ChartEditorControls({
   alert,
   additionalWarnings,
   alertsEnabled,
+  alertsDisabledReason,
   isAlertRequired,
   isRawSqlInput,
   dashboardId,
@@ -189,7 +193,7 @@ export function ChartEditorControls({
   const showAlertButton =
     (alert != null && !isRawSqlInput) ||
     (displayTypeSupportsBuilderAlerts(displayType) &&
-      alertsEnabled &&
+      (alertsEnabled || alertsDisabledReason != null) &&
       !IS_LOCAL_MODE);
 
   const alertWarning = useMemo(
@@ -340,7 +344,13 @@ export function ChartEditorControls({
             ))}
           {fields.length > 1 && displayType !== DisplayType.Number && (
             <>
-              <Divider mt="md" mb="sm" />
+              <Separator
+                size="xs"
+                style={{
+                  marginTop: 'var(--mantine-spacing-md)',
+                  marginBottom: 'var(--mantine-spacing-sm)',
+                }}
+              />
               <div
                 className="gap-2"
                 style={{
@@ -403,7 +413,13 @@ export function ChartEditorControls({
               </div>
             </>
           )}
-          <Divider mt="md" mb="sm" />
+          <Separator
+            size="xs"
+            style={{
+              marginTop: 'var(--mantine-spacing-md)',
+              marginBottom: 'var(--mantine-spacing-sm)',
+            }}
+          />
           <Flex mt={4} align="center" justify="space-between">
             <Group gap="xs">
               {canAddSeries && (
@@ -512,6 +528,7 @@ export function ChartEditorControls({
               {showAlertButton && (
                 <AlertPanelButton
                   hasAlert={alert != null}
+                  disabledReason={alertsDisabledReason}
                   warning={alertWarning}
                   onAddAlert={() =>
                     setValue('alert', {

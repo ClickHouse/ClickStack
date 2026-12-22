@@ -930,6 +930,37 @@ describe('MCP Trace Tools', () => {
         expect(output.traceId).toBe(ERROR_TRACE_ID);
         expect(output.spanCount).toBeGreaterThan(0);
       });
+
+      it('should pick a trace whose span status is Error (current exporter value)', async () => {
+        const otelErrorTraceId = 'aaaa0000bbbb1111cccc2222dddd3333';
+        await bulkInsertTraces([
+          {
+            Timestamp: fiveMinAgo,
+            TraceId: otelErrorTraceId,
+            SpanId: 'err_root_span02',
+            ParentSpanId: '',
+            SpanName: 'GET /wf-test-err/otel',
+            SpanKind: 'Server',
+            ServiceName: 'wf-test-err-otel-svc',
+            Duration: 100_000_000,
+            StatusCode: 'Error',
+            StatusMessage: 'Internal Server Error',
+          },
+        ]);
+
+        const result = await callTool(client, 'clickstack_trace_waterfall', {
+          sourceId: traceSource._id.toString(),
+          pickFilter: "ServiceName = 'wf-test-err-otel-svc'",
+          pickFilterLanguage: 'sql',
+          pickBy: 'first_error',
+          startTime: new Date(now.getTime() - 10 * 60 * 1000).toISOString(),
+          endTime: new Date(now.getTime() + 60 * 1000).toISOString(),
+        });
+
+        expect(result.isError).toBeFalsy();
+        const output = JSON.parse(getFirstText(result));
+        expect(output.traceId).toBe(otelErrorTraceId);
+      });
     });
 
     describe('logSource edge cases', () => {

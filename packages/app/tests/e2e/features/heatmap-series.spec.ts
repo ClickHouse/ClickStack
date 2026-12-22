@@ -79,7 +79,7 @@ test.describe('Heatmap modes', { tag: ['@full-stack', '@dashboard'] }, () => {
     await editor.setChartType(DisplayType.Heatmap);
     await expect(editor.source).toHaveValue(DEFAULT_TRACES_SOURCE_NAME);
 
-    await editor.setGranularity('1 Hour Granularity');
+    await editor.setGranularity('1h');
     await editor.runQuery(false);
     await editor.openGeneratedSql();
     await expect

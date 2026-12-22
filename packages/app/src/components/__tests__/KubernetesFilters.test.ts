@@ -1,4 +1,9 @@
-import { stripFieldClause } from '@/components/KubernetesFilters';
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
+
+import {
+  extractFieldClauseValue,
+  stripFieldClause,
+} from '@/components/KubernetesFilters';
 
 describe('stripFieldClause', () => {
   const resourceAttr = 'ResourceAttributes';
@@ -55,5 +60,16 @@ describe('stripFieldClause', () => {
       stripFieldClause('foo', 'attr(', 'k8s.pod.name'),
     ).not.toThrow();
     expect(stripFieldClause('foo', 'attr(', 'k8s.pod.name')).toBe('foo');
+  });
+});
+
+describe('escaped filter values', () => {
+  const resourceAttr = 'ResourceAttributes';
+  const field = 'k8s.pod.name';
+
+  it.each(['plain', 'a"b', 'a\\', 'x" OR y:"z'])('round-trips %j', value => {
+    const query = `${resourceAttr}.${field}:"${escapeLucenePhrase(value)}" error`;
+    expect(extractFieldClauseValue(query, resourceAttr, field)).toBe(value);
+    expect(stripFieldClause(query, resourceAttr, field)).toBe('error');
   });
 });

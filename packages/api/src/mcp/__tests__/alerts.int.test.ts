@@ -159,6 +159,34 @@ describe('MCP Alert Tools', () => {
         expect(output[0]).not.toHaveProperty('teamId');
       });
 
+      it('includes silenced only on silenced alerts', async () => {
+        const silenced = await createTestAlert({ name: 'Silenced' });
+        const other = await createTestAlert({ name: 'Other' });
+        const mutedUntil = new Date(Date.now() + 3600_000).toISOString();
+        await callTool(client, 'clickstack_silence_alert', {
+          id: silenced._id.toString(),
+          mutedUntil,
+        });
+
+        const result = await callTool(client, 'clickstack_get_alert', {});
+
+        expect(result.isError).toBeFalsy();
+        const output = JSON.parse(getFirstText(result));
+        const byId = (id: string) => output.find((a: any) => a.id === id);
+        const silencedEntry = byId(silenced._id.toString());
+        expect(silencedEntry.silenced).toEqual({
+          by: user._id.toString(),
+          at: expect.any(String),
+          until: mutedUntil,
+        });
+        expect(Object.keys(silencedEntry.silenced).sort()).toEqual([
+          'at',
+          'by',
+          'until',
+        ]);
+        expect(byId(other._id.toString())).not.toHaveProperty('silenced');
+      });
+
       it('should return empty array when no alerts exist', async () => {
         const result = await callTool(client, 'clickstack_get_alert', {});
 
@@ -1388,7 +1416,7 @@ describe('MCP Alert Tools', () => {
         expect(updatedAlert?.tileId).toBeNull();
       });
 
-      describe('note and numConsecutiveWindows', () => {
+      describe('note, numConsecutiveWindows and renotifyIntervalMinutes', () => {
         async function saveExisting(
           alertId: string,
           savedSearchId: string,
@@ -1412,6 +1440,7 @@ describe('MCP Alert Tools', () => {
           const alert = await createTestAlert({
             note: 'Set in the UI',
             numConsecutiveWindows: 4,
+            renotifyIntervalMinutes: 30,
           });
 
           const result = await saveExisting(
@@ -1425,6 +1454,8 @@ describe('MCP Alert Tools', () => {
           expect(output.threshold).toBe(200);
           expect(output.note).toBe('Set in the UI');
           expect(output.numConsecutiveWindows).toBe(4);
+          const persisted = await Alert.findById(alert._id);
+          expect(persisted?.renotifyIntervalMinutes).toBe(30);
         });
 
         it('replaces the stored values when provided', async () => {
@@ -1432,19 +1463,25 @@ describe('MCP Alert Tools', () => {
           const alert = await createTestAlert({
             note: 'Set in the UI',
             numConsecutiveWindows: 4,
+            renotifyIntervalMinutes: 30,
           });
 
           const result = await saveExisting(
             alert._id.toString(),
             alert.savedSearch!.toString(),
             webhook._id.toString(),
-            { note: 'Updated note', numConsecutiveWindows: 2 },
+            {
+              note: 'Updated note',
+              numConsecutiveWindows: 2,
+              renotifyIntervalMinutes: 60,
+            },
           );
 
           expect(result.isError).toBeFalsy();
           const persisted = await Alert.findById(alert._id);
           expect(persisted?.note).toBe('Updated note');
           expect(persisted?.numConsecutiveWindows).toBe(2);
+          expect(persisted?.renotifyIntervalMinutes).toBe(60);
         });
 
         it('clears the stored values when sent as null', async () => {
@@ -1452,19 +1489,25 @@ describe('MCP Alert Tools', () => {
           const alert = await createTestAlert({
             note: 'Set in the UI',
             numConsecutiveWindows: 4,
+            renotifyIntervalMinutes: 30,
           });
 
           const result = await saveExisting(
             alert._id.toString(),
             alert.savedSearch!.toString(),
             webhook._id.toString(),
-            { note: null, numConsecutiveWindows: null },
+            {
+              note: null,
+              numConsecutiveWindows: null,
+              renotifyIntervalMinutes: null,
+            },
           );
 
           expect(result.isError).toBeFalsy();
           const persisted = await Alert.findById(alert._id);
           expect(persisted?.note).toBeNull();
           expect(persisted?.numConsecutiveWindows).toBeNull();
+          expect(persisted?.renotifyIntervalMinutes).toBeNull();
         });
       });
 
@@ -1510,6 +1553,326 @@ describe('MCP Alert Tools', () => {
         expect(result.isError).toBe(true);
         expect(getFirstText(result)).toContain('Invalid alert ID');
       });
+    });
+  });
+
+  // ─── clickstack_delete_alert ─────────────────────────────────────────────────
+
+  describe('clickstack_delete_alert', () => {
+    it('deletes a saved-search alert', async () => {
+      const alert = await createTestAlert({ name: 'To Delete' });
+
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: alert._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result))).toEqual({
+        deleted: true,
+        id: alert._id.toString(),
+      });
+      expect(await Alert.findById(alert._id)).toBeNull();
+    });
+
+    it('deletes a dashboard-tile alert and leaves the dashboard', async () => {
+      const dashboard = await createTestDashboardWithTile();
+      const alert = await createTestAlert({
+        source: AlertSource.TILE,
+        savedSearch: undefined,
+        dashboard: dashboard._id,
+        tileId: 'tile-1',
+      });
+
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: alert._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(await Alert.findById(alert._id)).toBeNull();
+      expect(await Dashboard.findById(dashboard._id)).not.toBeNull();
+    });
+
+    it('returns not found for an unknown id', async () => {
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: new mongoose.Types.ObjectId().toString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+    });
+
+    it('returns not found on a second delete of the same id', async () => {
+      const alert = await createTestAlert();
+      const id = alert._id.toString();
+
+      const first = await callTool(client, 'clickstack_delete_alert', { id });
+      expect(first.isError).toBeFalsy();
+
+      const second = await callTool(client, 'clickstack_delete_alert', { id });
+      expect(second.isError).toBe(true);
+      expect(getFirstText(second)).toContain('Alert not found');
+    });
+
+    it("does not delete another team's alert", async () => {
+      const alert = await createTestAlert();
+
+      const otherTeamClient = await createTestClient({
+        teamId: new mongoose.Types.ObjectId().toString(),
+        userId: user._id.toString(),
+      });
+      const result = await callTool(
+        otherTeamClient,
+        'clickstack_delete_alert',
+        {
+          id: alert._id.toString(),
+        },
+      );
+      await otherTeamClient.close();
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+      expect(await Alert.findById(alert._id)).not.toBeNull();
+    });
+
+    it('rejects an invalid ObjectId', async () => {
+      const alert = await createTestAlert();
+
+      const result = await callTool(client, 'clickstack_delete_alert', {
+        id: 'not-an-id',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Invalid ObjectId');
+      expect(await Alert.findById(alert._id)).not.toBeNull();
+    });
+  });
+
+  // ─── clickstack_silence_alert / clickstack_unsilence_alert ───────────────────
+
+  describe('clickstack_silence_alert', () => {
+    const future = () => new Date(Date.now() + 3600_000).toISOString();
+
+    it('silences an alert until the given time', async () => {
+      const alert = await createTestAlert();
+      const mutedUntil = future();
+
+      const result = await callTool(client, 'clickstack_silence_alert', {
+        id: alert._id.toString(),
+        mutedUntil,
+      });
+
+      expect(result.isError).toBeFalsy();
+      const body = JSON.parse(getFirstText(result));
+      expect(new Date(body.silenced.until).toISOString()).toBe(mutedUntil);
+      expect(body.silenced.by).toBe(user._id.toString());
+      const stored = await Alert.findById(alert._id);
+      expect(stored?.silenced?.until.toISOString()).toBe(mutedUntil);
+    });
+
+    it('rejects a past mutedUntil', async () => {
+      const alert = await createTestAlert();
+
+      const result = await callTool(client, 'clickstack_silence_alert', {
+        id: alert._id.toString(),
+        mutedUntil: new Date(Date.now() - 3600_000).toISOString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('must be in the future');
+      expect((await Alert.findById(alert._id))?.silenced).toBeUndefined();
+    });
+
+    it('returns not found for an unknown id', async () => {
+      const result = await callTool(client, 'clickstack_silence_alert', {
+        id: new mongoose.Types.ObjectId().toString(),
+        mutedUntil: future(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+    });
+
+    it("does not silence another team's alert", async () => {
+      const alert = await createTestAlert();
+
+      const otherTeamClient = await createTestClient({
+        teamId: new mongoose.Types.ObjectId().toString(),
+        userId: user._id.toString(),
+      });
+      const result = await callTool(
+        otherTeamClient,
+        'clickstack_silence_alert',
+        { id: alert._id.toString(), mutedUntil: future() },
+      );
+      await otherTeamClient.close();
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+      expect((await Alert.findById(alert._id))?.silenced).toBeUndefined();
+    });
+  });
+
+  describe('clickstack_silence_alert edge cases', () => {
+    const hours = (n: number) => new Date(Date.now() + n * 3600_000);
+
+    it('replaces an existing silence', async () => {
+      const alert = await createTestAlert();
+      const id = alert._id.toString();
+      const later = hours(5).toISOString();
+
+      await callTool(client, 'clickstack_silence_alert', {
+        id,
+        mutedUntil: hours(1).toISOString(),
+      });
+      const result = await callTool(client, 'clickstack_silence_alert', {
+        id,
+        mutedUntil: later,
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect((await Alert.findById(id))?.silenced?.until.toISOString()).toBe(
+        later,
+      );
+    });
+
+    it('silences a dashboard-tile alert', async () => {
+      const dashboard = await createTestDashboardWithTile();
+      const alert = await createTestAlert({
+        source: AlertSource.TILE,
+        savedSearch: undefined,
+        dashboard: dashboard._id,
+        tileId: 'tile-1',
+      });
+
+      const mutedUntil = hours(1).toISOString();
+      const result = await callTool(client, 'clickstack_silence_alert', {
+        id: alert._id.toString(),
+        mutedUntil,
+      });
+
+      expect(result.isError).toBeFalsy();
+      const body = JSON.parse(getFirstText(result));
+      expect(body.source).toBe('tile');
+      expect(new Date(body.silenced.until).toISOString()).toBe(mutedUntil);
+    });
+
+    it('rejects an invalid ObjectId', async () => {
+      const result = await callTool(client, 'clickstack_silence_alert', {
+        id: 'not-an-id',
+        mutedUntil: hours(1).toISOString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Invalid ObjectId');
+    });
+
+    it.each(['not-a-date', '2099-01-01T00:00:00', '2099-01-01'])(
+      'rejects mutedUntil %s',
+      async mutedUntil => {
+        const alert = await createTestAlert();
+
+        const result = await callTool(client, 'clickstack_silence_alert', {
+          id: alert._id.toString(),
+          mutedUntil,
+        });
+
+        expect(result.isError).toBe(true);
+        expect((await Alert.findById(alert._id))?.silenced).toBeUndefined();
+      },
+    );
+
+    it('keeps the silence when the alert is updated via save_alert', async () => {
+      const webhook = await createTestWebhook();
+      const savedSearch = await createTestSavedSearch();
+      const alert = await createTestAlert({
+        channel: { type: 'webhook', webhookId: webhook._id.toString() },
+        savedSearch: savedSearch._id,
+      });
+      const id = alert._id.toString();
+      const until = hours(2).toISOString();
+      await callTool(client, 'clickstack_silence_alert', {
+        id,
+        mutedUntil: until,
+      });
+
+      const result = await callTool(client, 'clickstack_save_alert', {
+        id,
+        source: 'saved_search',
+        savedSearchId: savedSearch._id.toString(),
+        threshold: 7,
+        thresholdType: 'above',
+        interval: '5m',
+        channel: { type: 'webhook', webhookId: webhook._id.toString() },
+      });
+
+      expect(result.isError).toBeFalsy();
+      const stored = await Alert.findById(id);
+      expect(stored?.threshold).toBe(7);
+      expect(stored?.silenced?.until.toISOString()).toBe(until);
+    });
+  });
+
+  describe('clickstack_unsilence_alert', () => {
+    it('clears the silence', async () => {
+      const alert = await createTestAlert();
+      await callTool(client, 'clickstack_silence_alert', {
+        id: alert._id.toString(),
+        mutedUntil: new Date(Date.now() + 3600_000).toISOString(),
+      });
+
+      const result = await callTool(client, 'clickstack_unsilence_alert', {
+        id: alert._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).silenced).toBeUndefined();
+      expect((await Alert.findById(alert._id))?.silenced).toBeUndefined();
+    });
+
+    it('is a no-op for an alert that is not silenced', async () => {
+      const alert = await createTestAlert();
+
+      const result = await callTool(client, 'clickstack_unsilence_alert', {
+        id: alert._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).silenced).toBeUndefined();
+    });
+
+    it("does not unsilence another team's alert", async () => {
+      const alert = await createTestAlert();
+      const until = new Date(Date.now() + 3600_000).toISOString();
+      await callTool(client, 'clickstack_silence_alert', {
+        id: alert._id.toString(),
+        mutedUntil: until,
+      });
+
+      const otherTeamClient = await createTestClient({
+        teamId: new mongoose.Types.ObjectId().toString(),
+        userId: user._id.toString(),
+      });
+      const result = await callTool(
+        otherTeamClient,
+        'clickstack_unsilence_alert',
+        { id: alert._id.toString() },
+      );
+      await otherTeamClient.close();
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
+      expect(
+        (await Alert.findById(alert._id))?.silenced?.until.toISOString(),
+      ).toBe(until);
+    });
+
+    it('returns not found for an unknown id', async () => {
+      const result = await callTool(client, 'clickstack_unsilence_alert', {
+        id: new mongoose.Types.ObjectId().toString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Alert not found');
     });
   });
 

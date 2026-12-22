@@ -7,13 +7,16 @@ import userEvent from '@testing-library/user-event';
 import { DBSearchPage } from '@/DBSearchPage';
 
 const mockRouterPush = jest.fn();
-const mockSetSearchedConfig = jest
-  .fn()
-  .mockResolvedValue(new URLSearchParams());
+const mockSetSearchedConfig = jest.fn(async (next: Record<string, any>) => {
+  mockSearchedConfig = { ...mockSearchedConfig, ...next };
+  return new URLSearchParams();
+});
 const mockCreateSavedSearch = jest.fn();
+const mockUpdateSavedSearch = jest.fn();
 
 let mockSearchedConfig: Record<string, any> = {};
 let mockSources: any[] = [];
+let mockSavedSearch: Record<string, any> | undefined;
 
 jest.mock('@/layout', () => ({
   withAppNav: (component: unknown) => component,
@@ -60,6 +63,8 @@ jest.mock('nuqs', () => ({
         return [true, jest.fn()];
       case 'denoise':
         return [false, jest.fn()];
+      case 'mode':
+        return ['results', jest.fn()];
       default:
         return [null, jest.fn()];
     }
@@ -98,8 +103,11 @@ jest.mock('@/savedSearch', () => ({
     isPending: false,
   }),
   useDeleteSavedSearch: () => ({ mutate: jest.fn() }),
-  useSavedSearch: () => ({ data: undefined }),
-  useUpdateSavedSearch: () => ({ mutate: jest.fn(), isPending: false }),
+  useSavedSearch: () => ({ data: mockSavedSearch }),
+  useUpdateSavedSearch: () => ({
+    mutate: (...args: unknown[]) => mockUpdateSavedSearch(...args),
+    isPending: false,
+  }),
 }));
 
 jest.mock('@/searchFilters', () => ({
@@ -176,10 +184,28 @@ jest.mock('@/components/SourceSelect', () => ({
   SourceSelectControlled: () => <div />,
 }));
 jest.mock('@/components/SQLEditor/SQLInlineEditor', () => ({
+  __esModule: true,
+  default: () => <div />,
   SQLInlineEditorControlled: () => <div />,
 }));
 jest.mock('@/components/Tags', () => ({
-  Tags: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Tags: ({
+    children,
+    values,
+    onChange,
+  }: {
+    children: React.ReactNode;
+    values: string[];
+    onChange: (values: string[]) => void;
+  }) => (
+    <div>
+      {children}
+      <button
+        data-testid="mock-add-tag"
+        onClick={() => onChange([...values, 'new-tag'])}
+      />
+    </div>
+  ),
 }));
 jest.mock('@/components/TimePicker', () => ({
   TimePicker: () => <div />,
@@ -187,7 +213,12 @@ jest.mock('@/components/TimePicker', () => ({
 jest.mock('../components/ChartSQLPreview', () => ({
   SQLPreview: () => <div />,
 }));
-jest.mock('../components/DBSqlRowTableWithSidebar', () => () => <div />);
+jest.mock('../components/DBSqlRowTableWithSidebar', () => ({
+  __esModule: true,
+  default: ({ toolbarLeading }: { toolbarLeading?: React.ReactNode }) => (
+    <div>{toolbarLeading}</div>
+  ),
+}));
 jest.mock('../components/PatternTable', () => () => <div />);
 jest.mock('../components/Search/DBSearchHeatmapChart', () => ({
   DBSearchHeatmapChart: () => <div />,
@@ -219,6 +250,7 @@ jest.mock('../api', () => ({
 }));
 
 jest.mock('@/utils', () => ({
+  ...jest.requireActual('@/utils'),
   QUERY_LOCAL_STORAGE: 'query-local-storage',
   useLocalStorage: (_key: string, initialValue: unknown) => [
     initialValue,
@@ -232,10 +264,21 @@ jest.mock('@tanstack/react-query', () => ({
   useIsFetching: () => 0,
 }));
 
+// The page loads column options for the Columns popover. This suite is about
+// saving a search, and its React Query mock does not cover that lookup.
+jest.mock('@/components/SearchResultsToolbar/useClauseFieldOptions', () => ({
+  useClauseFieldOptions: () => [],
+}));
+
+jest.mock('@/useConfirm', () => ({
+  useConfirm: () => jest.fn(),
+}));
+
 describe('DBSearchPage save search flow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCreateSavedSearch.mockResolvedValue({ id: 'new-saved-search' });
+    mockSavedSearch = undefined;
     mockSearchedConfig = {
       source: 'log-source',
       where: 'level:error',
@@ -280,6 +323,240 @@ describe('DBSearchPage save search flow', () => {
     await waitFor(() => {
       expect(mockRouterPush).toHaveBeenCalledWith(
         '/search/new-saved-search?from=100&to=200&isLive=false',
+      );
+    });
+  });
+
+  // On a saved search the popovers' default is the saved clause, and Apply
+  // stores a draft that matches the default as "". A stored "" means the
+  // source default, so the page has to keep the saved clause in the URL.
+  it('keeps the saved clauses after Reset to default and Apply', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: 'Body',
+      where: 'level:error',
+      whereLanguage: 'lucene',
+      orderBy: 'Body DESC',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      select: 'Timestamp, Body',
+      orderBy: 'Timestamp DESC',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('search-columns-button'));
+    await user.click(await screen.findByTestId('search-columns-button-reset'));
+    await user.click(screen.getByTestId('search-columns-button-apply'));
+    await user.click(await screen.findByTestId('search-sort-button'));
+    await user.click(await screen.findByTestId('search-sort-button-reset'));
+    await user.click(screen.getByTestId('search-sort-button-apply'));
+
+    await waitFor(() => {
+      expect(mockSearchedConfig).toEqual(
+        expect.objectContaining({ select: 'Body', orderBy: 'Body DESC' }),
+      );
+    });
+
+    await user.click(await screen.findByTestId('update-search-button'));
+    await user.click(await screen.findByTestId('save-search-submit-button'));
+    await waitFor(() => {
+      expect(mockUpdateSavedSearch).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          id: 'saved-1',
+          select: 'Body',
+          orderBy: 'Body DESC',
+        }),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('previews and saves the saved clauses after a tag and an unchanged Apply', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: 'ServiceName',
+      where: '',
+      whereLanguage: 'lucene',
+      orderBy: 'ServiceName DESC',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      where: '',
+      select: 'ServiceName',
+      orderBy: 'ServiceName DESC',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('mock-add-tag'));
+    await user.click(await screen.findByTestId('search-columns-button'));
+    await user.click(await screen.findByTestId('search-columns-button-apply'));
+    await user.click(await screen.findByTestId('update-search-button'));
+
+    const modal = await screen.findByTestId('save-search-modal');
+    await waitFor(() => {
+      expect(modal).toHaveTextContent('ServiceName DESC');
+    });
+    expect(modal).not.toHaveTextContent('Timestamp');
+
+    await user.click(screen.getByTestId('save-search-submit-button'));
+    await waitFor(() => {
+      expect(mockUpdateSavedSearch).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          id: 'saved-1',
+          select: 'ServiceName',
+          orderBy: 'ServiceName DESC',
+        }),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('writes empty clauses when updating tags after switching sources', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSources.push({
+      id: 'trace-source',
+      kind: SourceKind.Trace,
+      name: 'Trace Source',
+      from: { databaseName: 'db', tableName: 'traces' },
+      timestampValueExpression: 'Timestamp',
+      defaultTableSelectExpression: 'Timestamp, SpanName',
+      connection: 'conn',
+    });
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: 'Timestamp, Body',
+      where: '',
+      whereLanguage: 'lucene',
+      orderBy: 'Body DESC',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      source: 'trace-source',
+      select: '',
+      orderBy: '',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('mock-add-tag'));
+
+    expect(mockUpdateSavedSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'saved-1',
+        source: 'trace-source',
+        select: '',
+        orderBy: '',
+        tags: ['new-tag'],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('falls back to the source default columns when saved SELECT is empty', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: '',
+      where: '',
+      whereLanguage: 'lucene',
+      orderBy: '',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      select: '',
+      orderBy: '',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('search-columns-button'));
+    expect(
+      await screen.findByLabelText('Remove Timestamp'),
+    ).toBeInTheDocument();
+  });
+
+  it('saves the columns applied in the popover on Update', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/search/saved-1?from=100&to=200&isLive=false',
+    );
+    mockSavedSearch = {
+      id: 'saved-1',
+      name: 'Errors',
+      source: 'log-source',
+      select: 'Timestamp, Body',
+      where: 'level:error',
+      whereLanguage: 'lucene',
+      orderBy: 'Timestamp DESC',
+      filters: [],
+      tags: [],
+    };
+    mockSearchedConfig = {
+      ...mockSearchedConfig,
+      select: 'Timestamp, Body',
+      orderBy: 'Timestamp DESC',
+    };
+    const user = userEvent.setup();
+    render(<DBSearchPage />, {
+      wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    });
+
+    await user.click(await screen.findByTestId('search-columns-button'));
+    await user.click(await screen.findByLabelText('Remove Body'));
+    await user.click(screen.getByTestId('search-columns-button-apply'));
+    await user.click(await screen.findByTestId('update-search-button'));
+    await user.click(await screen.findByTestId('save-search-submit-button'));
+
+    await waitFor(() => {
+      expect(mockUpdateSavedSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'saved-1', select: 'Timestamp' }),
+        expect.anything(),
       );
     });
   });

@@ -1,5 +1,6 @@
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import { errorStatusPredicateSql } from '@hyperdx/common-utils/dist/core/spanPredicates';
 import { pickBucketTimestampColumn } from '@hyperdx/common-utils/dist/core/utils';
 import {
   type BuilderChartConfigWithDateRange,
@@ -31,6 +32,7 @@ import {
 } from '@/mcp/utils/clickhouse';
 import { mcpUserError } from '@/mcp/utils/errors';
 import { getMcpSource } from '@/mcp/utils/sources';
+import { createQueryBudget, type QueryBudget } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -76,7 +78,7 @@ const traceSchema = z.object({
     .describe(
       'How to choose the trace when traceId is not provided:\n' +
         '  slowest – trace with the longest single span (use for latency investigations)\n' +
-        '  first_error – earliest trace containing a span with STATUS_CODE_ERROR\n' +
+        '  first_error – earliest trace containing an errored span\n' +
         '  most_recent – the most recent trace matching pickFilter',
     ),
   startTime: z
@@ -144,6 +146,11 @@ const TRACE_MAX_FETCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 // predate it and the tail can outlast it, so probe a bounded distance on both
 // sides to cover them.
 const TRACE_PROBE_AUTOPICK_MARGIN_MS = 6 * 60 * 60 * 1000;
+
+// The pick and probe queries hold this back so the span fetch after them
+// still has time, including after a probe timeout falls back to the default
+// window.
+const SPAN_FETCH_RESERVE_MS = 10_000;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -249,6 +256,7 @@ async function probeTraceWindow(
     startDate: Date;
     endDate: Date;
     querySettings: QuerySettings | undefined;
+    budget: QueryBudget;
   },
 ): Promise<ProbedWindow | null> {
   const timeFilter = await params.ts.timeFilter(
@@ -265,6 +273,7 @@ async function probeTraceWindow(
     WHERE ${params.traceIdExpr} = {tid:String}
       AND ${timeFilter.sql}
   `;
+  const limits = params.budget.reserving(SPAN_FETCH_RESERVE_MS);
   const result = await clickhouseClient.query({
     query: probeQuery,
     query_params: {
@@ -275,7 +284,11 @@ async function probeTraceWindow(
     },
     format: 'JSONEachRow',
     connectionId: params.connectionId,
-    clickhouse_settings: mcpQuerySettings(params.querySettings),
+    clickhouse_settings: {
+      ...mcpQuerySettings(params.querySettings),
+      max_execution_time: limits.maxExecutionSec,
+    },
+    abort_signal: limits.signal,
   });
   const rows =
     (await (
@@ -346,6 +359,8 @@ export function registerTraceWaterfall({
         return mcpUserError(timeRange.error);
       }
       const { startDate, endDate } = timeRange;
+      // The pick, probe, span, and log queries run one after another.
+      const budget = createQueryBudget();
 
       const source = await getMcpSource(context, input.sourceId);
       if (!source) {
@@ -396,27 +411,18 @@ export function registerTraceWaterfall({
 
       let pickedTraceId = input.traceId;
       if (!pickedTraceId) {
-        // Compose pickFilter with the pickBy-specific filter when needed.
-        let effectiveFilter = input.pickFilter;
-        let effectiveLanguage = input.pickFilterLanguage;
-        if (input.pickBy === 'first_error') {
-          // Statuses are typically stored as enum strings. Use SQL so we don't
-          // depend on lucene mapping the raw column name.
-          const errFilter = `${statusCodeExpr} = 'STATUS_CODE_ERROR'`;
-          if (effectiveFilter && effectiveLanguage === 'sql') {
-            effectiveFilter = `(${effectiveFilter}) AND (${errFilter})`;
-          } else if (effectiveFilter && effectiveLanguage === 'lucene') {
-            // Run lucene filter inside parens, AND with raw SQL.
-            // Easiest: convert to sql by AND-joining a fresh sql-only condition
-            // means we'd have to render lucene first. Compromise: tell user
-            // to express the error filter in pickFilter directly.
-            effectiveFilter = `(${effectiveFilter}) AND StatusCode:STATUS_CODE_ERROR`;
-            effectiveLanguage = 'lucene';
-          } else {
-            effectiveFilter = errFilter;
-            effectiveLanguage = 'sql';
-          }
-        }
+        // A separate SQL filter keeps pickFilter in its own language, and the
+        // shared predicate matches both exporter values (Error and
+        // STATUS_CODE_ERROR).
+        const pickByFilters =
+          input.pickBy === 'first_error'
+            ? [
+                {
+                  type: 'sql' as const,
+                  condition: errorStatusPredicateSql(statusCodeExpr),
+                },
+              ]
+            : undefined;
 
         const orderBy =
           input.pickBy === 'slowest'
@@ -437,8 +443,9 @@ export function registerTraceWaterfall({
             },
           ],
           from: source.from,
-          where: effectiveFilter,
-          whereLanguage: effectiveLanguage,
+          where: input.pickFilter,
+          whereLanguage: input.pickFilterLanguage,
+          filters: pickByFilters,
           connection: source.connection.toString(),
           timestampValueExpression: tsExpr,
           implicitColumnExpression: source.implicitColumnExpression,
@@ -449,12 +456,19 @@ export function registerTraceWaterfall({
         };
 
         let pickResult: { data?: Array<Record<string, unknown>> } = {};
+        const pickLimits = budget.reserving(SPAN_FETCH_RESERVE_MS);
         try {
           pickResult = (await clickhouseClient.queryChartConfig({
             config: pickConfig as ChartConfigWithDateRange,
             metadata,
             querySettings: source.querySettings,
-            opts: { clickhouse_settings: MCP_CLICKHOUSE_SETTINGS },
+            opts: {
+              clickhouse_settings: {
+                ...MCP_CLICKHOUSE_SETTINGS,
+                max_execution_time: pickLimits.maxExecutionSec,
+              },
+              abort_signal: pickLimits.signal,
+            },
           })) as { data?: Array<Record<string, unknown>> };
         } catch (e) {
           return clickHouseErrorResult(e, 'Failed to pick a trace');
@@ -472,7 +486,7 @@ export function registerTraceWaterfall({
                     hint:
                       'No traces matched. Widen the time range, relax pickFilter, or ' +
                       'pass a specific traceId.',
-                    pickFilter: effectiveFilter,
+                    pickFilter: input.pickFilter,
                     pickBy: input.pickBy,
                   },
                   null,
@@ -533,6 +547,7 @@ export function registerTraceWaterfall({
             startDate: probeStart,
             endDate: probeEnd,
             querySettings: source.querySettings,
+            budget,
           });
           if (probed) {
             fetchStart = probed.start;
@@ -589,7 +604,8 @@ export function registerTraceWaterfall({
           },
           format: 'JSONEachRow',
           connectionId: source.connection.toString(),
-          clickhouse_settings: mcpQuerySettings(source.querySettings),
+          clickhouse_settings: mcpQuerySettings(source.querySettings, budget),
+          abort_signal: budget.signal,
         });
         rows =
           (await (result as { json: () => Promise<SpanRow[]> }).json()) ?? [];
@@ -746,7 +762,11 @@ export function registerTraceWaterfall({
                 },
                 format: 'JSONEachRow',
                 connectionId: logSource.connection.toString(),
-                clickhouse_settings: mcpQuerySettings(logSource.querySettings),
+                clickhouse_settings: mcpQuerySettings(
+                  logSource.querySettings,
+                  budget,
+                ),
+                abort_signal: budget.signal,
               });
               const allLogs =
                 (await (

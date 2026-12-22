@@ -18,6 +18,8 @@ import {
 import {
   IconAsterisk,
   IconBuildingBroadcastTower,
+  IconChevronDown,
+  IconChevronUp,
   IconDatabase,
   IconFilter,
   IconLabel,
@@ -50,6 +52,8 @@ interface DashboardFiltersListProps {
   showVariableOptions: boolean;
   onEdit: (filter: DashboardFilter) => void;
   onRemove: (id: string) => void;
+  /** Moves the filter at `fromIndex` to `toIndex`. Omit to hide reorder controls. */
+  onReorder?: (fromIndex: number, toIndex: number) => void;
   onClose: () => void;
   onAddNew: () => void;
 }
@@ -150,6 +154,7 @@ export const DashboardFiltersList = ({
   showVariableOptions,
   onEdit,
   onRemove,
+  onReorder,
   onClose,
   onAddNew,
 }: DashboardFiltersListProps) => {
@@ -169,8 +174,14 @@ export const DashboardFiltersList = ({
         gap="xs"
         data-testid="dashboard-filters-list"
       >
-        {filters.map(filter => {
+        {filters.map((filter, index) => {
           const attributes = [getValuesAttribute(filter, sources, connections)];
+          // Each reorder saves and the list only reflects the new order once
+          // the save round-trips, so lock the controls while a save is in
+          // flight — otherwise a quick second click would reorder against the
+          // stale order and clobber the first move.
+          const upDisabled = index === 0 || !!isLoading;
+          const downDisabled = index === filters.length - 1 || !!isLoading;
 
           const broadcastTarget = getBroadcastTargetDisplay(filter, sources);
           if (!hideAppliesTo && broadcastTarget != null) {
@@ -206,6 +217,32 @@ export const DashboardFiltersList = ({
               attributes={attributes}
               actions={
                 <>
+                  {onReorder && (
+                    <>
+                      <UnstyledButton
+                        onClick={() => onReorder(index, index - 1)}
+                        disabled={upDisabled}
+                        className={`${styles.filterActionButton} ${
+                          upDisabled ? styles.filterActionButtonDisabled : ''
+                        }`}
+                        data-testid={`move-filter-up-button-${filter.name}`}
+                        aria-label={`Move ${filter.name} up`}
+                      >
+                        <IconChevronUp size={16} />
+                      </UnstyledButton>
+                      <UnstyledButton
+                        onClick={() => onReorder(index, index + 1)}
+                        disabled={downDisabled}
+                        className={`${styles.filterActionButton} ${
+                          downDisabled ? styles.filterActionButtonDisabled : ''
+                        }`}
+                        data-testid={`move-filter-down-button-${filter.name}`}
+                        aria-label={`Move ${filter.name} down`}
+                      >
+                        <IconChevronDown size={16} />
+                      </UnstyledButton>
+                    </>
+                  )}
                   <UnstyledButton
                     onClick={() => onEdit(filter)}
                     className={styles.filterActionButton}

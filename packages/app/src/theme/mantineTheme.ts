@@ -7,7 +7,6 @@ import {
   Loader,
   MantineTheme,
   MantineThemeOverride,
-  Radio,
   rem,
   SegmentedControl,
   Select,
@@ -355,14 +354,6 @@ const makeTheme = ({
           '--checkbox-color': 'var(--click-global-color-accent-default)',
           '--checkbox-icon-color':
             'var(--click-global-color-background-default)',
-        },
-      }),
-    }),
-    Radio: Radio.extend({
-      vars: () => ({
-        root: {
-          '--radio-color': 'var(--click-global-color-accent-default)',
-          '--radio-icon-color': 'var(--click-global-color-background-default)',
         },
       }),
     }),

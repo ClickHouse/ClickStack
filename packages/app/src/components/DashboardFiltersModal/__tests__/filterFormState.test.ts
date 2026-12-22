@@ -358,6 +358,47 @@ describe('toSavedFilter', () => {
     ).toMatchObject({ connection: '$conn' });
   });
 
+  it('saves the regex as typed, spaces included', () => {
+    const dataSource = toSavedFilter(
+      formValues({
+        type: 'DATA_SOURCE',
+        name: 'Logs source',
+        allowedSourceKinds: [SourceKind.Log],
+        regex: '  ^$env-  ',
+      }),
+    );
+    const connection = toSavedFilter(
+      formValues({ type: 'CONNECTION', name: 'Cluster', regex: '^prod' }),
+    );
+
+    expect(dataSource).toMatchObject({
+      optionsFilter: { type: 'regex', pattern: '  ^$env-  ', target: 'label' },
+    });
+    expect(connection).toMatchObject({
+      optionsFilter: { type: 'regex', pattern: '^prod', target: 'label' },
+    });
+    expect(toFormValues(dataSource).regex).toBe('  ^$env-  ');
+    expect(toFormValues(connection).regex).toBe('^prod');
+  });
+
+  it('saves no regex when it is blank or the type has none', () => {
+    expect(
+      toSavedFilter(
+        formValues({ type: 'CONNECTION', name: 'Cluster', regex: '  ' }),
+      ),
+    ).toMatchObject({ optionsFilter: undefined });
+    expect(
+      toSavedFilter(
+        formValues({
+          type: 'STATIC_LIST',
+          name: 'Env',
+          options: ['prod'],
+          regex: '^prod',
+        }),
+      ),
+    ).not.toHaveProperty('optionsFilter');
+  });
+
   it('saves a connection filter as single-select and required', () => {
     const saved = toSavedFilter(
       formValues({
@@ -636,5 +677,53 @@ describe('maxSelections', () => {
     );
 
     expect(saved).toMatchObject({ minSelections: 1, maxSelections: 1 });
+  });
+});
+
+describe('allowAll', () => {
+  const allCapable = [
+    ['STATIC_LIST', byType.STATIC_LIST],
+    ['SQL_QUERY', byType.SQL_QUERY],
+  ] as const;
+
+  it.each(allCapable)(
+    'round-trips allowAll on a %s filter',
+    (_type, filter) => {
+      const saved = toSavedFilter(formValues({ ...filter, allowAll: true }));
+
+      expect(saved).toMatchObject({ allowAll: true });
+      expect(toFormValues(saved).allowAll).toBe(true);
+    },
+  );
+
+  it.each(allCapable)(
+    'stores nothing for allowAll on a single-select %s filter',
+    (_type, filter) => {
+      const saved = toSavedFilter(
+        formValues({ ...filter, allowAll: true, isSingleSelect: true }),
+      );
+
+      expect(saved).toMatchObject({ allowAll: undefined });
+    },
+  );
+
+  it('stores nothing for allowAll when it is off', () => {
+    const saved = toSavedFilter(
+      formValues({ ...byType.STATIC_LIST, allowAll: false }),
+    );
+
+    expect(saved).toMatchObject({ allowAll: undefined });
+  });
+
+  it('stores nothing for allowAll on other filter types', () => {
+    const saved = toSavedFilter(
+      formValues({
+        ...byType.STATIC_LIST,
+        allowAll: true,
+        ...byType.QUERY_EXPRESSION,
+      }),
+    );
+
+    expect(saved).not.toHaveProperty('allowAll');
   });
 });

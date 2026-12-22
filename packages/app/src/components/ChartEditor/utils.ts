@@ -44,6 +44,7 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { configReferencesReferenceVariable } from '@hyperdx/common-utils/dist/variables';
 
 import { getStoredLanguage } from '@/components/SearchInput';
 import { type SQLCompletion } from '@/components/SQLEditor/utils';
@@ -220,6 +221,21 @@ export function getFormReferenceVariables(
     source: form.source,
     connection: isRawSql ? form.connection : undefined,
   });
+}
+
+/**
+ * Whether a chart form's text (SQL, expressions, markdown) references a data
+ * source or connection variable. Alerts run with every variable unselected,
+ * so such a reference would render as nothing.
+ */
+export function formTextUsesReferenceVariable(
+  form: ChartEditorFormState,
+  source: TSource | undefined,
+  variables: ChartVariable[] | undefined,
+): boolean {
+  if (!variables?.some(variable => variable.reference != null)) return false;
+  const config = convertFormStateToSavedChartConfig(form, source);
+  return config != null && configReferencesReferenceVariable(config, variables);
 }
 
 const isCustomOrderByDisplayType = (

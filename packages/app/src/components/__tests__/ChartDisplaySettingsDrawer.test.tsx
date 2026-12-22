@@ -445,6 +445,22 @@ describe('ChartDisplaySettingsDrawer', () => {
       );
     });
 
+    it('describes the bar-budget default for stacked bar charts', () => {
+      renderWithMantine(
+        <ChartDisplaySettingsDrawer
+          {...builderProps}
+          displayType={DisplayType.StackedBar}
+        />,
+      );
+
+      expect(
+        screen.getByRole('textbox', { name: /series limit/i }),
+      ).toHaveAttribute('placeholder', 'Default (auto)');
+      expect(
+        screen.getByText(/as many as fit in 1,500 bars/),
+      ).toBeInTheDocument();
+    });
+
     it('does not show the Series Limit input for table charts', () => {
       renderWithMantine(
         <ChartDisplaySettingsDrawer
@@ -461,9 +477,12 @@ describe('ChartDisplaySettingsDrawer', () => {
     describe('PromQL (client render cap)', () => {
       const promqlProps = { ...baseProps, configType: 'promql' as const };
 
-      it.each([DisplayType.Line, DisplayType.StackedBar])(
+      it.each([
+        [DisplayType.Line, `Default (${MAX_RENDERED_TIME_CHART_SERIES})`],
+        [DisplayType.StackedBar, 'Default (auto)'],
+      ])(
         'shows the Series Limit input for PromQL %s charts',
-        displayType => {
+        (displayType, placeholder) => {
           renderWithMantine(
             <ChartDisplaySettingsDrawer
               {...promqlProps}
@@ -472,10 +491,7 @@ describe('ChartDisplaySettingsDrawer', () => {
           );
 
           const input = screen.getByRole('textbox', { name: /series limit/i });
-          expect(input).toHaveAttribute(
-            'placeholder',
-            `Default (${MAX_RENDERED_TIME_CHART_SERIES})`,
-          );
+          expect(input).toHaveAttribute('placeholder', placeholder);
         },
       );
 

@@ -58,6 +58,7 @@ jest.mock('@/searchFilters', () => ({
   __esModule: true,
   usePinnedFilters: jest.fn(),
   escapeFilterStateKeys: jest.fn((state: unknown) => state),
+  escapeDateTimeColumns: jest.fn((columns: unknown) => columns),
 }));
 
 jest.mock('@/hooks/useMetadata', () => ({
@@ -832,6 +833,57 @@ describe('useFetchFacets', () => {
         {
           type: 'sql',
           condition: "toString(`message`.`email`) IN ('user@example.test')",
+        },
+      ]);
+    });
+    it('scopes the load-more query with a dotted alias filter quoted whole, not as a Map access', async () => {
+      setupDefaultMocks({ withMVs: false });
+      useColumns.mockReturnValue({
+        data: [
+          { name: 'Timestamp', type: 'DateTime' },
+          { name: 'ServiceName', type: 'String' },
+          { name: 'LogAttributes', type: 'Map(String, String)' },
+        ],
+        isLoading: false,
+      } as unknown as ColumnsResult);
+      useDateTimeColumns.mockReturnValue(new Map());
+      const { escapeFilterStateKeys } =
+        jest.requireActual<typeof searchFiltersModule>('@/searchFilters');
+      jest
+        .mocked(searchFiltersModule.escapeFilterStateKeys)
+        .mockImplementationOnce(escapeFilterStateKeys);
+      const getKeyValuesWithMVs = jest
+        .fn()
+        .mockResolvedValue([{ key: 'ServiceName', value: ['api'] }]);
+      mockMetadata({ getKeyValuesWithMVs });
+
+      const filterState: FilterState = {
+        'constructor.browse_group_id': {
+          included: new Set(['clearance']),
+          excluded: new Set(),
+        },
+      };
+      const { wrapper } = makeWrapper();
+      const { result } = renderHook(
+        () =>
+          useFetchFacets({
+            chartConfig: CHART_CONFIG,
+            sourceId: 'source1',
+            dateRange: DATE_RANGE,
+            mode: 'exact',
+            filterState,
+          }),
+        { wrapper },
+      );
+
+      await act(async () => {
+        await result.current.loadMoreFacetsForKey('ServiceName');
+      });
+
+      expect(getKeyValuesWithMVs.mock.calls[0][0].chartConfig.filters).toEqual([
+        {
+          type: 'sql',
+          condition: "`constructor.browse_group_id` IN ('clearance')",
         },
       ]);
     });

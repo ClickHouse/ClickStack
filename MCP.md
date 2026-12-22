@@ -159,12 +159,16 @@ with:
 | `clickstack_query_tiles`                  | Batch-validate many dashboard tiles in one call, returning a per-tile success/failure summary                                                                                                                                                                         |
 | `clickstack_get_saved_search`             | List all saved searches or get full detail for a specific saved search                                                                                                                                                                                                |
 | `clickstack_save_saved_search`            | Create or update a saved search (reusable query against a data source)                                                                                                                                                                                                |
+| `clickstack_delete_saved_search`          | Permanently delete a saved search and its attached alerts                                                                                                                                                                                                             |
 | `clickstack_get_alert`                    | List alerts (summary) or get full detail with evaluation history; filter by state                                                                                                                                                                                     |
 | `clickstack_save_alert`                   | Create a new alert or update an existing one                                                                                                                                                                                                                          |
+| `clickstack_delete_alert`                 | Permanently delete an alert by ID (saved-search or dashboard-tile alert)                                                                                                                                                                                              |
+| `clickstack_silence_alert`                | Silence an alert until a future ISO 8601 time                                                                                                                                                                                                                         |
+| `clickstack_unsilence_alert`              | Lift the silence on an alert                                                                                                                                                                                                                                          |
 | `clickstack_trace_waterfall`              | Fetch all spans in a single trace as a parent/child waterfall tree with optional correlated logs                                                                                                                                                                      |
 | `clickstack_trace_top_time_consuming_ops` | Aggregate breakdown of child operations by cumulative time across matching parent traces                                                                                                                                                                              |
-| `clickstack_get_webhook`                  | List available webhook destinations for use as alert notification channels                                                                                                                                                                                            |
-| `clickstack_save_webhook`                 | Create (omit id) or update (provide id) a webhook notification destination (slack, generic, or incidentio)                                                                                                                                                            |
+| `clickstack_get_webhook`                  | List webhook destinations or pass an ID for details, including a masked URL and the generic webhook body. Headers and query parameters are never returned.                                                                                                            |
+| `clickstack_save_webhook`                 | Create (omit ID) or update supplied fields by ID. Clear `description`, `titleEmoji` or `body` with `null`, and `headers` or `queryParams` with `{}`. Changing URL or service clears omitted body, headers and query parameters.                                       |
 | `clickstack_delete_webhook`               | Permanently delete a webhook by ID (blocked while alerts still reference it)                                                                                                                                                                                          |
 
 > **Maintainers:** when adding/removing/renaming a query tool, update this table
@@ -185,6 +189,16 @@ and PromQL tiles report the cost of the call:
   rows returned or the size of the response. Builder and SQL tiles report them
   when available. PromQL and event-pattern tiles report only `elapsedMs`.
 - A successful PromQL response carries its time at `result.elapsedMs`.
+- `clickstack_event_patterns`, `clickstack_emerging_signals` and
+  `clickstack_describe_source` return `statistics` in the shape
+  `clickstack_table` uses (`elapsed` in seconds, `rows_read`, `bytes_read`),
+  summed over the ClickHouse queries of the call, and `queries`, how many
+  queries reported them. Only JSON results carry statistics: a result read as a
+  stream, like the primary key values `clickstack_describe_source` reads from
+  the index, is not counted. `elapsed` is ClickHouse time, so queries that run
+  at the same time add up to more than the wall time. A cached schema lookup
+  runs no query and adds nothing. An event-pattern tile in
+  `clickstack_query_tile` reports only its own queries.
 
 ### Metric Sources
 

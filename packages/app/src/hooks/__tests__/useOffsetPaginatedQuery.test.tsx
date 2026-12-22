@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { ClickHouseQueryError } from '@hyperdx/common-utils/dist/clickhouse';
+import type { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/browser';
 import {
   ChartConfigWithDateRange,
   PromqlConfigWithDateRange,
@@ -141,6 +142,32 @@ describe('useOffsetPaginatedQuery', () => {
 
     mockClickhouseClient = {
       query: jest.fn(() => Promise.resolve({ stream: () => mockStream })),
+      // Mirrors the real method minus the fallback, so the assertions below on
+      // renderChartConfig and query arguments keep seeing the hook's inputs.
+      queryChartConfigResultSet: jest.fn(
+        async ({
+          config,
+          metadata,
+          querySettings,
+          format,
+          opts,
+        }: Parameters<ClickhouseClient['queryChartConfigResultSet']>[0]) => {
+          const query = await renderChartConfig(
+            config,
+            metadata,
+            querySettings,
+          );
+          const resultSet = await mockClickhouseClient.query({
+            query: query.sql,
+            query_params: query.params,
+            format,
+            abort_signal: opts?.abort_signal,
+            connectionId: config.connection,
+            clickhouse_settings: opts?.clickhouse_settings,
+          });
+          return { resultSet, query };
+        },
+      ),
     };
 
     // Reset and set up the mock to return a fresh client each time
@@ -280,6 +307,66 @@ describe('useOffsetPaginatedQuery', () => {
         new Date('2024-01-02T00:00:00Z'), // endDate + 6h
       );
       expect(result.current.data?.window.direction).toEqual('DESC');
+    });
+
+    const renderWithOrderBy = async (orderBy: any) => {
+      const config = createMockChartConfig({
+        dateRange: [
+          new Date('2024-01-01T00:00:00Z'),
+          new Date('2024-01-02T00:00:00Z'),
+        ] as [Date, Date],
+        orderBy,
+      });
+      mockReader.read
+        .mockResolvedValueOnce({
+          done: false,
+          value: [
+            { json: () => ['timestamp', 'message'] },
+            { json: () => ['DateTime', 'String'] },
+          ],
+        })
+        .mockResolvedValueOnce({ done: true });
+      const { result } = renderHook(() => useOffsetPaginatedQuery(config), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      return result;
+    };
+
+    it.each([
+      ['a multi-key string', 'Duration DESC, Timestamp DESC'],
+      [
+        'a multi-key sort folded into one valueExpression',
+        [{ valueExpression: 'Duration DESC, Timestamp', ordering: 'DESC' }],
+      ],
+      [
+        'a tuple whose timestamp is not the leading key',
+        '(Duration, Timestamp) DESC',
+      ],
+    ])(
+      'should not use time windows when the leading key is not the timestamp (%s)',
+      async (_name, orderBy) => {
+        const result = await renderWithOrderBy(orderBy);
+
+        expect(result.current.data?.window.startTime).toEqual(
+          new Date('2024-01-01T00:00:00Z'),
+        );
+        expect(result.current.data?.window.endTime).toEqual(
+          new Date('2024-01-02T00:00:00Z'),
+        );
+        expect(result.current.hasNextPage).toEqual(false);
+      },
+    );
+
+    it('should still use time windows when the timestamp leads a multi-key sort', async () => {
+      const result = await renderWithOrderBy('Timestamp DESC, Duration DESC');
+
+      expect(result.current.data?.window.endTime).toEqual(
+        new Date('2024-01-02T00:00:00Z'),
+      );
+      expect(result.current.data?.window.startTime).not.toEqual(
+        new Date('2024-01-01T00:00:00Z'),
+      );
     });
 
     it('should finish pagination when windowing is not being used', async () => {

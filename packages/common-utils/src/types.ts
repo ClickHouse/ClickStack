@@ -1,6 +1,8 @@
 import objectHash from 'object-hash';
 import { z } from 'zod/v3';
 
+import { EXTENSION_ONBOARDING_TASK_IDS } from './extensions/onboardingTasks';
+
 // Basic Enums
 export enum MetricsDataType {
   Gauge = 'gauge',
@@ -1109,6 +1111,13 @@ export const alertNumConsecutiveWindowsSchema = z
   .min(1)
   .nullish();
 
+// Unset notifies on every evaluation while the alert fires.
+export const alertRenotifyIntervalMinutesSchema = z
+  .number()
+  .int()
+  .min(1)
+  .nullish();
+
 export const MAX_ALERT_DISPLAY_NAME_LENGTH = 512;
 export const alertDisplayNameSchema = z
   .string()
@@ -1148,6 +1157,7 @@ export const AlertBaseObjectSchema = z.object({
     })
     .optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 // Keep AlertBaseSchema as a ZodObject for backwards compatibility with
@@ -1333,6 +1343,8 @@ export const VariableFilterValueSchema = z.object({
   type: z.literal('variable'),
   name: z.string().min(1).max(1024),
   values: z.array(z.string().max(10000)).max(1000),
+  /** When true, represents a selection of "all available values", and `values` is ignored. */
+  all: z.literal(true).optional(),
 });
 
 export type VariableFilterValue = z.infer<typeof VariableFilterValueSchema>;
@@ -1406,6 +1418,30 @@ export const DashboardFilterValueSchema = z.union([
 
 export type DashboardFilterValue = z.infer<typeof DashboardFilterValueSchema>;
 
+/**
+ * A time range a view opens with when the URL carries none, as a duration in
+ * seconds ending at the moment the view opens. A view default only; alerts
+ * never read it.
+ */
+export const RelativeDateRangeSchema = z.object({
+  type: z.literal('relative'),
+  value: z.number(),
+});
+
+export type RelativeDateRange = z.infer<typeof RelativeDateRangeSchema>;
+
+/**
+ * A dashboard's saved time range: relative, or `historical` as `[start, end]`
+ * in epoch milliseconds.
+ */
+const SavedDateRangeSchema = z.discriminatedUnion('type', [
+  RelativeDateRangeSchema,
+  z.object({
+    type: z.literal('historical'),
+    value: z.array(z.number()).length(2),
+  }),
+]);
+
 // --------------------------
 // SAVED SEARCH
 // --------------------------
@@ -1420,6 +1456,9 @@ export const SavedSearchSchema = z.object({
   orderBy: z.string().optional(),
   filters: z.array(FilterSchema).optional(),
   alerts: z.array(AlertSchema).optional(),
+  defaultTimeRange: RelativeDateRangeSchema.extend({
+    value: z.number().positive(),
+  }).nullish(),
 });
 
 export type SavedSearch = z.infer<typeof SavedSearchSchema>;
@@ -1482,6 +1521,24 @@ export const OnClickFilterTemplateSchema = z.object({
 });
 export type OnClickFilterTemplate = z.infer<typeof OnClickFilterTemplateSchema>;
 
+/** Sets a destination dashboard filter by its variable name rather than its expression. */
+export const OnClickVariableTemplateSchema = z.object({
+  kind: z.literal('variableTemplate'),
+  variableName: z.string().min(1, 'Variable is required').max(10000),
+  template: z.string().min(1, 'Template is required').max(10000),
+});
+export type OnClickVariableTemplate = z.infer<
+  typeof OnClickVariableTemplateSchema
+>;
+
+export const OnClickDashboardFilterTemplateSchema = z.discriminatedUnion(
+  'kind',
+  [OnClickFilterTemplateSchema, OnClickVariableTemplateSchema],
+);
+export type OnClickDashboardFilterTemplate = z.infer<
+  typeof OnClickDashboardFilterTemplateSchema
+>;
+
 const OnClickTargetSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('id'), id: z.string().min(1) }),
   z.object({
@@ -1505,7 +1562,9 @@ export const OnClickDashboardSchema = z.object({
   target: OnClickTargetSchema,
   whereTemplate: z.string().max(10000).optional(),
   whereLanguage: SearchConditionLanguageSchema,
-  filters: z.array(OnClickFilterTemplateSchema).max(50).optional(),
+  filters: z.array(OnClickDashboardFilterTemplateSchema).max(50).optional(),
+  /** Carry the current dashboard's filter selections over to the destination. */
+  includeCurrentFilters: z.boolean().optional(),
 });
 export type OnClickDashboard = z.infer<typeof OnClickDashboardSchema>;
 
@@ -1901,15 +1960,66 @@ export const _ChartConfigSchema = SharedChartSettingsSchema.extend({
   groupByColumnsOnLeft: z.boolean().optional(),
 });
 
+/**
+ * One field a reference variable can be read by, as in `${src.table}`. Its
+ * value is set once the variable selects something that has it.
+ */
+export const ChartReferenceFieldSchema = z.discriminatedUnion('type', [
+  z.object({
+    /** A name rendered as an identifier, qualified by its parts (`db.table`). */
+    type: z.literal('identifier'),
+    parts: z.array(z.string()).optional(),
+  }),
+  z.object({
+    type: z.literal('text'),
+    text: z.string().optional(),
+  }),
+  z.object({
+    /** A SQL expression, rendered as written in SQL. */
+    type: z.literal('expression'),
+    expression: z.string().optional(),
+  }),
+]);
+
+export type ChartReferenceField = z.infer<typeof ChartReferenceFieldSchema>;
+
+/** What a data source or connection variable selects, as text references read it. */
+export const ChartReferenceVariableSchema = z.object({
+  /** What the variable selects, for messages, e.g. `data source`. */
+  noun: z.string(),
+  /**
+   * Whether the selection resolved to a known source or connection. Without
+   * one every field renders nothing; with one, a field it lacks is an error.
+   */
+  hasSelection: z.boolean(),
+  /**
+   * Every field the variable can be read by, whether or not anything is
+   * selected, keyed by its path: `table.gauge` for `${src.table.gauge}`, and
+   * the empty string for the bare `$src`.
+   */
+  fields: z.record(z.string(), ChartReferenceFieldSchema),
+});
+
+export type ChartReferenceVariable = z.infer<
+  typeof ChartReferenceVariableSchema
+>;
+
 /** A dashboard variable as seen by a tile's query. */
 export const ChartVariableSchema = z.object({
   name: z.string(),
   /** The filter's target expression; enables the 1-arg `$__filter($name)` form. */
   expression: z.string().optional(),
-  /** Empty means nothing is selected. */
+  /** Empty means nothing is selected. Always empty for a reference variable. */
   values: z.array(z.string()),
   /** The filter's selection cap; 1 means the variable is single-select. */
   maxSelections: z.number().optional(),
+  /**
+   * Set when "All" is selected. `values` holds every option once expanded by
+   * `expandAllSelections`, and is empty until then.
+   */
+  all: z.literal(true).optional(),
+  /** Set for a variable that supports ${var.field} references. */
+  reference: ChartReferenceVariableSchema.optional(),
 });
 
 export type ChartVariable = z.infer<typeof ChartVariableSchema>;
@@ -2449,6 +2559,12 @@ export const QueryExpressionDashboardFilterSchema =
     isVariableEnabled: z.boolean().optional(),
   });
 
+/**
+ * Whether the dropdown offers an "All" option, which selects every option the
+ * filter lists. Multi-select filters only (`validateDashboardFilterFieldGating`).
+ */
+const dashboardFilterAllowAllSchema = z.boolean().optional();
+
 /** A filter whose dropdown offers a hand-authored list. */
 export const StaticListDashboardFilterSchema = dashboardFilterBaseSchema.extend(
   {
@@ -2457,6 +2573,7 @@ export const StaticListDashboardFilterSchema = dashboardFilterBaseSchema.extend(
       .array(z.string().min(1).max(10000))
       .min(1)
       .max(DASHBOARD_STATIC_FILTER_MAX_OPTIONS),
+    allowAll: dashboardFilterAllowAllSchema,
     isBroadcastEnabled: z.literal(false),
     isVariableEnabled: z.literal(true),
   },
@@ -2499,6 +2616,7 @@ export const SqlQueryDashboardFilterSchema = dashboardFilterBaseSchema.extend({
    */
   source: z.string().min(1).optional(),
   sqlTemplate: z.string().min(1),
+  allowAll: dashboardFilterAllowAllSchema,
   // Variable-only: there is no column to broadcast
   isBroadcastEnabled: z.literal(false),
   isVariableEnabled: z.literal(true),
@@ -2539,6 +2657,34 @@ export const AdhocDashboardFilterSchema = dashboardFilterBaseSchema
   })
   .strict();
 
+export const DASHBOARD_VARIABLE_REGEX_MAX_LENGTH = 1000;
+
+/**
+ * Narrows the options a filter's dropdown offers. Discriminated on `type`, the
+ * kind of matcher, so others can be added; `target` is what each option is
+ * compared on.
+ */
+export const DashboardFilterOptionsFilterSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('regex'),
+      /**
+       * Matched with `RegExp.test`, ignoring case unless written as `/regex/`
+       * (`parseOptionRegex`). `$name` references to other variables are
+       * substituted first, escaped as literal text unless a format such as
+       * `${name:csv}` asks for the raw value.
+       */
+      pattern: z.string().min(1).max(DASHBOARD_VARIABLE_REGEX_MAX_LENGTH),
+      /** The option's display label: a source's or connection's name. */
+      target: z.literal('label'),
+    })
+    .strict(),
+]);
+
+export type DashboardFilterOptionsFilter = z.infer<
+  typeof DashboardFilterOptionsFilterSchema
+>;
+
 /**
  * A variable whose single selected value is a source ID. Tiles and other
  * filters reference it as `$variableName` in place of a source ID. Always
@@ -2554,6 +2700,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
      * `$name` reference to a connection variable.
      */
     connection: z.string().min(1).optional(),
+    optionsFilter: DashboardFilterOptionsFilterSchema.optional(),
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -2569,6 +2716,7 @@ export const DataSourceDashboardFilterSchema = dashboardFilterBaseSchema
 export const ConnectionDashboardFilterSchema = dashboardFilterBaseSchema
   .extend({
     type: z.literal(DashboardFilterType.enum.CONNECTION),
+    optionsFilter: DashboardFilterOptionsFilterSchema.optional(),
     minSelections: z.literal(1),
     maxSelections: z.literal(1),
     isBroadcastEnabled: z.literal(false),
@@ -2658,18 +2806,7 @@ export const DashboardSchema = z.object({
   savedQuery: z.string().nullable().optional(),
   savedQueryLanguage: SearchConditionLanguageSchema.nullable().optional(),
   savedFilterValues: z.array(DashboardFilterValueSchema).optional(),
-  savedDateRange: z
-    .discriminatedUnion('type', [
-      z.object({
-        type: z.literal('relative'),
-        value: z.number(),
-      }),
-      z.object({
-        type: z.literal('historical'),
-        value: z.array(z.number()).length(2),
-      }),
-    ])
-    .nullish(),
+  savedDateRange: SavedDateRangeSchema.nullish(),
   containers: z
     .array(DashboardContainerSchema)
     .max(DASHBOARD_MAX_CONTAINERS)
@@ -2983,6 +3120,11 @@ export const SessionSourceSchema = BaseSourceSchema.extend({
 
   // Optional fields for sessions
   resourceAttributesExpression: z.string().optional(),
+  /**
+   * Seek the replay player without rrweb's virtual DOM. Off by
+   * default because long jumps can be slower without it.
+   */
+  disableReplayVirtualDom: z.boolean().optional(),
 });
 
 /**
@@ -3295,6 +3437,7 @@ export const AlertsPageItemSchema = z.object({
     .optional(),
   executionErrors: z.array(AlertErrorSchema).optional(),
   numConsecutiveWindows: alertNumConsecutiveWindowsSchema,
+  renotifyIntervalMinutes: alertRenotifyIntervalMinutesSchema,
 });
 
 export type AlertsPageItem = z.infer<typeof AlertsPageItemSchema>;
@@ -3485,16 +3628,24 @@ export type InstallationApiResponse = z.infer<
 //
 // SSOT for product-usage tasks. UI copy/hrefs live in the frontend registry
 // (typed Record<OnboardingTaskId>), which compile-errors until a new key gets
-// copy + a link. Declaration order is the checklist display order; membership
-// (not order) is what the API enum and persisted subdoc rely on.
-export const ONBOARDING_TASK_IDS = [
+// copy + a link. Membership is what the API enum and persisted subdoc rely on;
+// the checklist's display order is CHECKLIST_TASK_ORDER in the frontend.
+const BASE_ONBOARDING_TASK_IDS = [
   'advancedQuery',
   'dashboard',
   'alert',
   'mcp',
 ] as const;
 
+export const ONBOARDING_TASK_IDS = [
+  ...BASE_ONBOARDING_TASK_IDS,
+  ...EXTENSION_ONBOARDING_TASK_IDS,
+] as const;
+
 export type OnboardingTaskId = (typeof ONBOARDING_TASK_IDS)[number];
+export type BaseOnboardingTaskId = (typeof BASE_ONBOARDING_TASK_IDS)[number];
+export type ExtensionOnboardingTaskId =
+  (typeof EXTENSION_ONBOARDING_TASK_IDS)[number];
 
 // True only for a real 24-hex Mongo ObjectId. The all-in-one-noauth image
 // injects a synthetic `_local_user_` id server-side, which mongoose casts to an
@@ -3525,6 +3676,11 @@ export const OnboardingDataSchema = z.object({
 export type OnboardingData = z.infer<typeof OnboardingDataSchema>;
 
 // Me
+// GET /me loads only these Team fields, so a new Team secret can't reach every member.
+export const MeTeamSchema = TeamSchema.pick({ id: true, name: true }).merge(
+  TeamClickHouseSettingsSchema,
+);
+
 export const MeApiResponseSchema = z.object({
   accessKey: z.string(),
   createdAt: z.string(),
@@ -3532,12 +3688,7 @@ export const MeApiResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
   onboardingData: OnboardingDataSchema,
-  team: TeamSchema.pick({
-    id: true,
-    name: true,
-    allowedAuthMethods: true,
-    apiKey: true,
-  }).merge(TeamClickHouseSettingsSchema),
+  team: MeTeamSchema,
   usageStatsEnabled: z.boolean(),
   aiAssistantEnabled: z.boolean(),
 });
@@ -3591,11 +3742,18 @@ export type RotateAccessKeyApiResponse = z.infer<
 export const OrgApiKeyExpirySchema = z.enum(['30d', '1y', 'never']);
 export type OrgApiKeyExpiry = z.infer<typeof OrgApiKeyExpirySchema>;
 
+// Where an org key may be presented. Absent on the key means unrestricted.
+export const OrgApiKeySurfaceSchema = z.enum(['mcp', 'api']);
+export type OrgApiKeySurface = z.infer<typeof OrgApiKeySurfaceSchema>;
+
 const OrgApiKeyDescriptionSchema = z.string().trim().min(1).max(100);
 
 export const CreateOrgApiKeyRequestSchema = z.object({
   description: OrgApiKeyDescriptionSchema,
   expiry: OrgApiKeyExpirySchema,
+  // Omitted means unrestricted. An empty list is rejected: it would produce a
+  // key that can never be used.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).min(1).optional(),
 });
 export type CreateOrgApiKeyRequest = z.infer<
   typeof CreateOrgApiKeyRequestSchema
@@ -3614,6 +3772,8 @@ export const OrgApiKeyApiResponseSchema = z.object({
   createdAt: z.string(),
   expiresAt: z.string().nullable(),
   lastUsedAt: z.string().nullable(),
+  // Null when the key is unrestricted.
+  allowedSurfaces: z.array(OrgApiKeySurfaceSchema).nullable(),
   // Null once the creating user has been removed from the team.
   createdBy: z
     .object({

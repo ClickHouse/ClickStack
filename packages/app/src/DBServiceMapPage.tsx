@@ -16,6 +16,7 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
+import { Badge } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { SourceKind, TTraceSource } from '@hyperdx/common-utils/dist/types';
 import {
@@ -264,6 +265,17 @@ function DBServiceMapPage() {
   const hasTraceSources = sources != null && defaultSource != null;
   const isLoading = sources == null;
 
+  // Beta lives on the page, not the nav. This page's sticky bar is inputs
+  // only, so the name and badge sit in the breadcrumbs row above them.
+  const headerBreadcrumbs = (
+    <Group gap="xs" wrap="nowrap" data-testid="service-map-beta-badge">
+      <Text size="sm" fw={500}>
+        Service map
+      </Text>
+      <Badge size="sm" text="Beta" state="info" />
+    </Group>
+  );
+
   const head = useMemo(
     () => (
       <>
@@ -327,6 +339,7 @@ function DBServiceMapPage() {
         {head}
         <PageLayout
           data-testid="service-map-page"
+          breadcrumbs={headerBreadcrumbs}
           fillViewport
           content={
             <>
@@ -384,6 +397,7 @@ function DBServiceMapPage() {
       {head}
       <PageLayout
         data-testid="service-map-page"
+        breadcrumbs={headerBreadcrumbs}
         leading={sourceSelect}
         actions={headerActions}
         fillViewport

@@ -512,6 +512,7 @@ describe('External API Alerts', () => {
           message: 'This is a test alert for format verification',
           note: null,
           numConsecutiveWindows: null,
+          renotifyIntervalMinutes: null,
           threshold: 123,
           interval: '15m',
           source: AlertSource.TILE,
@@ -3171,6 +3172,42 @@ describe('External API Alerts', () => {
       ).expect(200);
 
       expect(getResponse.body.data.numConsecutiveWindows).toBeNull();
+    });
+  });
+  describe('Re-notification interval (renotifyIntervalMinutes)', () => {
+    it('should create an alert with renotifyIntervalMinutes and return it on GET', async () => {
+      const { alert } = await createTestAlert({ renotifyIntervalMinutes: 60 });
+      expect(alert.renotifyIntervalMinutes).toBe(60);
+
+      const getResponse = await authRequest(
+        'get',
+        `${ALERTS_BASE_URL}/${alert.id}`,
+      ).expect(200);
+      expect(getResponse.body.data.renotifyIntervalMinutes).toBe(60);
+    });
+
+    it('should update an alert to set and then clear renotifyIntervalMinutes', async () => {
+      const { alert, alertInput } = await createTestAlert();
+      expect(alert.renotifyIntervalMinutes).toBeNull();
+
+      const getRenotify = async () =>
+        (await authRequest('get', `${ALERTS_BASE_URL}/${alert.id}`).expect(200))
+          .body.data.renotifyIntervalMinutes;
+
+      await authRequest('put', `${ALERTS_BASE_URL}/${alert.id}`)
+        .send({ ...alertInput, renotifyIntervalMinutes: 30 })
+        .expect(200);
+      expect(await getRenotify()).toBe(30);
+
+      // Unset already means every evaluation, so 0 has no meaning.
+      await authRequest('put', `${ALERTS_BASE_URL}/${alert.id}`)
+        .send({ ...alertInput, renotifyIntervalMinutes: 0 })
+        .expect(400);
+
+      await authRequest('put', `${ALERTS_BASE_URL}/${alert.id}`)
+        .send({ ...alertInput, renotifyIntervalMinutes: null })
+        .expect(200);
+      expect(await getRenotify()).toBeNull();
     });
   });
   describe('Multiple notification channels', () => {

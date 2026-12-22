@@ -27,6 +27,10 @@ describe('POST /login/password rate limit', () => {
   });
 
   afterAll(async () => {
+    // This suite registers a user, and the registration creates a team. Leave
+    // no rows behind: integration tests share one database and run in file
+    // order, and a later suite's createTeam fails while any team exists.
+    await server.clearDBs();
     await server.stop();
   });
 

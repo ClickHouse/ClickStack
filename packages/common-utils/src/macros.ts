@@ -7,7 +7,11 @@ import {
   PromqlMacroName,
 } from './core/promql';
 import { injectPromqlLabelMatchers } from './core/promqlLabelInjection';
-import { splitAndTrimWithBracket } from './core/utils';
+import {
+  findBalancedParens,
+  quoteSqlIdentifier,
+  splitAndTrimWithBracket,
+} from './core/utils';
 import { MacroExpansionError, MalformedMacroArgsError } from './macroErrors';
 import { RawSqlQueryParam, renderQueryParam } from './rawSqlParams';
 import {
@@ -23,7 +27,6 @@ import {
 import {
   expandTemplate,
   expandVariableToken,
-  findBalancedParens,
   hasVariableMacro,
   VARIABLE_MACRO_NAMES,
   VariableContext,
@@ -260,7 +263,7 @@ export const VARIABLE_MACRO_SUGGESTIONS: MacroSuggestion[] = [
     minArgs: 2,
     maxArgs: 2,
     description:
-      '$__conditionalAll(<condition>, $<variable>) — applies the condition only while the variable has a selection, and expands to 1=1 otherwise. Use it for operators IN cannot express, such as NOT IN or LIKE.',
+      '$__conditionalAll(<condition>, $<variable>) — applies the condition only while specific values are selected, and expands to 1=1 when nothing or "All" is selected. Use it for operators IN cannot express, such as NOT IN or LIKE.',
   },
 ];
 
@@ -457,7 +460,7 @@ export function replaceMacros(
         }
 
         if (args.length === 0) {
-          return `\`${from.databaseName}\`.\`${from.tableName}\``;
+          return `${quoteSqlIdentifier(from.databaseName)}.${quoteSqlIdentifier(from.tableName)}`;
         }
 
         if (!metricTables) {
@@ -483,7 +486,7 @@ export function replaceMacros(
             `Macro '$__sourceTable(metricType)': No table configured for metric type '${metricType}'.`,
           );
         }
-        return `\`${from.databaseName}\`.\`${table}\``;
+        return `${quoteSqlIdentifier(from.databaseName)}.${quoteSqlIdentifier(table)}`;
       },
     },
   ];

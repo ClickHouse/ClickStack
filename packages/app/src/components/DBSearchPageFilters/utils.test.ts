@@ -464,6 +464,27 @@ describe('toQuotedClickHouseKeyExpression', () => {
       ).toBe("LogAttributes['host']");
     });
 
+    it('quotes a dotted key whole when its root is not a known column', () => {
+      const cols = new Set(['LogAttributes']);
+      expect(
+        toQuotedClickHouseKeyExpression(
+          'constructor.browse_group_id',
+          cols,
+          NO_JSON_COLUMNS,
+        ),
+      ).toBe('`constructor.browse_group_id`');
+    });
+
+    it('keeps the Map reading of a dotted key while the columns are unknown', () => {
+      expect(
+        toQuotedClickHouseKeyExpression(
+          'LogAttributes.host',
+          new Set(),
+          NO_JSON_COLUMNS,
+        ),
+      ).toBe("LogAttributes['host']");
+    });
+
     it('does not affect bracket-form map access for a known map column', () => {
       const cols = new Set(['LogAttributes']);
       expect(

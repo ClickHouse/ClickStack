@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { SourceKind, TLogSource } from '@hyperdx/common-utils/dist/types';
 
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
@@ -9,7 +10,6 @@ import {
 } from '@/hooks/useRowHighlightHint';
 import useRowWhere, { WithClause } from '@/hooks/useRowWhere';
 import { PLACEHOLDER_CONFIG } from '@/hooks/useSessionLogEvents';
-import { formatDurationMs } from '@/utils';
 import { getBrowserEventLabel } from '@/utils/browserEvents';
 import {
   BrowserTraceRow,

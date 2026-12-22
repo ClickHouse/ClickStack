@@ -16,6 +16,11 @@
   }
 }
 
+.filterActionButtonDisabled {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
 .deleteButton {
   &:hover {
     color: var(--color-text-danger);

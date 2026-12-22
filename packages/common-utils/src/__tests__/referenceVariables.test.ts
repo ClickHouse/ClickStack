@@ -383,6 +383,42 @@ describe('alerts', () => {
     expect(savedChartConfigSupportsAlerts(lineConfig('$logs'))).toBe(false);
     expect(savedChartConfigSupportsAlerts(lineConfig('abc'))).toBe(true);
   });
+
+  it('are not supported on tiles whose text references a reference variable', () => {
+    const filters = [dataSourceFilter(), connectionFilter()];
+    const sqlLine = (sqlTemplate: string) =>
+      rawSqlConfig({ displayType: DisplayType.Line, sqlTemplate });
+    expect(
+      savedChartConfigSupportsAlerts(
+        sqlLine('SELECT count() FROM $logs'),
+        filters,
+      ),
+    ).toBe(false);
+    expect(
+      savedChartConfigSupportsAlerts(
+        sqlLine('SELECT ${conn.name}, count() FROM t'),
+        filters,
+      ),
+    ).toBe(false);
+    expect(
+      savedChartConfigSupportsAlerts(
+        { ...lineConfig('abc'), where: 'Table = ${logs.table:sqlstring}' },
+        filters,
+      ),
+    ).toBe(false);
+  });
+
+  it('are supported on tiles whose text references only value variables', () => {
+    expect(
+      savedChartConfigSupportsAlerts(
+        rawSqlConfig({
+          displayType: DisplayType.Line,
+          sqlTemplate: 'SELECT count() FROM t WHERE s = $svc',
+        }),
+        [dataSourceFilter()],
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('getBlockingRequiredFilterNames (connections)', () => {

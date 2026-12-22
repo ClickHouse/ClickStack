@@ -1,3 +1,5 @@
+import { parseAlertsMaxOpenConnections } from '@/config';
+
 describe('config', () => {
   describe('FRONTEND_REDIRECT_BASE', () => {
     const ORIGINAL_INLINE = process.env.HDX_PREVIEW_INLINE_API;
@@ -241,6 +243,27 @@ describe('config', () => {
       expect(loadConfig().EXPRESS_SESSION_SECRET).not.toBe(
         loadConfig().EXPRESS_SESSION_SECRET,
       );
+    });
+  });
+
+  describe('CHECK_ALERTS_MAX_OPEN_CONNECTIONS', () => {
+    it.each([
+      [undefined, undefined],
+      ['', undefined],
+      ['   ', undefined],
+      ['25', 25],
+      [' 25 ', 25],
+      ['1024', 1024],
+      ['5000', 1024],
+      ['99999999999999999999', 1024],
+      ['0', undefined],
+      ['-3', undefined],
+      ['1.5', undefined],
+      ['1e2', undefined],
+      ['0x10', undefined],
+      ['abc', undefined],
+    ])('reads %p as %p', (raw, expected) => {
+      expect(parseAlertsMaxOpenConnections(raw)).toBe(expected);
     });
   });
 });

@@ -1,5 +1,9 @@
 import { getTickValuesFixedDomain } from 'recharts/lib/util/scale/getNiceTickValues';
 import {
+  formatNumber,
+  isFixedNumericUnit,
+} from '@hyperdx/common-utils/dist/core/numberFormat';
+import {
   convertGranularityToSeconds,
   toWallClock,
 } from '@hyperdx/common-utils/dist/core/utils';
@@ -7,11 +11,7 @@ import {
 import { getLocalTimeZone } from '@/timeZone';
 import type { NumberFormat } from '@/types';
 import type { DateFormat } from '@/useFormatTime';
-import {
-  formatDurationMsCompact,
-  formatNumber,
-  isFixedNumericUnit,
-} from '@/utils';
+import { formatDurationMsCompact } from '@/utils';
 
 // Cap on the axis mantissa search - configured Decimals can go up to 10
 // (NumberFormat.tsx), but 2 already distinguishes values >= 0.005 from 0.
@@ -370,7 +370,9 @@ const SECONDS_PER_DAY = 24 * 60 * 60;
 
 /**
  * Format for an x-axis tick label. Below daily granularity the first tick
- * carries the date and the rest only the time. At daily granularity or coarser
+ * carries the date and the rest only the time, unless the chart's range
+ * (`rangeSeconds`) spans more than a day: then the time of day repeats across
+ * ticks, so every tick carries the date and time. At daily granularity or coarser
  * every tick carries the date, plus the time when the bucket does not start at
  * midnight in `timeZone` (buckets are UTC-aligned, so this happens in most
  * zones). An undefined `timeZone` means the browser's zone.
@@ -380,14 +382,19 @@ export function getXAxisTickDateFormat({
   index,
   granularity,
   timeZone,
+  rangeSeconds,
 }: {
   tickSeconds: number;
   index: number;
   granularity: string;
   timeZone: string | undefined;
+  rangeSeconds?: number;
 }): DateFormat {
   if (convertGranularityToSeconds(granularity) < SECONDS_PER_DAY) {
-    return index === 0 ? 'normal' : 'time';
+    if (index === 0) return 'normal';
+    return rangeSeconds != null && rangeSeconds > SECONDS_PER_DAY
+      ? 'short'
+      : 'time';
   }
   const wallClock = toWallClock(
     new Date(tickSeconds * 1000),

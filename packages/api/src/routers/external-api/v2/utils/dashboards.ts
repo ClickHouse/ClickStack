@@ -13,6 +13,7 @@ import {
   validateDashboardFilterModes,
   validateDashboardFilterOptionUniqueness,
   validateDashboardFilterVariableNames,
+  validateDashboardSavedFilterValues,
   validateDashboardTileContainerRefs,
 } from '@hyperdx/common-utils/dist/dashboardValidation';
 import {
@@ -2054,17 +2055,20 @@ export async function cleanupDashboardAlerts({
   teamId,
   internalTiles,
   existingTileIds,
+  filters,
 }: {
   dashboardId: string;
   teamId: string | mongoose.Types.ObjectId;
   internalTiles: DashboardDocument['tiles'];
   existingTileIds: Set<string>;
+  /** The saved dashboard's filters, so text references to its variables count. */
+  filters: DashboardDocument['filters'];
 }) {
   const newTileIdSet = new Set(internalTiles.map(t => t.id));
   const tileIdsToDeleteAlerts = [
     // Tiles whose config no longer supports alerts (e.g. switched to PromQL).
     ...internalTiles
-      .filter(tile => !savedChartConfigSupportsAlerts(tile.config))
+      .filter(tile => !savedChartConfigSupportsAlerts(tile.config, filters))
       .map(tile => tile.id),
     // Tiles that were completely removed.
     ...[...existingTileIds].filter(id => !newTileIdSet.has(id)),
@@ -2127,6 +2131,11 @@ function buildDashboardBodySchema(filterSchema: z.ZodTypeAny): z.ZodEffects<
       validateDashboardFilterFieldGating(data.filters ?? [], ctx);
 
       validateDashboardFilterOptionUniqueness(data.filters ?? [], ctx);
+      validateDashboardSavedFilterValues(
+        data.filters ?? [],
+        data.savedFilterValues ?? [],
+        ctx,
+      );
     });
 }
 

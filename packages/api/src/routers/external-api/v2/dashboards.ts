@@ -103,6 +103,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             type: string
  *             maxLength: 10000
  *           example: ["hdx-oss-dev-api"]
+ *         all:
+ *           type: boolean
+ *           enum: [true]
+ *           description: >
+ *             Set to true to select "All"; `values` is then ignored, so send
+ *             an empty array. Only allowed for filters that set allowAll.
+ *           example: true
  *     AdhocSavedFilterValue:
  *       type: object
  *       required: [type, name, conditions]
@@ -2053,6 +2060,32 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             variables in `{{column}}` form (e.g. `{{ServiceName}}`).
  *           example: "{{ServiceName}}"
  *
+ *     OnClickVariableTemplate:
+ *       type: object
+ *       description: >
+ *         A templated filter applied to a link-out destination dashboard, matched
+ *         by the destination filter's variable name rather than its expression.
+ *         Required for static list filters, which have no expression.
+ *       required: [kind, variableName, template]
+ *       properties:
+ *         kind:
+ *           type: string
+ *           enum: [variableTemplate]
+ *           description: Filter template kind.
+ *           example: "variableTemplate"
+ *         variableName:
+ *           type: string
+ *           minLength: 1
+ *           description: The destination dashboard filter's variable name, without the `$`.
+ *           example: "tier"
+ *         template:
+ *           type: string
+ *           minLength: 1
+ *           description: >
+ *             Value template rendered against the clicked row; supports row column
+ *             variables in `{{column}}` form.
+ *           example: "{{Tier}}"
+ *
  *     OnClickTarget:
  *       description: >
  *         Identifies the source (for type=search) or dashboard (for type=dashboard)
@@ -2139,7 +2172,21 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           type: array
  *           description: Optional dashboard filter templates rendered against the clicked row.
  *           items:
- *             $ref: '#/components/schemas/OnClickFilterTemplate'
+ *             oneOf:
+ *               - $ref: '#/components/schemas/OnClickFilterTemplate'
+ *               - $ref: '#/components/schemas/OnClickVariableTemplate'
+ *             discriminator:
+ *               propertyName: kind
+ *               mapping:
+ *                 expressionTemplate: '#/components/schemas/OnClickFilterTemplate'
+ *                 variableTemplate: '#/components/schemas/OnClickVariableTemplate'
+ *         includeCurrentFilters:
+ *           type: boolean
+ *           description: >
+ *             Carry the current dashboard's filter selections over to the
+ *             destination. A filter set by `filters` replaces the carried-over
+ *             selection for the same expression or variable.
+ *           example: true
  *
  *     OnClickExternal:
  *       type: object
@@ -2158,8 +2205,10 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           minLength: 1
  *           description: >
  *             Handlebars template rendered against the clicked row; supports
- *             `{{column}}` variables. The rendered value must be an absolute
- *             http(s) URL.
+ *             `{{column}}` variables, plus the globals `{{__from}}` and
+ *             `{{__to}}` (epoch ms), `{{__timezone}}`, `{{__url_time_range}}`,
+ *             `{{__all_variables}}`, and the `{{formatDate <value> "iso"}}` helper.
+ *             The rendered value must be an absolute http(s) URL.
  *           example: "https://example.com/d/abc?var-service={{ServiceName}}"
  *
  *     OnClick:
@@ -2546,6 +2595,42 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Optional connection the offered sources are limited to: a
  *             connection ID, or `$name` of a CONNECTION filter on the dashboard.
  *           example: "$conn"
+ *         optionsFilter:
+ *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the sources the dropdown offers.
+ *
+ *     DashboardFilterOptionsFilter:
+ *       type: object
+ *       description: |
+ *         Optional filter narrowing the options a variable's dropdown offers.
+ *       required:
+ *         - type
+ *         - pattern
+ *         - target
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [regex]
+ *           description: How options are matched.
+ *           example: "regex"
+ *         pattern:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 1000
+ *           description: |
+ *             JavaScript regex. The dropdown only offers options whose target
+ *             it matches (partial match, ignoring case; write it as `/regex/`
+ *             to match case). It may reference other variables: `$env`
+ *             inserts their values regex-escaped, `${env:csv}` inserts them
+ *             raw, and `${src.name}` inserts the name a data source or
+ *             connection variable selects. Variables must not depend on
+ *             themselves through patterns or connectionId.
+ *           example: "^$env"
+ *         target:
+ *           type: string
+ *           enum: [label]
+ *           description: What each option is compared on. `label` is the source or connection name.
+ *           example: "label"
  *
  *     ConnectionFilterInput:
  *       type: object
@@ -2581,6 +2666,9 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             Blocks every tile on the dashboard until a value is selected. False
  *             (the default) blocks only the tiles that reference the variable.
  *           example: true
+ *         optionsFilter:
+ *           $ref: '#/components/schemas/DashboardFilterOptionsFilter'
+ *           description: Optional filter narrowing the connections the dropdown offers.
  *         minSelections:
  *           type: integer
  *           enum: [1]
@@ -2756,6 +2844,14 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             The values this filter's dropdown offers. Must be non-empty and
  *             free of duplicates.
  *           example: ["prod", "staging", "dev"]
+ *         allowAll:
+ *           type: boolean
+ *           description: |
+ *             Adds an "All" choice to the dropdown, which selects every option.
+ *             Only allowed on multi-select filters (not with maxSelections 1).
+ *             With "All" selected, `$variableName` and `$__filter` use every
+ *             option, and `$__conditionalAll` expands to 1=1.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]
@@ -2960,6 +3056,17 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             `$__filters` need a `sourceId`; `$__filters` expands to the
  *             dashboard's broadcast filter selections for that source.
  *           example: "SELECT DISTINCT env FROM default.envs ORDER BY env"
+ *         allowAll:
+ *           type: boolean
+ *           description: |
+ *             Adds an "All" choice to the dropdown, which selects every option
+ *             the query returns, up to 1,000. Tiles show an error above that
+ *             (add a LIMIT if the query can return more) or when the query
+ *             returns no options. Only allowed on
+ *             multi-select filters (not with maxSelections 1). With "All"
+ *             selected, `$variableName` and `$__filter` use every option, and
+ *             `$__conditionalAll` expands to 1=1.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]
@@ -4073,6 +4180,7 @@ router.put(
         teamId,
         internalTiles,
         existingTileIds,
+        filters: updatedDashboard.filters,
       });
 
       recordDashboardOnboardingIfHasTiles(

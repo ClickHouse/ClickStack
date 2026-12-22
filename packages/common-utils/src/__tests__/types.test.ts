@@ -16,6 +16,7 @@ import {
   PresetDashboardFilterSchema,
   PromqlSourceSchema,
   SavedChartConfigSchema,
+  SavedSearchSchema,
 } from '@/types';
 
 describe('ColorConditionSchema', () => {
@@ -588,6 +589,11 @@ describe('DashboardFilterSchema static-list variant', () => {
     ]);
   });
 
+  it('keeps allowAll', () => {
+    const withAll = { ...staticFilter, allowAll: true };
+    expect(DashboardFilterSchema.parse(withAll)).toEqual(withAll);
+  });
+
   it('rejects an unknown filter type at the discriminator', () => {
     const result = DashboardFilterSchema.safeParse({
       ...staticFilter,
@@ -692,6 +698,11 @@ describe('DashboardFilterSchema SQL query variant', () => {
 
   it('parses a SQL query filter', () => {
     expect(DashboardFilterSchema.parse(sqlFilter)).toEqual(sqlFilter);
+  });
+
+  it('keeps allowAll', () => {
+    const withAll = { ...sqlFilter, allowAll: true };
+    expect(DashboardFilterSchema.parse(withAll)).toEqual(withAll);
   });
 
   it.each(['connection', 'sqlTemplate'] as const)(
@@ -867,6 +878,16 @@ describe('DashboardFilterValueSchema', () => {
     ).toBe(true);
   });
 
+  it('accepts an "all" entry and rejects any other value for the flag', () => {
+    const entry = { type: 'variable', name: 'svc', values: [] };
+    expect(
+      DashboardFilterValueSchema.safeParse({ ...entry, all: true }).success,
+    ).toBe(true);
+    expect(
+      DashboardFilterValueSchema.safeParse({ ...entry, all: false }).success,
+    ).toBe(false);
+  });
+
   it('requires a non-empty name and a values array', () => {
     for (const entry of [
       { type: 'variable', values: ['a'] },
@@ -932,6 +953,35 @@ describe('DashboardSchema.savedDateRange', () => {
     expect(parse({ type: 'historical', value: [1700000000] })).toBe(false);
     expect(parse({ type: 'other', value: 1 })).toBe(false);
     expect(parse(3600)).toBe(false);
+  });
+});
+
+describe('SavedSearchSchema.defaultTimeRange', () => {
+  const base = {
+    id: 's1',
+    name: 'Errors',
+    select: '',
+    where: '',
+    source: 'source-1',
+    tags: [],
+  };
+  const parse = (defaultTimeRange: unknown) =>
+    SavedSearchSchema.safeParse({ ...base, defaultTimeRange }).success;
+
+  it('accepts relative, null, or absent', () => {
+    expect(parse({ type: 'relative', value: 86400 })).toBe(true);
+    expect(parse(null)).toBe(true);
+    expect(parse(undefined)).toBe(true);
+  });
+
+  it('rejects fixed windows and malformed values', () => {
+    expect(
+      parse({ type: 'historical', value: [1700000000000, 1700003600000] }),
+    ).toBe(false);
+    expect(parse({ type: 'relative', value: '1d' })).toBe(false);
+    expect(parse({ type: 'relative', value: 0 })).toBe(false);
+    expect(parse({ type: 'relative', value: -60 })).toBe(false);
+    expect(parse('1d')).toBe(false);
   });
 });
 

@@ -38,6 +38,9 @@ type AlertScheduleFieldsProps<T extends FieldValues> = {
   offsetWindowLabel: string;
   numConsecutiveWindowsName?: FieldPath<T>;
   numConsecutiveWindows?: number;
+  renotifyIntervalName?: FieldPath<T>;
+  renotifyIntervalMinutes?: number;
+  alertIntervalMinutes?: number;
 };
 
 export function AlertScheduleFields<T extends FieldValues>({
@@ -50,6 +53,9 @@ export function AlertScheduleFields<T extends FieldValues>({
   offsetWindowLabel,
   numConsecutiveWindowsName,
   numConsecutiveWindows,
+  renotifyIntervalName,
+  renotifyIntervalMinutes,
+  alertIntervalMinutes,
 }: AlertScheduleFieldsProps<T>) {
   const showScheduleOffsetInput = maxScheduleOffsetMinutes > 0;
   const scheduleStartAtValue = useWatch({
@@ -60,7 +66,8 @@ export function AlertScheduleFields<T extends FieldValues>({
   const hasAdvancedScheduleValues =
     (scheduleOffsetMinutes ?? 0) > 0 ||
     hasScheduleStartAtAnchor ||
-    (numConsecutiveWindows ?? 1) > 1;
+    (numConsecutiveWindows ?? 1) > 1 ||
+    renotifyIntervalMinutes != null;
   const [opened, setOpened] = useState(hasAdvancedScheduleValues);
 
   useEffect(() => {
@@ -149,6 +156,57 @@ export function AlertScheduleFields<T extends FieldValues>({
               </Text>
             </Group>
           )}
+          {renotifyIntervalName && (
+            <Group gap="xs" mt="xs">
+              <Group gap={4}>
+                <Text size="sm" opacity={0.7}>
+                  Re-notify every
+                </Text>
+                <Tooltip
+                  label="While the alert keeps firing, repeat its notification at most once every this many minutes. Leave blank to notify on every evaluation. The alert only notifies when it is evaluated, so a value below its interval has no effect. A resolved notification is always sent."
+                  multiline
+                  w={260}
+                  withArrow
+                  zIndex={10050}
+                >
+                  <Box style={{ lineHeight: 1, cursor: 'help' }}>
+                    <IconInfoCircle size={14} opacity={0.4} />
+                  </Box>
+                </Tooltip>
+              </Group>
+              <Controller
+                control={control}
+                name={renotifyIntervalName}
+                render={({ field }) => (
+                  <NumberInput
+                    {...field}
+                    value={field.value ?? ''}
+                    onChange={v =>
+                      field.onChange(typeof v === 'number' ? v : undefined)
+                    }
+                    aria-label="Re-notify interval in minutes"
+                    min={1}
+                    allowDecimal={false}
+                    allowNegative={false}
+                    size="xs"
+                    w={90}
+                  />
+                )}
+              />
+              <Text size="sm" opacity={0.7}>
+                minutes
+              </Text>
+            </Group>
+          )}
+          {renotifyIntervalName &&
+            renotifyIntervalMinutes != null &&
+            alertIntervalMinutes != null &&
+            renotifyIntervalMinutes < alertIntervalMinutes && (
+              <Text size="xs" c="yellow" mt={4}>
+                This alert is evaluated every {alertIntervalMinutes} minutes, so
+                it can&apos;t re-notify more often than that.
+              </Text>
+            )}
           {showScheduleOffsetInput && (
             <>
               <Group gap="xs" mt="xs">

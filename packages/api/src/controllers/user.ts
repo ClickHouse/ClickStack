@@ -65,7 +65,7 @@ export function createVirtualUser({
   name: string;
   accessKey?: string;
   teamId: string | ObjectId;
-} & Pick<IUser, 'email' | 'expiresAt' | 'createdBy'>) {
+} & Pick<IUser, 'email' | 'expiresAt' | 'createdBy' | 'allowedSurfaces'>) {
   return User.create({
     name,
     team: teamId,

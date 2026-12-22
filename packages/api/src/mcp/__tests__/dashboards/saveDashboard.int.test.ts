@@ -2638,6 +2638,33 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
       });
     });
 
+    it('round-trips allowAll and a saved "all" value', async () => {
+      const sourceId = ctx.traceSource._id.toString();
+      const allValue = { type: 'variable', name: 'env', values: [], all: true };
+
+      const createResult = await callTool(
+        ctx.client!,
+        'clickstack_save_dashboard',
+        {
+          name: 'All option round-trip',
+          tiles: [traceTile(sourceId)],
+          filters: [staticFilter({ allowAll: true })],
+          savedFilterValues: [allValue],
+        },
+      );
+      expect(createResult.isError).toBeFalsy();
+      const created = JSON.parse(getFirstText(createResult));
+
+      const getResult = await callTool(
+        ctx.client!,
+        'clickstack_get_dashboard',
+        { id: created.id },
+      );
+      const fetched = JSON.parse(getFirstText(getResult));
+      expect(fetched.filters[0].allowAll).toBe(true);
+      expect(fetched.savedFilterValues).toEqual([allValue]);
+    });
+
     describe('required filters', () => {
       const queryFilter = (overrides: Record<string, unknown> = {}) => ({
         type: 'QUERY_EXPRESSION' as const,
@@ -2835,8 +2862,6 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
         expect(created.filters[0]).toMatchObject({
           type: 'STATIC_LIST',
           options: ['prod', 'staging', 'dev'],
-          isBroadcastEnabled: false,
-          isVariableEnabled: true,
           variableName: 'env',
         });
         expect(created.filters[0].id).toBeDefined();
@@ -2850,8 +2875,6 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
         expect(fetched.filters[0]).toMatchObject({
           type: 'STATIC_LIST',
           options: ['prod', 'staging', 'dev'],
-          isBroadcastEnabled: false,
-          isVariableEnabled: true,
           variableName: 'env',
         });
 
@@ -2913,8 +2936,10 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
         );
 
         expect(result.isError).toBeFalsy();
-        const created = JSON.parse(getFirstText(result));
-        expect(created.filters[0]).toMatchObject({
+        const stored = await Dashboard.findById(
+          JSON.parse(getFirstText(result)).id,
+        ).lean();
+        expect(stored?.filters?.[0]).toMatchObject({
           isBroadcastEnabled: false,
           isVariableEnabled: true,
         });
@@ -4062,12 +4087,7 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
         await callTool(ctx.client!, 'clickstack_get_dashboard', { id }),
       );
       expect(read.filters).toEqual([
-        {
-          ...adhocFilter(),
-          id: expect.any(String),
-          isBroadcastEnabled: true,
-          isVariableEnabled: true,
-        },
+        { ...adhocFilter(), id: expect.any(String) },
       ]);
       expect(read.savedFilterValues).toEqual([adhocValue]);
 

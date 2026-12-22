@@ -3,8 +3,10 @@ import {
   filterColumnMetaByType,
   JSDataType,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import { getQueryCost } from '@hyperdx/common-utils/dist/clickhouse/node';
 import {
   getMetadata,
+  quoteIdentifierIfNeeded,
   tcFromSource,
 } from '@hyperdx/common-utils/dist/core/metadata';
 import { type MetricTable, SourceKind } from '@hyperdx/common-utils/dist/types';
@@ -28,6 +30,7 @@ import {
   runWithTimeout,
   type TimeoutOutcome,
 } from '@/mcp/utils/timeout';
+import { getCounter } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 import { trimToolResponse } from '@/utils/trimToolResponse';
 
@@ -45,7 +48,8 @@ import {
 import { extractSourceConfig } from './schemas';
 
 // How far back to look when querying the rollup tables for value samples.
-const VALUE_SAMPLE_LOOKBACK_MS = 24 * 60 * 60 * 1000; // 24 hours
+const VALUE_SAMPLE_LOOKBACK_HOURS = 24;
+const VALUE_SAMPLE_LOOKBACK_MS = VALUE_SAMPLE_LOOKBACK_HOURS * 60 * 60 * 1000;
 
 // When discovery's signal is aborted; it then returns what it has so far.
 export const DESCRIBE_TIMEOUT_MS = MCP_TOOL_TIMEOUT_MS;
@@ -58,6 +62,16 @@ export const DESCRIBE_BACKSTOP_MS = MCP_TIMEOUT_GRACE_MS;
 const MAX_LC_VALUES = 20;
 const MAX_MAP_KEY_VALUES = 5;
 const MAX_MAP_KEYS_TO_SAMPLE = 10;
+
+type SampledStage = 'lowCardinalityValues' | 'mapAttributeValues';
+
+const samplingWarningsCounter = getCounter(
+  'hyperdx.mcp.describe_source.sampling_warnings',
+  {
+    description:
+      'clickstack_describe_source value-sampling stages that finished without returning any values, labeled by stage.',
+  },
+);
 
 /**
  * Pick the representative metric table to use as the starting point for
@@ -107,6 +121,9 @@ async function describeSourceSchema(
     );
   }
 
+  // Plain object for common-utils helpers: Mongoose subdocuments (e.g.
+  // metadataMaterializedViews) break object-hash cache keys there.
+  const sourceObject = source.toObject();
   const meta: Record<string, unknown> = {
     id: source._id.toString(),
     name: source.name,
@@ -115,7 +132,7 @@ async function describeSourceSchema(
     timestampColumn: source.timestampValueExpression,
     // Round-trippable config for clickstack_save_source (clone / read-modify-
     // write); includes fields the curated summary below omits.
-    config: extractSourceConfig(source.toObject()),
+    config: extractSourceConfig(sourceObject),
   };
 
   if (source.section) {
@@ -203,6 +220,7 @@ async function describeSourceSchema(
               nextSteps: {
                 query: `Use clickstack_timeseries, clickstack_table, or clickstack_search with sourceId "${sourceId}".`,
               },
+              statistics: getQueryCost(),
             },
             null,
             2,
@@ -229,11 +247,22 @@ async function describeSourceSchema(
 
   // Track which sampling stages were skipped due to timeout
   const skippedStages: string[] = [];
+  // Stages that ran to completion but came back empty or failed.
+  const samplingWarnings: string[] = [];
+  const emptyStages = new Set<SampledStage>();
+  const warnEmptySample = (stage: SampledStage, error: unknown) => {
+    const reason = error instanceof Error ? ` (${error.message})` : '';
+    emptyStages.add(stage);
+    samplingWarnings.push(
+      `${stage}: no values returned for the last ${VALUE_SAMPLE_LOOKBACK_HOURS} hours${reason}`,
+    );
+    samplingWarningsCounter.add(1, { stage });
+  };
 
   // Shared by stages 2–4 so map-key discovery can use rollup tables
   // instead of falling back to expensive main-table scans.
   const { metadataMVs, mapKeyIndexMaxParts, mapKeyIndexPartSelection } =
-    tcFromSource(source);
+    tcFromSource(sourceObject);
 
   const now = new Date();
   const dateRange: [Date, Date] = [
@@ -252,7 +281,22 @@ async function describeSourceSchema(
     name: c.name,
     type: c.type,
     jsType: convertCHDataTypeToJSType(c.type),
+    ...(c.default_type && {
+      defaultKind: c.default_type,
+      defaultExpression: c.default_expression,
+    }),
+    ...(c.comment && { comment: c.comment }),
   }));
+  // Only a map lookup makes a useful example; a DEFAULT can be a constant.
+  const storedColumn = columns.find(
+    c =>
+      c.default_type === 'MATERIALIZED' && /^\w+\[/.test(c.default_expression),
+  );
+  const materializedColumnsHint =
+    storedColumn &&
+    'A MATERIALIZED column stores the value of its defaultExpression. In clickstack_sql, read ' +
+      `${quoteIdentifierIfNeeded(storedColumn.name)} instead of ${storedColumn.default_expression}: ` +
+      'the query then skips reading the whole Map. Builder tools make this swap automatically.';
 
   const isMetricSource = source.kind === SourceKind.Metric;
   const mapColumns = filterColumnMetaByType(columns, [JSDataType.Map]) ?? [];
@@ -282,6 +326,7 @@ async function describeSourceSchema(
   progress.snapshot = () =>
     formatDescribeResult({
       sourceId,
+      sourceKind: source.kind,
       meta,
       isMetricSource,
       skippedStages: [
@@ -290,6 +335,9 @@ async function describeSourceSchema(
           s => !finishedStages.has(s) && !skippedStages.includes(s),
         ),
       ],
+      samplingWarnings,
+      lcValuesMissing: emptyStages.has('lowCardinalityValues'),
+      materializedColumnsHint,
     });
 
   // ── 2. Map attribute keys ─────────────────────────────────────────────
@@ -350,6 +398,7 @@ async function describeSourceSchema(
 
   // ── 3. Low-cardinality column value sampling ──────────────────────────
   const lowCardinalityValues: Record<string, string[]> = {};
+  let lcError: unknown;
 
   if (lcColumns.length > 0 && !signal.aborted) {
     try {
@@ -371,17 +420,29 @@ async function describeSourceSchema(
           lowCardinalityValues[key] = value.map(v => v.toString());
         }
       }
-    } catch {
-      // Skip columns where value sampling fails
+    } catch (e) {
+      lcError = e;
+      logger.warn(
+        { sourceId, error: e },
+        'Failed to sample low-cardinality column values',
+      );
     }
   }
 
+  const lcSampledKeys = Object.keys(lowCardinalityValues).length;
+  trace
+    .getActiveSpan()
+    ?.setAttribute('mcp.describe_source.lc_sampled_keys', lcSampledKeys);
   // getAllKeyValues drops aborted chunks instead of throwing, so any result
   // returned after the abort may be missing keys.
   if (lcColumns.length > 0 && signal.aborted) {
     skippedStages.push('lowCardinalityValues');
+  } else if (lcColumns.length > 0 && lcSampledKeys === 0) {
+    // getAllKeyValues also swallows per-strategy failures, so an empty result
+    // can mean a failed lookup, not an empty table.
+    warnEmptySample('lowCardinalityValues', lcError);
   }
-  if (Object.keys(lowCardinalityValues).length > 0) {
+  if (lcSampledKeys > 0) {
     meta.lowCardinalityValues = lowCardinalityValues;
   }
   finishedStages.add('lowCardinalityValues');
@@ -389,6 +450,7 @@ async function describeSourceSchema(
   // ── 4. Map attribute value sampling (best-effort) ─────────────────────
   if (Object.keys(mapKeysResults).length > 0 && !signal.aborted) {
     const mapAttributeValues: Record<string, string[]> = {};
+    let mapValuesError: unknown;
 
     const keyExprs: string[] = [];
     for (const [colName, keys] of Object.entries(mapKeysResults)) {
@@ -420,12 +482,21 @@ async function describeSourceSchema(
           mapAttributeValues[key] = value.map(v => v.toString());
         }
       }
-    } catch {
-      // Best-effort; skip on failure
+    } catch (e) {
+      mapValuesError = e;
+      logger.warn(
+        { sourceId, error: e },
+        'Failed to sample map attribute values',
+      );
     }
 
     if (signal.aborted) {
       skippedStages.push('mapAttributeValues');
+    } else if (
+      keyExprs.length > 0 &&
+      Object.keys(mapAttributeValues).length === 0
+    ) {
+      warnEmptySample('mapAttributeValues', mapValuesError);
     }
     if (Object.keys(mapAttributeValues).length > 0) {
       meta.mapAttributeValues = mapAttributeValues;
@@ -487,35 +558,76 @@ async function describeSourceSchema(
   progress.partial = skippedStages.length > 0;
   return formatDescribeResult({
     sourceId,
+    sourceKind: source.kind,
     meta,
     isMetricSource,
     skippedStages,
+    samplingWarnings,
+    lcValuesMissing: emptyStages.has('lowCardinalityValues'),
+    materializedColumnsHint,
   });
 }
 
+// Agents that never fetch the query_guide prompt still call this tool, so the
+// key differences between SDK generations that cause empty results go here.
+const OTEL_KEYS_HINTS = new Map<SourceKind, string>([
+  [
+    SourceKind.Trace,
+    'Keys vary by SDK generation: current http.request.method, http.response.status_code, ' +
+      'url.full (client) or url.path (server); legacy http.method, http.status_code, ' +
+      'http.url, http.target; http.route is unchanged. Check mapAttributeKeys; if both appear, ' +
+      "filter on both. Exceptions are span events: has(Events.Name, 'exception') (SQL).",
+  ],
+  [
+    SourceKind.Log,
+    'If keyColumns.severityNumber is set, errors are (SeverityNumber >= 17 OR ' +
+      "(SeverityNumber = 0 AND match(lower(SeverityText), '^(err|fatal|crit|emerg|alert)'))). " +
+      'keyColumns.eventName values: browser.navigation, browser.user_action.click, ' +
+      "browser.console, exception. Browser session: LogAttributes['session.id'] " +
+      "(legacy: ResourceAttributes['rum.sessionId']); one key per lookup, not an OR.",
+  ],
+]);
+
 function formatDescribeResult({
   sourceId,
+  sourceKind,
   meta,
   isMetricSource,
   skippedStages,
+  samplingWarnings,
+  lcValuesMissing,
+  materializedColumnsHint,
 }: {
   sourceId: string;
+  sourceKind: SourceKind;
   meta: Record<string, unknown>;
   isMetricSource: boolean;
   skippedStages: string[];
+  samplingWarnings: string[];
+  lcValuesMissing: boolean;
+  materializedColumnsHint: string | undefined;
 }): ToolResult {
   // Flag partial results so the LLM knows value samples may be incomplete.
   // Copy rather than mutate: the backstop snapshot renders `meta` while
   // discovery may still be writing to it.
-  const source =
-    skippedStages.length > 0 ? { ...meta, partial: true, skippedStages } : meta;
+  const source = {
+    ...meta,
+    ...(skippedStages.length > 0 && { partial: true, skippedStages }),
+    ...(samplingWarnings.length > 0 && {
+      samplingWarnings: [...samplingWarnings],
+    }),
+  };
 
-  const lcValuesHint =
-    skippedStages.length > 0
+  const lcValuesHint = lcValuesMissing
+    ? 'No column values were sampled (see samplingWarnings). Do not guess filter values — ' +
+      'check the real values first with clickstack_table (groupBy the column) or clickstack_search.'
+    : skippedStages.length > 0
       ? 'Value sampling was partially skipped due to timeout. ' +
         'The values shown may be incomplete — verify with a clickstack_search query if needed.'
       : 'These are the REAL values in your data — use them in filters instead of guessing. ' +
         'Example: where: "SeverityText:error" (if \'error\' appears in the sampled values above).';
+
+  const otelKeysHint = OTEL_KEYS_HINTS.get(sourceKind);
 
   const queryNextStep = isMetricSource
     ? `Use clickstack_timeseries or clickstack_table with sourceId "${sourceId}" and metricType/metricName from above. ` +
@@ -536,8 +648,12 @@ function formatDescribeResult({
       topLevelColumns:
         'Use directly in valueExpression/groupBy with PascalCase: Duration, StatusCode, SpanName',
       mapAttributes:
-        "Use bracket syntax: SpanAttributes['http.method'], ResourceAttributes['service.name']",
+        "Use bracket syntax: SpanAttributes['http.request.method'], ResourceAttributes['service.name']",
       lowCardinalityValues: lcValuesHint,
+      ...(otelKeysHint && { otelKeys: otelKeysHint }),
+      ...(materializedColumnsHint && {
+        materializedColumns: materializedColumnsHint,
+      }),
       ...(isMetricSource && {
         metricNames:
           'Each entry maps a metric kind (gauge/sum/histogram/exponential histogram/summary) to a sample of metric names ' +
@@ -549,9 +665,10 @@ function formatDescribeResult({
     nextSteps: {
       query: queryNextStep,
       mapAttributeAccess:
-        "Use bracket syntax for map columns: ResourceAttributes['service.name'], SpanAttributes['http.method']",
+        "Use bracket syntax for map columns: ResourceAttributes['service.name'], SpanAttributes['http.request.method']",
       ...(discoveryNextStep && { discovery: discoveryNextStep }),
     },
+    statistics: getQueryCost(),
   });
 
   const finalOutput = isTrimmed
@@ -590,14 +707,16 @@ export function registerDescribeSource({
         'Workflow: call clickstack_list_sources first to get source IDs, then call this tool ' +
         'for each source you plan to query.\n\n' +
         'Returns:\n' +
-        '- columns[]: column name, ClickHouse type, and JS type\n' +
+        '- columns[]: column name, ClickHouse type, JS type, comment, and default kind/expression ' +
+        "(a MATERIALIZED column stores a value such as SpanAttributes['http.method'])\n" +
         '- mapAttributeKeys: discovered keys in Map columns (e.g. SpanAttributes, ResourceAttributes)\n' +
         '- lowCardinalityValues: sampled values for LowCardinality(String) columns ' +
         '(SeverityText, StatusCode, ServiceName, etc.) — use these in filters instead of guessing\n' +
         '- mapAttributeValues: sampled top values for the most common map attribute keys ' +
-        "(e.g. ResourceAttributes['service.name'] top values) — requires rollup tables\n\n" +
+        "(e.g. ResourceAttributes['service.name'] top values)\n\n" +
         `Value sampling stops after ${MCP_QUERY_MAX_EXECUTION_SEC} seconds. If it is cut short, the result still includes ` +
-        'the columns and sets partial: true with skippedStages listing what is missing.\n\n' +
+        'the columns and sets partial: true with skippedStages listing what is missing. ' +
+        'If sampling finishes but returns nothing, samplingWarnings says so — verify values with a query before filtering on them.\n\n' +
         'Cost: one describe call prevents 3–5 exploratory queries against non-existent columns.',
       inputSchema: z.object({
         sourceId: z

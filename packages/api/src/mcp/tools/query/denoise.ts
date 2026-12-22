@@ -16,7 +16,10 @@ import {
   McpConnectionNotFoundError,
 } from '@/mcp/utils/clickhouse';
 import { getMcpSource } from '@/mcp/utils/sources';
-import { MCP_QUERY_MAX_EXECUTION_SEC } from '@/mcp/utils/timeout';
+import {
+  MCP_QUERY_MAX_EXECUTION_SEC,
+  type QueryBudget,
+} from '@/mcp/utils/timeout';
 
 import { resolveBodyExpression } from './helpers';
 
@@ -58,6 +61,8 @@ export async function denoiseSearchResults(
   options?: {
     where?: string;
     whereLanguage?: 'lucene' | 'sql';
+    /** The calling tool's budget, when denoise runs after its other queries. */
+    budget?: QueryBudget;
   },
 ): Promise<DenoiseResult> {
   if (rows.length === 0) {
@@ -144,6 +149,8 @@ export async function denoiseSearchResults(
   let countResult: Awaited<
     ReturnType<typeof clickhouseClient.queryChartConfig>
   >;
+  const maxExecutionSec =
+    options?.budget?.maxExecutionSec() ?? MCP_QUERY_MAX_EXECUTION_SEC;
   try {
     [sampleResult, countResult] = await Promise.all([
       clickhouseClient.queryChartConfig({
@@ -151,9 +158,8 @@ export async function denoiseSearchResults(
         metadata,
         querySettings: source.querySettings,
         opts: {
-          clickhouse_settings: {
-            max_execution_time: MCP_QUERY_MAX_EXECUTION_SEC,
-          },
+          clickhouse_settings: { max_execution_time: maxExecutionSec },
+          abort_signal: options?.budget?.signal,
         },
       }),
       clickhouseClient.queryChartConfig({
@@ -161,9 +167,8 @@ export async function denoiseSearchResults(
         metadata,
         querySettings: source.querySettings,
         opts: {
-          clickhouse_settings: {
-            max_execution_time: MCP_QUERY_MAX_EXECUTION_SEC,
-          },
+          clickhouse_settings: { max_execution_time: maxExecutionSec },
+          abort_signal: options?.budget?.signal,
         },
       }),
     ]);

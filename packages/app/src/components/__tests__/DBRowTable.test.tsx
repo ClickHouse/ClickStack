@@ -1,7 +1,17 @@
 import { Provider } from 'jotai';
-import type { ReactElement } from 'react';
-import type { BuilderChartConfigWithDateRange } from '@hyperdx/common-utils/dist/types';
-import { renderHook, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps, ReactElement } from 'react';
+import {
+  type BuilderChartConfigWithDateRange,
+  SourceKind,
+  type TSource,
+} from '@hyperdx/common-utils/dist/types';
+import {
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fromPartial } from '@total-typescript/shoehorn';
 
@@ -124,6 +134,53 @@ describe('RawLogTable', () => {
 
       expect(
         screen.queryByTestId('row-selection-count'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Toolbar', () => {
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      rows: [{ col1: 'value1', col2: 'value2' }],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    it('keeps the table actions in the last header cell by default', () => {
+      const { container } = renderWithMantine(<RawLogTable {...baseProps} />);
+
+      expect(
+        screen.queryByTestId('results-table-toolbar'),
+      ).not.toBeInTheDocument();
+      const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
+      expect(
+        within(lastHeader).getByRole('button', { name: 'Wrap lines' }),
+      ).toBeInTheDocument();
+    });
+
+    it('moves the table actions into the bar with toolbarLeading', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          toolbarLeading={<button>Columns</button>}
+        />,
+      );
+
+      const toolbar = screen.getByTestId('results-table-toolbar');
+      expect(
+        within(toolbar).getByRole('button', { name: 'Columns' }),
+      ).toBeInTheDocument();
+      expect(
+        within(toolbar).getByRole('button', { name: 'Wrap lines' }),
+      ).toBeInTheDocument();
+      const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
+      expect(
+        within(lastHeader).queryByRole('button', { name: 'Wrap lines' }),
       ).not.toBeInTheDocument();
     });
   });
@@ -280,6 +337,581 @@ describe('RawLogTable', () => {
       const headers = container.querySelectorAll('th');
       expect(headers).toHaveLength(2);
       expect((headers[0] as HTMLElement).style.width).not.toBe('250px');
+    });
+
+    it('saves the width a column is dragged to', () => {
+      const { container } = renderWithMantine(
+        <RawLogTable {...baseProps} tableId="t1" />,
+      );
+      const header = container.querySelector('th[data-column-id="col1"]');
+      if (!(header instanceof HTMLElement)) throw new Error('No col1 header');
+
+      // From the default 160px, 40px to the right
+      fireEvent.mouseDown(within(header).getByTestId('column-resize-handle'), {
+        clientX: 100,
+      });
+      fireEvent.mouseMove(document, { clientX: 140 });
+      fireEvent.mouseUp(document, { clientX: 140 });
+
+      expect(
+        JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}'),
+      ).toEqual({ col1: 200 });
+      expect(header.style.width).toBe('200px');
+    });
+  });
+
+  describe('Fit column to content', () => {
+    const CHAR_WIDTH = 8;
+    const VIEWPORT_HEIGHT = 900;
+    const TABLE_WIDTH = 1000;
+
+    // jsdom does no layout. Give the scroll container a screenful of height so
+    // the virtualizer mounts the rows and a 1000px width, and report the
+    // hidden copies the fit measures as 8px per character of text.
+    let rectSpy: jest.SpyInstance;
+    let clientHeightSpy: jest.SpyInstance;
+    let clientWidthSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const width =
+            this.style.visibility === 'hidden'
+              ? (this.textContent ?? '').length * CHAR_WIDTH
+              : 0;
+          const height =
+            this.dataset.testid === 'search-results-table'
+              ? VIEWPORT_HEIGHT
+              : 23;
+          return {
+            width,
+            height,
+            top: 0,
+            left: 0,
+            right: width,
+            bottom: height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientHeightSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockReturnValue(VIEWPORT_HEIGHT);
+      clientWidthSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockReturnValue(TABLE_WIDTH);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+      clientWidthSpy.mockRestore();
+    });
+
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    const baseProps = {
+      displayedColumns: ['col1', 'col2'],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: () => mockRowWhereResult,
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+    };
+
+    const getHeaderCell = (container: HTMLElement, columnId: string) => {
+      const header = container.querySelector(
+        `th[data-column-id="${columnId}"]`,
+      );
+      if (!(header instanceof HTMLElement)) {
+        throw new Error(`No header cell for ${columnId}`);
+      }
+      return header;
+    };
+
+    const fitColumn = (container: HTMLElement, columnId: string) =>
+      userEvent.dblClick(
+        within(getHeaderCell(container, columnId)).getByTestId(
+          'column-resize-handle',
+        ),
+      );
+
+    const storedSizes = (): unknown =>
+      JSON.parse(window.localStorage.getItem('t1-column-sizes') ?? '{}');
+
+    it('narrows a column to its widest value when its resize handle is double-clicked', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[
+            { col1: 'abc', col2: 'x' },
+            { col1: 'abcdefghij', col2: 'y' },
+          ]}
+        />,
+      );
+      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
+
+      await fitColumn(container, 'col1');
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe(
+        `${'abcdefghij'.length * CHAR_WIDTH}px`,
+      );
+      expect(storedSizes()).toEqual({ col1: 80 });
+    });
+
+    it('caps a fitted column at half the visible table width', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'x'.repeat(100), col2: 'y' }]}
+        />,
+      );
+
+      await fitColumn(container, 'col1');
+
+      expect(storedSizes()).toEqual({ col1: TABLE_WIDTH / 2 });
+    });
+
+    it('caps a fitted column by the table width at the time of the double-click', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'x'.repeat(100), col2: 'y' }]}
+        />,
+      );
+
+      // The table narrowed after the width the component last recorded.
+      clientWidthSpy.mockReturnValue(600);
+      try {
+        await fitColumn(container, 'col1');
+      } finally {
+        clientWidthSpy.mockReturnValue(TABLE_WIDTH);
+      }
+
+      expect(storedSizes()).toEqual({ col1: 300 });
+    });
+
+    it('returns the last column to filling the table', async () => {
+      window.localStorage.setItem(
+        't1-column-sizes',
+        JSON.stringify({ col1: 200, col2: 300 }),
+      );
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="t1"
+          rows={[{ col1: 'a', col2: 'y'.repeat(200) }]}
+        />,
+      );
+      expect(getHeaderCell(container, 'col2').style.width).toBe('300px');
+
+      await fitColumn(container, 'col2');
+
+      expect(storedSizes()).toEqual({ col1: 200 });
+      // What col1's 200px leaves of the 1000px table
+      expect(getHeaderCell(container, 'col2').style.width).toBe('800px');
+    });
+
+    it('does not fit columns of a table that does not save its widths', async () => {
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          rows={[{ col1: 'abcdefghij', col2: 'y' }]}
+        />,
+      );
+      const handle = within(getHeaderCell(container, 'col1')).getByTestId(
+        'column-resize-handle',
+      );
+      expect(handle.getAttribute('title')).toBeNull();
+
+      await fitColumn(container, 'col1');
+
+      expect(getHeaderCell(container, 'col1').style.width).toBe('160px');
+      expect(getHeaderCell(container, 'col2').style.width).toBe('840px');
+    });
+  });
+
+  describe('Severity display', () => {
+    const VIEWPORT_HEIGHT = 900;
+
+    // jsdom does no layout, so without a viewport height the virtualizer
+    // renders no rows.
+    let rectSpy: jest.SpyInstance;
+    let clientHeightSpy: jest.SpyInstance;
+
+    beforeAll(() => {
+      rectSpy = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const height =
+            this.dataset.testid === 'search-results-table'
+              ? VIEWPORT_HEIGHT
+              : 23;
+          return {
+            width: 580,
+            height,
+            top: 0,
+            left: 0,
+            right: 580,
+            bottom: height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        });
+      clientHeightSpy = jest
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockReturnValue(VIEWPORT_HEIGHT);
+    });
+
+    afterAll(() => {
+      rectSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+    });
+
+    const baseProps = {
+      tableId: 'severity',
+      displayedColumns: ['ServiceName', 'SeverityText', 'Body'],
+      rows: [
+        { ServiceName: 'api', SeverityText: 'error', Body: 'boom' },
+        { ServiceName: 'web', SeverityText: 'info', Body: 'ok' },
+      ],
+      isLoading: false,
+      dedupRows: false,
+      hasNextPage: false,
+      onRowDetailsClick: () => {},
+      generateRowId: (row: Record<string, any>) => ({
+        where: `Body = '${row.Body}'`,
+        aliasWith: [],
+      }),
+      columnTypeMap: new Map(),
+      showExpandButton: false,
+      source: fromPartial<TSource>({
+        id: 'logs',
+        kind: SourceKind.Log,
+        severityTextExpression: 'SeverityText',
+      }),
+    };
+
+    const renderTable = (
+      severityDisplay?: UserPreferences['severityDisplay'],
+      columnSizes?: Record<string, number>,
+      extraProps: Partial<ComponentProps<typeof RawLogTable>> = {},
+    ) => {
+      window.localStorage.clear();
+      window.localStorage.setItem(
+        'hdx-user-preferences',
+        JSON.stringify({
+          colorMode: 'dark',
+          severityDisplay,
+        } satisfies Partial<UserPreferences>),
+      );
+      if (columnSizes) {
+        window.localStorage.setItem(
+          'severity-column-sizes',
+          JSON.stringify(columnSizes),
+        );
+      }
+      return renderWithMantine(
+        <Provider>
+          <RawLogTable {...baseProps} {...extraProps} />
+        </Provider>,
+      );
+    };
+
+    const getSeverityHeader = (container: HTMLElement) => {
+      const header = container.querySelector(
+        'th[data-column-id="SeverityText"]',
+      );
+      if (!(header instanceof HTMLElement)) {
+        throw new Error('No SeverityText header');
+      }
+      return header;
+    };
+
+    const getHeaderOrder = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('th[data-column-id]')).map(th =>
+        th.getAttribute('data-column-id'),
+      );
+
+    it('shows the level as a color bar by default', async () => {
+      const { container } = renderTable();
+
+      expect(
+        await screen.findByRole('img', { name: 'error' }),
+      ).toBeInTheDocument();
+      expect(getHeaderOrder(container)).toEqual([
+        'SeverityText',
+        'ServiceName',
+        'Body',
+      ]);
+    });
+
+    it('shows the level as text when picked', async () => {
+      const { container } = renderTable('text');
+
+      expect(await screen.findByText('error')).toBeInTheDocument();
+      expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      expect(getSeverityHeader(container)).toHaveTextContent('SeverityText');
+      expect(getHeaderOrder(container)).toEqual([
+        'ServiceName',
+        'SeverityText',
+        'Body',
+      ]);
+    });
+
+    it('toggles the color bar from the table controls', async () => {
+      renderTable('text');
+      await screen.findByText('error');
+
+      const showBarButton = screen.getByRole('button', {
+        name: 'Show severity as color bar',
+      });
+      expect(
+        within(showBarButton).getByTestId('severity-bars-icon'),
+      ).toBeInTheDocument();
+      await userEvent.click(showBarButton);
+
+      expect(
+        await screen.findByRole('img', { name: 'error' }),
+      ).toBeInTheDocument();
+      expect(
+        JSON.parse(window.localStorage.getItem('hdx-user-preferences') ?? '{}')
+          .severityDisplay,
+      ).toBe('bar');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Show severity as text' }),
+      );
+
+      expect(await screen.findByText('error')).toBeInTheDocument();
+    });
+
+    it('offers no toggle when the table has no severity column', async () => {
+      renderWithMantine(
+        <Provider>
+          <RawLogTable
+            {...baseProps}
+            displayedColumns={['Body']}
+            rows={[{ Body: 'boom' }]}
+          />
+        </Provider>,
+      );
+      await screen.findByText('boom');
+
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps trace status text and offers no toggle on a trace source', async () => {
+      renderTable('bar', undefined, {
+        source: fromPartial<TSource>({ id: 'traces', kind: SourceKind.Trace }),
+      });
+
+      expect(await screen.findByText('error')).toBeInTheDocument();
+      expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('leaves a message column that reads like levels as text', async () => {
+      renderTable('bar', undefined, {
+        displayedColumns: ['ServiceName', 'Body'],
+        rows: [
+          { ServiceName: 'api', Body: 'Error connecting to db' },
+          { ServiceName: 'web', Body: 'INFO request served' },
+        ],
+      });
+
+      expect(
+        await screen.findByText('Error connecting to db'),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows the bar for an aliased severity column', async () => {
+      jest
+        .spyOn(useChartConfigModule, 'useAliasMapFromChartConfig')
+        .mockReturnValue(
+          fromPartial({
+            data: { level: 'SeverityText' },
+            isLoading: false,
+            error: null,
+          }),
+        );
+      const { container } = renderTable('bar', undefined, {
+        displayedColumns: ['ServiceName', 'level', 'Body'],
+        rows: [
+          { ServiceName: 'api', level: 'error', Body: 'boom' },
+          { ServiceName: 'web', level: 'info', Body: 'ok' },
+        ],
+      });
+
+      expect(
+        await screen.findByRole('img', { name: 'error' }),
+      ).toBeInTheDocument();
+      expect(getHeaderOrder(container)).toEqual([
+        '"level"',
+        'ServiceName',
+        'Body',
+      ]);
+    });
+
+    it('labels an empty severity and leaves it out of the flyout', async () => {
+      renderTable('bar', undefined, {
+        rows: [
+          { ServiceName: 'api', SeverityText: 'error', Body: 'boom' },
+          { ServiceName: 'web', SeverityText: '', Body: 'quiet' },
+        ],
+      });
+
+      const emptyBar = await screen.findByRole('img', { name: 'No severity' });
+      await userEvent.hover(emptyBar);
+      await screen.findAllByRole('button', {
+        name: 'Copy field value',
+        hidden: true,
+      });
+      expect(
+        screen.queryByTestId('field-popover-label'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('offers no toggle when the inferred severity column is not displayed', async () => {
+      renderTable(undefined, undefined, { displayedColumns: ['Body'] });
+      await screen.findByText('boom');
+
+      expect(
+        screen.queryByTestId('severity-display-toggle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps a sort on the bar column visible and clickable', async () => {
+      const onSortingChange = jest.fn();
+      const { container } = renderTable('bar', undefined, {
+        enableSorting: true,
+        onSortingChange,
+        sortOrder: [{ id: 'SeverityText', desc: true }],
+      });
+      await screen.findByRole('img', { name: 'error' });
+      expect(onSortingChange).not.toHaveBeenCalled();
+
+      const severityHeader = getSeverityHeader(container);
+      expect(
+        within(severityHeader).getByTestId('raw-log-table-sort-indicator'),
+      ).toBeInTheDocument();
+
+      await userEvent.click(
+        within(severityHeader).getByTestId('raw-log-table-sort-button'),
+      );
+      expect(onSortingChange).toHaveBeenCalled();
+    });
+
+    it('shows the level as a labelled color bar in the first column when picked', async () => {
+      const { container } = renderTable('bar');
+
+      const errorBar = await screen.findByRole('img', { name: 'error' });
+      expect(screen.getByRole('img', { name: 'info' })).toBeInTheDocument();
+      expect(screen.queryByText('error')).not.toBeInTheDocument();
+
+      await userEvent.hover(errorBar);
+      expect(
+        await screen.findByTestId('field-popover-label'),
+      ).toHaveTextContent('error');
+      await userEvent.unhover(errorBar);
+
+      expect(getHeaderOrder(container)).toEqual([
+        'SeverityText',
+        'ServiceName',
+        'Body',
+      ]);
+      const header = getSeverityHeader(container);
+      expect(header.style.width).toBe('12px');
+      expect(header).toHaveTextContent('SeverityText');
+      expect(
+        within(header).queryByTestId('column-resize-handle'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('drops the sort and remove actions from the narrow bar header', async () => {
+      window.localStorage.setItem(
+        'hdx-user-preferences',
+        JSON.stringify({
+          colorMode: 'dark',
+          severityDisplay: 'bar',
+        } satisfies Partial<UserPreferences>),
+      );
+      const { container } = renderWithMantine(
+        <Provider>
+          <RawLogTable
+            {...baseProps}
+            enableSorting
+            onRemoveColumn={jest.fn()}
+          />
+        </Provider>,
+      );
+      await screen.findByRole('img', { name: 'error' });
+
+      const severityHeader = getSeverityHeader(container);
+      expect(
+        within(severityHeader).queryByTestId('raw-log-table-sort-button'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(severityHeader).queryByRole('button', { name: 'Remove column' }),
+      ).not.toBeInTheDocument();
+
+      const bodyHeader = container.querySelector('th[data-column-id="Body"]');
+      if (!(bodyHeader instanceof HTMLElement))
+        throw new Error('No Body header');
+      expect(
+        within(bodyHeader).getByTestId('raw-log-table-sort-button'),
+      ).toBeInTheDocument();
+      expect(
+        within(bodyHeader).getByRole('button', { name: 'Remove column' }),
+      ).toBeInTheDocument();
+    });
+
+    it('drops the separator after the expand caret only when the bar leads', async () => {
+      const countSeparators = (container: HTMLElement) =>
+        container.querySelectorAll('[class*="expandButtonSeparator"]').length;
+
+      const text = renderTable('text', undefined, { showExpandButton: true });
+      await screen.findAllByRole('button', { name: 'Expand log details' });
+      const textRows = text.container.querySelectorAll(
+        '[data-testid^="table-row-"]',
+      ).length;
+      expect(textRows).toBeGreaterThan(0);
+      expect(countSeparators(text.container)).toBe(textRows);
+      text.unmount();
+
+      const bar = renderTable('bar', undefined, { showExpandButton: true });
+      await screen.findByRole('img', { name: 'error' });
+      await screen.findAllByRole('button', { name: 'Expand log details' });
+      expect(countSeparators(bar.container)).toBe(0);
+    });
+
+    it('ignores a stored width for the bar column but keeps it for text', async () => {
+      const { container, unmount } = renderTable('bar', { SeverityText: 300 });
+      await screen.findByRole('img', { name: 'error' });
+      expect(getSeverityHeader(container).style.width).toBe('12px');
+      unmount();
+
+      const text = renderTable('text', { SeverityText: 300 });
+      await screen.findByText('error');
+      expect(getSeverityHeader(text.container).style.width).toBe('300px');
     });
   });
 

@@ -27,6 +27,9 @@ const mockUseQueriedChartConfig = jest.fn();
 // zone, so the reference has to be deferred into the call itself.
 jest.mock('@/HDXMultiSeriesTimeChart', () => ({
   __esModule: true,
+  ...jest.requireActual<typeof import('@/HDXMultiSeriesTimeChart')>(
+    '@/HDXMultiSeriesTimeChart',
+  ),
   MemoChart: (props: ChartProps) => mockChart(props),
 }));
 
