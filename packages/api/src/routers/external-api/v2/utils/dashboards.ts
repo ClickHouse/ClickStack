@@ -1738,17 +1738,24 @@ export function resolveSavedQueryLanguage(params: {
 // page throws on load.
 const MAX_DATE_MS = 8.64e15;
 
-export const externalSavedDateRangeSchema = SavedDateRangeSchema.refine(
-  range =>
-    range.type === 'relative'
-      ? range.value > 0 && range.value <= MAX_DATE_MS / 1000
-      : range.value.every(v => Math.abs(v) <= MAX_DATE_MS) &&
-        range.value[0] < range.value[1],
-  {
-    message:
-      'A relative range needs a positive number of seconds; a historical range needs [startMs, endMs] with start before end',
-  },
-);
+export function refineSavedDateRange<
+  T extends z.ZodType<z.infer<typeof SavedDateRangeSchema>>,
+>(schema: T) {
+  return schema.refine(
+    range =>
+      range.type === 'relative'
+        ? range.value > 0 && range.value <= MAX_DATE_MS / 1000
+        : range.value.every(v => Math.abs(v) <= MAX_DATE_MS) &&
+          range.value[0] < range.value[1],
+    {
+      message:
+        'A relative range needs a positive number of seconds; a historical range needs [startMs, endMs] with start before end',
+    },
+  );
+}
+
+export const externalSavedDateRangeSchema =
+  refineSavedDateRange(SavedDateRangeSchema);
 
 const dashboardBodyBaseShape = {
   name: z.string().max(1024),

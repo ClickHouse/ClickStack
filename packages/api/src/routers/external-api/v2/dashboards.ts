@@ -3209,8 +3209,6 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *               description: Unique dashboard filter key ID
  *
  *     SavedDateRange:
- *       type: object
- *       nullable: true
  *       description: Default time range when opening the dashboard.
  *       oneOf:
  *         - $ref: '#/components/schemas/RelativeSavedDateRange'
@@ -3309,8 +3307,8 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             $ref: '#/components/schemas/SavedFilterValue'
  *         savedDateRange:
  *           description: Saved time range, or null when unset.
- *           allOf:
- *             - $ref: '#/components/schemas/SavedDateRange'
+ *           $ref: '#/components/schemas/SavedDateRange'
+ *           nullable: true
  *         containers:
  *           type: array
  *           description: Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.
@@ -3369,8 +3367,8 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             $ref: '#/components/schemas/SavedFilterValue'
  *         savedDateRange:
  *           description: Default time range to save on the dashboard.
- *           allOf:
- *             - $ref: '#/components/schemas/SavedDateRange'
+ *           $ref: '#/components/schemas/SavedDateRange'
+ *           nullable: true
  *         containers:
  *           type: array
  *           description: Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.
@@ -3429,8 +3427,8 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             $ref: '#/components/schemas/SavedFilterValue'
  *         savedDateRange:
  *           description: Omit to keep the saved time range or use null to clear it.
- *           allOf:
- *             - $ref: '#/components/schemas/SavedDateRange'
+ *           $ref: '#/components/schemas/SavedDateRange'
+ *           nullable: true
  *         containers:
  *           type: array
  *           description: Optional grouping containers. Each tile may join a container via tile.containerId, and a tab inside it via tile.tabId.

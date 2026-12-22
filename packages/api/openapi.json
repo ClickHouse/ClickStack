@@ -4865,8 +4865,6 @@
         ]
       },
       "SavedDateRange": {
-        "type": "object",
-        "nullable": true,
         "description": "Default time range when opening the dashboard.",
         "oneOf": [
           {
@@ -5004,11 +5002,8 @@
           },
           "savedDateRange": {
             "description": "Saved time range, or null when unset.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SavedDateRange"
-              }
-            ]
+            "$ref": "#/components/schemas/SavedDateRange",
+            "nullable": true
           },
           "containers": {
             "type": "array",
@@ -5082,11 +5077,8 @@
           },
           "savedDateRange": {
             "description": "Default time range to save on the dashboard.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SavedDateRange"
-              }
-            ]
+            "$ref": "#/components/schemas/SavedDateRange",
+            "nullable": true
           },
           "containers": {
             "type": "array",
@@ -5161,11 +5153,8 @@
           },
           "savedDateRange": {
             "description": "Omit to keep the saved time range or use null to clear it.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SavedDateRange"
-              }
-            ]
+            "$ref": "#/components/schemas/SavedDateRange",
+            "nullable": true
           },
           "containers": {
             "type": "array",
