@@ -159,7 +159,7 @@ describe('RawLogTable', () => {
       ).not.toBeInTheDocument();
       const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
       expect(
-        within(lastHeader).getByRole('button', { name: 'Wrap lines' }),
+        within(lastHeader).getByRole('button', { name: 'Options' }),
       ).toBeInTheDocument();
     });
 
@@ -176,12 +176,67 @@ describe('RawLogTable', () => {
         within(toolbar).getByRole('button', { name: 'Columns' }),
       ).toBeInTheDocument();
       expect(
-        within(toolbar).getByRole('button', { name: 'Wrap lines' }),
+        within(toolbar).getByRole('button', { name: 'Options' }),
       ).toBeInTheDocument();
       const lastHeader = Array.from(container.querySelectorAll('th')).at(-1)!;
       expect(
-        within(lastHeader).queryByRole('button', { name: 'Wrap lines' }),
+        within(lastHeader).queryByRole('button', { name: 'Options' }),
       ).not.toBeInTheDocument();
+    });
+
+    it('lists the display toggles and actions in the options menu', async () => {
+      renderWithMantine(
+        <Provider>
+          <RawLogTable
+            {...baseProps}
+            tableId="options"
+            toolbarLeading={<button>Columns</button>}
+          />
+        </Provider>,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      const menu = await screen.findByTestId('table-options-menu');
+
+      expect(
+        within(menu).getByRole('switch', { name: 'Wrap lines', hidden: true }),
+      ).not.toBeChecked();
+      expect(
+        within(menu).getByRole('button', {
+          name: /Download as CSV/,
+          hidden: true,
+        }),
+      ).toBeInTheDocument();
+      // No severity column, no config, and no resized columns here
+      expect(
+        within(menu).queryByRole('switch', {
+          name: 'Show severity as color bar',
+          hidden: true,
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(menu).queryByRole('button', {
+          name: 'Show generated SQL',
+          hidden: true,
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(menu).queryByRole('button', {
+          name: 'Reset column widths',
+          hidden: true,
+        }),
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(
+        within(menu).getByRole('switch', { name: 'Wrap lines', hidden: true }),
+      );
+      expect(
+        within(menu).getByRole('switch', { name: 'Wrap lines', hidden: true }),
+      ).toBeChecked();
+      expect(
+        JSON.parse(
+          window.localStorage.getItem('options-wrap-lines') ?? 'false',
+        ),
+      ).toBe(true);
     });
   });
 
@@ -669,17 +724,27 @@ describe('RawLogTable', () => {
       ]);
     });
 
-    it('toggles the color bar from the table controls', async () => {
+    const openOptions = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      await screen.findByTestId('table-options-menu');
+    };
+
+    it('toggles the color bar from the options menu', async () => {
       renderTable('text');
       await screen.findByText('error');
+      await openOptions();
 
-      const showBarButton = screen.getByRole('button', {
+      const severityToggle = screen.getByRole('switch', {
         name: 'Show severity as color bar',
+        hidden: true,
       });
+      expect(severityToggle).not.toBeChecked();
       expect(
-        within(showBarButton).getByTestId('severity-bars-icon'),
+        within(screen.getByTestId('table-options-menu')).getByTestId(
+          'severity-bars-icon',
+        ),
       ).toBeInTheDocument();
-      await userEvent.click(showBarButton);
+      await userEvent.click(severityToggle);
 
       expect(
         await screen.findByRole('img', { name: 'error' }),
@@ -688,10 +753,10 @@ describe('RawLogTable', () => {
         JSON.parse(window.localStorage.getItem('hdx-user-preferences') ?? '{}')
           .severityDisplay,
       ).toBe('bar');
+      // A toggle leaves the menu open, so it can be flipped back
+      expect(severityToggle).toBeChecked();
 
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Show severity as text' }),
-      );
+      await userEvent.click(severityToggle);
 
       expect(await screen.findByText('error')).toBeInTheDocument();
     });
@@ -707,6 +772,7 @@ describe('RawLogTable', () => {
         </Provider>,
       );
       await screen.findByText('boom');
+      await openOptions();
 
       expect(
         screen.queryByTestId('severity-display-toggle'),
@@ -720,6 +786,7 @@ describe('RawLogTable', () => {
 
       expect(await screen.findByText('error')).toBeInTheDocument();
       expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      await openOptions();
       expect(
         screen.queryByTestId('severity-display-toggle'),
       ).not.toBeInTheDocument();
@@ -738,6 +805,7 @@ describe('RawLogTable', () => {
         await screen.findByText('Error connecting to db'),
       ).toBeInTheDocument();
       expect(screen.queryByTestId('log-level-bar')).not.toBeInTheDocument();
+      await openOptions();
       expect(
         screen.queryByTestId('severity-display-toggle'),
       ).not.toBeInTheDocument();
@@ -793,6 +861,7 @@ describe('RawLogTable', () => {
     it('offers no toggle when the inferred severity column is not displayed', async () => {
       renderTable(undefined, undefined, { displayedColumns: ['Body'] });
       await screen.findByText('boom');
+      await openOptions();
 
       expect(
         screen.queryByTestId('severity-display-toggle'),
