@@ -1,8 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 
-// eslint-disable-next-line no-restricted-imports -- Next.js pages/ dir lives outside src, no @/ alias reaches it
-import handler from '../../pages/api/[...all]';
+// pages/ lives outside src; `@/` maps to src/, so step out of it from there
+import handler from '@/../pages/api/[...all]';
 
 // http-proxy-middleware is ESM-only, so Jest cannot load the real module
 jest.mock('http-proxy-middleware', () => ({
