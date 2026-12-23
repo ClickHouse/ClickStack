@@ -72,12 +72,7 @@ export function createIdentifierCompletionSource(
   let valueOptions: { lower: string; completion: Completion }[] = [];
   // Ranked as the Lucene input ranks values: by how the typed text matches,
   // then in the order fetched, rather than by CodeMirror's fuzzy score.
-  // `%` wildcards (`LIKE '%fr`) don't count toward the match.
-  const rankValues = (
-    values: ColumnValues,
-    typed: string,
-    like: boolean,
-  ): Completion[] => {
+  const rankValues = (values: ColumnValues, typed: string): Completion[] => {
     if (values !== valuesFor) {
       valuesFor = values;
       valueOptions = values.values.map(v => ({
@@ -85,10 +80,7 @@ export function createIdentifierCompletionSource(
         completion: { label: `'${escapeSqlSingleQuoted(v)}'`, type: 'text' },
       }));
     }
-    const unescaped = unescapeSqlString(typed.replace(/^'/, ''));
-    const query = (
-      like ? unescaped.replace(/%/g, '') : unescaped
-    ).toLowerCase();
+    const query = unescapeSqlString(typed.replace(/^'/, '')).toLowerCase();
     return valueOptions
       .map((o, i) => ({ o, i, tier: matchTier(o.lower, query) }))
       .filter(r => r.tier >= 0)
@@ -169,11 +161,7 @@ export function createIdentifierCompletionSource(
         return {
           from: value.from,
           to: value.to,
-          options: rankValues(
-            values,
-            doc.sliceString(value.from, context.pos),
-            value.like,
-          ),
+          options: rankValues(values, doc.sliceString(value.from, context.pos)),
           filter: false,
         };
       }

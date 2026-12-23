@@ -35,8 +35,6 @@ describe('valueAtCursor', () => {
     ["ServiceName != '|", 'ServiceName'],
     ["ServiceName <> '|", 'ServiceName'],
     ["ServiceName == '|", 'ServiceName'],
-    ["ServiceName LIKE '%fr|", 'ServiceName'],
-    ["ServiceName not ilike '|", 'ServiceName'],
     ["ServiceName IN ('|", 'ServiceName'],
     ["ServiceName NOT IN ('a', 'b''c', '|", 'ServiceName'],
     ['ServiceName IN (|', 'ServiceName'],
@@ -62,6 +60,9 @@ describe('valueAtCursor', () => {
     "ServiceName '|",
     "ServiceName = 'a' AND '|",
     'ServiceName = |x',
+    // A LIKE operand is a pattern, not a value.
+    "ServiceName LIKE '%fr|",
+    "ServiceName not ilike '|",
   ])('none in %s', input => {
     expect(valueAt(input)).toBeNull();
   });
@@ -136,10 +137,6 @@ describe('SQL value ranking', () => {
     ["ServiceName = 'front|", ["'frontend-proxy'", "'frontend'", "'my-front'"]],
     ["ServiceName = 'frontend|", ["'frontend'", "'frontend-proxy'"]],
     ["ServiceName = 'FRONT|", ["'frontend-proxy'", "'frontend'", "'my-front'"]],
-    [
-      "ServiceName LIKE '%front|",
-      ["'frontend-proxy'", "'frontend'", "'my-front'"],
-    ],
     ["ServiceName = 'xyz|", []],
   ])('%s', async (input, labels) => {
     const c = await complete(input, undefined, VALUES);
@@ -208,14 +205,16 @@ describe('SQL value completion edge cases', () => {
     expect(c.accept('$svc')).toBe("ServiceName = '$svc|'");
   });
 
-  it('treats % as a wildcard only in LIKE', async () => {
+  it('matches % as text outside LIKE', async () => {
     const values = { name: 'ServiceName', values: ['1000', '100% cpu'] };
-    expect(
-      (await complete("ServiceName = '100%|'", undefined, values)).labels,
-    ).toEqual(["'100% cpu'"]);
-    expect(
-      (await complete("ServiceName LIKE '100%|'", undefined, values)).labels,
-    ).toEqual(["'1000'", "'100% cpu'"]);
+    const c = await complete("ServiceName = '100%|'", undefined, values);
+    expect(c.labels).toEqual(["'100% cpu'"]);
+  });
+
+  it('leaves a LIKE pattern alone on Enter', async () => {
+    const t = await type('ServiceName ILIKE |', "'%fro%", { values: S });
+    expect(t.labels).toEqual([]);
+    expect(t.accept()).toBe("ServiceName ILIKE '%fro%|'");
   });
 
   it('ranks a match after a non-ASCII letter as a substring', async () => {

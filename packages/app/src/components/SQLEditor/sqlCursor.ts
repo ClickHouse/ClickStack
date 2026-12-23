@@ -83,12 +83,14 @@ export function cursorContext(state: EditorState, pos: number): CursorContext {
 const STRING_LITERAL = "'(?:[^'\\\\\\n]|\\\\.|'')*'";
 const NAME = '(?:[A-Za-z_]\\w*|`[^`\\n]+`|"[^"\\n]+")';
 // A column compared with a value still to be typed: `Col = `, `Col != `,
-// `Col['key'] LIKE `, `Col IN ('a', `, also after a cast (`Json.id::String`,
-// `Json.id.:String`). Whitespace includes newlines: a filter may be wrapped.
+// `Col IN ('a', `, also after a cast (`Json.id::String`, `Json.id.:String`).
+// Whitespace includes newlines: a filter may be wrapped. Not LIKE: its
+// operand is a pattern, and accepting a value (Enter accepts the first
+// suggestion) would replace `'%err%'` with one exact value.
 const COMPARED_COLUMN = new RegExp(
   `(?<![\\w.\`'"\\]])(${NAME}(?:\\.${NAME})*)((?:\\[${STRING_LITERAL}\\])*)` +
     `(?:\\.:\\w+|::\\w+(?:\\([^()]*\\))?)?\\s*` +
-    `(==?|!=|<>|(?:NOT\\s+)?I?LIKE|(?:GLOBAL\\s+)?(?:NOT\\s+)?IN\\s*\\((?:\\s*${STRING_LITERAL}\\s*,)*)\\s*$`,
+    `(?:==?|!=|<>|(?:GLOBAL\\s+)?(?:NOT\\s+)?IN\\s*\\((?:\\s*${STRING_LITERAL}\\s*,)*)\\s*$`,
   'i',
 );
 // How far back the comparison is looked for: room for a long `IN` list.
@@ -108,22 +110,12 @@ function columnName(names: string, subscripts: string): string {
   return [...parts, ...keys].join('.');
 }
 
-/**
- * The value being typed for a column, and the text a suggestion replaces.
- * `like` is set for LIKE/ILIKE, where `%` is a wildcard rather than text.
- */
-export type ValueAtCursor = {
-  name: string;
-  from: number;
-  to: number;
-  like: boolean;
-};
+/** The value being typed for a column, and the text a suggestion replaces. */
+export type ValueAtCursor = { name: string; from: number; to: number };
 
 function comparedColumn(text: string) {
   const m = text.match(COMPARED_COLUMN);
-  return m == null
-    ? null
-    : { name: columnName(m[1], m[2]), like: /like/i.test(m[3]) };
+  return m == null ? null : { name: columnName(m[1], m[2]) };
 }
 
 /**
