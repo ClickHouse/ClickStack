@@ -727,3 +727,52 @@ describe('allowAll', () => {
     expect(saved).not.toHaveProperty('allowAll');
   });
 });
+
+describe('autoSelectOnlyOption', () => {
+  it.each(Object.entries(byType))(
+    'round-trips on a %s filter',
+    (_type, filter) => {
+      const saved = toSavedFilter(
+        formValues({ ...filter, autoSelectOnlyOption: true }),
+      );
+
+      expect(saved).toMatchObject({ autoSelectOnlyOption: true });
+      expect(toFormValues(saved).autoSelectOnlyOption).toBe(true);
+    },
+  );
+
+  it.each([
+    formValues({ type: 'CONNECTION', name: 'Cluster' }),
+    formValues({
+      type: 'DATA_SOURCE',
+      name: 'Logs',
+      allowedSourceKinds: [SourceKind.Log],
+    }),
+  ])('round-trips on a $type variable', values => {
+    const saved = toSavedFilter({ ...values, autoSelectOnlyOption: true });
+
+    expect(saved).toMatchObject({ autoSelectOnlyOption: true });
+    expect(toFormValues(saved).autoSelectOnlyOption).toBe(true);
+  });
+
+  it('stores nothing when it is off', () => {
+    const saved = toSavedFilter(
+      formValues({ ...byType.STATIC_LIST, autoSelectOnlyOption: false }),
+    );
+
+    expect(saved).not.toHaveProperty('autoSelectOnlyOption');
+  });
+
+  it('stores nothing on an ad hoc filter', () => {
+    const saved = toSavedFilter(
+      formValues({
+        type: 'ADHOC',
+        name: 'Conditions',
+        sources: ['logs'],
+        autoSelectOnlyOption: true,
+      }),
+    );
+
+    expect(saved).not.toHaveProperty('autoSelectOnlyOption');
+  });
+});

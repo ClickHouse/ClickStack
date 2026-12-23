@@ -4191,6 +4191,12 @@
             "description": "Must be 1 if provided. The variable is always single-select.",
             "example": 1
           },
+          "autoSelectOnlyOption": {
+            "type": "boolean",
+            "default": false,
+            "description": "Selects the only option automatically whenever the dropdown offers\nexactly one, replacing a selection it no longer offers.\n",
+            "example": true
+          },
           "isBroadcastEnabled": {
             "type": "boolean",
             "enum": [
@@ -4329,6 +4335,12 @@
             "description": "Must be 1 if provided. The variable is always single-select.",
             "example": 1
           },
+          "autoSelectOnlyOption": {
+            "type": "boolean",
+            "default": false,
+            "description": "Selects the only option automatically whenever the dropdown offers\nexactly one, replacing a selection it no longer offers.\n",
+            "example": true
+          },
           "isBroadcastEnabled": {
             "type": "boolean",
             "enum": [
@@ -4463,6 +4475,12 @@
             ],
             "description": "Maximum number of values that can be selected at once. Set to 1 to make\nthe filter single-select. Omit the field for the default multi-select\nbehavior.\n",
             "example": 1
+          },
+          "autoSelectOnlyOption": {
+            "type": "boolean",
+            "default": false,
+            "description": "Selects the only option automatically whenever the dropdown offers\nexactly one, replacing a selection it no longer offers.\n",
+            "example": true
           }
         }
       },
@@ -4558,6 +4576,12 @@
             ],
             "description": "Maximum number of values that can be selected at once. Set to 1 to make\nthe filter single-select. Omit the field for the default multi-select\nbehavior.\n",
             "example": 1
+          },
+          "autoSelectOnlyOption": {
+            "type": "boolean",
+            "default": false,
+            "description": "Selects the only option automatically whenever the dropdown offers\nexactly one, replacing a selection it no longer offers.\n",
+            "example": true
           }
         }
       },
@@ -4651,6 +4675,12 @@
             ],
             "description": "Maximum number of values that can be selected at once. Set to 1 to make\nthe filter single-select. Omit the field for the default multi-select\nbehavior.\n",
             "example": 1
+          },
+          "autoSelectOnlyOption": {
+            "type": "boolean",
+            "default": false,
+            "description": "Selects the only option automatically whenever the dropdown offers\nexactly one, replacing a selection it no longer offers.\n",
+            "example": true
           }
         }
       },
@@ -4747,6 +4777,12 @@
             ],
             "description": "Set to 1 to make the filter single-select.",
             "example": 1
+          },
+          "autoSelectOnlyOption": {
+            "type": "boolean",
+            "default": false,
+            "description": "Selects the only option automatically whenever the dropdown offers\nexactly one, replacing a selection it no longer offers.\n",
+            "example": true
           }
         }
       },

@@ -26,6 +26,8 @@ export type DashboardFilterValuesResult = {
       isLoading: boolean;
       /** Set when the values query was cut off at its time limit. */
       isCutOff?: boolean;
+      /** Set while `values` are a previous query's, shown until this one answers. */
+      isPlaceholder?: boolean;
     }
   >;
   /** Filter IDs whose values lookup failed, or never resolved. */

@@ -115,6 +115,7 @@ export class DashboardPage {
   readonly globalRequirementCheckbox: Locator;
   readonly singleSelectCheckbox: Locator;
   readonly allowAllCheckbox: Locator;
+  readonly autoSelectCheckbox: Locator;
   readonly variableNameInput: Locator;
   private readonly saveButton: Locator;
   private readonly tileSourceSelector: Locator;
@@ -185,6 +186,7 @@ export class DashboardPage {
       'filter-single-select-checkbox',
     );
     this.allowAllCheckbox = page.getByTestId('filter-allow-all-checkbox');
+    this.autoSelectCheckbox = page.getByTestId('filter-auto-select-checkbox');
     this.variableNameInput = page.getByTestId('filter-variable-name-input');
     this.saveButton = page.getByTestId('chart-save-button');
 
@@ -1596,11 +1598,18 @@ export class DashboardPage {
   }
 
   /** Add a connection variable and wait for it in the filters list. */
-  async addConnectionFilterToDashboard(name: string, variableName: string) {
+  async addConnectionFilterToDashboard(
+    name: string,
+    variableName: string,
+    options?: { autoSelectOnlyOption?: boolean },
+  ) {
     await this.addFiltersButton.click();
     await this.selectFilterType('Connection');
     await this.getFilterNameInput().fill(name);
     await this.variableNameInput.fill(variableName);
+    if (options?.autoSelectOnlyOption !== undefined) {
+      await this.autoSelectCheckbox.setChecked(options.autoSelectOnlyOption);
+    }
     await this.page.getByTestId('save-filter-button').click();
     await this.getFilterItemByName(name).waitFor({
       state: 'visible',
@@ -1736,6 +1745,7 @@ export class DashboardPage {
     sql,
     variableName,
     allowAll,
+    autoSelectOnlyOption,
   }: {
     name: string;
     connectionName: string;
@@ -1743,6 +1753,7 @@ export class DashboardPage {
     sql: string;
     variableName?: string;
     allowAll?: boolean;
+    autoSelectOnlyOption?: boolean;
   }) {
     const form = this.getFilterForm();
     await this.selectFilterType('SQL query values');
@@ -1778,6 +1789,9 @@ export class DashboardPage {
     }
     if (allowAll !== undefined) {
       await this.allowAllCheckbox.setChecked(allowAll);
+    }
+    if (autoSelectOnlyOption !== undefined) {
+      await this.autoSelectCheckbox.setChecked(autoSelectOnlyOption);
     }
   }
 

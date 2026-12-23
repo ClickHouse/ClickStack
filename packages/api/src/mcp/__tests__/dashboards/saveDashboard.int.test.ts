@@ -2824,6 +2824,32 @@ describe('MCP Dashboard Tools - clickstack_save_dashboard', () => {
         ).toBe(true);
       });
 
+      it('round-trips autoSelectOnlyOption', async () => {
+        const sourceId = ctx.traceSource._id.toString();
+
+        const createResult = await callTool(
+          ctx.client!,
+          'clickstack_save_dashboard',
+          {
+            name: 'Auto-selected filter',
+            tiles: [traceTile(sourceId)],
+            filters: [queryFilter({ autoSelectOnlyOption: true })],
+          },
+        );
+        expect(createResult.isError).toBeFalsy();
+        const created = JSON.parse(getFirstText(createResult));
+        expect(created.filters[0].autoSelectOnlyOption).toBe(true);
+
+        const getResult = await callTool(
+          ctx.client!,
+          'clickstack_get_dashboard',
+          { id: created.id },
+        );
+        expect(
+          JSON.parse(getFirstText(getResult)).filters[0].autoSelectOnlyOption,
+        ).toBe(true);
+      });
+
       it('omits the scope for a filter that is not required', async () => {
         const sourceId = ctx.traceSource._id.toString();
         const result = await callTool(

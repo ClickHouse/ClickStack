@@ -93,3 +93,44 @@ describe('DashboardFilterSelect', () => {
     expect(screen.getByTestId('extra-caution')).toBeInTheDocument();
   });
 });
+
+describe('autoSelectOnlyOption', () => {
+  const renderAutoSelect = (
+    props: Partial<React.ComponentProps<typeof DashboardFilterSelect>> = {},
+  ) => {
+    const onChange = jest.fn();
+    renderSelect({
+      autoSelectOnlyOption: true,
+      values: ['prod'],
+      onChange,
+      ...props,
+    });
+    return onChange;
+  };
+
+  it('selects the only option', () => {
+    expect(renderAutoSelect()).toHaveBeenCalledWith(['prod']);
+  });
+
+  it('replaces a selection the dropdown no longer offers', () => {
+    expect(renderAutoSelect({ value: ['staging'] })).toHaveBeenCalledWith([
+      'prod',
+    ]);
+  });
+
+  it.each<
+    [string, Partial<React.ComponentProps<typeof DashboardFilterSelect>>]
+  >([
+    ['auto-select is off', { autoSelectOnlyOption: false }],
+    ['there are several options', { values: ['prod', 'staging'] }],
+    ['the option is already selected', { value: ['prod'] }],
+    ['"All" is selected', { isAllSelected: true }],
+    ['the values are loading', { isLoading: true }],
+    ['the values are from a previous query', { isValuesPlaceholder: true }],
+    ['the values were cut off', { isValuesCutOff: true }],
+    ['the values query failed', { isError: true }],
+    ['the dropdown is locked', { disabledReason: 'Select a cluster first' }],
+  ])('does not select when %s', (_case, props) => {
+    expect(renderAutoSelect(props)).not.toHaveBeenCalled();
+  });
+});
