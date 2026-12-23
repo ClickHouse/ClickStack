@@ -209,6 +209,33 @@ describe('IacMigrationSection', () => {
     expect(content).not.toContain('1'.repeat(24));
   });
 
+  it('exports only connection references even if dashboards appear on refresh', async () => {
+    useIacImportManifest.mockReturnValue({
+      data: {
+        ...MANIFEST,
+        dashboards: [],
+        connections: [{ id: '8'.repeat(24), name: 'Old connection' }],
+      },
+      refetch,
+    });
+    renderSection();
+    const dashboards = screen.getByLabelText(/Dashboards/);
+    expect(dashboards).toBeDisabled();
+    expect(dashboards).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content] = downloadTextFile.mock.calls[0];
+    expect(content).toContain(
+      `connection_${'6'.repeat(24)}_id = "${'6'.repeat(24)}"`,
+    );
+    expect(content).not.toContain('8'.repeat(24));
+    expect(content).not.toMatch(/^import \{/m);
+  });
+
   // TanStack keeps the last successful payload in `data` when a refetch
   // fails, so a truthiness check on `data` would happily write the stale file
   // this refetch exists to avoid. Mock the shape it actually produces.
@@ -293,8 +320,11 @@ describe('IacMigrationSection', () => {
       expect(screen.getByText("Couldn't build the file")).toBeInTheDocument(),
     );
     expect(downloadTextFile).not.toHaveBeenCalled();
-    for (const checkbox of screen.getAllByRole('checkbox')) {
-      expect(checkbox).toBeEnabled();
+    for (const { label, key } of Object.values(RESOURCE_TYPE_OPTIONS)) {
+      const count = MANIFEST[key].length;
+      const checkbox = screen.getByLabelText(`${label} (${count})`);
+      if (count === 0) expect(checkbox).toBeDisabled();
+      else expect(checkbox).toBeEnabled();
     }
     expect(download).toBeEnabled();
 
