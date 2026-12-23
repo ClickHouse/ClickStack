@@ -156,6 +156,64 @@ describe('minePatterns', () => {
     });
   });
 
+  describe('row weights', () => {
+    it('counts each row as its weight in estimates, shares and trends', () => {
+      // 2 rows of weight 1 and 2 rows of weight 9, standing for 20 events.
+      const rows = [
+        { ...makeRow('request ok', 0), w: 1 },
+        { ...makeRow('request ok', 1000), w: 1 },
+        { ...makeRow('connection reset by peer', 2000), w: 9 },
+        { ...makeRow('connection reset by peer', 3000), w: 9 },
+      ];
+
+      const result = minePatterns(rows, {
+        totalCount: 20,
+        startDate: baseDate,
+        endDate,
+        trendBuckets: 1,
+        ...defaultCallbacks,
+        getWeight: row => Number(row.w),
+      });
+
+      expect(result.sampledWeight).toBe(20);
+      expect(result.sampleMultiplier).toBe(1);
+      const byPattern = Object.fromEntries(
+        result.patterns.map(p => [p.pattern, p]),
+      );
+      expect(byPattern['connection reset by peer']).toMatchObject({
+        sampleCount: 2,
+        sampleWeight: 18,
+        estimatedCount: 18,
+      });
+      expect(byPattern['request ok']).toMatchObject({
+        sampleCount: 2,
+        sampleWeight: 2,
+        estimatedCount: 2,
+      });
+      expect(
+        byPattern['connection reset by peer'].trend.reduce(
+          (sum, t) => sum + t.count,
+          0,
+        ),
+      ).toBe(18);
+      expect(result.patterns[0].pattern).toBe('connection reset by peer');
+    });
+
+    it('weighs every row 1 without getWeight', () => {
+      const rows = [makeRow('hello'), makeRow('hello')];
+      const result = minePatterns(rows, {
+        totalCount: 10,
+        startDate: baseDate,
+        endDate,
+        ...defaultCallbacks,
+      });
+
+      expect(result.sampledWeight).toBe(2);
+      expect(result.patterns[0].sampleWeight).toBe(2);
+      expect(result.patterns[0].estimatedCount).toBe(10);
+    });
+  });
+
   describe('maxSamples cap', () => {
     it('should cap samples per pattern to maxSamples', () => {
       // All rows match the same pattern

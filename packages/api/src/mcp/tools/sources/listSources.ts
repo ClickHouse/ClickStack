@@ -9,6 +9,7 @@ import {
   MetadataCache,
   quoteIdentifierIfNeeded,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import { sampleWeightSql } from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { z } from 'zod/v3';
 
@@ -295,6 +296,9 @@ export function registerListSources({
             serviceName: s.serviceNameExpression,
             traceId: s.traceIdExpression,
             spanId: s.spanIdExpression,
+            ...(s.sampleRateExpression
+              ? { sampleRate: s.sampleRateExpression }
+              : {}),
           };
         } else if (s.kind === SourceKind.Log) {
           meta.keyColumns = {
@@ -360,6 +364,18 @@ export function registerListSources({
           : {}),
         ...(visibleSources.some(s => s.kind === SourceKind.Promql)
           ? { promqlUsage: PROMQL_SOURCE_USAGE }
+          : {}),
+        ...(visibleSources.some(
+          s => s.kind === SourceKind.Trace && s.sampleRateExpression,
+        )
+          ? {
+              sampleRateUsage:
+                'Trace sources with keyColumns.sampleRate are sampled upstream (1-in-N). The ' +
+                'query tools already correct counts, sums, averages and percentiles by it. ' +
+                'In clickstack_sql, weight each span yourself: ' +
+                `${sampleWeightSql('<sampleRate>')}, e.g. sum(<weight>) ` +
+                'instead of count().',
+            }
           : {}),
         nextStep:
           'Call clickstack_describe_source with a sourceId above to get the full column schema, ' +

@@ -17,6 +17,12 @@
  */
 import type { ChSql } from '@hyperdx/common-utils/dist/clickhouse';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  sourceSampleWeightSql,
+  weightedCountSql,
+  weightedQuantileSql,
+  weightedSumSql,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { quoteSqlIdentifier } from '@hyperdx/common-utils/dist/core/utils';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 
@@ -151,6 +157,21 @@ export function registerTraceBreakdown({
       // The CTE selects distinct parent TraceIds. The outer query joins
       // back, excludes the parent rows themselves (so we measure child
       // contribution), and aggregates by service+operation.
+      // Sampled sources: each span stands for its sample rate. in_parents
+      // counts the sampled parent traces themselves, so it stays unweighted.
+      const weight = sourceSampleWeightSql(source);
+      const aggregates = weight
+        ? `${weightedSumSql(durationExpr, weight)} / {divisor:Float64} AS total_time_ms,
+  ${weightedCountSql(weight)} AS calls,
+  uniqExact(${traceIdExpr}) AS in_parents,
+  ${weightedQuantileSql(0.5, durationExpr, weight)} / {divisor:Float64} AS p50_ms,
+  ${weightedQuantileSql(0.99, durationExpr, weight)} / {divisor:Float64} AS p99_ms`
+        : `sum(${durationExpr}) / {divisor:Float64} AS total_time_ms,
+  count() AS calls,
+  uniqExact(${traceIdExpr}) AS in_parents,
+  quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
+  quantile(0.99)(${durationExpr}) / {divisor:Float64} AS p99_ms`;
+
       const minDurationClause =
         input.minParentDurationMs != null
           ? `AND ${durationExpr} >= ({minParentDurationStored:Float64})`
@@ -168,11 +189,7 @@ WITH parent_traces AS (
 SELECT
   ${serviceNameExpr} AS service,
   ${spanNameExpr} AS operation,
-  sum(${durationExpr}) / {divisor:Float64} AS total_time_ms,
-  count() AS calls,
-  uniqExact(${traceIdExpr}) AS in_parents,
-  quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
-  quantile(0.99)(${durationExpr}) / {divisor:Float64} AS p99_ms
+  ${aggregates}
 FROM ${fromTable}
 WHERE ${traceIdExpr} IN (SELECT _trace_id FROM parent_traces)
   AND ${childTimeFilter.sql}
@@ -258,6 +275,13 @@ LIMIT {topN:UInt32}
           operationsReturned: operationsWithShare.length,
           topN: input.topN,
           grandTotalTimeMs: grandTotalMs,
+          ...(weight
+            ? {
+                sampleRateCorrected: true,
+                sampleRateNote:
+                  "This source is sampled upstream, so calls, totalTimeMs, p50Ms and p99Ms are corrected by each span's sample rate: they estimate the real events. inParents counts the sampled parent traces and is not corrected, so calls / inParents is not calls per trace.",
+              }
+            : {}),
           hint:
             operationsWithShare.length === 0
               ? 'No matching parent traces, or all matching traces had no other spans. Widen the time window, relax the parentFilter, or lower minParentDurationMs.'

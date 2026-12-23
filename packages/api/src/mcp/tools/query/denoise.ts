@@ -1,4 +1,8 @@
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  sampleRowWeight,
+  sampleSelects,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { getFirstTimestampValueExpression } from '@hyperdx/common-utils/dist/core/utils';
 import {
   buildNoisyBodyMatcher,
@@ -34,6 +38,8 @@ export interface DenoiseResult {
     estimatedCount: number;
     sampleCount: number;
   }>;
+  /** Set when estimatedCount is corrected by the source's sample rate. */
+  sampleRateCorrected?: true;
   /**
    * When non-null, denoising was skipped and rows are returned unmodified.
    * The value describes why (e.g. "body_column_not_in_results").
@@ -104,11 +110,16 @@ export async function denoiseSearchResults(
       ? source.useTextIndexForImplicitColumn
       : undefined;
 
+  const selects = sampleSelects(
+    source,
+    `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+  );
+
   // ── Query: Random sample of events for pattern learning ──
   const sampleConfig = {
     displayType: DisplayType.Search,
     source: source._id.toString(),
-    select: `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+    select: selects.sampleSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -128,7 +139,7 @@ export async function denoiseSearchResults(
   const countConfig = {
     displayType: DisplayType.Table,
     source: source._id.toString(),
-    select: 'count() as total',
+    select: selects.countSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -200,12 +211,15 @@ export async function denoiseSearchResults(
       const tsRaw = row.__hdx_pattern_ts;
       return tsRaw != null ? new Date(String(tsRaw)).getTime() : null;
     },
+    getWeight: sampleRowWeight,
   });
 
   if (patterns.length === 0) {
     return { rows, removedPatterns: [] };
   }
 
+  // Denoise drops rows, so noise is judged by share of sampled rows. Sample
+  // weights only shape estimatedCount.
   const noisy = selectNoisyPatterns(
     patterns,
     p => p.sampleCount,
@@ -245,6 +259,7 @@ export async function denoiseSearchResults(
   return {
     rows: filteredRows,
     removedPatterns,
+    ...(selects.weighted ? { sampleRateCorrected: true as const } : {}),
   };
 }
 

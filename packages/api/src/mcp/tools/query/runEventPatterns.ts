@@ -1,5 +1,9 @@
 import { withQueryCost } from '@hyperdx/common-utils/dist/clickhouse/node';
 import { getMetadata } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  sampleRowWeight,
+  sampleSelects,
+} from '@hyperdx/common-utils/dist/core/sampleWeight';
 import { getSourceTableFilters } from '@hyperdx/common-utils/dist/core/searchChartConfig';
 import {
   convertGranularityToSeconds,
@@ -91,11 +95,14 @@ type Drilldown = { where: string; includesUserFilter: boolean };
 
 type WindowSample = {
   sampleRows: Record<string, unknown>[];
+  /** Event count in the window, sample-rate corrected on sampled trace sources. */
   totalCount: number;
   bodyColumn: string;
   startDate: Date;
   endDate: Date;
   drilldown?: Drilldown;
+  /** The source is sampled upstream, so counts are corrected by its sample rate. */
+  sampleRateCorrected: boolean;
 };
 
 type MinedWindow = {
@@ -105,10 +112,13 @@ type MinedWindow = {
   rowClusterIds: number[];
   totalCount: number;
   sampledCount: number;
+  /** Events the sampled rows stand for (sampledCount when unsampled). */
+  sampledWeight: number;
   bodyColumn: string;
   trendGranularity?: Granularity;
   trendBucketStarts: number[];
   drilldown?: Drilldown;
+  sampleRateCorrected: boolean;
 };
 
 /** Sample rows and count the total for one window, without mining. */
@@ -204,13 +214,18 @@ export async function fetchWindowSample(
       ? source.useTextIndexForImplicitColumn
       : undefined;
 
+  const selects = sampleSelects(
+    source,
+    `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+  );
+
   // `variables` rides on both configs so the renderer expands variable
   // references and macros in `where` the same way it does for every other
   // dashboard tile. Undefined (the standalone-tool case) is a no-op there.
   const sampleConfig = {
     displayType: DisplayType.Search,
     source: source._id.toString(),
-    select: `${bodyColumn} as __hdx_pattern_body, ${tsExpr} as __hdx_pattern_ts`,
+    select: selects.sampleSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -233,7 +248,7 @@ export async function fetchWindowSample(
   const countConfig = {
     displayType: DisplayType.Table,
     source: source._id.toString(),
-    select: 'count() as total',
+    select: selects.countSelect,
     from: {
       databaseName: source.from.databaseName,
       tableName: source.from.tableName,
@@ -337,7 +352,15 @@ export async function fetchWindowSample(
           where: andSql(tableFilterSql, userWhereSql ?? undefined),
           includesUserFilter: userWhereSql !== null,
         };
-  return { sampleRows, totalCount, bodyColumn, startDate, endDate, drilldown };
+  return {
+    sampleRows,
+    totalCount,
+    bodyColumn,
+    startDate,
+    endDate,
+    drilldown,
+    sampleRateCorrected: selects.weighted,
+  };
 }
 
 /** Drain-mine a fetched window. Synchronous, so callers control the order windows enter a shared miner. */
@@ -345,8 +368,15 @@ export function mineWindowSample(
   sample: WindowSample,
   options?: Pick<WindowOptions, 'trendBuckets' | 'miner'>,
 ): { error: McpErrorResult } | MinedWindow {
-  const { sampleRows, totalCount, bodyColumn, startDate, endDate, drilldown } =
-    sample;
+  const {
+    sampleRows,
+    totalCount,
+    bodyColumn,
+    startDate,
+    endDate,
+    drilldown,
+    sampleRateCorrected,
+  } = sample;
   // Return a Drain error as an {error} result instead of throwing, so callers
   // that only inspect the union get a clean MCP error rather than a 500.
   let mined: ReturnType<typeof minePatterns>;
@@ -366,6 +396,7 @@ export function mineWindowSample(
         const tsRaw = row.__hdx_pattern_ts;
         return tsRaw != null ? new Date(String(tsRaw)).getTime() : null;
       },
+      getWeight: sampleRowWeight,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -376,10 +407,12 @@ export function mineWindowSample(
     totalCount,
     bodyColumn,
     drilldown,
+    sampleRateCorrected,
     patterns: mined.patterns,
     sampleMultiplier: mined.sampleMultiplier,
     rowClusterIds: mined.rowClusterIds,
     sampledCount: sampleRows.length,
+    sampledWeight: mined.sampledWeight,
     trendGranularity: mined.trendGranularity,
     trendBucketStarts: mined.trendBucketStarts,
   };
@@ -473,10 +506,12 @@ export async function runEventPatterns(
     sampleMultiplier,
     totalCount,
     sampledCount,
+    sampledWeight,
     bodyColumn,
     trendGranularity,
     trendBucketStarts,
     drilldown,
+    sampleRateCorrected,
   } = mined;
 
   const timeRange = {
@@ -522,7 +557,7 @@ export async function runEventPatterns(
     const whereSnippet =
       predicate == null ? '' : andSql(drilldown?.where, predicate);
 
-    const shareOfTotal = sampledCount > 0 ? p.sampleCount / sampledCount : 0;
+    const shareOfTotal = sampledWeight > 0 ? p.sampleWeight / sampledWeight : 0;
 
     const formattedTrend =
       trendBuckets > 0
@@ -576,13 +611,14 @@ export async function runEventPatterns(
       sampledCount,
       sampleCoverage:
         totalCount > 0
-          ? Math.round(Math.min(sampledCount / totalCount, 1) * 10000) / 10000
+          ? Math.round(Math.min(sampledWeight / totalCount, 1) * 10000) / 10000
           : 1,
       sampleMultiplier: Math.round(sampleMultiplier * 100) / 100,
       clusterCount: rawPatterns.length,
       patternsReturned: patterns.length,
       bodyColumn,
       timeRange,
+      ...(sampleRateCorrected ? { sampleRateCorrected: true } : {}),
       ...(trendSummary ? { trend: trendSummary } : {}),
       drilldown: {
         tool: 'clickstack_search',
@@ -605,16 +641,31 @@ export async function runEventPatterns(
     patterns,
     statistics,
     usage:
-      'totalCount is exact. sampleCount is the number of sampled rows in the pattern. ' +
-      'estimatedCount = sampleCount * sampleMultiplier, an extrapolation, not a count; ' +
-      'use clickstack_table for exact counts. shareOfTotal = sampleCount / sampledCount. ' +
+      (sampleRateCorrected
+        ? "This source is sampled upstream, so every count is corrected by the source's " +
+          'sample rate: totalCount is the estimated event count, and each sampled row ' +
+          'stands for its sample rate in estimatedCount, shareOfTotal and trend. ' +
+          'sampleCount is still the number of sampled rows in the pattern. ' +
+          'estimatedCount is an extrapolation, not a count; use clickstack_table for ' +
+          'sample-corrected counts. '
+        : 'totalCount is exact. sampleCount is the number of sampled rows in the pattern. ' +
+          'estimatedCount = sampleCount * sampleMultiplier, an extrapolation, not a count; ' +
+          'use clickstack_table for exact counts. shareOfTotal = sampleCount / sampledCount. ') +
       (trendSummary
-        ? 'trend.count = round(sampled rows in the bucket * sampleMultiplier). Buckets are ' +
-          'summary.trend.bucketInterval wide and aligned to it, so there can be fewer ' +
-          'than requested and the first/last can extend past timeRange (partial buckets). ' +
-          'A 0 bucket means no SAMPLED row fell in it, not that none occurred: when ' +
-          'sampleMultiplier is N, a bucket with fewer than about N real events often ' +
-          'shows 0. Compare trends only for patterns with many sampled rows. '
+        ? (sampleRateCorrected
+            ? 'trend.count = round(sum of the sample rates of the sampled rows in the ' +
+              'bucket * sampleMultiplier). '
+            : 'trend.count = round(sampled rows in the bucket * sampleMultiplier). ') +
+          'Buckets are summary.trend.bucketInterval wide and aligned to it, so there ' +
+          'can be fewer than requested and the first/last can extend past timeRange ' +
+          '(partial buckets). A 0 bucket means no SAMPLED row fell in it, not that none ' +
+          'occurred: ' +
+          (sampleRateCorrected
+            ? 'each sampled row stands for its sample rate * sampleMultiplier events, so ' +
+              'a bucket with fewer real events than that often shows 0. '
+            : 'when sampleMultiplier is N, a bucket with fewer than about N real events ' +
+              'often shows 0. ') +
+          'Compare trends only for patterns with many sampled rows. '
         : '') +
       'To browse raw events of a pattern, call clickstack_search with the sourceId, ' +
       'startTime and endTime from summary.drilldown, where = whereSnippet, and ' +

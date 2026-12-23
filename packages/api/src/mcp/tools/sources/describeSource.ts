@@ -176,6 +176,9 @@ async function describeSourceSchema(
       serviceName: source.serviceNameExpression,
       traceId: source.traceIdExpression,
       spanId: source.spanIdExpression,
+      ...(source.sampleRateExpression
+        ? { sampleRate: source.sampleRateExpression }
+        : {}),
     };
   } else if (source.kind === SourceKind.Log) {
     meta.keyColumns = {

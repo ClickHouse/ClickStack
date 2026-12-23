@@ -139,15 +139,17 @@ function quoteAliasForOrderBy(alias: string): string {
  * The model frequently writes `orderBy: "count"`, which generates
  * `ORDER BY count ASC` in ClickHouse — but ClickHouse can't resolve bare
  * `count` since it's a function, not a column. We fix this by finding
- * the select item whose aggFn matches and using its alias, or synthesizing
- * the ClickHouse expression (e.g. `count()`) when no alias is set.
+ * the select item whose aggFn matches and using its alias, or its position
+ * when no alias is set.
  *
  * Resolution order:
  *   1. If orderBy matches a select item's alias → emit the canonical alias,
  *      quoting it when it is not a bare identifier (e.g. `"P95 Latency"`)
  *   2. If orderBy matches an aggFn name → use that item's alias if set
- *      (quoted as needed), otherwise synthesize the ClickHouse expression
- *      (e.g. `count()`)
+ *      (quoted as needed), otherwise its 1-based position in SELECT (select
+ *      items render first), so the sort uses exactly what SELECT computed,
+ *      e.g. the sample-weighted count on sampled trace sources. Metric items
+ *      render through CTEs, so they get a synthesized expression (`count()`).
  *   3. Otherwise → pass through unchanged
  */
 /** @internal Exported for testing only. */
@@ -158,6 +160,7 @@ export function resolveOrderBy(
     alias?: string;
     valueExpression?: string;
     level?: number;
+    metricType?: string;
   }[],
 ): string | undefined {
   if (!orderBy) return undefined;
@@ -191,6 +194,9 @@ export function resolveOrderBy(
       // Prefer the explicit alias if set
       if (match.alias) {
         return `${quoteAliasForOrderBy(match.alias)}${direction}`;
+      }
+      if (!match.metricType) {
+        return `${selectItems.indexOf(match) + 1}${direction}`;
       }
 
       // Synthesize the ClickHouse expression so ORDER BY works
