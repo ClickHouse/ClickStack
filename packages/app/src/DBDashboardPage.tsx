@@ -10,7 +10,7 @@ import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { formatDistanceToNow, formatRelative } from 'date-fns';
+import { formatRelative } from 'date-fns';
 import produce from 'immer';
 import { pick } from 'lodash';
 import {
@@ -25,6 +25,7 @@ import {
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { Badge } from '@clickhouse/click-ui';
 import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
@@ -171,6 +172,7 @@ import ResourceTerraformPopover from '@/components/Iac/ResourceTerraformPopover'
 import { InlineNameInput } from '@/components/InlineNameInput/InlineNameInput';
 import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
+import { ResourceInfoPopover } from '@/components/ResourceInfoPopover';
 import { ReferenceVariablesProvider } from '@/components/sourceSelectUtils';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { TimePicker } from '@/components/TimePicker';
@@ -265,7 +267,6 @@ import {
 } from './timeZoneOverride';
 import { useConfirm } from './useConfirm';
 import { useDisplayTimeZone } from './useDisplayTimeZone';
-import { FormatTime } from './useFormatTime';
 import { getMetricTableName, useLocalStorage } from './utils';
 import { useZIndex, ZIndexContext } from './zIndex';
 
@@ -3308,55 +3309,13 @@ function DBDashboardPage({
     dashboard?.savedDateRange,
   );
 
-  const dashboardMeta =
-    !isLocalDashboard && dashboard ? (
-      <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-        {dashboard.createdBy && (
-          <span>
-            Created by {dashboard.createdBy.name || dashboard.createdBy.email}
-            .{' '}
-          </span>
-        )}
-        {dashboard.updatedAt && (
-          <Tooltip
-            label={
-              <>
-                <FormatTime value={dashboard.updatedAt} format="short" />
-                {dashboard.updatedBy
-                  ? ` by ${dashboard.updatedBy.name || dashboard.updatedBy.email}`
-                  : ''}
-              </>
-            }
-          >
-            <span>{`Updated ${formatDistanceToNow(new Date(dashboard.updatedAt), { addSuffix: true })}.`}</span>
-          </Tooltip>
-        )}
-      </Text>
-    ) : null;
-
-  const pageBreadcrumbs = (
-    <Flex justify="space-between" align="center" gap="sm" w="100%">
-      <Breadcrumbs fz="sm">
-        <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-          Dashboards
-        </Anchor>
-        <Text fz="sm" c="dimmed" maw={500} truncate="end" lh={1}>
-          {isLocalDashboard
-            ? 'Temporary Dashboard'
-            : (dashboard?.name ?? 'Untitled')}
-        </Text>
-      </Breadcrumbs>
-      {dashboardMeta}
-    </Flex>
-  );
-
   const dashboardName = (
     <InlineNameInput
       key={`${dashboardHash}`}
       value={dashboard?.name ?? ''}
       placeholder="Untitled dashboard"
       aria-label="Dashboard name"
-      size="md"
+      size="sm"
       headingLevel={3}
       data-testid="dashboard-name-input"
       onCommit={editedName => {
@@ -3370,10 +3329,45 @@ function DBDashboardPage({
     />
   );
 
+  const dashboardBreadcrumb = (
+    // `miw={0}` and `nowrap` let a long name truncate instead of wrapping or
+    // running into the header actions.
+    <Breadcrumbs fz="sm" miw={0} style={{ flexWrap: 'nowrap' }}>
+      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
+        Dashboards
+      </Anchor>
+      <Group gap="xs" wrap="nowrap" miw={0}>
+        {dashboardName}
+        {isLocalDashboard && (
+          <Badge
+            size="sm"
+            text="Temporary"
+            state="neutral"
+            style={{ flexShrink: 0 }}
+          />
+        )}
+      </Group>
+    </Breadcrumbs>
+  );
+
   const dashboardActions = !isLocalDashboard ? (
     <Group gap="xs" wrap="nowrap">
+      {dashboard && (
+        <ResourceInfoPopover
+          createdBy={dashboard.createdBy}
+          updatedAt={dashboard.updatedAt}
+          updatedBy={dashboard.updatedBy}
+          label="About this dashboard"
+          data-testid="dashboard-info-button"
+        />
+      )}
       {dashboard?.id && (
-        <FavoriteButton resourceType="dashboard" resourceId={dashboard.id} />
+        <FavoriteButton
+          resourceType="dashboard"
+          resourceId={dashboard.id}
+          variant="secondary"
+          size="input-xs"
+        />
       )}
       {dashboard?.id && (
         <Tags
@@ -3389,7 +3383,7 @@ function DBDashboardPage({
           >
             <IconTags size={14} className="me-2" />
             {dashboard?.tags?.length || 0}{' '}
-            {dashboard?.tags?.length === 1 ? 'Tag' : 'Tags'}
+            {dashboard?.tags?.length === 1 ? 'tag' : 'tags'}
           </Button>
         </Tags>
       )}
@@ -3417,6 +3411,7 @@ function DBDashboardPage({
           <ActionIcon
             variant="secondary"
             size="input-xs"
+            aria-label="Dashboard actions"
             data-testid="dashboard-menu-button"
           >
             <IconDotsVertical size={14} />
@@ -3565,17 +3560,9 @@ function DBDashboardPage({
     </Group>
   ) : null;
 
-  const titleRow = (
-    <Flex justify="space-between" align="flex-start" gap="sm">
-      {dashboardName}
-      {dashboardActions}
-    </Flex>
-  );
-
   const queryToolbar = (
-    <Flex
-      gap="sm"
-      wrap="wrap"
+    <Stack
+      gap="xs"
       component="form"
       onSubmit={e => {
         e.preventDefault();
@@ -3593,63 +3580,80 @@ function DBDashboardPage({
         }
         enableHotkey
         allowMultiline
-        minWidth={300}
         data-testid="search-input"
       />
-      <TimePicker
-        inputValue={displayedTimeInputValue}
-        setInputValue={setDisplayedTimeInputValue}
-        onSearch={range => {
-          onSearch(range);
-        }}
-      />
-      <GranularityPickerControlled control={control} name="granularity" />
-      <DashboardLiveButton
-        isLive={isLive}
-        onToggleLive={() => setIsLive(prev => !prev)}
-        refreshInterval={refreshInterval}
-        isAutoRefreshInterval={isAutoRefreshInterval}
-        defaultRefreshInterval={granularityOverride}
-        refreshIntervalOptions={refreshIntervalOptions}
-        onRefreshIntervalChange={onRefreshIntervalChange}
-      />
-      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-        <ActionIcon
-          onClick={refresh}
-          loading={manualRefreshCooloff}
-          disabled={manualRefreshCooloff}
-          variant="secondary"
-          title="Refresh dashboard"
-          size="input-sm"
+      <Group gap="xs" justify="space-between" wrap="nowrap" align="flex-start">
+        <Tooltip
+          withArrow
+          label="Edit filters and variables"
+          fz="xs"
+          color="gray"
         >
-          <IconRefresh size={18} />
-        </ActionIcon>
-      </Tooltip>
-      <Tooltip
-        withArrow
-        label="Edit filters and variables"
-        fz="xs"
-        color="gray"
-      >
-        <ActionIcon
-          variant="secondary"
-          onClick={() => setShowFiltersModal(true)}
-          data-testid="edit-filters-button"
-          size="input-sm"
+          <ActionIcon
+            variant="secondary"
+            size="input-sm"
+            aria-label="Edit filters and variables"
+            onClick={() => setShowFiltersModal(true)}
+            data-testid="edit-filters-button"
+          >
+            <IconFilterEdit size={16} />
+          </ActionIcon>
+        </Tooltip>
+        <Group
+          gap="xs"
+          justify="flex-end"
+          wrap="wrap"
+          align="center"
+          style={{ flex: '1 1 auto', minWidth: 0 }}
         >
-          <IconFilterEdit size={18} />
-        </ActionIcon>
-      </Tooltip>
-      <Button
-        data-testid="search-submit-button"
-        variant="primary"
-        type="submit"
-        leftSection={<IconPlayerPlay size={16} />}
-        style={{ flexShrink: 0 }}
-      >
-        Run
-      </Button>
-    </Flex>
+          <Box style={{ flex: '1 1 200px', maxWidth: 350, minWidth: 180 }}>
+            <TimePicker
+              width="100%"
+              inputValue={displayedTimeInputValue}
+              setInputValue={setDisplayedTimeInputValue}
+              onSearch={range => {
+                onSearch(range);
+              }}
+            />
+          </Box>
+          <GranularityPickerControlled control={control} name="granularity" />
+          <DashboardLiveButton
+            isLive={isLive}
+            onToggleLive={() => setIsLive(prev => !prev)}
+            refreshInterval={refreshInterval}
+            isAutoRefreshInterval={isAutoRefreshInterval}
+            defaultRefreshInterval={granularityOverride}
+            refreshIntervalOptions={refreshIntervalOptions}
+            onRefreshIntervalChange={onRefreshIntervalChange}
+          />
+          <Group gap="xs" wrap="nowrap">
+            <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+              <ActionIcon
+                onClick={refresh}
+                loading={manualRefreshCooloff}
+                disabled={manualRefreshCooloff}
+                variant="secondary"
+                title="Refresh dashboard"
+                aria-label="Refresh dashboard"
+                size="input-sm"
+              >
+                <IconRefresh size={16} />
+              </ActionIcon>
+            </Tooltip>
+            <Button
+              data-testid="search-submit-button"
+              variant="primary"
+              type="submit"
+              size="sm"
+              leftSection={<IconPlayerPlay size={16} />}
+              style={{ flexShrink: 0 }}
+            >
+              Run
+            </Button>
+          </Group>
+        </Group>
+      </Group>
+    </Stack>
   );
 
   // Extracted for the same reason as `KubernetesDashboardPage`: keeps the
@@ -3990,9 +3994,11 @@ function DBDashboardPage({
             onExit={exitKioskMode}
           />
         ) : (
-          <PageHeader breadcrumbs={pageBreadcrumbs} stickyRow={queryToolbar}>
-            {titleRow}
-          </PageHeader>
+          <PageHeader
+            leading={dashboardBreadcrumb}
+            actions={dashboardActions}
+            stickyRow={queryToolbar}
+          />
         )
       }
       padded
