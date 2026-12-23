@@ -218,6 +218,12 @@ describe('IacMigrationSection', () => {
       },
       refetch,
     });
+    refetch.mockImplementationOnce(async () => {
+      const data = { ...MANIFEST, truncatedTypes: ['dashboards'] };
+      useIacImportManifest.mockReturnValue({ data, refetch });
+      return { data, isSuccess: true };
+    });
+
     renderSection();
     const dashboards = screen.getByLabelText(/Dashboards/);
     expect(dashboards).toBeDisabled();
@@ -234,6 +240,12 @@ describe('IacMigrationSection', () => {
     );
     expect(content).not.toContain('8'.repeat(24));
     expect(content).not.toMatch(/^import \{/m);
+    expect(content).not.toContain('PARTIAL EXPORT');
+
+    expect(screen.getByLabelText('Dashboards (2)')).toBeChecked();
+    expect(screen.getByLabelText(/Alerts/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Saved searches/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Connections/)).toBeChecked();
   });
 
   // TanStack keeps the last successful payload in `data` when a refetch
@@ -377,7 +389,7 @@ describe('IacMigrationSection', () => {
   // their download is complete.
   it('stays silent when only an unselected type was truncated', () => {
     useIacImportManifest.mockReturnValue({
-      data: { ...MANIFEST, truncatedTypes: ['webhooks'] },
+      data: { ...MANIFEST, truncatedTypes: ['connections'] },
       isLoading: false,
       isError: false,
       isRefetching: false,
