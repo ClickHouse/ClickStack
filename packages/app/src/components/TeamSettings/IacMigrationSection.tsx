@@ -134,20 +134,20 @@ export default function IacMigrationSection({
   // Prefixes every import id — see buildImportBlock. Same team the manifest is
   // scoped to; both come from the session.
   const teamId = api.useMe().data?.team.id;
-  const [requested, setRequested] = useState<IacResourceType[]>([
+  const [selected, setSelected] = useState<IacResourceType[]>([
     'dashboard',
     'alert',
     'saved_search',
   ]);
-  // A refresh can add resources, but it must not add types that were
-  // unchecked when the user clicked Download.
-  const selected = useMemo(
-    () =>
-      requested.filter(
-        type => manifest?.[RESOURCE_TYPE_OPTIONS[type].key].length,
-      ),
-    [manifest, requested],
-  );
+
+  // Clear empty types once counts are known so a later refresh can't
+  // silently check them again on the next download.
+  if (manifest) {
+    const available = selected.filter(
+      type => (manifest[RESOURCE_TYPE_OPTIONS[type].key]?.length ?? 0) > 0,
+    );
+    if (available.length < selected.length) setSelected(available);
+  }
 
   // Banner copy, from the cached manifest. The downloaded file gets its own
   // check off the refetched payload — see onDownload.
@@ -249,7 +249,7 @@ export default function IacMigrationSection({
         <Stack gap="xs" mb="md">
           {RESOURCE_TYPE_ORDER.map(type => {
             const opt = RESOURCE_TYPE_OPTIONS[type];
-            const count = manifest?.[opt.key].length ?? 0;
+            const count = manifest?.[opt.key]?.length ?? 0;
             return (
               <Checkbox
                 key={type}
@@ -259,11 +259,11 @@ export default function IacMigrationSection({
                     ? 'Exported as reference-only locals — connections are platform-managed on ClickHouse Cloud'
                     : undefined
                 }
-                disabled={isDownloading || count === 0}
+                disabled={isDownloading || (manifest != null && count === 0)}
                 checked={selected.includes(type)}
                 onChange={e => {
                   const checked = e.currentTarget.checked;
-                  setRequested(s =>
+                  setSelected(s =>
                     checked ? [...s, type] : s.filter(t => t !== type),
                   );
                 }}
