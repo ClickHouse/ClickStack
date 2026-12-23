@@ -6,6 +6,190 @@ PR — keep the `hyperdx-release-notes` comment marker intact when editing so yo
 edits survive regeneration. Per-package detail lives in each
 `packages/*/CHANGELOG.md`.
 
+## v2.50.0 — 2026-12-23
+
+<!-- hyperdx-release-notes version=2.50.0 inputs=f40d465ddccc -->
+
+**DocumentDB metadata and log severity colour bars**
+
+The all-in-one image now keeps its metadata in DocumentDB on Postgres 18 rather
+than the bundled MongoDB 4.0.5, which drops the SSPL licence and the critical
+OpenSSL CVEs that came with it — but the new image cannot read MongoDB files
+already sitting on your `/data/db` volume, so read the migration steps below
+before you upgrade, and if you connect HyperDX to your own MongoDB, check
+`MONGO_URI` against the driver update below as well. Log tables now show
+severity as a colour bar in their first column by default, so the level of every
+row reads at a glance — switch back to the text label from the table controls or
+the "Severity" preference. Alert checking is also no longer stuck at ten queries
+per ClickHouse connection: the new `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting
+lets you raise how many alert queries run at once on one connection, so a higher
+`--concurrency` now actually takes effect. Agents working over MCP can silence
+and unsilence alerts, and now reason about your telemetry using the
+OpenTelemetry semantic-convention keys the ClickStack SDKs actually send.
+
+### 💥 Breaking Changes
+
+- **All-in-one metadata moves from MongoDB to DocumentDB**: the all-in-one image
+  stores users, sources, dashboards and alerts in DocumentDB, which is MIT
+  licensed and runs on Postgres 18, so the image no longer carries the SSPL
+  licence or the critical OpenSSL 1.1.1k CVEs that came with the bundled MongoDB
+  4.0.5. Metadata still lives on the `/data/db` mount, now under
+  `/data/db/pgdata`, but the image cannot read the MongoDB files already there
+  and refuses to start on a `/data/db` volume that holds them. Either move your
+  metadata across once, or set `HYPERDX_ACCEPT_EMPTY_METADATA=true` to start with
+  an empty database instead. To migrate:
+
+  1. Stop the old container, then start its MongoDB on its own:
+     `docker run -d --name old-mongod -v <volume>:/data/db --entrypoint mongod <old-image> --dbpath /data/db --bind_ip_all`
+  2. Dump it with the 4.0 tools, since newer `mongodump` refuses MongoDB 4.0:
+     `docker run --rm --network container:old-mongod mongo:4.0.5 mongodump --db hyperdx --archive > hyperdx.archive`
+  3. Remove `old-mongod`, start the new image with the same `/data/db` volume and
+     `-e HYPERDX_ACCEPT_EMPTY_METADATA=true`, and wait for the UI to load.
+  4. Restore into it, then restart the container:
+     `docker run --rm -i --network container:<new-container> mongo:7.0 mongorestore --uri "mongodb://hyperdx:hyperdx@localhost:10260/?authMechanism=SCRAM-SHA-256" --ssl --tlsInsecure --drop --archive < hyperdx.archive`
+
+  The old MongoDB files stay in `/data/db` until you delete them.
+
+- **The MongoDB driver is now 7.x, and `MONGO_URI` is stricter**: the API and app
+  ship the 7.x MongoDB driver (CVE-2026-126837), so the session store needs a
+  server compatible with MongoDB 4.4 or later. `MONGO_URI` can no longer contain
+  `useNewUrlParser`, `useUnifiedTopology`, `authMechanism=MONGODB-CR`, or AWS
+  keys and session tokens — with `MONGODB-AWS`, supply credentials through the
+  environment or an IAM role instead. Check your connection string and your
+  MongoDB version before upgrading.
+
+### ✨ New Features
+
+- **Log severity shown as a colour bar**: log tables now render each row's
+  severity as a coloured bar in the first column by default, so the mix of levels
+  in a result set is visible without reading every row. Switch back to the text
+  label from the table controls or the "Severity" preference.
+- **Raise how many alert queries run on one ClickHouse connection**: the new
+  `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting controls how many alert queries can
+  run at once on a single connection — all alerts of a connection share one
+  client, which opened at most 10 sockets, so no more than 10 alert queries ran
+  at a time however high you set `--concurrency`. Leaving it unset keeps the
+  limit of 10, and values above 1024 use 1024, the most `--concurrency` allows.
+- **Silence and unsilence alerts over MCP**: an agent can now mute an alert that
+  is firing and bring it back later without leaving the MCP server, so quietening
+  a known-noisy alert mid-investigation no longer means a trip to the app.
+- **A dashboard's default time range over the API and MCP**: the external v2 API
+  and the MCP dashboard tools now read and write a dashboard's default time range
+  (`savedDateRange`), so a dashboard you create or update from a script or an
+  agent opens on the window you meant it to.
+- **Reference a source's default select as `${src.select}`**: a data source
+  variable now expands `${src.select}` to the default select of the log or trace
+  source it points at, so a tile can follow whichever source the variable is set
+  to without you spelling out that source's columns.
+- **Narrow a variable's options with a name regex**: data source and connection
+  dashboard variables now take a name regex, and the dropdown offers only the
+  sources or connections whose name matches. The regex can reference other
+  variables (`^$env-`), so one variable's options can follow another's
+  selection, and the editor previews which options the regex matches as you
+  type. Typing `$` in the values filter suggests the dashboard variables you can
+  reference and shows the regex underneath with the current values filled in.
+  Matching ignores case unless the regex is written as `/regex/`.
+- **DaemonSet and StatefulSet filters on the Kubernetes dashboard**: the
+  Kubernetes dashboard now has DaemonSet and StatefulSet filter dropdowns
+  alongside Deployment, so you can narrow the view to those workloads the same
+  way.
+
+### 🔧 Improvements
+
+- **MCP guidance covers the OpenTelemetry semantic-convention keys**: the
+  guidance now describes the semantic-convention attribute keys sent by the
+  ClickStack SDKs, with fallbacks to the legacy names, and
+  `clickstack_describe_source` adds a `usage.otelKeys` hint for trace and log
+  sources — so an agent filters on the keys your telemetry actually carries
+  instead of guessing at them.
+- **Fetch and edit a single webhook over MCP**: `clickstack_get_webhook` looks up
+  a webhook by ID, and `clickstack_save_webhook` can now change individual
+  fields, leaving out the rest. Omitted fields are preserved, except when the
+  destination changes — then omitted headers, query parameters and body are
+  cleared.
+- **Excluding a Map value now uses the KV items index**: excluding values from a
+  Map key — in the search sidebar's excluded values, dashboard filters,
+  `$__filters` and a typed `where` — now renders as `NOT has(<items>, ...)`
+  rather than `Map['k'] NOT IN (...)`, so the text index can answer the query
+  without reading the Map's data, which `NOT IN` could never use it for.
+- **Avatars, labels, titles, badges, radios and hover cards follow the ClickHouse
+  design system**: avatars, input labels, headings, badges, radio buttons, hover
+  cards and plain dividers across the app are now drawn with the Click UI
+  components rather than the older Mantine ones, so they match the rest of
+  ClickHouse's interfaces.
+- **The dashboard header matches the rest of the app**: the dashboard detail
+  header now follows the shared page layout — the editable name sits in the
+  breadcrumb and the created and updated details move into an info popover — and
+  dashboard and saved search header actions share one compact style.
+- **A compact granularity picker on dashboards**: the granularity picker's labels
+  are now shortened to `Auto`, `30s`, `1m`, `1h`, `1d` and so on, with a
+  "Granularity" tooltip on hover, so the picker fits in the dashboard toolbar.
+- **Dashboard import lists sources and connections in a familiar order**: the
+  data source and connection dropdowns in the import "Map data" step are now
+  sorted the same way as the search source picker, so the entry you are looking
+  for sits where you expect it.
+
+### 🐛 Bug Fixes
+
+- **"All" on a SQL query dashboard filter no longer matches everything when the
+  query returns nothing**: a filter whose options query came back empty behaved
+  as though every value were selected, so tiles ran completely unfiltered. Tiles
+  that use the variable, and other filters' queries that need its options, now
+  show an error instead, and an MCP tile run fails only the tiles that use it.
+- **Login works when MongoDB starts after the API**: the session store now
+  connects as soon as the API's own MongoDB connection succeeds, so a deployment
+  where MongoDB comes up second no longer returns 500 from login and registration
+  until the API is restarted.
+- **The app server no longer leaks memory proxying API requests**: the app server
+  built a fresh `/api/*` proxy for every request instead of reusing one, so its
+  memory use climbed steadily under traffic. It now reuses a single proxy.
+- **MCP examples that returned errors or no rows now work**: the Lucene and
+  StatusCode examples in the MCP guidance — `level:error`, unprefixed map keys,
+  `_exists_` and `StatusCode:STATUS_CODE_ERROR` — have been corrected, and
+  `clickstack_trace_waterfall` with `pickBy: "first_error"` now finds traces
+  whose span status is `Error`.
+- **Test webhook notifications link to your own deployment**: the notification
+  sent when you test a webhook now links to this deployment's frontend
+  (`FRONTEND_URL`) instead of hyperdx.io, so following the link from the message
+  lands you in your own instance.
+- **Editing a webhook keeps its query parameters**: changing a webhook's settings
+  no longer drops the query parameters stored against it. Switching a webhook to
+  a different service now asks for the full URL and no longer carries over the
+  credentials stored for the old one, so the new destination is always spelled
+  out in full.
+- **Distributed tables with a `SETTINGS` clause resolve their local table**:
+  HyperDX now finds the underlying local table of a Distributed table whose
+  engine definition carries a `SETTINGS` clause, so sources built on one of those
+  tables behave like any other.
+- **One Terraform import file per download**: clicking the download button again
+  while ClickStack is still refreshing the resource list no longer starts a
+  second download, so you get a single import file rather than one per click. The
+  resource selection also stays locked until the download finishes or fails, even
+  if ClickStack goes offline part way through.
+- **Adding a webhook from an alert no longer saves an empty webhook**: the "Add
+  New Incoming Webhook" dialog now closes only once the new webhook has been
+  selected on the alert. Previously it closed first, and picking the webhook by
+  hand while the automatic selection was still pending cleared it again, so
+  saving the alert failed with no webhook set.
+
+### 📦 Build / Packaging
+
+- **Node dependencies with published advisories updated**: the API and app now
+  ship patched releases of undici, axios, semver, cross-spawn, mongodb and
+  others, clearing the known advisories against those packages in the images you
+  deploy.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.49.0 → 2.50.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2500)
+- `@hyperdx/app` 2.49.0 → 2.50.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2500)
+- `@hyperdx/common-utils` 0.38.0 → 0.39.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0390)
+- `@hyperdx/otel-collector` 2.49.0 → 2.50.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2500)
+
+<!-- /hyperdx-package-list -->
+
 ## v2.49.0 — 2026-12-14
 
 <!-- hyperdx-release-notes version=2.49.0 inputs=451a0d1e6710 -->
