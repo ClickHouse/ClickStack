@@ -1,5 +1,69 @@
 # @hyperdx/api
 
+## 2.50.0
+
+### Minor Changes
+
+- 955abaec8: feat: store all-in-one metadata in DocumentDB instead of MongoDB 4.0.5
+
+  DocumentDB is MIT licensed and runs on Postgres 18, which removes the SSPL
+  licence and the critical OpenSSL 1.1.1k CVEs that came with the bundled MongoDB.
+  Metadata still lives on the `/data/db` mount, now under `/data/db/pgdata`. The
+  image cannot read the MongoDB files already there, so it refuses to start on a
+  `/data/db` volume that holds them. Users, sources, dashboards and alerts saved by
+  an older image need to be moved across once, or set
+  `HYPERDX_ACCEPT_EMPTY_METADATA=true` to start with an empty database instead:
+
+  1. Stop the old container, then start its MongoDB on its own:
+     `docker run -d --name old-mongod -v <volume>:/data/db --entrypoint mongod <old-image> --dbpath /data/db --bind_ip_all`
+  2. Dump it with the 4.0 tools, since newer `mongodump` refuses MongoDB 4.0:
+     `docker run --rm --network container:old-mongod mongo:4.0.5 mongodump --db hyperdx --archive > hyperdx.archive`
+  3. Remove `old-mongod`, start the new image with the same `/data/db` volume and
+     `-e HYPERDX_ACCEPT_EMPTY_METADATA=true`, and wait for the UI to load.
+  4. Restore into it, then restart the container:
+     `docker run --rm -i --network container:<new-container> mongo:7.0 mongorestore --uri "mongodb://hyperdx:hyperdx@localhost:10260/?authMechanism=SCRAM-SHA-256" --ssl --tlsInsecure --drop --archive < hyperdx.archive`
+
+  The old MongoDB files stay in `/data/db` until you delete them.
+
+- 75a992286: feat: external API v2 and MCP dashboard tools read and write the dashboard default time range (savedDateRange)
+- 0df935477: feat: silence and unsilence alerts via MCP
+- f143b57de: feat: add a name regex to data source and connection dashboard variables. The dropdown offers only the sources or connections whose name matches, and the regex can reference other variables (`^$env-`), so one variable's options can follow another's selection. Matching ignores case unless the regex is written as `/regex/`, and the editor previews which options the regex matches as you type.
+
+### Patch Changes
+
+- 1cd2e994c: feat: a new `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting sets how many alert queries can run on one ClickHouse connection at once. All alerts of a connection share one client, which opened at most 10 sockets, so at most 10 alert queries ran at a time, even with a higher `--concurrency`. Unset keeps 10, and values above 1024 use 1024, the most `--concurrency` allows.
+- a1fb51ba9: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- 31fea62fa: fix(mcp): MCP guidance now covers the OpenTelemetry semantic-convention keys
+  sent by the ClickStack SDKs (with legacy fallbacks), and
+  `clickstack_describe_source` adds a `usage.otelKeys` hint for trace and log
+  sources. Lucene and StatusCode examples that returned errors or no rows
+  (`level:error`, unprefixed map keys, `_exists_`, `StatusCode:STATUS_CODE_ERROR`)
+  are fixed, and `clickstack_trace_waterfall` with `pickBy: "first_error"` now
+  finds traces whose span status is `Error`.
+- 7f5bb70a2: fix(mcp): Look up a webhook by ID with `clickstack_get_webhook` and update individual fields with `clickstack_save_webhook`. Omitted fields are preserved unless the destination changes, in which case omitted headers, query parameters and body are cleared.
+- a1a4eebe1: fix: update the MongoDB driver to 7.x (CVE-2026-126837). The session store now
+  needs a server compatible with MongoDB 4.4 or later. `MONGO_URI` can no longer
+  contain `useNewUrlParser`, `useUnifiedTopology`, `authMechanism=MONGODB-CR`, or
+  AWS keys and session tokens; with `MONGODB-AWS`, supply credentials through the
+  environment or an IAM role.
+- 288647fda: Preserve webhook query parameters when editing settings. Changing the webhook service now requires a full URL and no longer carries over stored credentials.
+- 85364c84e: fix: sessions work when MongoDB starts after the API. The session store now
+  connects once the API's own MongoDB connection succeeds, so login and
+  registration no longer return 500 until the API is restarted.
+- 70822105a: feat: Reference a log or trace source's default select as `${src.select}` on data source variables
+- 342eab125: fix: the test webhook notification now links to this deployment's frontend (`FRONTEND_URL`) instead of hyperdx.io.
+- cabf1e5fe: fix: update Node dependencies with published advisories (undici, axios, semver,
+  cross-spawn, mongodb and others) to patched releases.
+- Updated dependencies [1cd2e994c]
+- Updated dependencies [a1fb51ba9]
+- Updated dependencies [75a992286]
+- Updated dependencies [dd5e65a81]
+- Updated dependencies [b83a9bbd4]
+- Updated dependencies [70822105a]
+- Updated dependencies [f143b57de]
+- Updated dependencies [db33ffbf7]
+  - @hyperdx/common-utils@0.39.0
+
 ## 2.49.0
 
 ### Minor Changes
