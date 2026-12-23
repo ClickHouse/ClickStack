@@ -28,6 +28,7 @@ import {
   PromqlReducerSchema,
   SavedDateRangeSchema,
   SearchConditionTrimmedLanguageSchema,
+  SeriesLimitRankingRangeSchema,
   SourceKind,
   SQLIntervalSchema,
   SqlQueryDashboardFilterSchema,
@@ -132,9 +133,11 @@ const sqlOnlyVariableMacroDescription =
 
 const timeChartSeriesLimitDescription =
   'Maximum number of series to fetch (the "Series Limit" display setting). ' +
-  'Keeps the top-N groups by aggregated value over the queried range and ' +
-  'drops the rest. Requires `groupBy`; ignored on a chart without one. ' +
-  'Omit to apply the default render cap; 0 means unlimited.';
+  'Keeps the top-N groups by aggregated value and drops the rest. The ' +
+  'ranking covers the range set by `seriesLimitRankingRange`, which defaults ' +
+  'to the most recent part of the queried range. Requires `groupBy`; ignored ' +
+  'on a chart without one. Omit to apply the default render cap; 0 means ' +
+  'unlimited.';
 
 const timeChartFillNullsDescription =
   'Fill time buckets that have no data with zero (the "Fill Missing ' +
@@ -157,6 +160,17 @@ const asRatioDescription =
   'with formulas.';
 
 const seriesLimitSchema = z.number().int().nonnegative().optional();
+
+const seriesLimitRankingRangeSchema =
+  SeriesLimitRankingRangeSchema.optional().describe(
+    'Range the top-N ranking for `seriesLimit` covers (the "Rank series ' +
+      'over" display setting). "recent" (default) ranks over the newest ' +
+      'chunk of the queried range only, so a group with no recent events is ' +
+      'dropped even if it is the largest overall. "full" ranks over the ' +
+      'whole queried range, which is accurate but scans more data. Ignored ' +
+      'without a positive `seriesLimit` and a `groupBy`, and on metric ' +
+      'sources.',
+  );
 
 const numberTileColorDescription =
   'Static palette color for the displayed number. Applied unless a ' +
@@ -833,6 +847,7 @@ export const mcpLineTileSchema = mcpTileLayoutSchema.extend({
           'Scale the y-axis to the data range instead of starting at zero.',
         ),
       seriesLimit: seriesLimitSchema.describe(timeChartSeriesLimitDescription),
+      seriesLimitRankingRange: seriesLimitRankingRangeSchema,
       formulas: mcpTileFormulasSchema,
       showOperandSeries: mcpShowOperandSeriesSchema,
       lineInterpolation: LineInterpolationSchema.optional().describe(
@@ -878,6 +893,7 @@ const mcpStackedTimeChartConfigFields = {
     ),
   ...mcpTimeChartDisplayFields,
   seriesLimit: seriesLimitSchema.describe(timeChartSeriesLimitDescription),
+  seriesLimitRankingRange: seriesLimitRankingRangeSchema,
   formulas: mcpTileFormulasSchema,
   showOperandSeries: mcpShowOperandSeriesSchema,
 };
