@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildImportFile,
   collectImportableResources,
@@ -7,18 +7,7 @@ import {
   type IacResourceType,
   providerEndpoint,
 } from '@hyperdx/common-utils/dist/iac';
-import {
-  Alert,
-  Badge,
-  Box,
-  Button,
-  Card,
-  Checkbox,
-  Divider,
-  Group,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Box, Button, Card, Checkbox, Stack, Text } from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
 
 import api from '@/api';
@@ -178,6 +167,7 @@ export default function IacMigrationSection({
     [manifest, selected],
   );
   const [downloadError, setDownloadError] = useState(false);
+  const downloadingRef = useRef(false);
 
   const skipNotices = skippedRules(
     { skippedAlerts, skippedDashboards, skippedSources },
@@ -185,6 +175,9 @@ export default function IacMigrationSection({
   );
 
   const onDownload = async () => {
+    // A second click can arrive before isRefetching disables the button.
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
     // The whole body is guarded: this is an async click handler, so anything
     // that throws past it becomes an unhandled rejection the user never sees —
     // they click Download and nothing happens. buildImportFile in particular
@@ -224,18 +217,13 @@ export default function IacMigrationSection({
     } catch (e) {
       console.error('Failed to build the Terraform import file', e);
       setDownloadError(true);
+    } finally {
+      downloadingRef.current = false;
     }
   };
 
   return (
     <Box id="iac_migration" data-testid="iac-migration-section">
-      <Group gap="xs">
-        <Text size="md">Export to Terraform</Text>
-        <Badge variant="light" fw="normal" size="xs">
-          Experimental
-        </Badge>
-      </Group>
-      <Divider my="md" />
       <Card>
         <Text size="sm" style={{ color: 'var(--color-text-muted)' }} mb="md">
           Download a Terraform import file for this team&apos;s resources. Add

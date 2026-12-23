@@ -154,6 +154,17 @@ describe('IacMigrationSection', () => {
     expect(content).not.toContain('6'.repeat(24)); // connections not selected by default
   });
 
+  it('downloads only once while the selection is refreshing', async () => {
+    renderSection();
+    const button = screen.getByTestId('iac-download-button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(2));
+  });
+
   // Every import id is prefixed with the team, so a file built before `me`
   // resolves would carry "undefined/<id>" on every block. The guard is the
   // disabled button; this pins that it also cannot be driven past.
@@ -193,7 +204,7 @@ describe('IacMigrationSection', () => {
   // fails, so a truthiness check on `data` would happily write the stale file
   // this refetch exists to avoid. Mock the shape it actually produces.
   it('writes nothing when the pre-download refetch fails', async () => {
-    refetch.mockResolvedValue({
+    refetch.mockResolvedValueOnce({
       data: MANIFEST,
       isSuccess: false,
       status: 'error',
@@ -204,6 +215,9 @@ describe('IacMigrationSection', () => {
 
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     expect(downloadTextFile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
   });
 
   it('emits connections as locals when the Connections box is ticked', async () => {
@@ -255,7 +269,7 @@ describe('IacMigrationSection', () => {
   // onDownload is an async click handler, so a throw would otherwise be an
   // unhandled rejection with the user seeing nothing happen at all.
   it('surfaces a failure to build the file instead of failing silently', async () => {
-    refetch.mockResolvedValue({
+    refetch.mockResolvedValueOnce({
       // A non-ObjectId id makes buildImportFile throw by design.
       data: { ...MANIFEST, dashboards: [{ id: 'not-an-objectid', name: 'X' }] },
       isSuccess: true,
@@ -269,6 +283,9 @@ describe('IacMigrationSection', () => {
       expect(screen.getByText("Couldn't build the file")).toBeInTheDocument(),
     );
     expect(downloadTextFile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('iac-download-button'));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
   });
 
   // Mantine Tabs keeps every panel mounted, so without this the six-query

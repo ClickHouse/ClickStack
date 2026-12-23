@@ -6,6 +6,11 @@ import {
   tcFromSource,
 } from '@hyperdx/common-utils/dist/core/metadata';
 import {
+  ensureQuotedSqlIdentifier,
+  escapeSqlString,
+  resolvePercentileAggFn,
+} from '@hyperdx/common-utils/dist/core/utils';
+import {
   AILineTableResponse,
   AssistantLineTableConfigSchema,
   ChartConfigWithDateRange,
@@ -14,7 +19,7 @@ import {
 import type { LanguageModel } from 'ai';
 import * as chrono from 'chrono-node';
 import ms from 'ms';
-import z from 'zod';
+import z from 'zod/v3';
 
 import { ClickhouseClient } from '@/clickhouse';
 import * as config from '@/config';
@@ -71,28 +76,6 @@ export function getAIModel(): LanguageModel {
         `Unknown AI provider: ${provider}. Currently supported: anthropic, openai`,
       );
   }
-}
-
-/**
- * Vercel AI SDK telemetry settings for LLM calls. The SDK flattens each
- * metadata entry onto every span of the call as
- * `ai.telemetry.metadata.<key>`, which the LLM dashboard reads:
- * `sessionId` groups the call's spans into a session on the Sessions tab
- * (pass a stable conversation-scoped id, e.g. a notebook id) and `userId`
- * feeds per-user attribution. Nullish values are dropped.
- */
-export function llmTelemetry(metadata: Record<string, string | undefined>): {
-  isEnabled: boolean;
-  metadata: Record<string, string>;
-} {
-  return {
-    isEnabled: true,
-    metadata: Object.fromEntries(
-      Object.entries(metadata).filter(
-        (entry): entry is [string, string] => entry[1] != null,
-      ),
-    ),
-  };
 }
 
 export async function getAIMetadata(source: ISource) {
@@ -256,14 +239,9 @@ const mergePath = (path: string[], jsonColumns: string[] = []) => {
   }
   return jsonColumns.includes(key)
     ? `${key}.${rest
-        .map(v =>
-          v
-            .split('.')
-            .map(v => (v.startsWith('`') && v.endsWith('`') ? v : `\`${v}\``))
-            .join('.'),
-        )
+        .map(v => v.split('.').map(ensureQuotedSqlIdentifier).join('.'))
         .join('.')}`
-    : `${key}['${rest.join("']['")}']`;
+    : `${key}${rest.map(v => `['${escapeSqlString(v)}']`).join('')}`;
 };
 
 export function getChartConfigFromResolvedConfig(
@@ -279,16 +257,18 @@ export function getChartConfigFromResolvedConfig(
 
   return {
     displayType: resObject.displayType,
-    select: resObject.select.map(s => ({
-      aggFn: s.aggregationFunction,
-      valueExpression: s.property,
-      ...(s.condition
-        ? {
-            aggCondition: s.condition,
-            aggConditionLanguage: 'sql',
-          }
-        : {}),
-    })),
+    select: resObject.select.map(s =>
+      resolvePercentileAggFn({
+        aggFn: s.aggregationFunction,
+        valueExpression: s.property,
+        ...(s.condition
+          ? {
+              aggCondition: s.condition,
+              aggConditionLanguage: 'sql',
+            }
+          : {}),
+      }),
+    ),
     from: {
       tableName: source.from.tableName,
       databaseName: source.from.databaseName,
@@ -333,7 +313,7 @@ function getAnthropicModel(): LanguageModel {
   const anthropic = createAnthropic(anthropicConfig);
 
   // Use custom model name if configured, otherwise use default
-  const modelName = config.AI_MODEL_NAME || 'claude-sonnet-4-5-20250929';
+  const modelName = config.AI_MODEL_NAME || 'claude-sonnet-5-5';
 
   return anthropic(modelName);
 }

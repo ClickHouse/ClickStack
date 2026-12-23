@@ -1,4 +1,6 @@
 import React from 'react';
+import { screen } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import DateRangeIndicator from '@/components/charts/DateRangeIndicator';
 import DBListBarChart from '@/components/DBListBarChart';
@@ -34,7 +36,7 @@ jest.mock('../MaterializedViews/MVOptimizationIndicator', () =>
 jest.mock('../charts/DateRangeIndicator', () => jest.fn(() => null));
 
 describe('DBListBarChart', () => {
-  const mockUseQueriedChartConfig = useQueriedChartConfig as jest.Mock;
+  const mockUseQueriedChartConfig = jest.mocked(useQueriedChartConfig);
 
   const baseTestConfig = {
     dateRange: [new Date(), new Date()] as [Date, Date],
@@ -48,18 +50,22 @@ describe('DBListBarChart', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    mockUseQueriedChartConfig.mockReturnValue({
-      data: { data: [{ group: 'test', value: 100 }] },
-      isLoading: false,
-      isError: false,
-    });
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({
+        data: { data: [{ group: 'test', value: 100 }] },
+        isLoading: false,
+        isError: false,
+      }),
+    );
   });
 
   it('passes the same config to useMVOptimizationExplanation, useQueriedChartConfig, and MVOptimizationIndicator', () => {
     // Mock useSource to return a source so MVOptimizationIndicator is rendered
-    jest.mocked(useSource).mockReturnValue({
-      data: { id: 'test-source', name: 'Test Source' },
-    } as any);
+    jest.mocked(useSource).mockReturnValue(
+      fromPartial({
+        data: { id: 'test-source', name: 'Test Source' },
+      }),
+    );
 
     renderWithMantine(
       <DBListBarChart
@@ -102,25 +108,27 @@ describe('DBListBarChart', () => {
     };
 
     // Mock useMVOptimizationExplanation to return an optimized config with aligned date range
-    jest.mocked(useMVOptimizationExplanation).mockReturnValue({
-      data: {
-        optimizedConfig: {
-          ...config,
-          dateRange: [alignedStartDate, alignedEndDate] as [Date, Date],
-        },
-        explanations: [
-          {
-            success: true,
-            mvConfig: {
-              minGranularity: '1 minute',
-              tableName: 'metrics_rollup_1m',
-            },
+    jest.mocked(useMVOptimizationExplanation).mockReturnValue(
+      fromPartial({
+        data: {
+          optimizedConfig: {
+            ...config,
+            dateRange: [alignedStartDate, alignedEndDate] as [Date, Date],
           },
-        ],
-      },
-      isLoading: false,
-      isPlaceholderData: false,
-    } as any);
+          explanations: [
+            {
+              success: true,
+              mvConfig: {
+                minGranularity: '1 minute',
+                tableName: 'metrics_rollup_1m',
+              },
+            },
+          ],
+        },
+        isLoading: false,
+        isPlaceholderData: false,
+      }),
+    );
 
     renderWithMantine(
       <DBListBarChart
@@ -149,14 +157,16 @@ describe('DBListBarChart', () => {
 
   it('does not render DateRangeIndicator when MV optimization has no optimized date range', () => {
     // Mock useMVOptimizationExplanation to return data without an optimized config
-    jest.mocked(useMVOptimizationExplanation).mockReturnValue({
-      data: {
-        optimizedConfig: undefined,
-        explanations: [],
-      },
-      isLoading: false,
-      isPlaceholderData: false,
-    } as any);
+    jest.mocked(useMVOptimizationExplanation).mockReturnValue(
+      fromPartial({
+        data: {
+          optimizedConfig: undefined,
+          explanations: [],
+        },
+        isLoading: false,
+        isPlaceholderData: false,
+      }),
+    );
 
     renderWithMantine(
       <DBListBarChart
@@ -168,5 +178,81 @@ describe('DBListBarChart', () => {
 
     // Verify DateRangeIndicator was not called
     expect(jest.mocked(DateRangeIndicator)).not.toHaveBeenCalled();
+  });
+
+  describe('refresh', () => {
+    const renderChart = () =>
+      renderWithMantine(
+        <DBListBarChart
+          config={baseTestConfig}
+          valueColumn="value"
+          groupColumn="group"
+        />,
+      );
+
+    it('pulses the previous bars while a refresh loads', () => {
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: { data: [{ group: 'checkout', value: 100 }] },
+          isLoading: false,
+          isPlaceholderData: true,
+          isError: false,
+        }),
+      );
+
+      renderChart();
+
+      expect(
+        screen.getByText('checkout').closest('.effect-pulse'),
+      ).toBeInTheDocument();
+    });
+
+    it('does not pulse once fresh bars load', () => {
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: { data: [{ group: 'checkout', value: 100 }] },
+          isLoading: false,
+          isPlaceholderData: false,
+          isError: false,
+        }),
+      );
+
+      renderChart();
+
+      expect(screen.getByText('checkout').closest('.effect-pulse')).toBeNull();
+    });
+
+    it('shows loading instead of the stale empty result during a refetch', () => {
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: { data: [] },
+          isLoading: false,
+          isPlaceholderData: true,
+          isError: false,
+        }),
+      );
+
+      renderChart();
+
+      expect(screen.getByText('Loading Chart Data...')).toBeInTheDocument();
+      expect(screen.queryByText('No data found within time range.')).toBeNull();
+    });
+
+    it('does not pulse a fresh empty result', () => {
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: { data: [] },
+          isLoading: false,
+          isPlaceholderData: false,
+          isError: false,
+        }),
+      );
+
+      renderChart();
+
+      expect(
+        screen.getByText('No data found within time range.'),
+      ).not.toHaveClass('effect-pulse');
+    });
   });
 });

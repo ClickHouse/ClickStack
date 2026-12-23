@@ -90,11 +90,10 @@ export interface AlertProvider {
 
   /**
    * Link for inline alerts (which have no saved search or dashboard to open):
-   * the chart explorer with the alert's persisted config over the alerting
-   * window. Works regardless of whether the alert-details page is enabled.
+   * the alert's details page over the alerting window.
    */
-  buildChartExplorerLink(params: {
-    chartConfig: AlertChartConfig;
+  buildAlertDetailsLink(params: {
+    alertId: string;
     endTime: Date;
     granularity: string;
     startTime: Date;

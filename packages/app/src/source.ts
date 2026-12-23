@@ -4,10 +4,17 @@ import objectHash from 'object-hash';
 import {
   ColumnMeta,
   ColumnMetaType,
+  convertCHDataTypeToJSType,
   extractColumnReferencesFromKey,
   filterColumnMetaByType,
+  isCHIntegerType,
   JSDataType,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import {
+  getFormulaConfig,
+  getTraceDurationNumberFormat,
+  getValueColumnNumberFormats,
+} from '@hyperdx/common-utils/dist/core/chartNumberFormat';
 import { inferGranularityFromMVSelect } from '@hyperdx/common-utils/dist/core/materializedViews';
 import { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
 import { isRatioChartConfig } from '@hyperdx/common-utils/dist/core/renderChartConfig';
@@ -18,7 +25,6 @@ import {
   ChartConfig,
   ChartConfigWithOptDateRange,
   ChartConfigWithOptTimestamp,
-  MetricFormula,
   MetricsDataType,
   NumberFormat,
   SourceKind,
@@ -205,6 +211,14 @@ export function useSource({
   });
 }
 
+// PromQL lookups are cached by source ID alone, so a source pointed at another
+// table would keep serving the old table's values until they go stale.
+const PROMQL_SOURCE_QUERY_KEYS = [
+  'promql-metric-names',
+  'promql-label-names',
+  'dashboard-filter-promql-label-values',
+];
+
 export function useUpdateSource() {
   const queryClient = useQueryClient();
 
@@ -219,8 +233,11 @@ export function useUpdateSource() {
         json: source,
       });
     },
-    onSuccess: () => {
+    onSuccess: (_data, { source }) => {
       queryClient.invalidateQueries({ queryKey: ['sources'] });
+      for (const key of PROMQL_SOURCE_QUERY_KEYS) {
+        queryClient.invalidateQueries({ queryKey: [key, source.id] });
+      }
     },
   });
 }
@@ -399,6 +416,18 @@ export async function inferTableSourceConfig({
   // Check if span Links column is available
   const hasSpanLinks = columns.some(col => col.name === 'Links.TraceId');
 
+  // Old exporter tables store SeverityNumber as Int32, current ones as UInt8.
+  // A String column of that name is not the OTel number.
+  const hasSeverityNumber = columns.some(
+    col => col.name === 'SeverityNumber' && isCHIntegerType(col.type),
+  );
+
+  const hasEventName = columns.some(
+    col =>
+      col.name === 'EventName' &&
+      convertCHDataTypeToJSType(col.type) === JSDataType.String,
+  );
+
   // Check if metadata rollup tables exist and, if so, infer the bucketing
   // granularity from the key-rollup view's `as_select`
   const rollupMeta =
@@ -450,6 +479,10 @@ export async function inferTableSourceConfig({
           traceIdExpression: 'TraceId',
 
           severityTextExpression: 'SeverityText',
+          ...(hasSeverityNumber
+            ? { severityNumberExpression: 'SeverityNumber' }
+            : {}),
+          ...(hasEventName ? { eventNameExpression: 'EventName' } : {}),
           ...metadataMVsConfig,
         }
       : {}),
@@ -480,75 +513,53 @@ export async function inferTableSourceConfig({
   };
 }
 
+// The TimeSeries table the ClickHouse Prometheus docs tell users to create,
+// which is what ClickHouse Cloud PromQL preview services will likely have.
+// https://clickhouse.com/docs/concepts/features/interfaces/prometheus#create-a-timeseries-table
+const DOCS_TIME_SERIES_TABLE = {
+  databaseName: 'prometheus',
+  tableName: 'metrics',
+};
+
+// The TimeSeries table name used by the collector's PromQL schema migration
+// and the dev ClickHouse remote-write handler.
+const COLLECTOR_TIME_SERIES_TABLE_NAME = 'metrics_ts';
+
+// The time column of a TimeSeries table's data inner table, which every PromQL
+// source uses.
+export const PROMQL_TIMESTAMP_EXPRESSION = 'timestamp';
+
+/**
+ * Picks the TimeSeries table to back an auto-provisioned PromQL source. Prefers
+ * the docs' `prometheus.metrics`, then the collector's `metrics_ts` in
+ * `preferredDatabase` (the OTel tables' database), then `metrics_ts` anywhere.
+ * Without either name, a sole TimeSeries table is still picked.
+ */
+export function pickTimeSeriesTable(
+  tables: TPromqlSource['from'][],
+  preferredDatabase?: string,
+): TPromqlSource['from'] | undefined {
+  const collectorNamed = tables.filter(
+    t => t.tableName === COLLECTOR_TIME_SERIES_TABLE_NAME,
+  );
+  return (
+    tables.find(
+      t =>
+        t.databaseName === DOCS_TIME_SERIES_TABLE.databaseName &&
+        t.tableName === DOCS_TIME_SERIES_TABLE.tableName,
+    ) ??
+    collectorNamed.find(t => t.databaseName === preferredDatabase) ??
+    collectorNamed[0] ??
+    (tables.length === 1 ? tables[0] : undefined)
+  );
+}
+
 export function getDurationMsExpression(source: TTraceSource) {
   return `(${source.durationExpression})/1e${(source.durationPrecision ?? 9) - 3}`;
 }
 
 export function getDurationSecondsExpression(source: TTraceSource) {
   return `(${source.durationExpression})/1e${source.durationPrecision ?? 9}`;
-}
-
-// Aggregate functions whose output preserves the unit of the input value.
-// count and count_distinct produce dimensionless counts and should not
-// inherit the duration format.
-const DURATION_PRESERVING_AGG_FNS = new Set([
-  'avg',
-  'min',
-  'max',
-  'sum',
-  'any',
-  'last_value',
-  'quantile',
-  'quantileMerge',
-  'p50',
-  'p90',
-  'p95',
-  'p99',
-  'heatmap',
-  'histogram',
-  'histogramMerge',
-]);
-
-function isDurationPreservingAggFn(aggFn: string | undefined): boolean {
-  if (!aggFn) return true; // no aggFn means raw expression — preserve unit
-  // Handle combinator forms like "avgIf", "quantileIfState"
-  const baseFn = aggFn.replace(/If(State|Merge)?$/, '');
-  return DURATION_PRESERVING_AGG_FNS.has(baseFn);
-}
-
-/**
- * Returns a NumberFormat for duration display if the given select expressions
- * exactly matches a trace source's durationExpression. Returns undefined if
- * no match is detected.
- *
- * Only applies when the aggregate function preserves the unit of the input
- * (e.g. avg, min, max, sum, p95). Functions like count and count_distinct
- * produce dimensionless values and are skipped.
- *
- * Uses exact match only — the duration expression can be arbitrary SQL,
- * so substring or regex matching would be fragile.
- */
-export function getTraceDurationNumberFormat(
-  source: TSource | undefined,
-  selectExpression: { valueExpression?: string; aggFn?: string },
-): NumberFormat | undefined {
-  if (!source || source.kind !== SourceKind.Trace || !source.durationExpression)
-    return undefined;
-
-  const durationExpr = source.durationExpression;
-  const precision = source.durationPrecision ?? 9;
-
-  if (!selectExpression.valueExpression) return undefined;
-  if (!isDurationPreservingAggFn(selectExpression.aggFn)) return undefined;
-
-  if (selectExpression.valueExpression === durationExpr) {
-    return {
-      output: 'duration',
-      factor: Math.pow(10, -precision),
-    };
-  }
-
-  return undefined;
 }
 
 /**
@@ -617,25 +628,6 @@ interface ResolvedNumberFormats {
   formatByColumn: Map<string, NumberFormat>;
   /** The chart-wide number format if present, or the first series-specific number format */
   chartFormat?: NumberFormat;
-}
-
-/**
- * The formula projection settings of a builder config, or undefined when
- * formulas don't apply (non-builder configs or no formulas configured).
- * Source-kind agnostic: metric formulas render through the composed
- * multi-series query and event (log/trace) formulas compile inline, but both
- * project the same column shape (operands unless hidden, then formulas).
- */
-function getFormulaConfig(
-  config: ChartConfig | ChartConfigWithOptDateRange,
-): { formulas: MetricFormula[]; operandsHidden: boolean } | undefined {
-  if (!isBuilderChartConfig(config) || !config.formulas?.length) {
-    return undefined;
-  }
-  return {
-    formulas: config.formulas,
-    operandsHidden: config.showOperandSeries === false,
-  };
 }
 
 /**
@@ -720,66 +712,15 @@ export function useChartNumberFormats(
       return { formatByColumn: new Map(), chartFormat };
     }
 
-    // Metric formula configs project the operand series columns (unless
-    // hidden) followed by one column per formula, ahead of any group-by
-    // passthrough columns (see renderMultiSeriesMetricChartConfig). Map
-    // formats positionally in that order. Formulas supersede ratio, so this
-    // takes priority over the ratio branch below.
-    if (formulaConfig) {
-      const orderedFormats: (NumberFormat | undefined)[] = [
-        ...(formulaConfig.operandsHidden
-          ? []
-          : config.select.map(
-              series =>
-                series.numberFormat ??
-                config.numberFormat ??
-                getTraceDurationNumberFormat(source, series),
-            )),
-        ...formulaConfig.formulas.map(
-          formula => formula.numberFormat ?? config.numberFormat,
-        ),
-      ];
-      const formatByColumn = new Map<string, NumberFormat>();
-      orderedFormats.forEach((format, i) => {
-        const key = meta[i]?.name;
-        if (key != null && format) {
-          formatByColumn.set(key, format);
-        }
-      });
-      return { formatByColumn, chartFormat };
-    }
-
-    // Ratio-based configs have exactly two series, which
-    // are merged into the first result column.
-    if (isRatioChartConfig(config.select, config)) {
-      const effectiveNumberFormat =
-        config.select[0]?.numberFormat ??
-        config.select[1]?.numberFormat ??
-        config.numberFormat;
-      const formatByColumn =
-        meta[0] && effectiveNumberFormat
-          ? new Map([[meta[0].name, effectiveNumberFormat]])
-          : new Map();
-      return { formatByColumn, chartFormat };
-    }
-
-    // The series-specific number format is mapped to the query meta's column
-    // name by index - the assumption is that query result columns are in
-    // the order that they exist in the config's select.
-    const allColumns = meta.map(column => column.name);
-    const formatByColumn = new Map();
-    for (let i = 0; i < config.select.length; i++) {
-      const series = config.select[i];
-      const key = allColumns[i];
-      const effectiveNumberFormat =
-        series.numberFormat ??
-        config.numberFormat ??
-        getTraceDurationNumberFormat(source, series);
-      if (effectiveNumberFormat) {
-        formatByColumn.set(key, effectiveNumberFormat);
+    // Formats map to result columns by position: the query projects value
+    // columns in the order getValueColumnNumberFormats resolves them.
+    const formatByColumn = new Map<string, NumberFormat>();
+    getValueColumnNumberFormats(config, source).forEach((format, i) => {
+      const key = meta[i]?.name;
+      if (key != null && format) {
+        formatByColumn.set(key, format);
       }
-    }
-
+    });
     return { formatByColumn, chartFormat };
   }, [source, meta, config]);
 }

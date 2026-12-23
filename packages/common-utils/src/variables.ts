@@ -1,15 +1,20 @@
 import lucene from '@hyperdx/lucene';
+import { partition } from 'lodash';
 
 import { getPromqlSeries } from './core/promql';
 import {
+  escapeLucenePhrase,
   escapeSqlString,
+  findBalancedParens,
   isQuoteEscapedByBackslash,
+  quoteSqlIdentifier,
   splitAndTrimWithBracket,
 } from './core/utils';
 import {
   MacroExpansionError,
   MalformedMacroArgsError,
   UnknownVariableError,
+  VariableFieldReferenceError,
 } from './macroErrors';
 import {
   decodeSpecialTokensToSource,
@@ -18,10 +23,13 @@ import {
 } from './queryParser';
 import {
   ChartConfigWithOptDateRange,
+  ChartReferenceField,
+  ChartReferenceVariable,
   ChartVariable,
   DASHBOARD_VARIABLE_NAME_PATTERN,
   DASHBOARD_VARIABLE_NAME_PATTERN_ANCHORED,
-  PromqlExpressionList,
+  DashboardFilter,
+  DisplayType,
   SavedChartConfig,
   SearchConditionLanguage,
   SelectList,
@@ -31,50 +39,115 @@ import {
 /** Rendering formats a reference can request via `${name:format}`. */
 export const VARIABLE_FORMATS = [
   'sqlstring',
+  'sqlidentifier',
   'regex',
   'csv',
   'lucene',
+  'markdown',
+  'promql',
+  'url',
 ] as const;
 
 export type VariableFormat = (typeof VARIABLE_FORMATS)[number];
 
+/** Whether at most one value can be selected for the filter (or its variable). */
+export function isFilterSingleSelect(
+  filter: DashboardFilter | { maxSelections?: number },
+): boolean {
+  return 'maxSelections' in filter && filter.maxSelections === 1;
+}
+
+/**
+ * Whether a variable has a selection: a value for a value variable, a source
+ * or connection for a data source or connection variable.
+ */
+export function hasSelection(variable: ChartVariable): boolean {
+  return variable.reference
+    ? variable.reference.hasSelection
+    : variable.values.length > 0;
+}
+
 const isVariableFormat = (format: string): format is VariableFormat =>
   (VARIABLE_FORMATS as readonly string[]).includes(format);
 
+/** Formats whose expansion always sits inside a quoted string literal. */
+const isStringLiteralFormat = (format: string | undefined) =>
+  format === 'regex' || format === 'promql';
+
+/**
+ * Backtick-quote a value as a ClickHouse identifier, taken literally. ClickHouse
+ * reads a backslash as an escape inside backticks, so it is escaped along with
+ * the backtick; otherwise a value ending in `\` could close the identifier early.
+ */
 const escapeRegexValue = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const escapeLuceneValue = (value: string) =>
-  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+/**
+ * Escape `\`, `"` and newlines so a value survives inside a double-quoted
+ * PromQL string, which can't span lines.
+ */
+export const escapePromqlStringValue = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 
-/** Escape `\` and `"` so a value survives inside a double-quoted PromQL string. */
-const escapePromqlStringValue = (value: string) =>
-  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+/**
+ * Backslash-escape every ASCII punctuation character (CommonMark renders each
+ * escape as the literal character), so a value renders as plain text rather
+ * than as markdown syntax. Newlines become spaces so a value can't split the
+ * surrounding block.
+ */
+const escapeMarkdownValue = (value: string) =>
+  value.replace(/\r\n|\r|\n/g, ' ').replace(/[!-/:-@[-`{-~]/g, '\\$&');
+
+const formatRegexValues = (values: string[]) => {
+  if (values.length === 0) return '.*';
+  const escaped = values.map(escapeRegexValue);
+  return escaped.length === 1 ? escaped[0] : `(${escaped.join('|')})`;
+};
 
 /**
  * Render a variable's selected values in the requested format. Every format
  * has an "empty selection" rendering that keeps the surrounding query valid.
  */
 export function formatVariableValues(
-  values: string[],
+  variable: Pick<ChartVariable, 'values' | 'maxSelections'>,
   format: VariableFormat,
 ): string {
+  const { values } = variable;
   switch (format) {
     case 'sqlstring':
       return values.length === 0
         ? 'NULL'
         : values.map(value => `'${escapeSqlString(value)}'`).join(', ');
-    case 'regex': {
-      if (values.length === 0) return '.*';
-      const escaped = values.map(escapeRegexValue);
-      return escaped.length === 1 ? escaped[0] : `(${escaped.join('|')})`;
-    }
+    case 'sqlidentifier':
+      // Always quoted: a bare-looking value can still be a reserved word.
+      return values.map(quoteSqlIdentifier).join(', ');
+    case 'regex':
+      return formatRegexValues(values);
+    case 'promql':
+      // Keyed on configuration, not selection count, so the matcher's operator
+      // is fixed: `label="$var"` for single-select, `label=~"$var"` otherwise.
+      return isFilterSingleSelect(variable)
+        ? (values[0] ?? '')
+        : formatRegexValues(values);
     case 'csv':
       return values.join(',');
     case 'lucene':
       return values.length === 0
         ? '("")'
-        : `(${values.map(value => `"${escapeLuceneValue(value)}"`).join(' OR ')})`;
+        : `(${values.map(value => `"${escapeLucenePhrase(value)}"`).join(' OR ')})`;
+    case 'markdown':
+      return values.map(escapeMarkdownValue).join(', ');
+    case 'url':
+      // Also encodes !'()*, which encodeURIComponent leaves alone and a
+      // markdown link destination treats as syntax.
+      return values
+        .map(value =>
+          encodeURIComponent(value).replace(
+            /[!'()*]/g,
+            c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+          ),
+        )
+        .join(',');
     default:
       format satisfies never; // Unreachable
       throw new Error(`Unknown variable format '${format}'`);
@@ -95,6 +168,8 @@ export type TemplateToken =
   | {
       kind: 'braced';
       name: string;
+      /** The fields after the name, as in `${src.table.gauge}`; empty for none. */
+      path: string[];
       format?: string;
       raw: string;
       inStringLiteral: boolean;
@@ -113,11 +188,11 @@ const isVariableMacroName = (name: string): name is VariableMacroName =>
 // eslint-disable-next-line security/detect-non-literal-regexp
 const BARE_NAME_REGEX = new RegExp(`^${DASHBOARD_VARIABLE_NAME_PATTERN}`);
 
-// Pattern used for recognizing ${var} and ${var:format} references, and for extracting the name and format.
+// Pattern used for recognizing ${var}, ${var.field} and ${var:format} references, and for extracting the name, field path and format.
 // (eslint ignored because DASHBOARD_VARIABLE_NAME_PATTERN is a shared constant, not user input)
 // eslint-disable-next-line security/detect-non-literal-regexp
 const BRACED_REFERENCE_REGEX = new RegExp(
-  `^(${DASHBOARD_VARIABLE_NAME_PATTERN})(?::([a-zA-Z][a-zA-Z0-9_]*))?$`,
+  `^(${DASHBOARD_VARIABLE_NAME_PATTERN})((?:\\.[a-zA-Z_][a-zA-Z0-9_]*)*)(?::([a-zA-Z][a-zA-Z0-9_]*))?$`,
 );
 
 /**
@@ -148,46 +223,11 @@ const isWordChar = (char: string | undefined) =>
   char !== undefined && /[A-Za-z0-9_]/.test(char);
 
 /**
- * Index of the `)` closing the `(` at `start`, or -1 when it is unclosed.
- *
- * Quote-aware: parens inside single- or double-quoted strings don't count, so
- * `$__conditionalAll(col = 'a)b', $name)` terminates where it should.
- */
-export function findBalancedParens(input: string, start: number): number {
-  let depth = 0;
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-
-  for (let i = start; i < input.length; i++) {
-    const c = input.charAt(i);
-
-    if (c === '"' && !inSingleQuote && !isQuoteEscapedByBackslash(input, i)) {
-      inDoubleQuote = !inDoubleQuote;
-      continue;
-    }
-    if (c === "'" && !inDoubleQuote && !isQuoteEscapedByBackslash(input, i)) {
-      inSingleQuote = !inSingleQuote;
-      continue;
-    }
-    if (inSingleQuote || inDoubleQuote) continue;
-
-    if (c === '(') {
-      depth++;
-    } else if (c === ')') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-
-  return -1;
-}
-
-/**
  * Split a template into text and macro/variable token spans in a single left-to-right pass.
  *
  * At each `$` the scanner tries, in order:
  * 1. a known `$__<name>` macro (longest match, requiring a non-word char after the name so `$__filter` never matches the prefix of `$__filters`),
- * 2. a `${name}` / `${name:format}` reference, then a
+ * 2. a `${name}` / `${name.field}` / `${name:format}` reference, then a
  * 3. bare `$name` reference (maximal munch). Anything else is plain text, and an unknown `$__x` is emitted verbatim.
  *
  * `onMalformed` controls what happens when a macro's argument list has no
@@ -197,7 +237,14 @@ export function findBalancedParens(input: string, start: number): number {
 export function scanTemplateTokens(
   input: string,
   macroNames: readonly string[],
-  { onMalformed = 'throw' }: { onMalformed?: 'throw' | 'skip' } = {},
+  {
+    onMalformed = 'throw',
+    skipSqlComments = true,
+  }: {
+    onMalformed?: 'throw' | 'skip';
+    /** Whether SQL comments are skipped over rather than scanned for references. */
+    skipSqlComments?: boolean;
+  } = {},
 ): TemplateToken[] {
   // Longest name first so `$__filters` isn't matched as `$__filter` + `s`, etc.
   const sortedMacroNames = [...macroNames].sort((a, b) => b.length - a.length);
@@ -219,7 +266,7 @@ export function scanTemplateTokens(
   let i = 0;
   while (i < input.length) {
     // Consume any comments starting at this position
-    if (!inSingleQuote && !inDoubleQuote) {
+    if (skipSqlComments && !inSingleQuote && !inDoubleQuote) {
       const commentEnd = findCommentEnd(input, i);
       if (commentEnd > i) {
         text += input.slice(i, commentEnd);
@@ -310,7 +357,8 @@ export function scanTemplateTokens(
         tokens.push({
           kind: 'braced',
           name: match[1],
-          format: match[2],
+          path: match[2] ? match[2].slice(1).split('.') : [],
+          format: match[3],
           raw: input.slice(i, closeIndex + 1),
           inStringLiteral,
         });
@@ -405,12 +453,20 @@ export function expandTemplate(
 
 // -- Variable expansion -----------------------------------------------------
 
-export type TemplateLanguage = NonNullable<SearchConditionLanguage>;
+export type TemplateLanguage =
+  | NonNullable<SearchConditionLanguage>
+  | 'markdown'
+  | 'regex';
 
 export type VariableContext = {
   variables: ChartVariable[];
   /** The language the renderer will parse this template as. */
   inputLanguage: TemplateLanguage;
+  /**
+   * Argument-less `$__<name>` macros that expand to fixed text, keyed by name
+   * without the `$__` prefix. Only read for markdown.
+   */
+  textMacros?: ReadonlyMap<string, string>;
 };
 
 type LanguageSettings = {
@@ -422,24 +478,41 @@ type LanguageSettings = {
    */
   disableMacros?: boolean;
   /**
-   * Escapes a `regex`-format expansion for the string literal it always sits
-   * inside. Only `regex` needs this: `sqlstring` and `lucene` quote and escape
-   * themselves, and `csv` is the raw escape hatch that carries identifiers.
+   * Escapes a `regex`- or `promql`-format expansion for the string literal it
+   * always sits inside. `sqlstring` and `lucene` quote and escape themselves,
+   * and `csv` is the raw escape hatch that carries identifiers.
    */
-  escapeRegexForLiteral?: (rendered: string) => string;
+  escapeForStringLiteral?: (rendered: string) => string;
+  /**
+   * Whether SQL comments (`--`, `#`, block comments) are skipped over rather
+   * than scanned for references.
+   */
+  skipSqlComments?: boolean;
 };
 
 /** Settings controlling how variables and templates are expanded for each template language. */
 const LANGUAGE_SETTINGS: Record<TemplateLanguage, LanguageSettings> = {
   sql: {
     defaultFormat: 'sqlstring',
-    escapeRegexForLiteral: rendered => escapeSqlString(rendered),
+    escapeForStringLiteral: rendered => escapeSqlString(rendered),
   },
   lucene: { defaultFormat: 'lucene', disableMacros: true },
   promql: {
+    defaultFormat: 'promql',
+    disableMacros: true,
+    escapeForStringLiteral: escapePromqlStringValue,
+  },
+  markdown: {
+    defaultFormat: 'markdown',
+    disableMacros: true,
+    // Markdown doesn't have SQL comments, we wouldn't want to skip # ... (a markdown header)
+    skipSqlComments: false,
+  },
+  // A data source or connection variable's option regex
+  regex: {
     defaultFormat: 'regex',
     disableMacros: true,
-    escapeRegexForLiteral: escapePromqlStringValue,
+    skipSqlComments: false,
   },
 };
 
@@ -454,6 +527,9 @@ function languageSettings(language: TemplateLanguage): LanguageSettings {
 
 const sqlNoOp = (name: string) =>
   `(1=1 /** no values selected for variable '${name}' */)`;
+
+const sqlAllNoOp = (name: string) =>
+  `(1=1 /** all values selected for variable '${name}' */)`;
 
 /**
  * The variable a macro's name argument refers to, or undefined when the argument
@@ -501,13 +577,24 @@ function requireVariableNameArg(
   );
 }
 
-/** Require that a variable with the given name exists in the context. Throws an error if not found. */
+/**
+ * Require that a value variable with the given name exists in the context.
+ * Throws an error if not found, or if it is a data source or connection
+ * variable, which has no values to filter on.
+ */
 function requireVariable(
   ctx: VariableContext,
   macroName: VariableMacroName,
   variableName: string,
 ): ChartVariable {
   const variable = ctx.variables.find(v => v.name === variableName);
+  if (variable?.reference) {
+    throw new MacroExpansionError(
+      macroName,
+      `Macro '$__${macroName}' can't use $${variableName}, a ${variable.reference.noun} variable, ` +
+        `which selects no values. Reference it directly, as in $${variableName}.`,
+    );
+  }
   if (!variable) {
     const available = ctx.variables.map(v => v.name);
     throw new UnknownVariableError(
@@ -555,7 +642,7 @@ function expandFilterMacro(args: string[], ctx: VariableContext): string {
 
   if (variable.values.length === 0) return sqlNoOp(variableName);
 
-  return `(${expression} IN (${formatVariableValues(variable.values, 'sqlstring')}))`;
+  return `(${expression} IN (${formatVariableValues(variable, 'sqlstring')}))`;
 }
 
 function expandConditionalAllMacro(
@@ -572,10 +659,147 @@ function expandConditionalAllMacro(
   const variableName = requireVariableNameArg('conditionalAll', args);
   const variable = requireVariable(ctx, 'conditionalAll', variableName);
 
+  // Matches Grafana's $__conditionalAll, which drops the condition for "All".
+  // $__filter keeps the expanded values instead, as `col IN ($var)` does there.
+  if (variable.all) return sqlAllNoOp(variableName);
   if (variable.values.length === 0) return sqlNoOp(variableName);
 
   // The condition is already expanded by `expandTemplate`.
   return `(${args[0]})`;
+}
+
+/** How a reference to a field is written: `$src` for the bare form, else `${src.field}`. */
+function formatFieldReference(name: string, key: string): string {
+  return key === '' ? `$${name}` : `\${${name}.${key}}`;
+}
+
+/** The segments a field renders, joined by `.`; undefined while it has no value. */
+function getFieldSegments(field: ChartReferenceField): string[] | undefined {
+  switch (field.type) {
+    case 'identifier':
+      return field.parts;
+    case 'text':
+      return field.text != null ? [field.text] : undefined;
+    case 'expression':
+      return field.expression != null ? [field.expression] : undefined;
+    default:
+      field satisfies never;
+      return undefined;
+  }
+}
+
+/** A reference to a data source or connection variable, paired with the field it reads. */
+type ParsedReference = {
+  reference: ChartReferenceVariable;
+  field: ChartReferenceField;
+};
+
+/**
+ * The field a reference reads; undefined for a value variable, which has
+ * none. Throws for a field the variable doesn't have, whether or not anything
+ * is selected.
+ */
+function parseReference(
+  variable: ChartVariable,
+  path: readonly string[],
+  raw: string,
+): ParsedReference | undefined {
+  const { name, reference } = variable;
+  if (reference == null) {
+    if (path.length === 0) return undefined;
+    throw new VariableFieldReferenceError(
+      name,
+      `'${raw}' reads a field, but $${name} is not a data source or connection variable, so it has none.`,
+    );
+  }
+
+  const fields = new Map(Object.entries(reference.fields));
+  const field = fields.get(path.join('.'));
+  if (field == null) {
+    throw new VariableFieldReferenceError(
+      name,
+      `'${raw}' reads a field $${name} doesn't have. Expected one of: ` +
+        `${Array.from(fields.keys(), key => formatFieldReference(name, key)).join(', ')}.`,
+    );
+  }
+  return { reference, field };
+}
+
+/**
+ * The segments a parsed reference renders; undefined while nothing is
+ * selected. Throws when the selection doesn't have the field.
+ */
+function resolveReferenceSegments(
+  name: string,
+  { reference, field }: ParsedReference,
+  raw: string,
+): string[] | undefined {
+  if (!reference.hasSelection) return undefined;
+  const segments = getFieldSegments(field);
+  if (segments) return segments;
+
+  const available = Object.entries(reference.fields)
+    .filter(([, f]) => getFieldSegments(f) != null)
+    .map(([key]) => formatFieldReference(name, key));
+  throw new VariableFieldReferenceError(
+    name,
+    `'${raw}' can't render for the selected ${reference.noun}. Use one of: ${available.join(', ')}.`,
+  );
+}
+
+/**
+ * The fields a data source or connection variable offers, and how each is
+ * referenced: every field while nothing is selected, else the fields the
+ * selection renders. `field` is empty for the bare `$name` form.
+ */
+export function getReferenceFieldReferences(
+  name: string,
+  reference: ChartReferenceVariable,
+): { field: string; reference: string }[] {
+  return Object.entries(reference.fields)
+    .filter(([, field]) => !reference.hasSelection || getFieldSegments(field))
+    .map(([key]) => ({
+      field: key,
+      reference: formatFieldReference(name, key),
+    }));
+}
+
+/**
+ * The format a value reference renders in: the requested one, else the
+ * language's default. In SQL a reference variable's identifier field renders
+ * as an identifier, its text as a string, and its expression as written.
+ */
+function getEffectiveFormat(
+  parsed: ParsedReference | undefined,
+  requestedFormat: VariableFormat | undefined,
+  language: TemplateLanguage,
+): VariableFormat {
+  if (requestedFormat != null) return requestedFormat;
+  if (parsed && language === 'sql') {
+    switch (parsed.field.type) {
+      case 'text':
+        return 'sqlstring';
+      case 'expression':
+        // csv renders a single value as written.
+        return 'csv';
+      case 'identifier':
+        return 'sqlidentifier';
+    }
+  }
+  return languageSettings(language).defaultFormat;
+}
+
+/** Render a reference's segments, joined by `.`, as one value in `format`. */
+function formatReferenceSegments(
+  segments: string[],
+  format: VariableFormat,
+): string {
+  return format === 'sqlidentifier'
+    ? segments.map(quoteSqlIdentifier).join('.')
+    : formatVariableValues(
+        { values: [segments.join('.')], maxSelections: 1 },
+        format,
+      );
 }
 
 /**
@@ -607,12 +831,25 @@ export function expandVariableToken(
     );
   }
 
-  const settings = languageSettings(ctx.inputLanguage);
-  const format = requestedFormat ?? settings.defaultFormat;
-  const rendered = formatVariableValues(variable.values, format);
+  const parsed = parseReference(
+    variable,
+    token.kind === 'braced' ? token.path : [],
+    token.raw,
+  );
+  const format = getEffectiveFormat(parsed, requestedFormat, ctx.inputLanguage);
 
-  return format === 'regex' && settings.escapeRegexForLiteral
-    ? settings.escapeRegexForLiteral(rendered)
+  let rendered: string;
+  if (parsed == null) {
+    rendered = formatVariableValues(variable, format);
+  } else {
+    const segments = resolveReferenceSegments(variable.name, parsed, token.raw);
+    if (segments == null) return '';
+    rendered = formatReferenceSegments(segments, format);
+  }
+
+  const settings = languageSettings(ctx.inputLanguage);
+  return isStringLiteralFormat(format) && settings.escapeForStringLiteral
+    ? settings.escapeForStringLiteral(rendered)
     : rendered;
 }
 
@@ -632,7 +869,7 @@ function expandVariableOnly(
  **/
 const formatDistributedLuceneValues = (field: string, values: string[]) =>
   `(${values
-    .map(value => `${field}:"${escapeLuceneValue(value)}"`)
+    .map(value => `${field}:"${escapeLucenePhrase(value)}"`)
     .join(' OR ')})`;
 
 /** A non-text token's placeholder term and its span in the sentinel string. */
@@ -660,7 +897,16 @@ function getLuceneFormattedValues(
   const settings = languageSettings(ctx.inputLanguage);
   if ((requestedFormat ?? settings.defaultFormat) !== 'lucene')
     return undefined;
-  return ctx.variables.find(variable => variable.name === token.name)?.values;
+  const variable = ctx.variables.find(v => v.name === token.name);
+  if (!variable) return undefined;
+  const parsed = parseReference(
+    variable,
+    token.kind === 'braced' ? token.path : [],
+    token.raw,
+  );
+  if (parsed == null) return variable.values;
+  const segments = resolveReferenceSegments(variable.name, parsed, token.raw);
+  return segments ? [segments.join('.')] : [];
 }
 
 /**
@@ -859,11 +1105,22 @@ export function substituteVariables(
     );
   }
 
-  if (languageSettings(ctx.inputLanguage).disableMacros) {
-    return scanTemplateTokens(input, VARIABLE_MACRO_NAMES, {
-      onMalformed: 'skip',
-    })
-      .map(token => expandVariableOnly(token, ctx))
+  const settings = languageSettings(ctx.inputLanguage);
+  if (settings.disableMacros) {
+    const textMacros =
+      ctx.inputLanguage === 'markdown' ? ctx.textMacros : undefined;
+    return scanTemplateTokens(
+      input,
+      [...VARIABLE_MACRO_NAMES, ...(textMacros?.keys() ?? [])],
+      { onMalformed: 'skip', skipSqlComments: settings.skipSqlComments },
+    )
+      .map(token => {
+        const text =
+          token.kind === 'macro' && token.args.length === 0
+            ? textMacros?.get(token.name)
+            : undefined;
+        return text ?? expandVariableOnly(token, ctx);
+      })
       .join('');
   }
 
@@ -987,38 +1244,6 @@ export function substituteChartConfigVariables<
 }
 
 /**
- * Expand the variable references in a PromQL config's expression(s), returning it
- * with `variables` consumed. `variables` being undefined means this is a no-op.
- *
- * Dropping `variables` from the result ensures a config can't be substituted
- * twice, the same way `substituteChartConfigVariables` does.
- */
-export function substitutePromqlChartConfigVariables<
-  T extends {
-    promqlExpression: PromqlExpressionList;
-    variables?: ChartVariable[];
-  },
->(config: T): T {
-  const { promqlExpression, variables } = config;
-  if (variables == null) return config;
-
-  const substitute = (expression: string) =>
-    substituteVariables(expression, { variables, inputLanguage: 'promql' });
-
-  return {
-    ...config,
-    promqlExpression:
-      typeof promqlExpression === 'string'
-        ? substitute(promqlExpression)
-        : promqlExpression.map(series => ({
-            ...series,
-            expression: substitute(series.expression),
-          })),
-    variables: undefined,
-  };
-}
-
-/**
  * Every variable reference across a chart builder config's expressions.
  * Never throws: it runs over saved configs that may be mid-edit or malformed.
  */
@@ -1040,6 +1265,8 @@ export type VariableReference = {
   kind: 'macro' | 'bare' | 'braced';
   /** The requested format, only ever set for `${name:format}`. */
   format?: string;
+  /** The fields read, as in `${src.table}`; unset for none. */
+  path?: string[];
   /** Whether the reference sits inside a single- or double-quoted string. */
   inStringLiteral: boolean;
   /**
@@ -1061,7 +1288,17 @@ export type VariableReference = {
  * template written that way is reported as using the macro; expansion is what
  * rejects it.
  */
-export function getVariableReferences(input: string): VariableReference[] {
+export function getVariableReferences(
+  input: string,
+  {
+    skipSqlComments,
+    skipConditionalAllFor,
+  }: {
+    skipSqlComments?: boolean;
+    /** Skip conditions discarded by these variables being on "All". */
+    skipConditionalAllFor?: ReadonlySet<string>;
+  } = {},
+): VariableReference[] {
   const references: VariableReference[] = [];
 
   /** Returns the referenced name, or undefined when the argument isn't one. */
@@ -1086,6 +1323,7 @@ export function getVariableReferences(input: string): VariableReference[] {
   const visit = (text: string, guardedBy?: string) => {
     for (const token of scanTemplateTokens(text, VARIABLE_MACRO_NAMES, {
       onMalformed: 'skip',
+      skipSqlComments,
     })) {
       if (token.kind === 'text') continue;
       if (token.kind !== 'macro') {
@@ -1093,6 +1331,10 @@ export function getVariableReferences(input: string): VariableReference[] {
           name: token.name,
           kind: token.kind,
           format: token.kind === 'braced' ? token.format : undefined,
+          path:
+            token.kind === 'braced' && token.path.length > 0
+              ? token.path
+              : undefined,
           inStringLiteral: token.inStringLiteral,
           guardedBy,
           raw: token.raw,
@@ -1130,7 +1372,9 @@ export function getVariableReferences(input: string): VariableReference[] {
                   guardedBy,
                 )
               : undefined;
-          if (expression != null) visit(expression, guard ?? guardedBy);
+          if (expression != null && !skipConditionalAllFor?.has(guard ?? '')) {
+            visit(expression, guard ?? guardedBy);
+          }
           break;
         }
         default:
@@ -1172,13 +1416,16 @@ export function validateVariableReferencesInTemplate(
     /** The sentence subject of each message, e.g. `SQL references ...`. */
     subject?: string;
     /** The language the renderer parses this template as. */
-    language?: SearchConditionLanguage;
+    language?: TemplateLanguage;
   } = {},
 ): VariableReferenceIssues {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  const references = getVariableReferences(template);
+  const settings = languageSettings(language);
+  const references = getVariableReferences(template, {
+    skipSqlComments: settings.skipSqlComments,
+  });
 
   // Attempt to expand macros, so that errors during expansion can be surfaced.
   if (variables != null && hasVariableMacro(template)) {
@@ -1227,32 +1474,70 @@ export function validateVariableReferencesInTemplate(
     );
   }
 
-  const settings = languageSettings(language);
-
   // A macro-less language leaves a macro exactly as written, so writing one can
   // only ever have been a mistake.
   if (settings.disableMacros && macroReferences.length > 0) {
     const [{ name }] = macroReferences;
+    const macros = formatReferenceList(macroReferences);
     warnings.push(
       language === 'promql'
-        ? `${formatReferenceList(macroReferences)} has no meaning in a PromQL expression — it is left as written and sent to Prometheus verbatim. Reference the variable directly, as in {<label>=~"$${name}"}.`
-        : `${formatReferenceList(macroReferences)} has no meaning in a Lucene expression — it is left as written and matched as literal text. Switch this input to SQL, or reference the variable directly, as in <field>:$${name}.`,
+        ? `${macros} has no meaning in a PromQL expression — it is left as written and sent to Prometheus verbatim. Reference the variable directly, as in {<label>=~"$${name}"}.`
+        : language === 'markdown'
+          ? `${macros} has no meaning in markdown — it is left as written. Reference the variable directly, as in $${name}.`
+          : language === 'regex'
+            ? `${macros} has no meaning in a regex — it is matched as literal text. Reference the variable directly, as in ^$${name}.`
+            : `${macros} has no meaning in a Lucene expression — it is left as written and matched as literal text. Switch this input to SQL, or reference the variable directly, as in <field>:$${name}.`,
     );
   }
 
+  // Markdown rendering falls back to the text as written rather than failing
+  // like a query would, so nothing else reports an unrecognized format there.
+  if (language === 'markdown') {
+    const badFormat = valueReferences.filter(
+      r =>
+        knownVariableNames.has(r.name) &&
+        r.format != null &&
+        !isVariableFormat(r.format),
+    );
+    if (badFormat.length > 0) {
+      warnings.push(
+        `${formatReferenceList(badFormat)} uses an unknown format, so no variables are substituted. Expected one of: ${VARIABLE_FORMATS.join(', ')}.`,
+      );
+    }
+  }
+
   // An unrecognized format throws during expansion, so it is already reported.
-  const resolved = valueReferences.filter(
-    r =>
-      knownVariableNames.has(r.name) &&
-      (r.format == null || isVariableFormat(r.format)),
+  const variableByName = new Map(variables.map(v => [v.name, v]));
+  // Expansion is only attempted above for macros, so field errors are found
+  // here. A reference with a field error is left out of the checks below.
+  const fieldErrors = new Set<string>();
+  const resolved = valueReferences.flatMap(r => {
+    const variable = variableByName.get(r.name);
+    const { format } = r;
+    if (variable == null || (format != null && !isVariableFormat(format)))
+      return [];
+    try {
+      const parsed = parseReference(variable, r.path ?? [], r.raw);
+      if (parsed) resolveReferenceSegments(variable.name, parsed, r.raw);
+      const effectiveFormat = getEffectiveFormat(parsed, format, language);
+      return [{ ...r, variable, effectiveFormat }];
+    } catch (e) {
+      if (!(e instanceof VariableFieldReferenceError)) throw e;
+      fieldErrors.add(e.message);
+      return [];
+    }
+  });
+  errors.push(...fieldErrors);
+
+  const [referenceRefs, valueVariableRefs] = partition(
+    resolved,
+    r => r.variable.reference != null,
   );
 
-  // The two checks below are specific to SQL's `sqlstring` default format.
+  // The checks below are specific to SQL's `sqlstring` format.
   if (language === 'sql') {
-    const quoted = resolved.filter(
-      r =>
-        (r.format ?? settings.defaultFormat) === 'sqlstring' &&
-        r.inStringLiteral,
+    const quoted = valueVariableRefs.filter(
+      r => r.effectiveFormat === 'sqlstring' && r.inStringLiteral,
     );
     if (quoted.length > 0) {
       const [{ name }] = quoted;
@@ -1261,9 +1546,32 @@ export function validateVariableReferencesInTemplate(
       );
     }
 
-    const unguarded = resolved.filter(
+    const quotedReferences = referenceRefs.filter(
+      r => r.effectiveFormat === 'sqlstring' && r.inStringLiteral,
+    );
+    if (quotedReferences.length > 0) {
+      const [{ name, path }] = quotedReferences;
+      const field = path ? `.${path.join('.')}` : '';
+      errors.push(
+        `${formatReferenceList(quotedReferences)} is wrapped in quotes, but the sqlstring format already quotes the value. Remove the quotes, or use \${${name}${field}:csv} inside them.`,
+      );
+    }
+
+    // Inside a string the backticks become part of the value
+    const quotedIdentifiers = resolved.filter(
+      r => r.effectiveFormat === 'sqlidentifier' && r.inStringLiteral,
+    );
+    if (quotedIdentifiers.length > 0) {
+      const [{ name, path }] = quotedIdentifiers;
+      const field = path ? `.${path.join('.')}` : '';
+      errors.push(
+        `${formatReferenceList(quotedIdentifiers)} is wrapped in quotes, but the sqlidentifier format renders a backtick-quoted identifier. Remove the quotes, or use \${${name}${field}:csv} inside them.`,
+      );
+    }
+
+    const unguarded = valueVariableRefs.filter(
       r =>
-        (r.format ?? settings.defaultFormat) === 'sqlstring' &&
+        r.effectiveFormat === 'sqlstring' &&
         !r.inStringLiteral &&
         r.guardedBy !== r.name,
     );
@@ -1275,18 +1583,29 @@ export function validateVariableReferencesInTemplate(
     }
   }
 
-  // A regex expansion — PromQL's default — is only valid as a matcher value:
-  // both `(api|web)` and the empty-selection `.*` are syntax errors anywhere
-  // else, so `up{service=~$svc}` and `${svc}_total` are mistakes.
+  // A regex or promql expansion is only valid as a quoted matcher value: an
+  // alternation like `(api|web)`, `.*`, or an empty value is a syntax error
+  // anywhere else, so `up{service=~$svc}` and `${svc}_total` are mistakes.
+  // A reference variable's one value, such as a metric name, is valid unquoted.
   if (language === 'promql') {
-    const unquoted = resolved.filter(
-      r =>
-        (r.format ?? settings.defaultFormat) === 'regex' && !r.inStringLiteral,
+    const unquoted = valueVariableRefs.filter(
+      r => isStringLiteralFormat(r.effectiveFormat) && !r.inStringLiteral,
     );
-    if (unquoted.length > 0) {
-      const [{ name }] = unquoted;
+    const isExactValue = (r: (typeof unquoted)[number]) =>
+      r.effectiveFormat === 'promql' && isFilterSingleSelect(r.variable);
+    const groups = [
+      { refs: unquoted.filter(isExactValue), kind: 'a string', op: '=' },
+      {
+        refs: unquoted.filter(r => !isExactValue(r)),
+        kind: 'a regular expression',
+        op: '=~',
+      },
+    ];
+    for (const { refs, kind, op } of groups) {
+      if (refs.length === 0) continue;
+      const [{ name }] = refs;
       warnings.push(
-        `${formatReferenceList(unquoted)} expands to a regular expression, which is only valid inside a quoted matcher value. Wrap it as {<label>=~"$${name}"}, or use \${${name}:csv} to interpolate the values as written.`,
+        `${formatReferenceList(refs)} expands to ${kind}, which is only valid inside a quoted matcher value. Wrap it as {<label>${op}"$${name}"}, or use \${${name}:csv} to interpolate the values as written.`,
       );
     }
   }
@@ -1298,11 +1617,42 @@ export function validateVariableReferencesInTemplate(
  * Returns the names of every variable the template could reference.
  * Never throws: it runs over saved SQL that may be mid-edit or malformed.
  */
-export function getReferencedVariableNames(input: string): string[] {
+export function getReferencedVariableNames(
+  input: string,
+  language: TemplateLanguage = 'sql',
+): string[] {
+  const { skipSqlComments } = languageSettings(language);
   const names = new Set<string>(
-    getVariableReferences(input).map(ref => ref.name),
+    getVariableReferences(input, { skipSqlComments }).map(ref => ref.name),
   );
   return Array.from(names);
+}
+
+/**
+ * The variables among `names` whose options a template needs when "All" is
+ * selected on them: every reference except `$__conditionalAll` and the
+ * references it guards, which "All" turns into 1=1 whatever the options.
+ * `allSelectedNames` can include guards outside `names`, such as static lists.
+ * Never throws.
+ */
+export function getAllSelectionDependencies(
+  input: string,
+  names: Iterable<string>,
+  language: TemplateLanguage = 'sql',
+  allSelectedNames?: ReadonlySet<string>,
+): string[] {
+  const candidates = new Set(names);
+  const { skipSqlComments } = languageSettings(language);
+  const dependencies = getVariableReferences(input, {
+    skipSqlComments,
+    skipConditionalAllFor: allSelectedNames ?? candidates,
+  })
+    .filter(
+      reference =>
+        candidates.has(reference.name) && reference.raw !== '$__conditionalAll',
+    )
+    .map(reference => reference.name);
+  return Array.from(new Set(dependencies));
 }
 
 /** Whether the template uses `$__filter` or `$__conditionalAll` at all. */
@@ -1333,10 +1683,26 @@ export function filterReferencedVariables(
     names = getBuilderVariableReferences(config).map(
       reference => reference.name,
     );
+    if (config.displayType === DisplayType.Markdown && config.markdown) {
+      names.push(...getReferencedVariableNames(config.markdown, 'markdown'));
+    }
   }
 
   const referenced = new Set(names);
   return variables.filter(variable => referenced.has(variable.name));
+}
+
+/** Whether `config`'s text references a data source or connection variable among `variables`. */
+export function configReferencesReferenceVariable(
+  config: ChartConfigWithOptDateRange | SavedChartConfig,
+  variables: ChartVariable[] | undefined,
+): boolean {
+  const referenceVariables =
+    variables?.filter(variable => variable.reference != null) ?? [];
+  return (
+    referenceVariables.length > 0 &&
+    filterReferencedVariables(config, referenceVariables).length > 0
+  );
 }
 
 /** The warning an alerting tile shows when its query references dashboard variables. */

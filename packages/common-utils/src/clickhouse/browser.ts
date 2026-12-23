@@ -49,7 +49,8 @@ export const consoleLogger: Logger = {
   error: params => writeLog(console.error, params),
 };
 
-const localModeFetch: typeof fetch = (
+/** Exported for tests only. */
+export const localModeFetch: typeof fetch = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) => {
@@ -57,8 +58,16 @@ const localModeFetch: typeof fetch = (
   const url = new URL(
     input instanceof URL ? input : input instanceof Request ? input.url : input,
   );
+  init.credentials = 'omit';
 
-  // CORS is unhappy with the authorization header, so we will supply as query params instead
+  // Same origin as the page, as when ClickHouse serves this UI at /clickstack:
+  // CORS does not apply, so the credentials stay in the Authorization header.
+  // In the URL, proxy and load balancer access logs would record the password.
+  if (url.origin === window.location.origin) {
+    return fetch(url.toString(), init);
+  }
+
+  // Cross-origin, CORS is unhappy with the authorization header, so we will supply as query params instead
   const auth: string = init.headers?.['Authorization'];
   const [username, password] = window
     .atob(auth.substring('Bearer'.length))
@@ -67,7 +76,6 @@ const localModeFetch: typeof fetch = (
   delete init.headers?.['authorization'];
   if (username) url.searchParams.set('user', username);
   if (password) url.searchParams.set('password', password);
-  init.credentials = 'omit';
 
   return fetch(`${url.toString()}`, init);
 };

@@ -7,6 +7,8 @@ import cx from 'classnames';
 import sub from 'date-fns/sub';
 import { useQueryState } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
+import { Badge } from '@clickhouse/click-ui';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { convertDateRangeToGranularityString } from '@hyperdx/common-utils/dist/core/utils';
 import {
   isLogSource,
@@ -20,7 +22,6 @@ import {
   ActionIcon,
   Alert,
   Anchor,
-  Badge,
   Breadcrumbs,
   Card,
   Flex,
@@ -41,6 +42,7 @@ import {
 } from '@tabler/icons-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
+import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
 import { TimePicker } from '@/components/TimePicker';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
@@ -58,20 +60,20 @@ import { SourceSelectControlled } from './components/SourceSelect';
 import { useQueriedChartConfig } from './hooks/useChartConfig';
 import { useDashboardRefresh } from './hooks/useDashboardRefresh';
 import { useJsonColumns } from './hooks/useMetadata';
-import { useBrandDisplayName } from './theme/ThemeProvider';
+import { usePageTitle } from './brand';
 import {
   convertV1ChartConfigToV2,
   K8S_CPU_PERCENTAGE_NUMBER_FORMAT,
   K8S_MEM_NUMBER_FORMAT,
 } from './ChartUtils';
-import { withAppNav } from './layout';
+import { withAppNavForSurface } from './layout';
 import NamespaceDetailsSidePanel from './NamespaceDetailsSidePanel';
 import NodeDetailsSidePanel from './NodeDetailsSidePanel';
 import PodDetailsSidePanel from './PodDetailsSidePanel';
 import { useSource, useSources } from './source';
 import { useDefaultTimeRange, useTimeQuery } from './timeQuery';
 import { KubePhase } from './types';
-import { formatNumber, formatUptime } from './utils';
+import { formatUptime } from './utils';
 
 const getKubePhaseNumber = (phase: string) => {
   switch (phase) {
@@ -688,25 +690,9 @@ const NodesTable = ({
                         <Table.Td>{node.name || 'N/A'}</Table.Td>
                         <Table.Td>
                           {node.ready === 1 ? (
-                            <Badge
-                              variant="light"
-                              color="green"
-                              fw="normal"
-                              tt="none"
-                              size="md"
-                            >
-                              Ready
-                            </Badge>
+                            <Badge text="Ready" state="success" />
                           ) : (
-                            <Badge
-                              variant="light"
-                              color="red"
-                              fw="normal"
-                              tt="none"
-                              size="md"
-                            >
-                              Not Ready
-                            </Badge>
+                            <Badge text="Not Ready" state="danger" />
                           )}
                         </Table.Td>
                         <Table.Td>
@@ -886,25 +872,9 @@ const NamespacesTable = ({
                         <Table.Td>{namespace.name || 'N/A'}</Table.Td>
                         <Table.Td>
                           {namespace.phase === 1 ? (
-                            <Badge
-                              variant="light"
-                              color="green"
-                              fw="normal"
-                              tt="none"
-                              size="md"
-                            >
-                              Ready
-                            </Badge>
+                            <Badge text="Ready" state="success" />
                           ) : (
-                            <Badge
-                              variant="light"
-                              color="red"
-                              fw="normal"
-                              tt="none"
-                              size="md"
-                            >
-                              Terminating
-                            </Badge>
+                            <Badge text="Terminating" state="danger" />
                           )}
                         </Table.Td>
                         <Table.Td>
@@ -1049,7 +1019,7 @@ const DEFAULT_INTERVAL = 'Past 1h';
 
 function KubernetesDashboardPage() {
   const defaultTimeRange = useDefaultTimeRange(DEFAULT_INTERVAL);
-  const brandName = useBrandDisplayName();
+  const title = usePageTitle('Kubernetes Dashboard');
   const { data: sources } = useSources();
 
   const [_logSourceId, setLogSourceId] = useQueryState('logSource');
@@ -1255,8 +1225,6 @@ function KubernetesDashboardPage() {
 
   const whereClause = searchQuery;
 
-  const [_searchQuery, _setSearchQuery] = React.useState<string | null>(null);
-
   const { data: logSourceJsonColumns, isLoading: isLoadingJsonColumns } =
     useJsonColumns(
       logSource && {
@@ -1291,71 +1259,68 @@ function KubernetesDashboardPage() {
     };
   }, [isLoadingJsonColumns, logSource, logSourceJsonColumns]);
 
-  const headerLeading = (
-    <Group gap="xs">
-      <SourceSelectControlled
-        name="logSourceId"
-        control={control}
-        allowedSourceKinds={[SourceKind.Log]}
-        size="xs"
-        allowDeselect={false}
-        onSchemaPreview={() => setIsLogSchemaPreviewOpen(true)}
-        isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(logSource)}
-      />
-      <SourceSchemaPreview
-        source={logSource}
-        controlled
-        open={isLogSchemaPreviewOpen}
-        onClose={() => setIsLogSchemaPreviewOpen(false)}
-      />
-      <SourceSelectControlled
-        name="metricSourceId"
-        control={control}
-        allowedSourceKinds={[SourceKind.Metric]}
-        size="xs"
-        allowDeselect={false}
-        onSchemaPreview={() => setIsMetricSchemaPreviewOpen(true)}
-        isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(metricSource)}
-      />
-      <SourceSchemaPreview
-        source={metricSource}
-        controlled
-        open={isMetricSchemaPreviewOpen}
-        onClose={() => setIsMetricSchemaPreviewOpen(false)}
-      />
-    </Group>
-  );
-
-  const headerActions = (
-    <Group gap="xs">
-      <form
-        data-testid="kubernetes-time-form"
-        onSubmit={e => {
-          e.preventDefault();
-          onSearch(displayedTimeInputValue);
-          return false;
-        }}
-      >
-        <TimePicker
-          data-testid="kubernetes-time-picker"
-          inputValue={displayedTimeInputValue}
-          setInputValue={setDisplayedTimeInputValue}
-          onSearch={onSearch}
+  const queryToolbar = (
+    <Group gap="xs" justify="space-between" wrap="wrap">
+      <Group gap="xs" wrap="nowrap">
+        <SourceSelectControlled
+          name="logSourceId"
+          control={control}
+          allowedSourceKinds={[SourceKind.Log]}
+          allowDeselect={false}
+          onSchemaPreview={() => setIsLogSchemaPreviewOpen(true)}
+          isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(logSource)}
         />
-      </form>
-      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-        <ActionIcon
-          onClick={refresh}
-          loading={manualRefreshCooloff}
-          disabled={manualRefreshCooloff}
-          variant="secondary"
-          title="Refresh dashboard"
-          aria-label="Refresh dashboard"
-          size="lg"
+        <SourceSchemaPreview
+          source={logSource}
+          controlled
+          open={isLogSchemaPreviewOpen}
+          onClose={() => setIsLogSchemaPreviewOpen(false)}
+        />
+        <SourceSelectControlled
+          name="metricSourceId"
+          control={control}
+          allowedSourceKinds={[SourceKind.Metric]}
+          allowDeselect={false}
+          onSchemaPreview={() => setIsMetricSchemaPreviewOpen(true)}
+          isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(metricSource)}
+        />
+        <SourceSchemaPreview
+          source={metricSource}
+          controlled
+          open={isMetricSchemaPreviewOpen}
+          onClose={() => setIsMetricSchemaPreviewOpen(false)}
+        />
+      </Group>
+      <Group gap="xs" wrap="nowrap">
+        <form
+          data-testid="kubernetes-time-form"
+          onSubmit={e => {
+            e.preventDefault();
+            onSearch(displayedTimeInputValue);
+            return false;
+          }}
         >
-          <IconRefresh size={18} />
-        </ActionIcon>
-      </Tooltip>
+          <TimePicker
+            data-testid="kubernetes-time-picker"
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={onSearch}
+          />
+        </form>
+        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+          <ActionIcon
+            onClick={refresh}
+            loading={manualRefreshCooloff}
+            disabled={manualRefreshCooloff}
+            variant="secondary"
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+            size="input-sm"
+          >
+            <IconRefresh size={16} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
     </Group>
   );
 
@@ -1370,15 +1335,14 @@ function KubernetesDashboardPage() {
     </Breadcrumbs>
   );
 
-  // Extracted for the same reason as `headerLeading` / `headerActions` /
-  // `pageBreadcrumbs` above: keeps the `<PageLayout>` return shallow and
+  // Extracted for the same reason as `queryToolbar` / `pageBreadcrumbs` above: keeps the `<PageLayout>` return shallow and
   // prevents the ~380-line tab/chart tree below from being wrapped in
   // an extra indentation level, which would otherwise force the deeply
   // nested `convertV1ChartConfigToV2({...})` calls to wrap further.
   const dashboardBody = (
     <>
       <Head>
-        <title>Kubernetes Dashboard – {brandName}</title>
+        <title>{title}</title>
       </Head>
       <OnboardingModal requireSource={false} />
       {metricSource && logSource && (
@@ -1745,9 +1709,7 @@ function KubernetesDashboardPage() {
   return (
     <PageLayout
       data-testid="kubernetes-dashboard-page"
-      breadcrumbs={pageBreadcrumbs}
-      leading={headerLeading}
-      actions={headerActions}
+      header={<PageHeader leading={pageBreadcrumbs} stickyRow={queryToolbar} />}
       padded
       content={dashboardBody}
     />
@@ -1762,6 +1724,9 @@ const KubernetesDashboardPageDynamic = dynamic(
 );
 
 // @ts-expect-error next/dynamic component type does not include the getLayout static
-KubernetesDashboardPageDynamic.getLayout = withAppNav;
+KubernetesDashboardPageDynamic.getLayout = withAppNavForSurface(
+  'dashboard',
+  'kubernetes',
+);
 
 export default KubernetesDashboardPageDynamic;

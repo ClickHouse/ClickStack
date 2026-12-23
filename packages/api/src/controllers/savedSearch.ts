@@ -3,7 +3,7 @@ import {
   SavedSearchSchema,
 } from '@hyperdx/common-utils/dist/types';
 import { groupBy } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { deleteSavedSearchAlerts } from '@/controllers/alerts';
 import Alert from '@/models/alert';
@@ -60,10 +60,14 @@ export function updateSavedSearch(
   savedSearch: SavedSearchWithoutId,
   userId?: string,
 ) {
+  // Callers may pass a merged stored document, which carries `createdBy`.
+  // Drop it so a spread can never rewrite ownership attribution.
+  const { createdBy: _createdBy, ...safeSavedSearch } =
+    savedSearch as SavedSearchWithoutId & { createdBy?: unknown };
   return SavedSearch.findOneAndUpdate(
     { _id: savedSearchId, team: teamId },
     {
-      ...savedSearch,
+      ...safeSavedSearch,
       team: teamId,
       updatedBy: userId,
     },
@@ -86,7 +90,8 @@ export async function deleteSavedSearch(teamId: string, savedSearchId: string) {
   // after the alerts are gone, the search survives without its alerts —
   // recoverable by re-creating alerts, and strictly better than the reverse
   // order's failure mode (orphaned alerts pointing at a deleted saved search).
-  await deleteSavedSearchAlerts(savedSearchId, teamId);
+  const { deletedCount } = await deleteSavedSearchAlerts(savedSearchId, teamId);
+  let deletedAlertCount = deletedCount;
   await SavedSearch.deleteOne({ _id: savedSearchId, team: teamId });
   // Re-sweep after the parent is gone: a concurrent alert-create targeting this
   // saved search could land between the two deletes above and orphan itself.
@@ -96,12 +101,13 @@ export async function deleteSavedSearch(teamId: string, savedSearchId: string) {
   // failure here must not surface as a 500. Log it so the (rare) orphan window
   // is observable and can be swept later, and still return success.
   try {
-    await deleteSavedSearchAlerts(savedSearchId, teamId);
+    const resweep = await deleteSavedSearchAlerts(savedSearchId, teamId);
+    deletedAlertCount += resweep.deletedCount;
   } catch (e) {
     logger.warn(
       { err: e, savedSearchId, team: teamId },
       'Post-delete alert re-sweep failed; a concurrently-created alert may be orphaned for this deleted saved search',
     );
   }
-  return savedSearch;
+  return { savedSearch, deletedAlertCount };
 }

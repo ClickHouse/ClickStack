@@ -4,7 +4,6 @@ import { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/browser'
 import { DEFAULT_PROMQL_REDUCER } from '@hyperdx/common-utils/dist/core/promql';
 import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
-  ChartConfigWithDateRange,
   ChartConfigWithOptDateRange,
   DisplayType,
   MetricsDataType,
@@ -14,6 +13,7 @@ import {
 } from '@hyperdx/common-utils/dist/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import { prometheusApi } from '@/api';
 import { useClickhouseClient } from '@/clickhouse';
@@ -21,6 +21,7 @@ import {
   appendChunk,
   getGranularityAlignedTimeWindows,
   getMinGranularitySeconds,
+  mergeQuerySettings,
   useQueriedChartConfig,
 } from '@/hooks/useChartConfig';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
@@ -91,7 +92,7 @@ jest.mock('@/api', () => ({
 const createMockChartConfig = (
   overrides: Partial<ChartConfigWithOptDateRange> = {},
 ): ChartConfigWithOptDateRange =>
-  ({
+  fromPartial<ChartConfigWithOptDateRange>({
     connection: 'foo',
     from: {
       databaseName: 'default',
@@ -102,7 +103,7 @@ const createMockChartConfig = (
     timestampValueExpression: 'TimestampTime',
     groupBy: 'SeverityText',
     ...overrides,
-  }) as ChartConfigWithOptDateRange;
+  });
 
 const createMockQueryResponse = (data: any[]): ResponseJSON<any> => {
   return {
@@ -130,14 +131,14 @@ describe('useChartConfig', () => {
     it('returns windows aligned to the granularity if the granularity is auto', () => {
       expect(
         getGranularityAlignedTimeWindows(
-          {
+          fromPartial({
             dateRange: [
               new Date('2023-01-10 00:00:00'),
               new Date('2023-01-10 01:00:00'),
             ],
             granularity: 'auto', // will be 1 minute
             timestampValueExpression: 'TimestampTime',
-          } as ChartConfigWithDateRange & { granularity: string },
+          }),
           [
             30, // 30s
             5 * 60, // 5m
@@ -172,14 +173,14 @@ describe('useChartConfig', () => {
     it('returns windows aligned to the granularity if the granularity is larger than the window size', () => {
       expect(
         getGranularityAlignedTimeWindows(
-          {
+          fromPartial({
             dateRange: [
               new Date('2023-01-10 00:00:00'),
               new Date('2023-01-10 00:10:00'),
             ],
             granularity: '1 minute',
             timestampValueExpression: 'TimestampTime',
-          } as ChartConfigWithDateRange & { granularity: string },
+          }),
           [
             30, // 30s
             60, // 1m
@@ -221,14 +222,14 @@ describe('useChartConfig', () => {
     it('Skips windows that would be double-queried due to alignment', () => {
       expect(
         getGranularityAlignedTimeWindows(
-          {
+          fromPartial({
             dateRange: [
               new Date('2023-01-10 00:08:00'),
               new Date('2023-01-10 00:10:00'),
             ],
             granularity: '1 minute',
             timestampValueExpression: 'TimestampTime',
-          } as ChartConfigWithDateRange & { granularity: string },
+          }),
           [
             15, // 15s
           ],
@@ -254,7 +255,7 @@ describe('useChartConfig', () => {
     it('returns windows aligned to the granularity if the granularity is smaller than the window size', () => {
       expect(
         getGranularityAlignedTimeWindows(
-          {
+          fromPartial({
             dateRange: [
               new Date('2023-01-09 22:00:40'),
               new Date('2023-01-10 00:00:30'),
@@ -262,7 +263,7 @@ describe('useChartConfig', () => {
             granularity: '1 minute',
             timestampValueExpression: 'TimestampTime',
             dateRangeEndInclusive: true,
-          } as ChartConfigWithDateRange & { granularity: string },
+          }),
           [
             15 * 60, // 15m
             30 * 60, // 30m
@@ -310,14 +311,14 @@ describe('useChartConfig', () => {
     it('does not return a window that starts before the overall start date', () => {
       expect(
         getGranularityAlignedTimeWindows(
-          {
+          fromPartial({
             dateRange: [
               new Date('2023-01-10 00:00:30'),
               new Date('2023-01-10 00:02:00'),
             ],
             granularity: '1 minute',
             timestampValueExpression: 'TimestampTime',
-          } as ChartConfigWithDateRange & { granularity: string },
+          }),
           [
             60, // 1m
           ],
@@ -343,14 +344,14 @@ describe('useChartConfig', () => {
     it('returns a single window matching the input date range if the input date range is empty', () => {
       expect(
         getGranularityAlignedTimeWindows(
-          {
+          fromPartial({
             dateRange: [
               new Date('2023-01-10 00:00:30'),
               new Date('2023-01-10 00:00:30'),
             ],
             granularity: '1 minute',
             timestampValueExpression: 'TimestampTime',
-          } as ChartConfigWithDateRange & { granularity: string },
+          }),
           [
             60, // 1m
             5 * 60, // 5m
@@ -389,9 +390,9 @@ describe('useChartConfig', () => {
         </QueryClientProvider>
       );
 
-      mockClickhouseClient = {
+      mockClickhouseClient = fromPartial({
         queryChartConfig: jest.fn(),
-      } as unknown as jest.Mocked<ClickhouseClient>;
+      });
 
       jest.mocked(useClickhouseClient).mockReturnValue(mockClickhouseClient);
     });
@@ -400,16 +401,25 @@ describe('useChartConfig', () => {
       const createPromqlConfig = (
         overrides: Partial<ChartConfigWithOptDateRange> = {},
       ): ChartConfigWithOptDateRange =>
-        ({
+        fromPartial<ChartConfigWithOptDateRange>({
           configType: 'promql',
           promqlExpression: 'e2e_service_up',
           connection: 'foo',
+          source: 'source-promql',
           dateRange: [
             new Date('2023-01-10 00:00:00'),
             new Date('2023-01-10 01:00:00'),
           ],
           ...overrides,
-        }) as ChartConfigWithOptDateRange;
+        });
+
+      /** The server resolves the connection and table from the source alone. */
+      const expectOnlySourceNamed = (params: object) => {
+        expect(params).toHaveProperty('sourceId', 'source-promql');
+        expect(params).not.toHaveProperty('connectionId');
+        expect(params).not.toHaveProperty('database');
+        expect(params).not.toHaveProperty('table');
+      };
 
       const matrixResponse = {
         status: 'success' as const,
@@ -768,6 +778,9 @@ describe('useChartConfig', () => {
 
           await waitFor(() => expect(result.current.isSuccess).toBe(true));
           expect(prometheusApi.queryRange).not.toHaveBeenCalled();
+          expectOnlySourceNamed(
+            jest.mocked(prometheusApi.query).mock.calls[0][0],
+          );
           // Evaluated at the end of the window, and timeless: a Date column
           // here would be read back as a time series.
           expect(jest.mocked(prometheusApi.query).mock.calls[0][0].time).toBe(
@@ -801,6 +814,9 @@ describe('useChartConfig', () => {
           await waitFor(() => expect(result.current.isSuccess).toBe(true));
           expect(prometheusApi.query).not.toHaveBeenCalled();
           expect(prometheusApi.queryRange).toHaveBeenCalledTimes(1);
+          expectOnlySourceNamed(
+            jest.mocked(prometheusApi.queryRange).mock.calls[0][0],
+          );
         });
 
         it('reports an expression that evaluates to a string', async () => {
@@ -919,7 +935,7 @@ describe('useChartConfig', () => {
         });
       });
 
-      describe('range reducers', () => {
+      describe('reducers', () => {
         const rangeSamples = {
           status: 'success' as const,
           data: {
@@ -1103,6 +1119,65 @@ describe('useChartConfig', () => {
             expect(prometheusApi.queryRange).toHaveBeenCalledTimes(2),
           );
         });
+
+        it('reduces the matrix an instant range selector returns', async () => {
+          jest.mocked(prometheusApi.query).mockResolvedValue(rangeSamples);
+
+          const config = createPromqlConfig({
+            displayType: DisplayType.Pie,
+            promqlExpression: [
+              {
+                expression: 'e2e_service_up[5m]',
+                queryType: 'instant',
+                reducer: PromqlReducer.Max,
+              },
+            ],
+          });
+          const { result } = renderHook(() => useQueriedChartConfig(config), {
+            wrapper,
+          });
+
+          await waitFor(() => expect(result.current.isSuccess).toBe(true));
+          expect(prometheusApi.queryRange).not.toHaveBeenCalled();
+          expect(result.current.data?.data).toEqual([
+            { series_name: 'e2e_service_up{service="accounting"}', value: 8 },
+            { series_name: 'e2e_service_up{service="api-server"}', value: 3 },
+          ]);
+        });
+
+        it('passes an instant vector through any reducer unchanged', async () => {
+          jest.mocked(prometheusApi.query).mockResolvedValue({
+            status: 'success',
+            data: {
+              resultType: 'vector',
+              result: [
+                {
+                  metric: { __name__: 'e2e_service_up', service: 'accounting' },
+                  value: [1673312400, '7'],
+                },
+              ],
+            },
+          });
+
+          const config = createPromqlConfig({
+            displayType: DisplayType.Number,
+            promqlExpression: [
+              {
+                expression: 'e2e_service_up',
+                queryType: 'instant',
+                reducer: PromqlReducer.Sum,
+              },
+            ],
+          });
+          const { result } = renderHook(() => useQueriedChartConfig(config), {
+            wrapper,
+          });
+
+          await waitFor(() => expect(result.current.isSuccess).toBe(true));
+          expect(result.current.data?.data).toEqual([
+            { series_name: 'e2e_service_up', value: 7 },
+          ]);
+        });
       });
     });
 
@@ -1153,6 +1228,73 @@ describe('useChartConfig', () => {
       });
       expect(result.current.isLoading).toBe(false);
       expect(result.current.isPending).toBe(false);
+    });
+
+    it('passes additionalQuerySettings to the query', async () => {
+      const config = createMockChartConfig({
+        dateRange: undefined,
+        granularity: undefined,
+      });
+      const additionalQuerySettings = [
+        { setting: 'asterisk_include_alias_columns', value: '1' },
+      ];
+
+      mockClickhouseClient.queryChartConfig.mockResolvedValue(
+        createMockQueryResponse([]),
+      );
+
+      const { result } = renderHook(
+        () => useQueriedChartConfig(config, { additionalQuerySettings }),
+        {
+          wrapper,
+        },
+      );
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(mockClickhouseClient.queryChartConfig).toHaveBeenCalledTimes(1);
+      expect(mockClickhouseClient.queryChartConfig).toHaveBeenCalledWith({
+        config,
+        metadata: expect.any(Object),
+        opts: {
+          abort_signal: expect.any(AbortSignal),
+        },
+        querySettings: additionalQuerySettings,
+      });
+    });
+
+    it('adds additionalQuerySettings to a queryKey that the caller passes', async () => {
+      const config = createMockChartConfig({
+        dateRange: undefined,
+        granularity: undefined,
+      });
+      const additionalQuerySettings = [
+        { setting: 'asterisk_include_alias_columns', value: '1' },
+      ];
+
+      mockClickhouseClient.queryChartConfig.mockResolvedValue(
+        createMockQueryResponse([]),
+      );
+
+      const { result } = renderHook(
+        () =>
+          useQueriedChartConfig(config, {
+            queryKey: ['caller-key'],
+            additionalQuerySettings,
+          }),
+        {
+          wrapper,
+        },
+      );
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(
+        queryClient.getQueryCache().find({
+          queryKey: ['caller-key', additionalQuerySettings],
+          exact: true,
+        }),
+      ).toBeDefined();
     });
 
     it('fetches data without chunking when no granularity is provided', async () => {
@@ -2199,20 +2341,26 @@ describe('useChartConfig', () => {
       let resolvePromise2: (value: any) => void;
       let resolvePromise1: (value: any) => void;
 
-      const promise1 = new Promise(resolve => {
+      const promise1 = new Promise<
+        ResponseJSON<Record<string, string | number>>
+      >(resolve => {
         resolvePromise1 = resolve;
       });
-      const promise2 = new Promise(resolve => {
+      const promise2 = new Promise<
+        ResponseJSON<Record<string, string | number>>
+      >(resolve => {
         resolvePromise2 = resolve;
       });
-      const promise3 = new Promise(resolve => {
+      const promise3 = new Promise<
+        ResponseJSON<Record<string, string | number>>
+      >(resolve => {
         resolvePromise3 = resolve;
       });
 
       mockClickhouseClient.queryChartConfig
-        .mockReturnValueOnce(promise1 as any)
-        .mockReturnValueOnce(promise2 as any)
-        .mockReturnValueOnce(promise3 as any);
+        .mockReturnValueOnce(promise1)
+        .mockReturnValueOnce(promise2)
+        .mockReturnValueOnce(promise3);
 
       const { result } = renderHook(
         () =>
@@ -2364,12 +2512,17 @@ describe('useChartConfig', () => {
           },
         ],
       });
+      if (!isBuilderChartConfig(optimizedConfig)) {
+        throw new Error('Expected a BuilderChartConfig');
+      }
 
       // Mock useMVOptimizationExplanation to be in loading state
-      jest.mocked(useMVOptimizationExplanation).mockReturnValue({
-        data: undefined,
-        isLoading: true, // MV optimization is still loading
-      } as any);
+      jest.mocked(useMVOptimizationExplanation).mockReturnValue(
+        fromPartial({
+          data: undefined,
+          isLoading: true, // MV optimization is still loading
+        }),
+      );
 
       renderHook(
         () => useQueriedChartConfig(config, { enableQueryChunking: true }),
@@ -2385,21 +2538,23 @@ describe('useChartConfig', () => {
       expect(mockClickhouseClient.queryChartConfig).not.toHaveBeenCalled();
 
       // Now mock the MV optimization to finish loading with an optimized config
-      jest.mocked(useMVOptimizationExplanation).mockReturnValue({
-        data: {
-          optimizedConfig: optimizedConfig,
-          explanations: [
-            {
-              success: true,
-              mvConfig: {
-                minGranularity: '1 hour',
-                tableName: 'metrics_rollup_1h',
+      jest.mocked(useMVOptimizationExplanation).mockReturnValue(
+        fromPartial({
+          data: {
+            optimizedConfig: optimizedConfig,
+            explanations: [
+              {
+                success: true,
+                mvConfig: {
+                  minGranularity: '1 hour',
+                  tableName: 'metrics_rollup_1h',
+                },
               },
-            },
-          ],
-        },
-        isLoading: false, // MV optimization finished loading
-      } as any);
+            ],
+          },
+          isLoading: false, // MV optimization finished loading
+        }),
+      );
 
       const mockResponse = createMockQueryResponse([
         {
@@ -2467,7 +2622,31 @@ describe('useChartConfig', () => {
       expect(getMinGranularitySeconds(baseMetricSource)).toBeUndefined();
     });
 
-    it('returns undefined for a non-metric source', () => {
+    describe('for a PromQL source', () => {
+      const basePromqlSource = {
+        id: 'source-3',
+        kind: SourceKind.Promql,
+        name: 'Test Prometheus',
+        connection: 'conn-1',
+        from: { databaseName: 'default', tableName: 'metrics_ts' },
+        timestampValueExpression: 'timestamp',
+      } satisfies Extract<TSource, { kind: SourceKind.Promql }>;
+
+      it('converts the source minAutoGranularity setting to seconds', () => {
+        expect(
+          getMinGranularitySeconds({
+            ...basePromqlSource,
+            minAutoGranularity: '1 minute',
+          }),
+        ).toBe(60);
+      });
+
+      it('returns undefined when the source has no minAutoGranularity set', () => {
+        expect(getMinGranularitySeconds(basePromqlSource)).toBeUndefined();
+      });
+    });
+
+    it('returns undefined for a source that has no such setting', () => {
       expect(
         getMinGranularitySeconds({
           id: 'source-2',
@@ -2483,6 +2662,43 @@ describe('useChartConfig', () => {
 
     it('returns undefined when the source is undefined', () => {
       expect(getMinGranularitySeconds(undefined)).toBeUndefined();
+    });
+  });
+
+  describe('mergeQuerySettings', () => {
+    const sourceSettings = [{ setting: 'max_threads', value: '4' }];
+
+    it('returns the source settings unchanged when there is nothing to add', () => {
+      expect(mergeQuerySettings(sourceSettings, undefined)).toBe(
+        sourceSettings,
+      );
+      expect(mergeQuerySettings(undefined, [])).toBeUndefined();
+    });
+
+    it('adds the additional settings after the source settings', () => {
+      expect(
+        mergeQuerySettings(sourceSettings, [
+          { setting: 'asterisk_include_alias_columns', value: '1' },
+        ]),
+      ).toEqual([
+        { setting: 'max_threads', value: '4' },
+        { setting: 'asterisk_include_alias_columns', value: '1' },
+      ]);
+    });
+
+    it('adds only the settings that the source does not define', () => {
+      expect(
+        mergeQuerySettings(
+          [{ setting: 'asterisk_include_alias_columns', value: '0' }],
+          [
+            { setting: 'asterisk_include_materialized_columns', value: '1' },
+            { setting: 'asterisk_include_alias_columns', value: '1' },
+          ],
+        ),
+      ).toEqual([
+        { setting: 'asterisk_include_alias_columns', value: '0' },
+        { setting: 'asterisk_include_materialized_columns', value: '1' },
+      ]);
     });
   });
 

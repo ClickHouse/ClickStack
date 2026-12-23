@@ -1,25 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { formatDistanceToNowStrict } from 'date-fns';
-import numbro from 'numbro';
 import type { SetStateAction } from 'react';
 import TimestampNano from 'timestamp-nano';
 import {
   TableConnection,
+  tcFromSource,
   unquoteIdentifier,
 } from '@hyperdx/common-utils/dist/core/metadata';
+import {
+  ensureQuotedSqlIdentifier,
+  escapeLuceneField,
+  escapeLucenePhrase,
+  splitAndTrimWithBracket,
+} from '@hyperdx/common-utils/dist/core/utils';
 import {
   CATEGORICAL_PALETTE_TOKENS,
   ChartPaletteToken,
   ColorCondition,
-  NumericUnit,
+  isLogSource,
+  isMetricSource,
+  isTraceSource,
   SourceKind,
   TMetricSource,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { SortingState } from '@tanstack/react-table';
 
-import { MetricsDataType, NumberFormat } from './types';
+import { MetricsDataType } from './types';
 
 // From: https://usehooks.com/useWindowSize/
 export function useWindowSize() {
@@ -58,10 +65,6 @@ export const isValidUrl = (input: string) => {
   } catch {
     return false;
   }
-};
-
-export const capitalizeFirstLetter = (input: string) => {
-  return input.charAt(0).toUpperCase() + input.slice(1);
 };
 
 export const getShortUrl = (url: string) => {
@@ -160,7 +163,7 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
   // State to store our value
   // Pass initial state function to useState so logic is only executed once
   const [storedValue, setStoredValue] = useState<T>(
-    getLocalStorageValue<T>(key) ?? initialValue,
+    () => getLocalStorageValue<T>(key) ?? initialValue,
   );
 
   // Create a unique ID for this hook instance
@@ -358,6 +361,27 @@ export const getLogLevelClass = (lvl: string | undefined) => {
 };
 
 /**
+ * Error or warn level of a log row, or undefined when it is neither.
+ * SeverityNumber is normalized by the SDK, so it wins when set; 0 means
+ * unspecified, which falls back to matching SeverityText.
+ * https://github.com/open-telemetry/opentelemetry-specification/blob/v1.59.0/specification/logs/data-model.md#field-severitynumber
+ */
+export function getLogSeverityLevel({
+  severityNumber,
+  severityText,
+}: {
+  severityNumber?: unknown;
+  severityText?: string;
+}): 'error' | 'warn' | undefined {
+  const number = Number(severityNumber);
+  if (number > 0) {
+    return number >= 17 ? 'error' : number >= 13 ? 'warn' : undefined;
+  }
+  const level = getLogLevelClass(severityText);
+  return level === 'error' || level === 'warn' ? level : undefined;
+}
+
+/**
  * Chart Categorical Palette - ten distinguishable hues based on
  * Observable 10 (https://observablehq.com/@d3/color-schemes), with
  * `chart-blue` swapped to `#437eef` to match the brand link color
@@ -377,9 +401,8 @@ export const getLogLevelClass = (lvl: string | undefined) => {
  *
  * Keep in sync with `CATEGORICAL_PALETTE_TOKENS` in
  * `@hyperdx/common-utils/dist/types` and with the `--color-chart-{hue}`
- * vars in `packages/app/src/theme/themes/_chart-categorical-tokens.scss`
- * (the single shared SCSS source for categorical hues; both brand
- * themes `@use` it).
+ * vars in `packages/app/src/theme/_chart-categorical-tokens.scss`
+ * (the single shared SCSS source for categorical hues).
  */
 type CategoricalChartPaletteToken = (typeof CATEGORICAL_PALETTE_TOKENS)[number];
 
@@ -423,25 +446,13 @@ type SemanticChartColorKey =
   | 'errorHighlight';
 
 /**
- * Per-brand semantic chart palette. SSR / `getComputedStyle` fallback
- * for `getChartColor{Success,Warning,Error,Info,*Highlight}` helpers.
+ * Semantic chart palette. SSR / `getComputedStyle` fallback for
+ * `getChartColor{Success,Warning,Error,Info,*Highlight}` helpers.
  * Live values come from `--color-chart-{success|warning|error|info}[-highlight]`
  * in `_chart-categorical-tokens.scss` (`chart-semantic-tokens` mixin).
- *
- * Kept per-brand (instead of collapsed to one object) so the
- * `Record<'hyperdx' | 'clickstack', SemanticChartHexes>` constraint
- * forces both brands to declare every semantic key — dropping or
- * renaming one in either entry becomes a compile error rather than a
- * silent runtime divergence between SSR and client. The two entries
- * are byte-identical today; collapse to a flat object if and when a
- * brand actually needs to diverge.
  */
-type SemanticChartHexes = Readonly<Record<SemanticChartColorKey, string>>;
-
-const SEMANTIC_CHART_PALETTE: Readonly<
-  Record<'hyperdx' | 'clickstack', SemanticChartHexes>
-> = {
-  hyperdx: {
+const SEMANTIC_CHART_PALETTE: Readonly<Record<SemanticChartColorKey, string>> =
+  {
     success: '#3ca951',
     warning: '#efb118',
     error: '#ff725c',
@@ -449,17 +460,7 @@ const SEMANTIC_CHART_PALETTE: Readonly<
     successHighlight: '#80d9b3',
     warningHighlight: '#f5c94d',
     errorHighlight: '#ffa090',
-  },
-  clickstack: {
-    success: '#3ca951',
-    warning: '#efb118',
-    error: '#ff725c',
-    info: '#437eef',
-    successHighlight: '#80d9b3',
-    warningHighlight: '#f5c94d',
-    errorHighlight: '#ffa090',
-  },
-};
+  };
 
 /**
  * Ordered hex array for positional series assignment.
@@ -498,27 +499,6 @@ export {
 export type { ChartPaletteToken };
 
 /**
- * Detects the active theme by checking for theme classes on documentElement.
- * Returns 'clickstack' if theme-clickstack class is present, 'hyperdx' otherwise.
- * Note: classList.contains() is O(1) and fast - no caching needed.
- */
-function detectActiveTheme(): 'clickstack' | 'hyperdx' {
-  if (typeof window === 'undefined') {
-    // SSR: default to hyperdx (can't detect theme without DOM)
-    return 'hyperdx';
-  }
-
-  try {
-    const isClickStack =
-      document.documentElement.classList.contains('theme-clickstack');
-    return isClickStack ? 'clickstack' : 'hyperdx';
-  } catch {
-    // Fallback if DOM access fails
-    return 'hyperdx';
-  }
-}
-
-/**
  * Returns the Nth categorical chart hex by series index. Index wraps
  * modulo `CATEGORICAL_PALETTE_TOKENS.length`.
  *
@@ -543,10 +523,10 @@ function getColorFromCSSVariable(index: number): string {
  * always resolve to the same value, and skipping `getComputedStyle`
  * avoids an unnecessary layout read per series.
  *
- * Semantic tokens (`chart-success`, `-warning`, `-error`) DO vary per
- * brand, so they read the matching CSS var (`--color-chart-{name}`)
- * via `getComputedStyle` and fall back to the active theme's entry in
- * `SEMANTIC_CHART_PALETTE` for SSR / `getComputedStyle` failures.
+ * Semantic tokens (`chart-success`, `-warning`, `-error`) read the
+ * matching CSS var (`--color-chart-{name}`) via `getComputedStyle` and
+ * fall back to `SEMANTIC_CHART_PALETTE` for SSR / `getComputedStyle`
+ * failures.
  *
  * @example
  *   getColorFromCSSToken('chart-blue')     // Observable blue (both themes)
@@ -594,12 +574,11 @@ function semanticTokenFallback(
     case 'chart-success':
     case 'chart-warning':
     case 'chart-error': {
-      const theme = detectActiveTheme();
       const key = token.slice('chart-'.length) as
         | 'success'
         | 'warning'
         | 'error';
-      return SEMANTIC_CHART_PALETTE[theme][key];
+      return SEMANTIC_CHART_PALETTE[key];
     }
     default: {
       // Exhaustiveness assertion: if a new semantic token lands on
@@ -707,9 +686,8 @@ export function hashCode(str: string) {
 }
 
 /**
- * Theme-aware semantic chart color resolver. Reads `cssVarName` from
- * `documentElement` and falls back to the active theme's value from
- * `SEMANTIC_CHART_PALETTE` (HyperDX during SSR).
+ * Semantic chart color resolver. Reads `cssVarName` from
+ * `documentElement` and falls back to `SEMANTIC_CHART_PALETTE`.
  *
  * Charts typically render client-side after data fetching, so hydration
  * mismatches between the SSR fallback and the live var are rare.
@@ -719,7 +697,7 @@ function getSemanticChartColor(
   key: SemanticChartColorKey,
 ): string {
   if (typeof window === 'undefined') {
-    return SEMANTIC_CHART_PALETTE.hyperdx[key];
+    return SEMANTIC_CHART_PALETTE[key];
   }
 
   try {
@@ -732,11 +710,11 @@ function getSemanticChartColor(
     // Fallback if getComputedStyle fails
   }
 
-  return SEMANTIC_CHART_PALETTE[detectActiveTheme()][key];
+  return SEMANTIC_CHART_PALETTE[key];
 }
 
-// Semantic chart colors (theme-aware). Read from CSS variables with
-// per-theme fallbacks in `SEMANTIC_CHART_PALETTE`.
+// Semantic chart colors. Read from CSS variables with fallbacks in
+// `SEMANTIC_CHART_PALETTE`.
 export function getChartColorSuccess(): string {
   return getSemanticChartColor('--color-chart-success', 'success');
 }
@@ -750,7 +728,7 @@ export function getChartColorError(): string {
 }
 
 /** Chart blue used for info-level logs and similar "neutral / default"
- *  series. Same hue as categorical `chart-blue` on both brands. */
+ *  series. Same hue as categorical `chart-blue`. */
 export function getChartColorInfo(): string {
   return getSemanticChartColor('--color-chart-info', 'info');
 }
@@ -834,279 +812,6 @@ export const usePrevious = <T>(value: T): T | undefined => {
   return ref.current;
 };
 
-type AutoScaleUnitConfig = {
-  type: 'auto_scale';
-  base: 'iec' | 'si';
-  isBits: boolean;
-  perSec: boolean;
-};
-
-type FixedUnitConfig = {
-  type: 'fixed';
-  suffix: string;
-};
-
-type UnitFormatConfig = AutoScaleUnitConfig | FixedUnitConfig;
-
-const NUMERIC_UNIT_CONFIGS: Record<NumericUnit, UnitFormatConfig> = {
-  // Data
-  [NumericUnit.BytesIEC]: {
-    type: 'auto_scale',
-    base: 'iec',
-    isBits: false,
-    perSec: false,
-  },
-  [NumericUnit.BytesSI]: {
-    type: 'auto_scale',
-    base: 'si',
-    isBits: false,
-    perSec: false,
-  },
-  [NumericUnit.BitsIEC]: {
-    type: 'auto_scale',
-    base: 'iec',
-    isBits: true,
-    perSec: false,
-  },
-  [NumericUnit.BitsSI]: {
-    type: 'auto_scale',
-    base: 'si',
-    isBits: true,
-    perSec: false,
-  },
-  [NumericUnit.Kibibytes]: { type: 'fixed', suffix: 'KiB' },
-  [NumericUnit.Kilobytes]: { type: 'fixed', suffix: 'KB' },
-  [NumericUnit.Mebibytes]: { type: 'fixed', suffix: 'MiB' },
-  [NumericUnit.Megabytes]: { type: 'fixed', suffix: 'MB' },
-  [NumericUnit.Gibibytes]: { type: 'fixed', suffix: 'GiB' },
-  [NumericUnit.Gigabytes]: { type: 'fixed', suffix: 'GB' },
-  [NumericUnit.Tebibytes]: { type: 'fixed', suffix: 'TiB' },
-  [NumericUnit.Terabytes]: { type: 'fixed', suffix: 'TB' },
-  [NumericUnit.Pebibytes]: { type: 'fixed', suffix: 'PiB' },
-  [NumericUnit.Petabytes]: { type: 'fixed', suffix: 'PB' },
-  // Data Rate
-  [NumericUnit.PacketsSec]: { type: 'fixed', suffix: 'pkt/s' },
-  [NumericUnit.BytesSecIEC]: {
-    type: 'auto_scale',
-    base: 'iec',
-    isBits: false,
-    perSec: true,
-  },
-  [NumericUnit.BytesSecSI]: {
-    type: 'auto_scale',
-    base: 'si',
-    isBits: false,
-    perSec: true,
-  },
-  [NumericUnit.BitsSecIEC]: {
-    type: 'auto_scale',
-    base: 'iec',
-    isBits: true,
-    perSec: true,
-  },
-  [NumericUnit.BitsSecSI]: {
-    type: 'auto_scale',
-    base: 'si',
-    isBits: true,
-    perSec: true,
-  },
-  [NumericUnit.KibibytesSec]: { type: 'fixed', suffix: 'KiB/s' },
-  [NumericUnit.KibibitsSec]: { type: 'fixed', suffix: 'Kibit/s' },
-  [NumericUnit.KilobytesSec]: { type: 'fixed', suffix: 'KB/s' },
-  [NumericUnit.KilobitsSec]: { type: 'fixed', suffix: 'Kbit/s' },
-  [NumericUnit.MebibytesSec]: { type: 'fixed', suffix: 'MiB/s' },
-  [NumericUnit.MebibitsSec]: { type: 'fixed', suffix: 'Mibit/s' },
-  [NumericUnit.MegabytesSec]: { type: 'fixed', suffix: 'MB/s' },
-  [NumericUnit.MegabitsSec]: { type: 'fixed', suffix: 'Mbit/s' },
-  [NumericUnit.GibibytesSec]: { type: 'fixed', suffix: 'GiB/s' },
-  [NumericUnit.GibibitsSec]: { type: 'fixed', suffix: 'Gibit/s' },
-  [NumericUnit.GigabytesSec]: { type: 'fixed', suffix: 'GB/s' },
-  [NumericUnit.GigabitsSec]: { type: 'fixed', suffix: 'Gbit/s' },
-  [NumericUnit.TebibytesSec]: { type: 'fixed', suffix: 'TiB/s' },
-  [NumericUnit.TebibitsSec]: { type: 'fixed', suffix: 'Tibit/s' },
-  [NumericUnit.TerabytesSec]: { type: 'fixed', suffix: 'TB/s' },
-  [NumericUnit.TerabitsSec]: { type: 'fixed', suffix: 'Tbit/s' },
-  [NumericUnit.PebibytesSec]: { type: 'fixed', suffix: 'PiB/s' },
-  [NumericUnit.PebibitsSec]: { type: 'fixed', suffix: 'Pibit/s' },
-  [NumericUnit.PetabytesSec]: { type: 'fixed', suffix: 'PB/s' },
-  [NumericUnit.PetabitsSec]: { type: 'fixed', suffix: 'Pbit/s' },
-  // Throughput
-  [NumericUnit.Cps]: { type: 'fixed', suffix: 'cps' },
-  [NumericUnit.Ops]: { type: 'fixed', suffix: 'ops' },
-  [NumericUnit.Rps]: { type: 'fixed', suffix: 'rps' },
-  [NumericUnit.ReadsSec]: { type: 'fixed', suffix: 'rps' },
-  [NumericUnit.Wps]: { type: 'fixed', suffix: 'wps' },
-  [NumericUnit.Iops]: { type: 'fixed', suffix: 'iops' },
-  [NumericUnit.Cpm]: { type: 'fixed', suffix: 'cpm' },
-  [NumericUnit.Opm]: { type: 'fixed', suffix: 'opm' },
-  [NumericUnit.RpmReads]: { type: 'fixed', suffix: 'rpm' },
-  [NumericUnit.Wpm]: { type: 'fixed', suffix: 'wpm' },
-};
-
-// A fixed unit's suffix is the same on every value, unlike an auto-scale
-// one (KiB/MiB/GiB...), so it carries no information on its own.
-export function isFixedNumericUnit(numericUnit?: NumericUnit): boolean {
-  return (
-    numericUnit != null && NUMERIC_UNIT_CONFIGS[numericUnit]?.type === 'fixed'
-  );
-}
-
-const IEC_BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-const SI_BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-const IEC_BIT_UNITS = ['b', 'Kibit', 'Mibit', 'Gibit', 'Tibit', 'Pibit'];
-const SI_BIT_UNITS = ['b', 'Kbit', 'Mbit', 'Gbit', 'Tbit', 'Pbit'];
-
-const formatAutoScaleData = (
-  value: number,
-  base: 'iec' | 'si',
-  isBits: boolean,
-  perSec: boolean,
-  mantissa: number,
-): string => {
-  const divisor = base === 'iec' ? 1024 : 1000;
-  const units =
-    base === 'iec'
-      ? isBits
-        ? IEC_BIT_UNITS
-        : IEC_BYTE_UNITS
-      : isBits
-        ? SI_BIT_UNITS
-        : SI_BYTE_UNITS;
-  const rateSuffix = perSec ? '/s' : '';
-
-  let absVal = Math.abs(value);
-  let i = 0;
-  while (absVal >= divisor && i < units.length - 1) {
-    absVal /= divisor;
-    i++;
-  }
-  const scaledValue = value < 0 ? -absVal : absVal;
-  return `${scaledValue.toFixed(mantissa)} ${units[i]}${rateSuffix}`;
-};
-
-export const formatNumber = (
-  value?: string | number,
-  options?: NumberFormat,
-): string => {
-  if (!value && value !== 0) {
-    return 'N/A';
-  }
-
-  // Guard against NaN only - ClickHouse can return numbers as strings, which
-  // we should still format. Only truly non-numeric values (NaN) get passed through.
-  if (typeof value !== 'number') {
-    if (isNaN(Number(value))) {
-      return String(value);
-    }
-    value = Number(value);
-  }
-
-  if (!options) {
-    return value.toString();
-  }
-
-  const mantissa = options.mantissa ?? 0;
-
-  // Handle new unit categories with numericUnit
-  if (
-    options.numericUnit &&
-    (options.output === 'byte' ||
-      options.output === 'data_rate' ||
-      options.output === 'throughput')
-  ) {
-    const config = NUMERIC_UNIT_CONFIGS[options.numericUnit];
-    if (config) {
-      if (config.type === 'auto_scale') {
-        return formatAutoScaleData(
-          value,
-          config.base,
-          config.isBits,
-          config.perSec,
-          mantissa,
-        );
-      }
-      return `${value.toFixed(mantissa)} ${config.suffix}`;
-    }
-  }
-
-  // Handle data_rate / throughput without a numericUnit — fall through to number
-  if (options.output === 'data_rate' || options.output === 'throughput') {
-    return value.toFixed(mantissa);
-  }
-
-  if (options.output === 'duration') {
-    const factor = options.factor ?? 1;
-    const ms = value * factor * 1000;
-    return formatDurationMs(ms);
-  }
-
-  const numbroFormat: numbro.Format = {
-    output: options.output || 'number',
-    mantissa: mantissa,
-    thousandSeparated: options.thousandSeparated || false,
-    average: options.average || false,
-    ...(options.output === 'byte' && {
-      base: options.decimalBytes ? 'decimal' : 'general',
-      spaceSeparated: true,
-      average: false,
-    }),
-    ...(options.output === 'currency' && {
-      currencySymbol: options.currencySymbol || '$',
-    }),
-  };
-
-  // Factor is only currently available for the time output
-  const factor = options.output === 'time' ? (options.factor ?? 1) : 1;
-
-  return (
-    numbro(value * factor).format(numbroFormat) +
-    (options.unit ? ` ${options.unit}` : '')
-  );
-};
-
-/**
- * Formats a duration value given in milliseconds into a human-readable
- * adaptive string (e.g. "120.41s", "45ms", "3µs"). Mirrors the trace
- * waterfall rendering style.
- */
-export function formatDurationMs(ms: number): string {
-  if (ms < 0) {
-    return `-${formatDurationMs(-ms)}`;
-  }
-
-  if (ms === 0) {
-    return '0ms';
-  }
-
-  if (ms < 1) {
-    const µs = ms * 1000;
-    if (µs < 10) {
-      return `${parseFloat(µs.toPrecision(2))}µs`;
-    }
-    const µsRounded = Math.round(µs);
-    if (µsRounded < 1000) {
-      return `${µsRounded}µs`;
-    }
-  }
-
-  if (ms < 1000) {
-    if (ms < 10) {
-      return `${parseFloat(ms.toPrecision(3))}ms`;
-    }
-    return `${parseFloat(ms.toFixed(1))}ms`;
-  }
-
-  if (ms < 60_000) {
-    return `${parseFloat((ms / 1000).toFixed(2))}s`;
-  }
-
-  if (ms < 3_600_000) {
-    return `${parseFloat((ms / 60_000).toFixed(2))}min`;
-  }
-
-  return `${parseFloat((ms / 3_600_000).toFixed(2))}h`;
-}
-
 // Compact duration labels for axis ticks. An explicit `precision` overrides
 // each branch's own default significant-digit count.
 export function formatDurationMsCompact(
@@ -1166,24 +871,29 @@ export const formatUptime = (seconds: number) => {
 const escapeSqlSingleQuoted = (v: string): string =>
   v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
+// `arrayIndexes` (optional) holds the positions in `path` that index into an
+// array. It only affects JSON columns: a numeric segment at one of those
+// positions is a 1-based subscript (`Col.\`events\`[1]`), not a quoted key
+// (`Col.\`events\`.\`0\``), which matches nothing. Callers that cannot tell
+// arrays from objects omit it and keep numeric segments as keys.
 export const mergePath = (
   path: string[],
   jsonColumns: string[] = [],
   mapColumns: string[] = [],
+  arrayIndexes?: ReadonlySet<number>,
 ) => {
   const [key, ...rest] = path;
   if (rest.length === 0) {
     return key;
   }
   if (jsonColumns.includes(key)) {
-    return `${key}.${rest
-      .map(v =>
-        v
-          .split('.')
-          .map(v => (v.startsWith('`') && v.endsWith('`') ? v : `\`${v}\``))
-          .join('.'),
-      )
-      .join('.')}`;
+    return rest.reduce((expr, v, i) => {
+      if (arrayIndexes?.has(i + 1) && /^\d+$/.test(v)) {
+        return `${expr}[${Number(v) + 1}]`;
+      }
+      const quoted = v.split('.').map(ensureQuotedSqlIdentifier).join('.');
+      return `${expr}.${quoted}`;
+    }, key);
   }
   if (mapColumns.includes(key)) {
     // Map columns always take string-key subscripts; ClickHouse's Map index
@@ -1223,6 +933,26 @@ export const selectItemExpression = (item: string): string =>
 const selectItemAlias = (item: string): string | undefined => {
   const alias = SELECT_ALIAS_REGEX.exec(item)?.[1];
   return alias == null ? undefined : unquoteIdentifier(alias);
+};
+
+/**
+ * Removed SELECT items whose alias left with them. Rewriting the expression,
+ * or the casing of AS, keeps the alias, so a sort on it still resolves.
+ */
+export const selectItemsWithRemovedAlias = (
+  removedItems: readonly string[],
+  nextSelect: string,
+): string[] => {
+  const keptAliases = new Set(
+    splitAndTrimWithBracket(nextSelect).flatMap(item => {
+      const alias = selectItemAlias(item);
+      return alias == null ? [] : [alias];
+    }),
+  );
+  return removedItems.filter(item => {
+    const alias = selectItemAlias(item);
+    return alias == null || !keptAliases.has(alias);
+  });
 };
 
 /**
@@ -1272,24 +1002,108 @@ export const withMapKeyAlias = (
   return `${column} AS "${key}"`;
 };
 
+/** Drop ORDER BY keys that name one of these aliases. Undefined when none did. */
+const orderByWithoutAliases = (
+  orderBy: string,
+  aliases: readonly string[],
+): string | undefined => {
+  if (aliases.length === 0) return undefined;
+  // An alias can be written bare, double-quoted, or backtick-quoted in ORDER BY
+  const aliasForms = aliases.flatMap(alias => [
+    alias,
+    `"${alias}"`,
+    `\`${alias}\``,
+  ]);
+  // The alias may be followed by ASC/DESC, NULLS FIRST/LAST, COLLATE, or
+  // WITH FILL, so match it as the key's leading token.
+  const sortsByAlias = (key: string) =>
+    aliasForms.some(
+      form =>
+        key === form || (key.startsWith(form) && /\s/.test(key[form.length])),
+    );
+  const keys = splitAndTrimWithBracket(orderBy);
+  const kept = keys.filter(key => !sortsByAlias(key));
+  if (kept.length === keys.length) return undefined;
+  return kept.join(', ');
+};
+
 /**
- * The sort to keep once a SELECT item is removed. Sorting on an aliased column
- * from the table header orders by the alias itself (`"service.name" DESC`),
- * which stops resolving once the item is gone, so that falls back to the
- * default sort.
+ * The sort to keep once SELECT items are removed. Sorting on an aliased
+ * column orders by the alias itself (`"service.name" DESC`), which stops
+ * resolving once the item is gone. Each top-level key that sorts by one of
+ * those aliases is dropped. When none remain, the fallback sort is used with
+ * the same keys removed: a saved search's sort is that fallback, so it can
+ * still name the alias. The source default is used when that leaves nothing.
+ * An empty orderBy means "use the fallback", so the fallback is stripped too
+ * rather than left to apply unchanged.
  */
+export const orderByAfterRemovingSelectItems = (
+  items: readonly string[],
+  orderBy: string,
+  defaultOrderBy: string,
+  sourceOrderBy = '',
+): string => {
+  const aliases = items.flatMap(item => {
+    const alias = selectItemAlias(item);
+    return alias == null ? [] : [alias];
+  });
+  const explicit = orderBy.trim();
+  if (explicit !== '') {
+    const next = orderByWithoutAliases(explicit, aliases);
+    if (next == null) return orderBy;
+    if (next !== '') return next;
+  }
+  const fallback = orderByWithoutAliases(defaultOrderBy, aliases);
+  if (fallback == null) return explicit === '' ? orderBy : defaultOrderBy;
+  if (fallback !== '') return fallback;
+  return sourceOrderBy;
+};
+
+/**
+ * The sort to keep after the SELECT list changes from one clause to another.
+ * Items that left the list take the sorts on their aliases with them, unless
+ * the new list still defines that alias. See orderByAfterRemovingSelectItems
+ * for what replaces a sort that is dropped.
+ */
+export const orderByAfterSelectChange = ({
+  prevSelect,
+  nextSelect,
+  orderBy,
+  fallbackOrderBy,
+  sourceOrderBy = '',
+}: {
+  prevSelect: string;
+  nextSelect: string;
+  /** The sort in the search form. "" means the fallback is in use. */
+  orderBy: string;
+  /** The saved search's sort when one is loaded, else the source's. */
+  fallbackOrderBy: string;
+  sourceOrderBy?: string;
+}): string => {
+  const kept = splitAndTrimWithBracket(nextSelect);
+  const removed = splitAndTrimWithBracket(prevSelect).filter(
+    item => !kept.includes(item),
+  );
+  return orderByAfterRemovingSelectItems(
+    selectItemsWithRemovedAlias(removed, nextSelect),
+    orderBy,
+    fallbackOrderBy,
+    sourceOrderBy,
+  );
+};
+
 export const orderByAfterRemovingSelectItem = (
   item: string,
   orderBy: string,
   defaultOrderBy: string,
-): string => {
-  const alias = selectItemAlias(item);
-  if (alias == null) {
-    return orderBy;
-  }
-  const sortedBy = orderBy.trim().replace(/\s+(ASC|DESC)$/i, '');
-  return sortedBy === `"${alias}"` ? defaultOrderBy : orderBy;
-};
+  sourceOrderBy = '',
+): string =>
+  orderByAfterRemovingSelectItems(
+    [item],
+    orderBy,
+    defaultOrderBy,
+    sourceOrderBy,
+  );
 
 const _useTry = <T>(fn: () => T): [null | Error | unknown, null | T] => {
   let output = null;
@@ -1316,10 +1130,6 @@ function escapeSqlValueSingleQuoted(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "''");
 }
 
-function escapeLuceneDoubleQuoted(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
 export function formatAttributeClause(
   column: string,
   field: string,
@@ -1327,8 +1137,8 @@ export function formatAttributeClause(
   isSql: boolean,
 ): string {
   return isSql
-    ? `${column}['${field}']='${escapeSqlValueSingleQuoted(value)}'`
-    : `${column}.${field}:"${escapeLuceneDoubleQuoted(value)}"`;
+    ? `${column}['${escapeSqlValueSingleQuoted(field)}']='${escapeSqlValueSingleQuoted(value)}'`
+    : `${column}.${escapeLuceneField(field)}:"${escapeLucenePhrase(value)}"`;
 }
 
 export function formatColumnEquals(
@@ -1339,7 +1149,7 @@ export function formatColumnEquals(
   if (isSql) {
     return `${column} = '${escapeSqlValueSingleQuoted(value)}'`;
   }
-  return `${column}:"${escapeLuceneDoubleQuoted(value)}"`;
+  return `${column}:"${escapeLucenePhrase(value)}"`;
 }
 
 /**
@@ -1387,6 +1197,41 @@ export function getAllMetricTables(source: TSource): TableConnection[] {
 }
 
 /**
+ * Tables of the enabled sources on a connection, including metric tables and
+ * materialized views, for SQL editor autocomplete.
+ */
+export function getTableConnectionsForConnection(
+  sources: TSource[] | undefined,
+  connectionId: string | undefined,
+): TableConnection[] {
+  if (!sources || !connectionId) return [];
+  return sources
+    .filter(s => s.connection === connectionId && !s.disabled)
+    .flatMap(source => {
+      const tables: TableConnection[] = getAllMetricTables(source);
+
+      if (!isMetricSource(source)) {
+        tables.push(tcFromSource(source));
+      }
+
+      if (
+        (isLogSource(source) || isTraceSource(source)) &&
+        source.materializedViews
+      ) {
+        tables.push(
+          ...source.materializedViews.map(mv => ({
+            databaseName: mv.databaseName,
+            tableName: mv.tableName,
+            connectionId: source.connection,
+          })),
+        );
+      }
+
+      return tables;
+    });
+}
+
+/**
  * Converts (T | T[]) to T[]. If undefined, empty array
  */
 export function toArray<T>(obj?: T | T[]): T[] {
@@ -1399,50 +1244,6 @@ export const stripTrailingSlash = (url: string | undefined | null): string => {
     throw new Error('URL must be a non-empty string');
   }
   return url.endsWith('/') ? url.slice(0, -1) : url;
-};
-
-/**
- * Converts the given SortingState into a SQL Order By string
- * Note, only the first element of the SortingState is used. Returns
- * undefined if the input is null or empty.
- *
- * Output format: "<column> <ASC|DESC>"
- * */
-export const sortingStateToOrderByString = (
-  sort: SortingState | null,
-): string | undefined => {
-  const firstSort = sort?.at(0);
-  return firstSort
-    ? `${firstSort.id} ${firstSort.desc ? 'DESC' : 'ASC'}`
-    : undefined;
-};
-
-/**
- * Converts the given SQL Order By string into a SortingState.
- *
- * Expects format matching the output of sortingStateToOrderByString
- * ("<column> <ASC|DESC>"). Returns undefined if the input is invalid.
- */
-export const orderByStringToSortingState = (
-  orderBy: string | undefined,
-): SortingState | undefined => {
-  if (!orderBy) {
-    return undefined;
-  }
-
-  const orderByParts = orderBy.split(' ');
-  const endsWithDirection = orderBy.toLowerCase().match(/ (asc|desc)$/i);
-
-  if (orderByParts.length !== 2 || !endsWithDirection) {
-    return undefined;
-  }
-
-  return [
-    {
-      id: orderByParts[0].trim(),
-      desc: orderByParts[1].trim().toUpperCase() === 'DESC',
-    },
-  ];
 };
 
 export const mapKeyBy = <T>(array: T[], key: keyof T) => {

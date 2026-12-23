@@ -1,12 +1,19 @@
+import {
+  getFilterVariableName,
+  isFilterVariableEnabled,
+} from '@hyperdx/common-utils/dist/filters';
+import { isPromqlSavedChartConfig } from '@hyperdx/common-utils/dist/guards';
 import type { DashboardContainer } from '@hyperdx/common-utils/dist/types';
 import { uniq } from 'lodash';
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { recordDashboardOnboardingIfHasTiles } from '@/controllers/dashboard';
+import { UPSERT_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { formatZodIssues, mcpUserError } from '@/mcp/utils/errors';
+import { isPromqlEnabled } from '@/mcp/utils/promql';
 import Dashboard, { IDashboard } from '@/models/dashboard';
 import {
   cleanupDashboardAlerts,
@@ -14,27 +21,30 @@ import {
   convertExternalTilesToInternal,
   convertToExternalDashboard,
   createDashboardBodySchema,
+  isPromqlFilter,
   resolveSavedQueryLanguage,
   updateDashboardBodySchema,
   validateDashboardTiles,
 } from '@/routers/external-api/v2/utils/dashboards';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
-import {
-  MAX_TAG_LENGTH,
-  MAX_TAGS,
-  objectIdSchema,
-  tagsSchema,
-} from '@/utils/zod';
+import { objectIdSchema, tagsSchema } from '@/utils/zod';
 
-import type { McpDashboardFilter } from './schemas';
-import { mcpContainersParam, mcpFiltersParam, mcpTilesParam } from './schemas';
+import type { McpDashboardFilter, McpSavedFilterValues } from './schemas';
+import {
+  buildMcpFiltersParam,
+  buildMcpTilesParam,
+  mcpContainersParam,
+  mcpSavedDateRangeParam,
+  mcpSavedFilterValuesParam,
+} from './schemas';
 import {
   getFilterVariableWarnings,
   getRawSqlMissingSourceError,
   getRawSqlTileMacroWarnings,
+  getSavedFilterValueWarnings,
   getTileVariableWarnings,
 } from './validation';
-import { withResolvedFilterVariableNames } from './variables';
+import { toMcpOutputFilters } from './variables';
 
 export function registerSaveDashboard({
   context,
@@ -42,14 +52,16 @@ export function registerSaveDashboard({
 }: ToolRegistrar): void {
   const { teamId, userId } = context;
   const frontendUrl = config.FRONTEND_URL;
+  const promqlEnabled = isPromqlEnabled(context);
 
   registerTool(
     'clickstack_save_dashboard',
     {
       title: 'Create or Update Dashboard',
-      annotations: { destructiveHint: true },
+      annotations: UPSERT_TOOL,
       description:
         'Create a new dashboard (omit id) or update an existing one (provide id). ' +
+        'Use savedDateRange to set or clear the default time range. ' +
         'Call clickstack_list_sources first to obtain sourceId and connectionId values. ' +
         'IMPORTANT: After saving a dashboard, always run clickstack_query_tiles to validate ' +
         'every tile in one call (or clickstack_query_tile for a single tile) and confirm the ' +
@@ -63,12 +75,14 @@ export function registerSaveDashboard({
             'Dashboard ID. Omit to create a new dashboard, provide to update an existing one.',
           ),
         name: z.string().describe('Dashboard name'),
-        tiles: mcpTilesParam,
+        tiles: buildMcpTilesParam(promqlEnabled),
         tags: tagsSchema.describe(
-          `Dashboard tags. Up to ${MAX_TAGS} tags, each at most ${MAX_TAG_LENGTH} characters.`,
+          'Labels for organizing the dashboard; clickstack_search_dashboards can filter by them.',
         ),
         containers: mcpContainersParam.optional(),
-        filters: mcpFiltersParam.optional(),
+        filters: buildMcpFiltersParam(promqlEnabled).optional(),
+        savedFilterValues: mcpSavedFilterValuesParam.optional(),
+        savedDateRange: mcpSavedDateRangeParam,
       }),
     },
     async ({
@@ -78,29 +92,37 @@ export function registerSaveDashboard({
       tags,
       containers,
       filters: inputFilters,
+      savedFilterValues,
+      savedDateRange,
     }) => {
       if (!dashboardId) {
         return createDashboard({
           teamId,
           userId,
           frontendUrl,
+          promqlEnabled,
           name,
           inputTiles,
           tags,
           containers,
           inputFilters,
+          savedFilterValues,
+          savedDateRange,
         });
       }
       return updateDashboard({
         teamId,
         userId,
         frontendUrl,
+        promqlEnabled,
         dashboardId,
         name,
         inputTiles,
         tags,
         containers,
         inputFilters,
+        savedFilterValues,
+        savedDateRange,
       });
     },
   );
@@ -141,20 +163,26 @@ async function createDashboard({
   teamId,
   userId,
   frontendUrl,
+  promqlEnabled,
   name,
   inputTiles,
   tags,
   containers,
   inputFilters,
+  savedFilterValues,
+  savedDateRange,
 }: {
   teamId: string;
   userId: string | undefined;
   frontendUrl: string | undefined;
+  promqlEnabled: boolean;
   name: string;
   inputTiles: unknown[];
   tags: string[] | undefined;
   containers: DashboardContainer[] | undefined;
   inputFilters: McpDashboardFilter[] | undefined;
+  savedFilterValues: McpSavedFilterValues | undefined;
+  savedDateRange: IDashboard['savedDateRange'];
 }) {
   const parsed = createDashboardBodySchema.safeParse({
     name,
@@ -162,6 +190,8 @@ async function createDashboard({
     tags,
     containers,
     filters: stripFilterIds(inputFilters),
+    savedFilterValues,
+    savedDateRange,
   });
   if (!parsed.success) {
     return mcpUserError(`Validation error:\n${formatZodIssues(parsed.error)}`);
@@ -189,6 +219,7 @@ async function createDashboard({
     ...getRawSqlTileMacroWarnings(tilesWithId),
     ...getTileVariableWarnings(tilesWithId, filters),
     ...getFilterVariableWarnings(filters),
+    ...getSavedFilterValueWarnings(parsed.data.savedFilterValues, filters),
   ];
 
   const internalTiles = convertExternalTilesToInternal(tilesWithId);
@@ -206,13 +237,16 @@ async function createDashboard({
     filters: filtersWithIds,
     savedQueryLanguage: normalizedSavedQueryLanguage,
     savedFilterValues: parsed.data.savedFilterValues,
+    savedDateRange: parsed.data.savedDateRange,
     team: teamId,
     ...(parsedContainers !== undefined ? { containers: parsedContainers } : {}),
   }).save();
 
   recordDashboardOnboardingIfHasTiles(userId, newDashboard.tiles);
 
-  const externalDashboard = convertToExternalDashboard(newDashboard);
+  const externalDashboard = convertToExternalDashboard(newDashboard, {
+    hidePromql: !promqlEnabled,
+  });
   return {
     content: [
       {
@@ -220,9 +254,7 @@ async function createDashboard({
         text: JSON.stringify(
           {
             ...externalDashboard,
-            filters: withResolvedFilterVariableNames(
-              externalDashboard.filters ?? [],
-            ),
+            filters: toMcpOutputFilters(externalDashboard.filters ?? []),
             ...(frontendUrl
               ? { url: `${frontendUrl}/dashboards/${newDashboard._id}` }
               : {}),
@@ -243,22 +275,28 @@ async function updateDashboard({
   teamId,
   userId,
   frontendUrl,
+  promqlEnabled,
   dashboardId,
   name,
   inputTiles,
   tags,
   containers,
   inputFilters,
+  savedFilterValues,
+  savedDateRange,
 }: {
   teamId: string;
   userId: string | undefined;
   frontendUrl: string | undefined;
+  promqlEnabled: boolean;
   dashboardId: string;
   name: string;
   inputTiles: unknown[];
   tags: string[] | undefined;
   containers: DashboardContainer[] | undefined;
   inputFilters: McpDashboardFilter[] | undefined;
+  savedFilterValues: McpSavedFilterValues | undefined;
+  savedDateRange: IDashboard['savedDateRange'];
 }) {
   const parsed = updateDashboardBodySchema.safeParse({
     name,
@@ -266,6 +304,8 @@ async function updateDashboard({
     tags,
     containers,
     filters: assignFilterIds(inputFilters),
+    savedFilterValues,
+    savedDateRange,
   });
   if (!parsed.success) {
     return mcpUserError(`Validation error:\n${formatZodIssues(parsed.error)}`);
@@ -295,6 +335,7 @@ async function updateDashboard({
     tiles: tilesWithId,
     filters,
     existingTiles: existingDashboard.tiles ?? [],
+    existingFilters: existingDashboard.filters ?? [],
     containers: effectiveContainers,
   });
   if (validationError) {
@@ -311,6 +352,10 @@ async function updateDashboard({
     // persisted dependent filter the agent did not touch is noise it cannot
     // act on from a tiles-only update.
     ...getFilterVariableWarnings(filters),
+    ...getSavedFilterValueWarnings(
+      parsed.data.savedFilterValues,
+      effectiveFilters,
+    ),
   ];
 
   const existingTileIds = new Set(
@@ -320,10 +365,25 @@ async function updateDashboard({
     (existingDashboard.filters ?? []).map((f: { id: string }) => f.id),
   );
 
-  const internalTiles = convertExternalTilesToInternal(
+  const requestTiles = convertExternalTilesToInternal(
     tilesWithId,
     existingTileIds,
   );
+  // With PromQL disabled, reads hide PromQL tiles and PromQL filters, so the
+  // agent's lists never contain them. Keep them rather than delete what it
+  // could not see. A request tile that reuses a hidden tile's
+  // id replaces it.
+  const requestTileIds = new Set(requestTiles.map(tile => tile.id));
+  const internalTiles = promqlEnabled
+    ? requestTiles
+    : [
+        ...requestTiles,
+        ...(existingDashboard.tiles ?? []).filter(
+          tile =>
+            isPromqlSavedChartConfig(tile.config) &&
+            !requestTileIds.has(tile.id),
+        ),
+      ];
 
   // Typed as `Partial<IDashboard>` (the canonical Mongo doc shape) so
   // misnamed or wrong-shape fields fail at compile time, mirroring the
@@ -336,10 +396,34 @@ async function updateDashboard({
   };
 
   if (filters !== undefined) {
-    setPayload.filters = convertExternalFiltersToInternal(
+    const requestFilters = convertExternalFiltersToInternal(
       filters,
       existingFilterIds,
     );
+    const requestFilterIds = new Set(requestFilters.map(filter => filter.id));
+    const hiddenFilters = promqlEnabled
+      ? []
+      : (existingDashboard.filters ?? []).filter(
+          filter => isPromqlFilter(filter) && !requestFilterIds.has(filter.id),
+        );
+
+    // The body schema checks that variable names are unique only across the
+    // request, so check the hidden filters added back here.
+    const requestVariableNames = new Set(
+      requestFilters.filter(isFilterVariableEnabled).map(getFilterVariableName),
+    );
+    const clashingName = hiddenFilters
+      .filter(isFilterVariableEnabled)
+      .map(getFilterVariableName)
+      .find(name => name !== undefined && requestVariableNames.has(name));
+    if (clashingName !== undefined) {
+      return mcpUserError(
+        `Variable name "$${clashingName}" is already used by a filter this ` +
+          'tool cannot show. Choose a different variableName.',
+      );
+    }
+
+    setPayload.filters = [...requestFilters, ...hiddenFilters];
   }
 
   const normalizedSavedQueryLanguage = resolveSavedQueryLanguage({
@@ -352,6 +436,9 @@ async function updateDashboard({
 
   if (parsed.data.savedFilterValues !== undefined) {
     setPayload.savedFilterValues = parsed.data.savedFilterValues;
+  }
+  if (parsed.data.savedDateRange !== undefined) {
+    setPayload.savedDateRange = parsed.data.savedDateRange;
   }
 
   if (parsedContainers !== undefined) {
@@ -373,11 +460,14 @@ async function updateDashboard({
     teamId,
     internalTiles,
     existingTileIds,
+    filters: updatedDashboard.filters,
   });
 
   recordDashboardOnboardingIfHasTiles(userId, updatedDashboard.tiles);
 
-  const externalDashboard = convertToExternalDashboard(updatedDashboard);
+  const externalDashboard = convertToExternalDashboard(updatedDashboard, {
+    hidePromql: !promqlEnabled,
+  });
   return {
     content: [
       {
@@ -385,9 +475,7 @@ async function updateDashboard({
         text: JSON.stringify(
           {
             ...externalDashboard,
-            filters: withResolvedFilterVariableNames(
-              externalDashboard.filters ?? [],
-            ),
+            filters: toMcpOutputFilters(externalDashboard.filters ?? []),
             ...(frontendUrl
               ? { url: `${frontendUrl}/dashboards/${updatedDashboard._id}` }
               : {}),

@@ -27,12 +27,11 @@ import { AlertStateBadge } from '@/components/alerts/AlertStateBadge';
 import EmptyState from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { TimePicker } from '@/components/TimePicker';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import { getAlertSourceLabel, getAlertSourceUrl } from '@/utils/alerts';
 
-import { useBrandDisplayName } from './theme/ThemeProvider';
 import api from './api';
-import { withAppNav } from './layout';
+import { usePageTitle } from './brand';
+import { withAppNavForSurface } from './layout';
 import { useDefaultTimeRange, useNewTimeQuery } from './timeQuery';
 import type { AlertsPageItem } from './types';
 
@@ -223,25 +222,15 @@ function AlertDetailBody({ alert }: { alert: AlertsPageItem }) {
 }
 
 export default function AlertDetailPage() {
-  const brandName = useBrandDisplayName();
   const router = useRouter();
   const alertId =
     typeof router.query.alertId === 'string' ? router.query.alertId : undefined;
 
-  // Direct-URL guard while the feature bakes: the alerts page only renders
-  // Details links when the flag is on, but the route itself must bounce too.
-  React.useEffect(() => {
-    if (!IS_ALERT_DETAILS_ENABLED) {
-      router.replace('/alerts');
-    }
-  }, [router]);
-
   const { data, isLoading, isError } = api.useAlert(alertId);
   const alert = data?.data;
-
-  if (!IS_ALERT_DETAILS_ENABLED) {
-    return null;
-  }
+  const title = usePageTitle(
+    alert ? `${alert.displayName} - Alerts` : 'Alerts',
+  );
 
   return (
     <div
@@ -249,9 +238,7 @@ export default function AlertDetailPage() {
       style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
     >
       <Head>
-        <title>
-          {alert ? `${alert.displayName} - Alerts` : 'Alerts'} - {brandName}
-        </title>
+        <title>{title}</title>
       </Head>
       {isLoading && (
         <Container size="xl" py="md" w="100%">
@@ -280,4 +267,4 @@ export default function AlertDetailPage() {
   );
 }
 
-AlertDetailPage.getLayout = withAppNav;
+AlertDetailPage.getLayout = withAppNavForSurface('alert', 'alert-detail');

@@ -1,9 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import cx from 'classnames';
+import { Avatar } from '@clickhouse/click-ui';
 import {
-  Avatar,
-  Badge,
+  setAttributes,
+  setUser,
+  startNewSession,
+} from '@clickhouse/clickstack-browser';
+import {
   Button,
   Group,
   Menu,
@@ -11,6 +15,7 @@ import {
   Text,
   Tooltip,
   UnstyledButton,
+  VisuallyHidden,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
@@ -28,7 +33,11 @@ import {
   IconUserCog,
 } from '@tabler/icons-react';
 
+import { useBrandDisplayName, useLogomark } from '@/brand';
 import { IS_LOCAL_MODE } from '@/config';
+import { useConnections } from '@/connection';
+import { setHdxClickHouseVersions } from '@/hdxDebug';
+import { getMetadata } from '@/metadata';
 import { copyTextToClipboard } from '@/utils/clipboard';
 
 import { HelpSparkle } from './HelpSparkle';
@@ -47,6 +56,19 @@ export const AppNavContext = React.createContext<{
   pathname: '/',
 });
 
+// The collapsed nav's logo. The mark is aria-hidden, so the brand name is kept
+// for screen readers, or the logo link has no accessible name.
+export const AppNavCollapsedLogo = () => {
+  const logomark = useLogomark({ size: 22 });
+  const brandDisplayName = useBrandDisplayName();
+  return (
+    <div className={styles.logoIconWrapper}>
+      {logomark}
+      <VisuallyHidden>{brandDisplayName}</VisuallyHidden>
+    </div>
+  );
+};
+
 export const AppNavCloudBanner = () => {
   return (
     <div className="mt-3 mb-1 bg-muted rounded p-2 text-center">
@@ -60,7 +82,7 @@ export const AppNavCloudBanner = () => {
           target="_blank"
           rel="noopener noreferrer"
         >
-          Get Started for Free
+          Get started for free
         </Button>
       </div>
     </div>
@@ -107,9 +129,7 @@ export const AppNavUserMenu = ({
           })}
         >
           <Group gap="xs" wrap="nowrap" miw={0}>
-            <Avatar size="sm" radius="xl" color="gray">
-              {initials}
-            </Avatar>
+            <Avatar text={initials} className={styles.userMenuAvatar} />
             {!isCollapsed && (
               <>
                 <Tooltip
@@ -155,7 +175,7 @@ export const AppNavUserMenu = ({
             component={Link}
             leftSection={<IconSettings size={16} />}
           >
-            Team Settings
+            Team settings
           </Menu.Item>
         )}
         <Menu.Item
@@ -163,7 +183,7 @@ export const AppNavUserMenu = ({
           leftSection={<IconUserCog size={16} />}
           onClick={onClickUserPreferences}
         >
-          User Preferences
+          User preferences
         </Menu.Item>
         {logoutUrl && (
           <>
@@ -174,6 +194,12 @@ export const AppNavUserMenu = ({
               leftSection={<IconLogout size={16} />}
               component={Link}
               href={logoutUrl}
+              onClick={() => {
+                // The next user on this device gets a RUM session of their own
+                setUser(null);
+                setAttributes(null);
+                startNewSession();
+              }}
             >
               Logout
             </Menu.Item>
@@ -186,6 +212,22 @@ export const AppNavUserMenu = ({
 
 const AppNavVersionItem = ({ version }: { version?: string }) => {
   const [copied, setCopied] = React.useState(false);
+  const { data: connections } = useConnections();
+
+  // Fetched when the Help menu opens rather than on click: awaiting before the
+  // clipboard write would drop the user gesture Safari requires for it.
+  // getServerVersion is cached per connection, so this is usually free.
+  React.useEffect(() => {
+    if (!connections) return;
+    void Promise.all(
+      connections.map(async c => ({
+        name: c.name,
+        version: (
+          await getMetadata().getServerVersion({ connectionId: c.id })
+        )?.join('.'),
+      })),
+    ).then(setHdxClickHouseVersions);
+  }, [connections]);
 
   return (
     <Menu.Item
@@ -262,7 +304,13 @@ export const AppNavHelpMenu = ({
               <span className={styles.navItemIcon}>
                 <HelpSparkle hasUnseen={hasUnseenWhatsNew} />
               </span>
-              {!isCollapsed && <span>Help</span>}
+              {/* As in AppNavLink: keep the label for screen readers when
+                  the collapsed rail shows only the icon. */}
+              {isCollapsed ? (
+                <VisuallyHidden>Help</VisuallyHidden>
+              ) : (
+                <span>Help</span>
+              )}
             </span>
           </UnstyledButton>
         </Menu.Target>
@@ -287,7 +335,7 @@ export const AppNavHelpMenu = ({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Setup Instructions
+            Setup instructions
           </Menu.Item>
           <Menu.Item
             data-testid="keyboard-shortcuts-menu-item"
@@ -304,7 +352,7 @@ export const AppNavHelpMenu = ({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Discord Community
+            Discord community
           </Menu.Item>
 
           <Menu.Divider />
@@ -343,7 +391,6 @@ export const AppNavLink = ({
   href,
   isExpanded,
   onToggle,
-  isBeta,
   isActive,
 }: {
   className?: string;
@@ -352,7 +399,6 @@ export const AppNavLink = ({
   href: string;
   isExpanded?: boolean;
   onToggle?: () => void;
-  isBeta?: boolean;
   isActive?: boolean;
 }) => {
   const { pathname, isCollapsed } = React.use(AppNavContext);
@@ -384,21 +430,17 @@ export const AppNavLink = ({
     >
       <span className={styles.navItemContent}>
         <span className={styles.navItemIcon}>{icon}</span>
-        {!isCollapsed && <span>{label}</span>}
+        {/* The collapsed rail shows only the icon. Keep the label for screen
+            readers, or the link has no accessible name. */}
+        {isCollapsed ? (
+          <VisuallyHidden>{label}</VisuallyHidden>
+        ) : (
+          <span>{label}</span>
+        )}
       </span>
-      {!isCollapsed && isBeta && (
-        <Badge
-          size="xs"
-          color="blue"
-          variant="light"
-          className={styles.navItemBadge}
-        >
-          Beta
-        </Badge>
-      )}
       {!isCollapsed && onToggle && (
         <Tooltip
-          label={isExpanded ? 'Hide Favorites' : 'Show Favorites'}
+          label={isExpanded ? 'Hide favorites' : 'Show favorites'}
           position="right"
         >
           <button

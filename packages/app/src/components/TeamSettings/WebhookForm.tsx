@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { HTTPError } from 'ky';
 import { Controller, SubmitHandler, useForm, useWatch } from 'react-hook-form';
-import { ZodIssue } from 'zod';
+import { ZodIssue } from 'zod/v3';
+import { RadioGroup } from '@clickhouse/click-ui';
 import { json, jsonParseLinter } from '@codemirror/lang-json';
 import { linter } from '@codemirror/lint';
+import { getWebhookTemplateError } from '@hyperdx/common-utils/dist/core/handlebarsEnv';
 import {
   getDefaultWebhookBody,
   WEBHOOK_TEMPLATE_VARIABLES,
@@ -15,14 +17,15 @@ import { isValidSlackUrl } from '@hyperdx/common-utils/dist/validation';
 import {
   Alert,
   Button,
+  Checkbox,
   Code,
   Group,
-  Radio,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
+import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconInfoCircleFilled } from '@tabler/icons-react';
 import ReactCodeMirror, {
@@ -31,7 +34,8 @@ import ReactCodeMirror, {
 } from '@uiw/react-codemirror';
 
 import api from '@/api';
-import { useBrandDisplayName } from '@/theme/ThemeProvider';
+import { useBrandDisplayName } from '@/brand';
+import { WebhookBodyValidationAlert } from '@/components/TeamSettings/WebhookBodyValidation';
 import { isValidUrl } from '@/utils';
 
 // The default body and the variable list both come from common-utils, so this
@@ -55,6 +59,7 @@ const describeTemplateVariable = (
   thresholdMax: 'Upper bound of a between/outside range (number)',
   value: 'Value that triggered or resolved the alert (number)',
   groupKey: 'The breaching group, if grouped',
+  var: 'Group-by values by column, e.g. {{var.customer_id}}',
   sourceQuery: 'Search expression or SQL behind the alert',
   startTime: 'Window start, Unix ms (number)',
   endTime: 'Window end, Unix ms (number)',
@@ -62,6 +67,7 @@ const describeTemplateVariable = (
   endTimeISO: 'Window end, ISO-8601',
   teamId: 'Team the alert belongs to',
   note: "Alert's note, commonly a runbook link",
+  tags: "Alert's tags, comma-separated; iterate with {{#each tags}}",
 });
 
 export const getWebhookTemplateVariables = (
@@ -85,6 +91,7 @@ type WebhookForm = {
   url: string;
   service: WebhookService;
   description?: string;
+  titleEmoji: boolean;
   body?: string;
   headers?: string;
 };
@@ -96,7 +103,7 @@ export function WebhookForm({
 }: {
   webhook?: WebhookApiData;
   onClose: VoidFunction;
-  onSuccess: (webhookId?: string) => void;
+  onSuccess: (webhookId?: string) => void | Promise<void>;
 }) {
   const brandName = useBrandDisplayName();
   const saveWebhook = api.useSaveWebhook();
@@ -110,6 +117,7 @@ export function WebhookForm({
       name: webhook?.name || '',
       url: webhook?.url || '',
       description: webhook?.description || '',
+      titleEmoji: webhook?.titleEmoji !== false,
       body: webhook?.body || '',
       headers: webhook?.headers ? JSON.stringify(webhook.headers, null, 2) : '',
     },
@@ -123,6 +131,7 @@ export function WebhookForm({
           name: webhook.name,
           url: webhook.url,
           description: webhook.description,
+          titleEmoji: webhook.titleEmoji !== false,
           body: webhook.body,
           headers: webhook.headers
             ? JSON.stringify(webhook.headers, null, 2)
@@ -133,12 +142,29 @@ export function WebhookForm({
     }
   }, [webhook, form]);
 
-  const handleTestWebhook = async (values: WebhookForm) => {
-    const { service, url, body, headers } = values;
+  const service = useWatch({ control: form.control, name: 'service' });
+  const bodyText = useWatch({ control: form.control, name: 'body' });
+  // Debounced so the error doesn't flash while a {{ … }} is half-typed.
+  const [debouncedBody] = useDebouncedValue(bodyText, 300);
+  const bodyError = useMemo(
+    // Slack sends a fixed payload and never renders the body.
+    () =>
+      service === WebhookService.Slack
+        ? null
+        : getWebhookTemplateError(debouncedBody),
+    [service, debouncedBody],
+  );
 
-    // Parse headers if provided
+  const prepareWebhookRequest = ({
+    service,
+    url,
+    body,
+    headers,
+  }: WebhookForm) => {
+    // A service switch hides the headers editor but leaves its values in form state.
+    const showHeaders = service === WebhookService.Generic;
     let parsedHeaders: Record<string, string> | undefined;
-    if (headers && headers.trim()) {
+    if (showHeaders && headers?.trim()) {
       try {
         parsedHeaders = JSON.parse(headers);
       } catch (parseError) {
@@ -155,17 +181,24 @@ export function WebhookForm({
       }
     }
 
-    const defaultBody =
-      service === WebhookService.Slack
-        ? body
-        : body || getDefaultWebhookBody(service);
+    return {
+      service,
+      url,
+      body:
+        service === WebhookService.Slack
+          ? body
+          : body || getDefaultWebhookBody(service),
+      headers: parsedHeaders ?? (isEditing && showHeaders ? {} : undefined),
+    };
+  };
+
+  const handleTestWebhook = async (values: WebhookForm) => {
+    const request = prepareWebhookRequest(values);
+    if (!request) return;
 
     try {
       await testWebhook.mutateAsync({
-        service,
-        url,
-        body: defaultBody,
-        headers: parsedHeaders,
+        ...request,
         ...(isEditing && { webhookId: webhook._id }),
       });
       notifications.show({
@@ -197,40 +230,15 @@ export function WebhookForm({
   };
 
   const onSubmit: SubmitHandler<WebhookForm> = async values => {
-    const { service, name, url, description, body, headers } = values;
+    const request = prepareWebhookRequest(values);
+    if (!request) return;
 
     try {
-      // Parse headers JSON if provided (API will validate the content)
-      let parsedHeaders: Record<string, string> | undefined;
-      if (headers && headers.trim()) {
-        try {
-          parsedHeaders = JSON.parse(headers);
-        } catch (parseError) {
-          const errorMessage =
-            parseError instanceof Error
-              ? parseError.message
-              : 'Invalid JSON format';
-          notifications.show({
-            message: `Invalid JSON in headers: ${errorMessage}`,
-            color: 'red',
-            autoClose: 5000,
-          });
-          return;
-        }
-      }
-
-      const defaultBody =
-        service === WebhookService.Slack
-          ? body
-          : body || getDefaultWebhookBody(service);
-
       const webhookData = {
-        service,
-        name,
-        url,
-        description: description || '',
-        body: defaultBody,
-        headers: parsedHeaders,
+        ...request,
+        name: values.name,
+        description: values.description || '',
+        titleEmoji: values.titleEmoji,
       };
 
       const response = isEditing
@@ -244,7 +252,10 @@ export function WebhookForm({
         color: 'green',
         message: `Webhook ${isEditing ? 'updated' : 'created'} successfully`,
       });
-      onSuccess(response.data?._id);
+      // Wait for onSuccess before closing: the alert editor selects the new
+      // webhook there, and closing first lets the user pick it themselves,
+      // which Mantine's Select treats as a deselect once the auto-pick lands.
+      await onSuccess(response.data?._id);
       onClose();
     } catch (e) {
       console.error(e);
@@ -288,7 +299,6 @@ export function WebhookForm({
     }
   };
 
-  const service = useWatch({ control: form.control, name: 'service' });
   // A body left at the old service's default would still be sent verbatim, and
   // each service's default is invalid to the others' receivers. A hand-edited
   // body is the user's, so it survives the switch.
@@ -307,19 +317,28 @@ export function WebhookForm({
     <form onSubmit={form.handleSubmit(onSubmit)}>
       <Stack mt="sm">
         <Text>{isEditing ? 'Edit Webhook' : 'Create Webhook'}</Text>
-        <Radio.Group
+        <RadioGroup
           data-testid="service-type-radio-group"
+          name="service"
           label="Service Type"
           required
           value={service}
-          onChange={value => onServiceChange(value as WebhookService)}
+          onValueChange={value => {
+            const matched = Object.values(WebhookService).find(
+              v => v === value,
+            );
+            if (matched) {
+              onServiceChange(matched);
+            }
+          }}
         >
-          <Group mt="xs">
-            <Radio value={WebhookService.Slack} label="Slack" />
-            <Radio value={WebhookService.IncidentIO} label="incident.io" />
-            <Radio value={WebhookService.Generic} label="Generic" />
-          </Group>
-        </Radio.Group>
+          <RadioGroup.Item value={WebhookService.Slack} label="Slack" />
+          <RadioGroup.Item
+            value={WebhookService.IncidentIO}
+            label="incident.io"
+          />
+          <RadioGroup.Item value={WebhookService.Generic} label="Generic" />
+        </RadioGroup>
         <TextInput
           label="Webhook Name"
           data-testid="webhook-name-input"
@@ -362,6 +381,11 @@ export function WebhookForm({
           placeholder="To be used for dev alerts"
           error={form.formState.errors.description?.message}
           {...form.register('description')}
+        />
+        <Checkbox
+          label="Show state emoji in notification titles"
+          data-testid="webhook-title-emoji-checkbox"
+          {...form.register('titleEmoji')}
         />
         {service === WebhookService.Generic && [
           <label className=".mantine-TextInput-label" key="1">
@@ -418,6 +442,9 @@ export function WebhookForm({
               )}
             />
           </div>,
+          bodyError && (
+            <WebhookBodyValidationAlert key="4a" error={bodyError} />
+          ),
           <Alert
             icon={<IconInfoCircleFilled size={16} />}
             key="5"

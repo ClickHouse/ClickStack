@@ -6,6 +6,7 @@ import {
   ResponseJSON,
   tableExpr,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import { querySettingsToClickHouseSettings } from '@hyperdx/common-utils/dist/core/utils';
 import {
   DateRange,
   SourceKind,
@@ -15,6 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { getClickhouseClient } from '@/clickhouse';
 import { useMetadataWithSettings } from '@/hooks/useMetadata';
+import { useMetadataQueryAttribution } from '@/queryAttribution';
 import { QUERYABLE_KINDS } from '@/utils/metricKinds';
 import {
   mergeMetricCatalog,
@@ -87,6 +89,8 @@ export function useMetricCatalog({
     return tableName ? [{ kind, tableName }] : [];
   });
 
+  const attribution = useMetadataQueryAttribution();
+
   const query = useQuery({
     queryKey: [
       'useMetricCatalog',
@@ -95,13 +99,14 @@ export function useMetricCatalog({
       tables,
       timestampExpression,
       dateRange,
+      source.querySettings,
     ],
     queryFn: async ({ signal }) => {
       // dayjs() rather than `new Date()`: the lint rule bans the latter to stop
       // unstable time references leaking into render. This runs inside the
       // queryFn, not during render, but the rule is syntactic.
       const [start, end] = clampCatalogDateRange(dateRange, dayjs().toDate());
-      const clickhouseClient = getClickhouseClient();
+      const clickhouseClient = getClickhouseClient({ attribution });
 
       // Settled, not all: a source can legitimately have one misconfigured or
       // ungranted kind table, and failing the whole catalog would hide every
@@ -146,20 +151,19 @@ export function useMetricCatalog({
               abort_signal: signal,
               connectionId,
               clickhouse_settings: {
+                ...querySettingsToClickHouseSettings(source.querySettings),
                 max_execution_time: MAX_EXEC_SECONDS,
                 timeout_overflow_mode: 'break',
               },
             })
             .then(res => res.json())) as ResponseJSON<CatalogRow>;
 
-          return (result?.data ?? []).map(
-            (row): MetricCatalogEntry => ({
-              name: row.MetricName,
-              type: kind,
-              unit: row.MetricUnit || undefined,
-              description: row.MetricDescription || undefined,
-            }),
-          );
+          return (result?.data ?? []).map((row): MetricCatalogEntry => ({
+            name: row.MetricName,
+            type: kind,
+            unit: row.MetricUnit || undefined,
+            description: row.MetricDescription || undefined,
+          }));
         }),
       );
 

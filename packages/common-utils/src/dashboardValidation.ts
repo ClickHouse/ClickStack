@@ -1,13 +1,40 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { validateFormula } from './core/formula';
 import {
+  DashboardFilterKind,
+  filterSupportsAllValue,
   getFilterVariableName,
   hasFilterEffect,
   isFilterBroadcastEnabled,
   isFilterVariableEnabled,
 } from './filters';
-import { DashboardContainerSchema, DisplayType } from './types';
+import {
+  getCyclicReferenceVariables,
+  getOptionRegexError,
+  getOptionRegexPattern,
+} from './referenceVariableRegex';
+import {
+  getConfigReferenceFields,
+  getConnectionVariableNames,
+  getEmptyDashboardVariables,
+  getFilterReferenceFields,
+  getReferenceFieldValues,
+  getSourceVariableFilters,
+  getStringField,
+  isSourceVariableAccepted,
+  parseVariableReference,
+  ReferenceField,
+} from './referenceVariables';
+import {
+  DashboardContainerSchema,
+  DashboardFilter,
+  DisplayType,
+} from './types';
+import {
+  isFilterSingleSelect,
+  validateVariableReferencesInTemplate,
+} from './variables';
 
 // Inputs shared by the internal `DashboardSchema` refinement and the
 // external API body schema: the validation only depends on the
@@ -30,6 +57,12 @@ type FilterForModeValidation = {
 type FilterForGatingValidation = FilterForModeValidation & {
   variableName?: string;
   appliesToSourceIds?: string[];
+  type?: string;
+  sourceType?: string;
+  where?: string;
+  whereLanguage?: string;
+  allowAll?: boolean;
+  maxSelections?: number;
 };
 
 /**
@@ -238,6 +271,10 @@ export function validateDashboardFilterModes<T extends FilterForModeValidation>(
  * Issues raised:
  * - `variableName` on a filter that is not variable-enabled (path `<filtersPath>[i].variableName`).
  * - A non-empty `appliesToSourceIds` on a filter that does not broadcast (path `<filtersPath>[i].appliesToSourceIds`).
+ * - `where` or `whereLanguage` on a PromQL ad hoc filter, which only SQL ad hoc
+ *   filters read (path `<filtersPath>[i].where` / `.whereLanguage`).
+ * - `allowAll` on a single-select filter, where "All" isn't offered
+ *   (path `<filtersPath>[i].allowAll`).
  */
 export function validateDashboardFilterFieldGating<
   T extends FilterForGatingValidation,
@@ -268,6 +305,83 @@ export function validateDashboardFilterFieldGating<
         path: [...filtersPath, filterIdx, 'appliesToSourceIds'],
       });
     }
+
+    if (filter.type === 'ADHOC' && filter.sourceType === 'promql') {
+      const fields = [
+        ['where', filter.where],
+        ['whereLanguage', filter.whereLanguage],
+      ] as const;
+      for (const [field, value] of fields) {
+        if (value === undefined) continue;
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Filter "${filter.name}" sets ${field}, which only ad hoc filters with sourceType "sql" use; drop ${field}`,
+          path: [...filtersPath, filterIdx, field],
+        });
+      }
+    }
+
+    if (filter.allowAll === true && isFilterSingleSelect(filter)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Filter "${filter.name}" sets allowAll but is single-select; drop allowAll or maxSelections`,
+        path: [...filtersPath, filterIdx, 'allowAll'],
+      });
+    }
+  });
+}
+
+type FilterForAllValueValidation = {
+  type: DashboardFilterKind;
+  name: string;
+  variableName?: string;
+  allowAll?: boolean;
+  maxSelections?: number;
+};
+
+type SavedFilterValueForValidation = {
+  type?: string;
+  name?: string;
+  all?: boolean;
+};
+
+/**
+ * Rejects an `all: true` saved filter value addressed to a filter that cannot
+ * hold one (see `filterSupportsAllValue`). Values for undeclared names are left
+ * alone: the dashboard ignores them when it loads.
+ *
+ * Issues raised:
+ * - `all: true` for a filter that doesn't offer "All"
+ *   (path `<savedFilterValuesPath>[i].all`).
+ */
+export function validateDashboardSavedFilterValues(
+  filters: FilterForAllValueValidation[],
+  savedFilterValues: SavedFilterValueForValidation[],
+  ctx: z.RefinementCtx,
+  paths?: { savedFilterValuesPath?: (string | number)[] },
+): void {
+  const savedFilterValuesPath = paths?.savedFilterValuesPath ?? [
+    'savedFilterValues',
+  ];
+
+  const declaredNames = new Set<string>();
+  const allCapableNames = new Set<string>();
+  for (const filter of filters) {
+    const variableName = getFilterVariableName(filter);
+    if (!variableName) continue;
+    declaredNames.add(variableName);
+    if (filterSupportsAllValue(filter)) allCapableNames.add(variableName);
+  }
+
+  savedFilterValues.forEach((value, valueIdx) => {
+    if (value.type !== 'variable' || !value.all) return;
+    const name = value.name ?? '';
+    if (!declaredNames.has(name) || allCapableNames.has(name)) return;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Saved filter value for "${name}" sets all: true, but its filter does not offer "All"; set allowAll on the filter or select specific values`,
+      path: [...savedFilterValuesPath, valueIdx, 'all'],
+    });
   });
 }
 
@@ -373,4 +487,258 @@ export function validateChartConfigFormulas(
       path: [...configPath, 'formulas'],
     });
   }
+}
+
+/** The issues a refinement raises, run on its own outside a schema. */
+export function collectRefinementIssues(
+  refine: (ctx: z.RefinementCtx) => void,
+): z.ZodIssue[] {
+  const result = z
+    .object({})
+    .superRefine((_value, ctx) => refine(ctx))
+    .safeParse({});
+  return result.success ? [] : result.error.issues;
+}
+
+type ReferenceTile = { id?: string; config: object };
+
+type ReferenceOccurrence = {
+  value: string;
+  field: ReferenceField<string>;
+  path: (string | number)[];
+  /** Same for the same reference in the same field of the same tile or filter. */
+  key: string;
+};
+
+function getReferenceOccurrences(
+  tiles: ReferenceTile[],
+  filters: DashboardFilter[],
+  tilesPath: (string | number)[],
+  filtersPath: (string | number)[],
+): ReferenceOccurrence[] {
+  const occurrences: ReferenceOccurrence[] = [];
+  const add = (
+    owner: string,
+    object: object,
+    fields: ReferenceField<string>[],
+    path: (string | number)[],
+  ) => {
+    for (const field of fields) {
+      // A field that now accepts other kinds counts as a new reference
+      const fieldKey =
+        field.target === 'source'
+          ? `${field.key}:${field.acceptedKinds.join(',')}`
+          : field.key;
+      const value = getStringField(object, field.key);
+      const entries =
+        value != null
+          ? [{ value, path: [...path, field.key] }]
+          : getReferenceFieldValues(object, field.key).map((entry, i) => ({
+              value: entry,
+              path: [...path, field.key, i],
+            }));
+      for (const entry of entries) {
+        if (parseVariableReference(entry.value) == null) continue;
+        occurrences.push({
+          ...entry,
+          field,
+          key: JSON.stringify([owner, fieldKey, entry.value]),
+        });
+      }
+    }
+  };
+
+  tiles.forEach((tile, tileIdx) =>
+    add(
+      `tile:${tile.id ?? tileIdx}`,
+      tile.config,
+      getConfigReferenceFields(tile.config),
+      [...tilesPath, tileIdx, 'config'],
+    ),
+  );
+  filters.forEach((filter, filterIdx) =>
+    add(`filter:${filter.id}`, filter, getFilterReferenceFields(filter), [
+      ...filtersPath,
+      filterIdx,
+    ]),
+  );
+  return occurrences;
+}
+
+/**
+ * Every reference variable reference must name a variable of the right type
+ * on the dashboard: `$name` in a source field names a data source variable
+ * offering at least one kind the field accepts; `$name` in a connection field
+ * names a connection variable. The fields are those of
+ * `getConfigReferenceFields` and `getFilterReferenceFields`.
+ *
+ * With `existing`, the stored dashboard an update applies to, only references
+ * the update adds are checked. A filter edit can then leave stored tiles and
+ * filters with references it no longer satisfies, which the dashboard shows
+ * as errors when it's viewed.
+ *
+ * Data source and connection variable regexes are always checked for syntax,
+ * safety and cycles. The variables they reference are only checked for
+ * regexes the update adds or changes, as with other references.
+ *
+ * Issues raised:
+ * - An unknown variable, or one of the wrong type (path `<tilesPath>[i].config.<field>` or `<filtersPath>[i].<field>[j]`).
+ * - A data source variable offering no kind the field accepts (same paths).
+ * - A regex that can't compile (path `<filtersPath>[i].optionsFilter.pattern`).
+ * - A data source or connection variable depending on itself through its
+ *   connection or regex (path `<filtersPath>[i].optionsFilter.pattern`).
+ */
+export function validateDashboardVariableReferences(
+  tiles: ReferenceTile[],
+  filters: DashboardFilter[],
+  ctx: z.RefinementCtx,
+  options?: {
+    tilesPath?: (string | number)[];
+    filtersPath?: (string | number)[];
+    existing?: { tiles: ReferenceTile[]; filters: DashboardFilter[] };
+  },
+): void {
+  const tilesPath = options?.tilesPath ?? ['tiles'];
+  const filtersPath = options?.filtersPath ?? ['filters'];
+  const kindsByName = new Map(
+    getSourceVariableFilters(filters).map(({ filter, name }) => [
+      name,
+      filter.allowedSourceKinds,
+    ]),
+  );
+  const connectionVariableNames = new Set(getConnectionVariableNames(filters));
+  const existingKeys = new Set(
+    options?.existing
+      ? getReferenceOccurrences(
+          options.existing.tiles,
+          options.existing.filters,
+          tilesPath,
+          filtersPath,
+        ).map(({ key }) => key)
+      : [],
+  );
+
+  const occurrences = getReferenceOccurrences(
+    tiles,
+    filters,
+    tilesPath,
+    filtersPath,
+  );
+  for (const { value, field, path, key } of occurrences) {
+    if (existingKeys.has(key)) continue;
+    const name = parseVariableReference(value);
+    if (name == null) continue;
+    if (field.target === 'connection') {
+      if (connectionVariableNames.has(name)) continue;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `"${value}" does not name a connection variable on this dashboard`,
+        path,
+      });
+      continue;
+    }
+    const kinds = kindsByName.get(name);
+    if (kinds == null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `"${value}" does not name a data source variable on this dashboard`,
+        path,
+      });
+      continue;
+    }
+    if (
+      !isSourceVariableAccepted(
+        { allowedSourceKinds: kinds },
+        field.acceptedKinds,
+      )
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Data source variable "${value}" offers no kind of source that can be used here`,
+        path,
+      });
+    }
+  }
+
+  validateReferenceVariableRegexes(
+    filters,
+    ctx,
+    filtersPath,
+    options?.existing?.filters,
+  );
+}
+
+function validateReferenceVariableRegexes(
+  filters: DashboardFilter[],
+  ctx: z.RefinementCtx,
+  filtersPath: (string | number)[],
+  existingFilters: DashboardFilter[] | undefined,
+): void {
+  const variables = getEmptyDashboardVariables(filters);
+  const storedRegexById = new Map(
+    (existingFilters ?? []).flatMap(filter => {
+      const pattern =
+        'optionsFilter' in filter ? getOptionRegexPattern(filter) : undefined;
+      return pattern ? [[filter.id, pattern]] : [];
+    }),
+  );
+  filters.forEach((filter, filterIdx) => {
+    if (filter.type !== 'DATA_SOURCE' && filter.type !== 'CONNECTION') return;
+    const pattern = getOptionRegexPattern(filter);
+    if (!pattern) return;
+    const path = [...filtersPath, filterIdx, 'optionsFilter', 'pattern'];
+    const error = getOptionRegexError(pattern);
+    if (error != null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Filter "${filter.name}" has an invalid regex: ${error}`,
+        path,
+      });
+      return;
+    }
+    // A stored regex can be left reading a variable an update deleted or
+    // renamed; the dashboard flags it when viewed.
+    if (storedRegexById.get(filter.id) === pattern) return;
+    // An unknown name would be matched as literal text, so nothing would match
+    const { errors, warnings } = validateVariableReferencesInTemplate(
+      pattern,
+      variables,
+      { subject: `The regex of filter "${filter.name}"`, language: 'regex' },
+    );
+    for (const message of [...errors, ...warnings]) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
+    }
+  });
+
+  for (const { filter, name } of getCyclicReferenceVariables(filters)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Variable "$${name}" depends on its own selection through its connection or regex, or the variables they read`,
+      path: [...filtersPath, filters.indexOf(filter), 'optionsFilter'],
+    });
+  }
+}
+
+/**
+ * `validateDashboardVariableReferences` outside a schema, for handlers that
+ * check a merged update against the stored dashboard, passed as `existing`.
+ * Returns the issues as `path: message` joined by `; `, or null.
+ */
+export function getVariableReferenceError(
+  tiles: ReferenceTile[] = [],
+  filters: DashboardFilter[] = [],
+  existing?: { tiles?: ReferenceTile[]; filters?: DashboardFilter[] },
+): string | null {
+  const issues = collectRefinementIssues(ctx =>
+    validateDashboardVariableReferences(tiles, filters, ctx, {
+      existing: existing && {
+        tiles: existing.tiles ?? [],
+        filters: existing.filters ?? [],
+      },
+    }),
+  );
+  if (issues.length === 0) return null;
+  return issues
+    .map(issue => `${issue.path.join('.')}: ${issue.message}`)
+    .join('; ');
 }

@@ -3,15 +3,30 @@
 // no AI hallmarks) so the prose-lint hook treats it like any other
 // reviewer-facing artifact.
 
+import { OTEL_SEMCONV_GUIDE } from '@/mcp/prompts/otelSemconv';
+
+import {
+  PROMQL_DASHBOARD_SECTION,
+  PROMQL_QUERY_GUIDE_SECTION,
+} from './promqlContent';
+
+/** Which optional sections a prompt includes. */
+export type PromptOptions = {
+  /** Whether PromQL is enabled for this deployment. */
+  promql?: boolean;
+};
+
 export function buildCreateDashboardPrompt(
   sourceSummary: string,
   traceSourceId: string,
   logSourceId: string,
   description?: string,
+  options: PromptOptions = {},
 ): string {
   const userContext = description
     ? `\nThe user wants to create a dashboard for: ${description}\nTailor the dashboard tiles to match this goal.\n`
     : '';
+  const promqlSection = options.promql ? `\n\n${PROMQL_DASHBOARD_SECTION}` : '';
 
   return `You are an expert at creating HyperDX observability dashboards.
 ${userContext}
@@ -57,28 +72,31 @@ Recommended pattern:
 Use BUILDER tiles (with sourceId) for most cases:
   line         Time-series trends (error rate, request volume, latency over time).
   stacked_bar  Compare categories over time (requests by service, errors by status code).
+  stacked_line Same as stacked_bar but as filled area bands (smooth cumulative totals).
   number       Single KPI metric (total requests, current error rate, p99 latency).
   table        Ranked lists (top endpoints by latency, error counts by service). Tables can wire row-click navigation via config.onClick to the /search page or another dashboard. See "TABLE TILE LINKING" below.
   pie          Proportional breakdowns (traffic share by service, errors by type). Keep slice count under 8.
   bar          Categorical comparisons (request counts by service, errors by endpoint). One bar per group value; not a time series (use stacked_bar for that).
   heatmap      Distribution of a numeric value over time (latency buckets, payload size). Trace sources only. Requires non-empty valueExpression.
+               With heatmapMode: "series": one row per groupBy value, colored by a normal select item. Trace, Log, or Metric sources.
   search       Browse raw log/event rows (error logs, recent traces).
   markdown     Use sparingly. The dashboard already shows its name in the title bar at the top; do NOT add a "About this dashboard" tile that repeats it. Markdown bodies render h1/h2/h3 headings at title-bar scale, so a single \`## Service Catalog\` line eats most of the tile and pushes real KPIs below the fold. Skip markdown tiles for starter dashboards. If you must add one, size it to fit the text (h: 2-3 for a line or two; h: 1 clips it), use plain prose, no \`#\`/\`##\`/\`###\` headings. Use containers/tabs for section grouping instead.
 
 Use RAW SQL tiles (with connectionId) only for queries the builder cannot express:
-  Requires configType: "sql" plus a displayType (line, stacked_bar, table, number, pie, bar).
+  Requires configType: "sql" plus a displayType (line, stacked_bar, stacked_line, table, number, pie, bar).
   Use when you need JOINs, sub-queries, CTEs, or expressions the builder does not generate.
   ALWAYS set sourceId on a raw SQL tile (in addition to connectionId) UNLESS the query reads
   from multiple tables (e.g. JOINs across sources). sourceId enables the $__filters and 
-  $__sourceTable macros. When you can set sourceId, include "AND $__filters" in the WHERE clause.
+  $__sourceTable macros. When you can set sourceId, include "AND $__filters" in the WHERE clause.${promqlSection}
 
 == COLUMN NAMING ==
 
 - Top-level columns use PascalCase by default: Duration, StatusCode, SpanName, Body, SeverityText, ServiceName, SpanKind.
   NOTE: These are defaults for the standard HyperDX schema. Custom sources may use different names.
   Always call clickstack_describe_source to get the real column names, keyColumns, and sampled values for each source.
-- Map-type columns use bracket syntax: SpanAttributes['http.method'], ResourceAttributes['service.name'].
-  NEVER use dot notation for Map columns. Always use brackets.
+- Map-type columns use bracket syntax: SpanAttributes['http.request.method'], ResourceAttributes['service.name'].
+  NEVER use dot notation for Map columns in valueExpression, groupBy, or SQL. Always use brackets.
+  Lucene where filters are the exception: they take the map column prefix with dots (SpanAttributes.http.route:*).
 - JSON-type columns use dot notation: JsonColumn.key.subkey.
   Check the jsType returned by clickstack_describe_source to determine whether a column is Map or JSON.
 
@@ -88,7 +106,7 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
 
 1. ONE QUESTION PER DASHBOARD. A dashboard answers a single observability question well. Split if the request mixes traces, logs, and metrics into unrelated views.
 
-2. ALIAS EVERY SELECT ITEM. Every entry in select MUST carry an alias. Tables, lines, stacked_bars, pies, AND number tiles. The number-tile case is the one most often missed because the rendered UI uses the tile's name (not the column alias), so the absence looks invisible; the underlying query still emits a raw-expression column name (count(), quantile(0.95)(Duration)), which breaks orderBy references, CSV export, and any downstream onClick template that references the column by name. Treat "no alias" as a save-time bug, not a style nit. Heatmap is the only exception: heatmap select items take a valueExpression and no alias.
+2. ALIAS EVERY SELECT ITEM. Every entry in select MUST carry an alias. Tables, lines, stacked_bars, pies, AND number tiles. The number-tile case is the one most often missed because the rendered UI uses the tile's name (not the column alias), so the absence looks invisible; the underlying query still emits a raw-expression column name (count(), quantile(0.95)(Duration)), which breaks orderBy references, CSV export, and any downstream onClick template that references the column by name. Treat "no alias" as a save-time bug, not a style nit. Distribution heatmaps are the only exception: their select items take a valueExpression and no alias.
 
    Number tile, correct:    select: [{ aggFn: "count", alias: "Server Requests" }]
    Number tile, wrong:      select: [{ aggFn: "count" }]
@@ -98,7 +116,7 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
 
 4. INVENTORY-STYLE TABLES PUT THE GROUP BY ON THE LEFT. Set groupByColumnsOnLeft: true on tables that read like a list of things (one row per service, per endpoint, per tenant).
 
-5. RED COLUMNS FOR SERVICE / ENDPOINT TABLES. Request rate (count), Error rate (count with where: "StatusCode:STATUS_CODE_ERROR"), Duration (quantile P95 on the Duration column). Three columns, all aliased.
+5. RED COLUMNS FOR SERVICE / ENDPOINT TABLES. Request rate (count), Error rate (count with where: "StatusCode:Error"), Duration (quantile P95 on the Duration column). Three columns, all aliased.
 
 6. PER-SERIES NUMBER FORMAT FOR DURATIONS. Put numberFormat on each select item that needs special rendering. Example: { output: "duration", factor: 0.000000001 } on a Duration percentile. NEVER set chart-level numberFormat for tables that mix counts and durations; the count columns will render as 0:00:00.
 
@@ -115,6 +133,14 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
 9d. USE A STATIC_LIST FILTER WHEN THE DROPDOWN SHOULD OFFER A FIXED HAND-AUTHORED LIST. When the values are a business list (environments, tenants, tiers) or a curated subset rather than derivable from the data, declare filters: [{ type: "STATIC_LIST", name, options: ["prod", "staging"], variableName }]. It takes no expression, sourceId, or where, and it is always variable-only (there is nothing to broadcast), so tiles must reference $variableName, typically via $__filter(<expression>, $<variableName>) with the column passed explicitly (the one-argument $__filter($var) form fails because the filter has no expression of its own).
 
 9e. MAKE A FILTER REQUIRED ONLY WHEN AN UNSCOPED VIEW IS MEANINGLESS. minSelections: 1 blocks the tiles that read the filter - the ones referencing its $variableName, and the ones its broadcast applies to - until the user picks a value. isGlobalRequirement: true widens that to every tile on the dashboard. Consider pairing either form with savedFilterValues so the dashboard opens on a sensible default rather than blocked.
+
+9f. MAKE A FILTER SINGLE-SELECT WHEN A TILE ONLY MAKES SENSE FOR ONE VALUE. maxSelections: 1 limits the dropdown to one value at a time, for example a host picker feeding a per-host detail view.
+
+9g. SET savedFilterValues TO GIVE THE DASHBOARD A DEFAULT SELECTION. Pass savedFilterValues on clickstack_save_dashboard or clickstack_patch_dashboard to pre-select filter values whenever the dashboard opens. Pair this with a required filter (9e) so the dashboard opens scoped rather than blocked.
+
+9h. USE AN ADHOC FILTER TO LET THE USER BUILD FREE-FORM CONDITIONS. filters: [{ type: "ADHOC", name, sourceType: "sql", sources: ["<log, trace, or session source id>"], variableName? }] adds an input where the user picks any column or map key, an operator, and a value; clicking a value in a tile adds a condition too. Every condition is ANDed onto the tiles of its sources (or of appliesToSourceIds) with no per-tile wiring. It is never a variable: its variableName only names the entry its conditions are saved under. Seed conditions with savedFilterValues: [{ type: "adhoc", name: "<variableName>", conditions: [{ key: "ServiceName", operator: "IN", value: "api" }] }]; IN conditions on the same key are ORed. Declare at most one ad hoc filter per source, since a click updates every ad hoc filter on the clicked tile's source.
+
+9i. TO LET VIEWERS SWITCH THE SOURCE OR CONNECTION, USE A DATA_SOURCE OR CONNECTION FILTER. filters: [{ type: "DATA_SOURCE", name: "Logs source", variableName: "logs", allowedSourceKinds: ["log"] }] adds a required source picker; tiles then set sourceId: "$logs" (filters may use it in sourceId or appliesToSourceIds). A CONNECTION filter does the same for raw SQL tiles' and SQL_QUERY filters' connectionId, and a DATA_SOURCE filter's optional connectionId limits its sources to one connection. Keep allowedSourceKinds to kinds charts treat alike (log + trace, or one kind). Tiles that use either cannot have alerts, and clickstack_query_tile needs a selection for the variable (variableValues or the dashboard's saved value).
 
 10. UPDATE IS REPLACE, NOT MERGE. clickstack_save_dashboard with an id overwrites tiles, containers, and filters in their entirety. Call clickstack_get_dashboard first when you only want to add or rename one entry; do not send a partial set or you will silently drop everything you omitted.
 
@@ -133,20 +159,21 @@ Apply these before calling clickstack_save_dashboard. Each rule is enforced by t
      ]
    Use tabs when one container needs to show different views of the same data (Throughput / Latency / Errors over time, for instance); the tab bar appears when a container has two or more tabs declared.
 
-12. VALIDATE EVERY TILE AFTER SAVE. After clickstack_save_dashboard, call clickstack_query_tile on EVERY tile (not just one). Save validates input shape; it does NOT validate query semantics. Some queries pass save and fail at render time (known gaps: Lucene comparison/wildcard on map attributes, malformed having clauses). If query_tile returns an error, fix the tile and re-save before declaring the dashboard ready.
+12. VALIDATE EVERY TILE AFTER SAVE. After clickstack_save_dashboard, call clickstack_query_tile on EVERY tile (not just one). Save validates input shape; it does NOT validate query semantics. Some queries pass save and fail at render time (known gaps: Lucene on a map key without its map column prefix, malformed having clauses). If query_tile returns an error, fix the tile and re-save before declaring the dashboard ready.
 
 13. NO TITLE-RECAP MARKDOWN TILE. The dashboard's name shows in the title bar. Adding a markdown tile with the dashboard name (or a "About this dashboard" header) doubles the title and eats a row of vertical space because markdown heading styles render at title-bar scale. Skip the markdown tile entirely on starter dashboards.
 
 14. SIZE TILES TO FIT THEIR CONTENT. The layout w/h are not one-size-fits-all; a tile that is too short clips its content (a table loses rows below the fold, a number tile crops its label) and one that is too wide wastes the row. Match the size to the displayType: number tiles stay small (w 6-8, h 3-4) so three or four KPIs share a row; line / stacked_bar / pie / bar want w 8-12 and h 4-6; tables and search lists want the full row (w 24) and h 6-10 so rows are not cut off; heatmaps want w 12 and h 5-6; a markdown note wants h 2-3 (never h 1, which clips the text). The per-field w/h descriptions on the tile schema carry the same per-displayType ranges; reach for them instead of leaving every tile at the 12x4 default.
 
-15. FILTER A BUILDER TILE ON THE SELECT ITEM, NOT THE TILE. To scope a table / line / stacked_bar / number / pie / bar tile to a subset of rows (a service, an error status), put the filter on EACH select item's where: select: [{ aggFn: "count", where: "ServiceName:payment", whereLanguage: "lucene", alias: "..." }]. The chart editor renders that per-series where as the tile's visible "Where" box, so the user can see and edit it. Do NOT put a filter at the tile config's top level for these types: the editor does not show it, so it is ignored. For a whole-dashboard scope use a dashboard-level filter (gotcha 9). The only display types with a tile-level where are search, heatmap, and event_patterns, where the editor does render it.
+15. FILTER A BUILDER TILE ON THE SELECT ITEM, NOT THE TILE. To scope a table / line / stacked_bar / number / pie / bar tile to a subset of rows (a service, an error status), put the filter on EACH select item's where: select: [{ aggFn: "count", where: "ServiceName:payment", whereLanguage: "lucene", alias: "..." }]. The chart editor renders that per-series where as the tile's visible "Where" box, so the user can see and edit it. Do NOT put a filter at the tile config's top level for these types: the editor does not show it, so it is ignored. For a whole-dashboard scope use a dashboard-level filter (gotcha 9). The only display types with a tile-level where are search, distribution heatmap, and event_patterns, where the editor does render it. Series heatmaps filter on the select item like the other builder types.
 
 == ADAPT, DO NOT COPY ==
 
-The dashboard_examples prompt returns concrete example shapes. Read them as patterns to adapt to the user's actual request and schema, not as literal templates to substitute names into. Specifically: the literal "ServiceName", "StatusCode:STATUS_CODE_ERROR", "Duration" come from the standard HyperDX schema. Real source schemas may use different column names and status values; always verify with clickstack_list_sources before reusing literals.
+The dashboard_examples prompt returns concrete example shapes. Read them as patterns to adapt to the user's actual request and schema, not as literal templates to substitute names into. Specifically: the literal "ServiceName", "StatusCode:Error", "Duration" come from the standard HyperDX schema. Real source schemas may use different column names and status values; always verify with clickstack_list_sources before reusing literals.
 
 IMPORTANT: The exact values for StatusCode and SeverityText vary by deployment.
-Do NOT assume values like "STATUS_CODE_ERROR", "Ok", "error", or "fatal".
+Do NOT assume values like "Ok", "error", or "fatal". An errored span has StatusCode "Error" or
+"STATUS_CODE_ERROR" depending on the exporter; Lucene StatusCode:Error matches both.
 Always call clickstack_describe_source first and inspect the lowCardinalityValues
 returned for each source to discover the real values used in your data.
 
@@ -158,14 +185,14 @@ Dashboards open with a 15-minute default window. There is no dashboard-level fie
 
 - Using valueExpression with aggFn "count" (count takes no valueExpression).
 - Forgetting valueExpression for non-count aggFns (avg, sum, min, max, quantile all require it).
-- Using dot notation for Map-type attributes (always use SpanAttributes['key'] bracket syntax).
+- Using dot notation for Map-type attributes in valueExpression, groupBy, or SQL (use SpanAttributes['key'] bracket syntax; Lucene uses SpanAttributes.key).
 - Skipping clickstack_list_sources + clickstack_describe_source (you need real source IDs, column names, and values).
 - Skipping clickstack_query_tile after save (tiles can silently fail on syntax or attribute mismatches).
 - Setting chart-level numberFormat on a table that mixes counts and durations (counts render as 0:00:00).
 - Multiple select items on number / pie / bar / heatmap tiles (each takes exactly one).
 - Missing level on aggFn "quantile" (must specify 0.5, 0.9, 0.95, or 0.99).
 - Assuming StatusCode or SeverityText values (always inspect lowCardinalityValues from clickstack_describe_source).
-- Heatmap on a non-Trace source (heatmap is Trace-only today).
+- Distribution heatmap on a non-Trace source, or series heatmap on a source that is not Trace, Log, or Metric.
 - Hardcoding a focus dimension into every tile's where clause (use a dashboard-level filter instead).
 - Putting a filter at the tile-config top level on a table / line / stacked_bar / number / pie / bar tile (ignored for these types; put the where on each select item instead, see gotcha 15).
 - Enabling both isBroadcastEnabled and isVariableEnabled on one filter (the picked value is then applied twice; set isBroadcastEnabled: false when you add a variable). The exception is rule 9c: a variable read only by another filter's where never reaches a tile, so that filter can keep broadcasting.
@@ -177,7 +204,8 @@ Dashboards open with a 15-minute default window. There is no dashboard-level fie
 - Using $__filter or $__conditionalAll in a Lucene where (they are matched as literal text; switch to whereLanguage: "sql", or write ServiceName:$var).
 - Chaining a filter's where off a filter that is not variable-enabled. Only isVariableEnabled: true publishes the $variableName token; without it the reference resolves to nothing and the downstream dropdown is unscoped or empty.
 - Referencing a filter's OWN variable in its where. That narrows its dropdown to the values already picked, so the rest of the options vanish from a multi-select. Reference a sibling filter's variable instead.
-- Mixing filter-type fields: expression/sourceId/where belong to QUERY_EXPRESSION filters, options to STATIC_LIST filters.
+- Mixing filter-type fields: expression/sourceId/where belong to QUERY_EXPRESSION filters, options to STATIC_LIST filters, connectionId/sqlTemplate (and an optional sourceId) to SQL_QUERY filters, sourceType/sources to ADHOC filters.
+- Referencing an ADHOC filter's variableName in a tile. Ad hoc conditions reach tiles only by broadcast; the name is not a variable.
 - Expecting a STATIC_LIST filter to broadcast. It cannot; a tile must reference its $variableName (via $__filter with the column passed explicitly) or nothing changes when the user picks a value.`;
 }
 
@@ -221,7 +249,7 @@ Pairing: the Services table wires row-click to drill into a partner per-service 
         sourceId: "${traceSourceId}",
         select: [
           { aggFn: "count", alias: "Requests" },
-          { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" },
+          { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" },
           {
             aggFn: "quantile", level: 0.95, valueExpression: "Duration", alias: "P95 Duration",
             numberFormat: { output: "duration", factor: 0.000000001 }
@@ -284,7 +312,7 @@ Pairing: the Services table wires row-click to drill into a partner per-service 
         displayType: "stacked_bar",
         sourceId: "${traceSourceId}",
         select: [
-          { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" }
+          { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" }
         ],
         groupBy: "ServiceName"
       }
@@ -331,7 +359,7 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
       config: {
         displayType: "number",
         sourceId: "${traceSourceId}",
-        select: [ { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" } ]
+        select: [ { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" } ]
       }
     },
     {
@@ -380,7 +408,7 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
         sourceId: "${traceSourceId}",
         select: [
           { aggFn: "count", alias: "Requests" },
-          { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" },
+          { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" },
           {
             aggFn: "quantile", level: 0.95, valueExpression: "Duration", alias: "P95 Duration",
             numberFormat: { output: "duration", factor: 0.000000001 }
@@ -397,7 +425,7 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
       config: {
         displayType: "stacked_bar",
         sourceId: "${traceSourceId}",
-        select: [ { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" } ],
+        select: [ { aggFn: "count", where: "StatusCode:Error", whereLanguage: "lucene", alias: "Errors" } ],
         groupBy: "SpanName"
       }
     },
@@ -420,8 +448,8 @@ Why this shape: a dashboard-level filter on ServiceName re-scopes every tile glo
       config: {
         displayType: "search",
         sourceId: "${traceSourceId}",
-        select: "Timestamp, ServiceName, SpanName, StatusMessage, SpanAttributes['http.status_code'] AS HttpStatus, Duration",
-        where: "StatusCode:STATUS_CODE_ERROR AND StatusMessage:*",
+        select: "Timestamp, ServiceName, SpanName, StatusMessage, SpanAttributes['http.response.status_code'] AS HttpStatus, Duration",
+        where: "StatusCode:Error AND StatusMessage:*",
         whereLanguage: "lucene"
       }
     }
@@ -566,7 +594,7 @@ Why this shape: the per-series where on each aggregation is the right place to s
       config: {
         displayType: "number",
         sourceId: "${traceSourceId}",
-        select: [ { aggFn: "count", where: "SpanKind:Client AND StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" } ]
+        select: [ { aggFn: "count", where: "SpanKind:Client AND StatusCode:Error", whereLanguage: "lucene", alias: "Errors" } ]
       }
     },
     {
@@ -592,7 +620,7 @@ Why this shape: the per-series where on each aggregation is the right place to s
         sourceId: "${traceSourceId}",
         select: [
           { aggFn: "count", where: "SpanKind:Client", whereLanguage: "lucene", alias: "Calls" },
-          { aggFn: "count", where: "SpanKind:Client AND StatusCode:STATUS_CODE_ERROR", whereLanguage: "lucene", alias: "Errors" },
+          { aggFn: "count", where: "SpanKind:Client AND StatusCode:Error", whereLanguage: "lucene", alias: "Errors" },
           {
             aggFn: "quantile", level: 0.95, valueExpression: "Duration",
             where: "SpanKind:Client", whereLanguage: "lucene", alias: "P95 Duration",
@@ -657,7 +685,7 @@ copy the right ID and discover which filters are available.
         sourceId: "${traceSourceId}",
         groupBy: "ResourceAttributes['service.name']",
         select: [
-          { aggFn: "count", alias: "Errors", where: "StatusCode:STATUS_CODE_ERROR" },
+          { aggFn: "count", alias: "Errors", where: "StatusCode:Error" },
           { aggFn: "count", alias: "Total" }
         ],
         onClick: {
@@ -740,7 +768,7 @@ When to use: the user wants metric-like infrastructure visibility (request rate,
         displayType: "line",
         connectionId: "${connectionId}",
         sourceId: "${traceSourceId}",
-        sqlTemplate: "SELECT $__timeInterval(Timestamp) AS ts, ServiceName, countIf(StatusCode = 'STATUS_CODE_ERROR') / count() AS error_rate FROM otel_traces WHERE $__timeFilter(Timestamp) AND $__filters GROUP BY ServiceName, ts ORDER BY ts"
+        sqlTemplate: "SELECT $__timeInterval(Timestamp) AS ts, ServiceName, countIf(lower(StatusCode) IN ('error', 'status_code_error')) / count() AS error_rate FROM otel_traces WHERE $__timeFilter(Timestamp) AND $__filters GROUP BY ServiceName, ts ORDER BY ts"
       }
     }
   ]
@@ -798,8 +826,12 @@ SQL TEMPLATE REFERENCE:
   );
 }
 
-export function buildQueryGuidePrompt(): string {
-  return `Reference guide for writing queries with ClickStack MCP tools (clickstack_timeseries, clickstack_table, clickstack_search, clickstack_event_patterns, clickstack_sql, and clickstack_save_dashboard).
+export function buildQueryGuidePrompt(options: PromptOptions = {}): string {
+  const promqlTool = options.promql ? 'clickstack_promql, ' : '';
+  const promqlSection = options.promql
+    ? `${PROMQL_QUERY_GUIDE_SECTION}\n\n`
+    : '';
+  return `Reference guide for writing queries with ClickStack MCP tools (clickstack_timeseries, clickstack_table, clickstack_search, clickstack_event_patterns, ${promqlTool}clickstack_sql, and clickstack_save_dashboard).
 
 == AGGREGATION FUNCTIONS (aggFn) ==
 
@@ -819,7 +851,7 @@ Examples:
   { aggFn: "avg", valueExpression: "Duration" }
   { aggFn: "quantile", valueExpression: "Duration", level: 0.95 }
   { aggFn: "count_distinct", valueExpression: "ResourceAttributes['service.name']" }
-  { aggFn: "sum", valueExpression: "Duration", where: "StatusCode:STATUS_CODE_ERROR" }
+  { aggFn: "sum", valueExpression: "Duration", where: "StatusCode:Error" }
   { valueExpression: "Duration" }  // heatmap tile only (no aggFn; chart-level displayType is the discriminator)
 
 == COLUMN NAMING ==
@@ -832,15 +864,17 @@ Top-level columns (PascalCase defaults, use directly in valueExpression and grou
   the real column names and keyColumns expressions for each source.
 
 Map-type columns (bracket syntax, access keys via ['key']):
-  SpanAttributes['http.method']
+  SpanAttributes['http.request.method']
   SpanAttributes['http.route']
-  SpanAttributes['http.status_code']
+  SpanAttributes['http.response.status_code']
   ResourceAttributes['service.name']
-  ResourceAttributes['deployment.environment']
+  ResourceAttributes['deployment.environment.name']
+  Key names differ between SDK generations; see OPENTELEMETRY ATTRIBUTE KEYS.
 
-IMPORTANT: Always use bracket syntax for Map-type columns. Never use dot notation for Maps.
-  Correct:   SpanAttributes['http.method']
-  Incorrect: SpanAttributes.http.method
+IMPORTANT: In valueExpression, groupBy, and SQL, always use bracket syntax for Map-type columns.
+  Correct:   SpanAttributes['http.request.method']
+  Incorrect: SpanAttributes.http.request.method
+  (Lucene where filters are the exception; see LUCENE FILTER SYNTAX.)
 
 JSON-type columns (dot notation, access nested keys via dot path):
   JsonColumn.key.subkey
@@ -851,19 +885,22 @@ JSON-type columns (dot notation, access nested keys via dot path):
 
 Used in the "where" field of select items and search tiles.
 
-  Basic match:        level:error
-  AND:                service.name:api AND http.status_code:>=500
-  OR:                 level:error OR level:fatal
-  NOT:                NOT level:debug
+  Basic match:        SeverityText:error
+  AND:                ServiceName:"api" AND SpanAttributes.http.response.status_code:>=500
+  OR:                 SeverityText:error OR SeverityText:fatal
+  NOT:                NOT SeverityText:debug
   Wildcard:           ServiceName:front*
-  Phrase:             Body:"connection refused"
-  Exists:             _exists_:http.route
+  Phrase:             "connection refused"   (default search column, e.g. the log body)
+  Exists:             SpanAttributes.http.route:*   (key set and non-empty)
   Range (numeric):    Duration:>1000000000
-  Range (inclusive):  http.status_code:[400 TO 499]
-  Grouped:            (level:error OR level:fatal) AND service.name:api
+  Range (inclusive):  SpanAttributes.http.response.status_code:[400 TO 499]
+  Grouped:            (SeverityText:error OR SeverityText:fatal) AND ServiceName:"api"
 
-NOTE: In Lucene filters, use dot notation for attribute keys (service.name, http.method).
-This is different from valueExpression and groupBy which require bracket syntax (SpanAttributes['http.method']).
+NOTE: A Lucene field is a column name or a map column plus key in dot form:
+SpanAttributes.http.route, ResourceAttributes.service.name, LogAttributes.user.id.
+A dotted key without its map column (service.name:api) is read as a column name and the query fails.
+There is no level field and no _exists_ operator: filter log level on SeverityText or SeverityNumber,
+and use field:* for "has a value". valueExpression and groupBy use bracket syntax (SpanAttributes['http.route']).
 
 *** SUBSTRING MATCHING (field:value and field:value*) ***
 
@@ -877,35 +914,47 @@ Lucene field:value does NOT mean exact equality. It translates to ilike(field, '
      ServiceName:api*    does NOT mean "starts with api". It means "contains a substring starting with api".
                          In practice this often works for prefix matching, but it is NOT equivalent to SQL LIKE 'api%'.
 
-  For exact matching or true prefix/suffix/contains patterns, use SQL instead:
+  For exact matching in Lucene, quote the value: SpanKind:"Server" compiles to SpanKind = 'Server'
+  (case-sensitive, unlike the unquoted form).
+
+  For true prefix/suffix/contains patterns, use SQL instead:
      Exact:    whereLanguage: "sql", where: "SpanKind = 'Server'"
      Prefix:   whereLanguage: "sql", where: "ServiceName LIKE 'api%'"
-     Contains: whereLanguage: "sql", where: "Body LIKE '%timeout%'"
+     Contains: whereLanguage: "sql", where: "StatusMessage LIKE '%timeout%'"
      Regex:    whereLanguage: "sql", where: "match(ServiceName, '^api-v[0-9]+')"
 
-  When Lucene substring matching is FINE: free-text columns like Body, StatusMessage where substring is the intent.
+  For text in the log body, write a bare Lucene term or phrase (timeout, "connection refused"). It searches the
+  source's default search column (the body for logs) and uses its text index when the source has one. With an
+  index it matches whole tokens (timeout does not match ConnectionTimeoutException); for a substring inside a word, use
+  SQL ILIKE. Body:timeout, Body LIKE and Body ILIKE read the whole column, and Body:"..." is exact equality on
+  the whole body.
+
+  When Lucene substring matching is FINE: free-text columns like StatusMessage where substring is the intent.
   When Lucene substring matching is WRONG: enum-like columns (SpanKind, SeverityText, StatusCode, ServiceName) where you want exact or true prefix match.
 
 *** MAP-ATTRIBUTE GOTCHA ***
 
-Lucene queries that reference map-attribute keys via dotted paths (http.status_code, db.system, deployment.environment, anything under SpanAttributes / ResourceAttributes / LogAttributes) are NOT reliably translated to bracket access. Operators (>=, >, <=, <), wildcards (*), AND simple equality all hit translator gaps depending on the column. Symptoms: tile saves fine; clickstack_query_tile returns an error or returns zero rows when there should be matches; the dashboard renders "Error loading chart" on the tile. Do NOT trust dotted-path Lucene; use SQL with bracket access for ALL map-attribute filtering.
+A Lucene field resolves only as an exact column name or as <MapColumn>.<key>. Anything else is emitted verbatim as a column identifier, so a dotted key without its map column (http.response.status_code, db.system.name, deployment.environment.name) is NOT translated to bracket access. Symptoms: the tile saves fine; clickstack_query_tile returns an unknown-identifier error; the dashboard renders "Error loading chart" on the tile.
 
-  Unreliable in Lucene (any operation, any operator):
-    http.status_code:>=500    (operator)
-    http.route:*              (wildcard -- also hits the substring matching trap above)
-    db.system:mongodb         (simple equality; the translator does NOT map this to SpanAttributes['db.system'])
+  Broken in Lucene (no map column prefix):
+    http.response.status_code:>=500    (operator)
+    http.route:*                       (exists)
+    db.system.name:mongodb             (equality; NOT mapped to SpanAttributes['db.system.name'])
 
-  Reliable in Lucene (top-level columns only):
-    Duration:>1000000000      (top-level numeric range)
-    ServiceName:checkout      (top-level string -- but remember this is a substring match, not exact!)
+  Works in Lucene (map column prefix, or a top-level column):
+    SpanAttributes.http.response.status_code:>=500
+    SpanAttributes.http.route:*             (key set and non-empty)
+    SpanAttributes.db.system.name:mongodb   (substring match, like any unquoted value)
+    Duration:>1000000000                    (top-level numeric range)
+    ServiceName:checkout                    (top-level string; a substring match, not exact!)
 
-Workaround: switch to SQL with bracket access. Map values are stored as strings, so quote the comparison value.
+Map values are strings. A Lucene comparison (>=, <) on a map key compares text, which is fine for same-width values such as status codes; a range [a TO b] with numeric bounds casts to a number. For exact matches, numeric comparisons on other keys, or anything else Lucene cannot express, use SQL with bracket access. Quote string values; cast before a numeric comparison, e.g. toFloat64OrNull(SpanAttributes['key']) >= 100 (quoting compares text, the same as Lucene):
 
   whereLanguage: "sql"
-  where: "SpanAttributes['http.status_code'] >= '500'"
+  where: "SpanAttributes['http.response.status_code'] >= '500'"
 
   whereLanguage: "sql"
-  where: "SpanAttributes['db.system'] = 'mongodb'"
+  where: "SpanAttributes['db.system.name'] = 'mongodb'"
 
   whereLanguage: "sql"
   where: "SpanAttributes['http.route'] != ''"     (filters out empty keys; map values are often empty)
@@ -915,11 +964,15 @@ Workaround: switch to SQL with bracket access. Map values are stored as strings,
 Alternative to Lucene. Set whereLanguage: "sql" when using SQL syntax.
 
   Basic:              SeverityText = 'error'
-  AND/OR:             ServiceName = 'api' AND StatusCode = 'STATUS_CODE_ERROR'
+  AND/OR:             ServiceName = 'api' AND lower(StatusCode) IN ('error', 'status_code_error')
   IN:                 ServiceName IN ('api', 'web', 'worker')
-  LIKE:               Body LIKE '%timeout%'
+  LIKE:               StatusMessage LIKE '%timeout%'
   Comparison:         Duration > 1000000000
-  Map access:         SpanAttributes['http.status_code'] = '500'
+  Map access:         SpanAttributes['http.response.status_code'] = '500'
+
+== OPENTELEMETRY ATTRIBUTE KEYS ==
+
+${OTEL_SEMCONV_GUIDE}
 
 == RAW SQL TEMPLATES ==
 
@@ -945,9 +998,10 @@ For configType: "sql" tiles, write ClickHouse SQL with template macros:
     $__filter(<expression>, $<var>)    Matches the expression against the variable's selected
                                        values (e.g \`<expression> IN ('a', 'b')\`). Expands to
                                        1=1 when nothing is selected.
-    $__conditionalAll(<cond>, $<var>)  Applies the condition only while the variable has a
-                                       selection, and expands to 1=1 otherwise. Use it for
-                                       operators IN cannot express, such as NOT IN or LIKE.
+    $__conditionalAll(<cond>, $<var>)  Applies the condition only while specific values are
+                                       selected, and expands to 1=1 when nothing or "All" is
+                                       selected. Use it for operators IN cannot express, such
+                                       as NOT IN or LIKE.
     The variable argument carries the leading $, exactly as a bare reference would.
 
   QUERY PARAMETERS (ClickHouse parameterized syntax):
@@ -981,6 +1035,11 @@ For configType: "sql" tiles, write ClickHouse SQL with template macros:
 
   IMPORTANT: Always include a LIMIT clause in table / number / pie / bar SQL queries.
 
+  BATCHING WITH clickstack_sql: to run several independent queries at once, pass
+  queries: [{ id, sql, sourceId?, connectionId? }, ...] (max 10) instead of sql. They run
+  in parallel over one shared time range, and each result reports status ok, error, or
+  timeout. Re-run a timed-out query on its own.
+
 == PER-TILE TYPE CONSTRAINTS ==
 
   number       Exactly 1 select item. No groupBy.
@@ -991,7 +1050,7 @@ For configType: "sql" tiles, write ClickHouse SQL with template macros:
   table        1 to 20 select items. Optional groupBy defines row groups. Per-series numberFormat lets one column render as a duration while a sibling count column stays a plain number.
   heatmap      Exactly 1 select item with a non-empty valueExpression. No aggFn or alias on the select item (the chart-level displayType: "heatmap" is the discriminator). Trace sources only (no Log/Metric/Session). No groupBy. Optional where filter applied before bucketing.
   search       No select items (select is a column list string). where is the filter.
-  markdown     No select items. Set markdown field with content.
+  markdown     No select items. Set markdown field with content, which may reference dashboard variables (see DASHBOARD VARIABLES).
 
 == METRIC SOURCES ==
 
@@ -1020,7 +1079,7 @@ Examples:
   Exponential histogram p95 latency:
     { aggFn: "quantile", level: 0.95, metricType: "exponential histogram", metricName: "http.server.request.duration", alias: "P95 Latency" }, groupBy: "ServiceName"
 
-== NUMBER FORMAT ==
+${promqlSection}== NUMBER FORMAT ==
 
 numberFormat controls how a value renders. Two places to set it:
 
@@ -1086,7 +1145,7 @@ backgroundChart is for number builder tiles only. Raw SQL number tiles (configTy
 Set asRatio: true on line / stacked_bar / table tiles with exactly 2 select items
 to plot the first as a ratio of the second. Useful for error rates:
   select: [
-    { aggFn: "count", where: "StatusCode:STATUS_CODE_ERROR", alias: "Errors" },
+    { aggFn: "count", where: "StatusCode:Error", alias: "Errors" },
     { aggFn: "count", alias: "Total" }
   ],
   asRatio: true
@@ -1131,7 +1190,7 @@ Rules:
 
 Optional dashboard-level filter declarations. Each entry adds a dropdown to the dashboard header. Use this for focused per-dimension dashboards (per-service, per-tenant, per-endpoint) instead of hardcoding the dimension into every tile's where clause.
 
-Two filter types: QUERY_EXPRESSION queries its dropdown values from a source column, while STATIC_LIST declares them inline as a hand-authored options list and is always variable-only (see the static filter shape below).
+Filter types: QUERY_EXPRESSION queries its dropdown values from a source column. STATIC_LIST declares them inline as a hand-authored options list, and SQL_QUERY reads them from a ClickHouse query; both are always variable-only (see their shapes below). ADHOC holds free-form conditions the user builds, and always broadcasts them (see the ad hoc filter shape below).
 
 A QUERY_EXPRESSION filter does one of two things with the value the user picks, or both:
 
@@ -1159,9 +1218,10 @@ Query-expression filter shape:
   variableName         The token tiles reference. Must match [a-zA-Z][a-zA-Z0-9_]* and be at most 64 characters, and must be unique across the dashboard's variable-enabled filters. Defaults to the display name with whitespace turned into underscores and remaining illegal characters dropped, so "Service Name" becomes $Service_Name and a label with nothing token-safe in it (a non-ASCII name, for instance) must set this field explicitly. Rejected when isVariableEnabled is not true.
 
 Static filter shape:
-  { type: "STATIC_LIST", name, options, variableName? }
+  { type: "STATIC_LIST", name, options, allowAll?, variableName? }
 
   options              1-1000 unique, non-empty strings the dropdown offers, in display order.
+  allowAll             Set true to add an "All" choice to the dropdown, which selects every option. Multi-select filters only (rejected with maxSelections: 1). With "All" selected, $variableName and $__filter use every option, and $__conditionalAll expands to 1=1.
 
   No expression, sourceId, where, or appliesToSourceIds: the list is hand-authored, nothing is queried. It has no mode flags either. A static filter is always variable-only, so tiles must reference $variableName for the selection to have any effect. Pass the column explicitly in macros ($__filter(<expression>, $<variableName>)); the one-argument $__filter($var) form fails because the filter has no expression of its own.
 
@@ -1169,6 +1229,39 @@ Example (static list):
   filters: [
     { type: "STATIC_LIST", name: "Environment", options: ["prod", "staging", "dev"], variableName: "env" }
   ]
+
+SQL query filter shape:
+  { type: "SQL_QUERY", name, connectionId, sourceId?, sqlTemplate, allowAll?, variableName? }
+
+  connectionId         ClickHouse connection the query runs on (from clickstack_list_sources), or a CONNECTION filter's "$variableName".
+  sourceId             Optional log, trace, session, or metric source on that connection, or a DATA_SOURCE filter's "$variableName". Needed for $__sourceTable and $__filters; $__filters expands to the dashboard's broadcast filter selections for that source.
+  sqlTemplate          SELECT whose FIRST column becomes the dropdown values, cast to string with nulls and duplicates dropped, in row order (add ORDER BY). May use the time macros and other filters' variables, plus $__sourceTable and $__filters when sourceId is set.
+  allowAll             Set true to add an "All" choice that selects every option the query returns, up to 1,000; tiles show an error above that, so add a LIMIT if the query can return more. Tiles that use the variable also show an error when the query returns no options, rather than running unfiltered. Multi-select filters only. If the query hits its 30 s time limit, "All" covers the values read so far and clickstack_query_tile reports a warning. Other filters' queries get every option too, and wait for them; reference it with $__conditionalAll to skip that, which expands to 1=1. Filters whose queries reference each other in a loop that includes an "All" filter are disabled: clickstack_save_dashboard warns, and clickstack_query_tile fails when one of them is passed "All".
+
+  Use it when the values live in a lookup table, dictionary, or join that no single source column covers; otherwise prefer QUERY_EXPRESSION. Like a static filter it is variable-only, so tiles pass the column explicitly: $__filter(<expression>, $<variableName>).
+
+Example (SQL query, narrowed by another filter's variable):
+  filters: [
+    { type: "SQL_QUERY", name: "Environment", connectionId: "<connection-id>", sqlTemplate: "SELECT DISTINCT env FROM default.envs WHERE $__filter(cloud, $cloud) ORDER BY env", variableName: "env" }
+  ]
+
+Example (SQL query on a source, narrowed by the dashboard's broadcast filters):
+  filters: [
+    { type: "SQL_QUERY", name: "Host", connectionId: "<connection-id>", sourceId: "<log-source-id>", sqlTemplate: "SELECT DISTINCT ResourceAttributes['host.name'] FROM $__sourceTable WHERE $__timeFilter(TimestampTime) AND $__filters ORDER BY 1", variableName: "host" }
+  ]
+
+Ad hoc filter shape:
+  { type: "ADHOC", name, sourceType, sources, where?, whereLanguage?, appliesToSourceIds?, variableName? }
+
+  sourceType           "sql": keys are the columns and map keys of Log, Trace, or Session sources.
+  sources              IDs of the sources whose keys and values the input suggests, all of sourceType.
+  where                Optional condition narrowing the rows keys and values are suggested from. sql only, never applied to a tile.
+  appliesToSourceIds   Optional IDs of the sources whose tiles the conditions apply to. Omit to use the filter's sources.
+  variableName         The name its conditions are saved under in savedFilterValues. NOT a variable: tiles cannot reference it.
+
+  No mode flags or selection limits: an ad hoc filter always broadcasts and is never a variable. The user adds conditions in the filter bar or by clicking values in tiles; seed them with an "adhoc" savedFilterValues entry:
+    savedFilterValues: [{ type: "adhoc", name: "conditions", conditions: [{ key: "SeverityText", operator: "=", value: "error" }] }]
+  Operators: =, !=, =~ (regex), !~, LIKE, NOT LIKE, and IN. Conditions are ANDed, except that IN conditions on the same key are ORed into one IN (...).
 
 Example (broadcast to every tile, the common case):
   filters: [
@@ -1206,7 +1299,7 @@ THREE WAYS TO REFERENCE A VARIABLE
     The one-argument form $__filter($service) reuses the filter's own expression, but it fails when the filter does not carry one, so pass the expression explicitly whenever the tile's column differs from the filter's.
 
   $__conditionalAll(<condition>, $<variableName>)
-    Applies the condition verbatim while something is selected, and 1=1 otherwise. Use it for anything IN cannot express. The condition itself should reference the variable.
+    Applies the condition verbatim while specific values are selected, and 1=1 when nothing or "All" (allowAll filters) is selected. Use it for anything IN cannot express. The condition itself should reference the variable.
       where: "$__conditionalAll(ServiceName NOT IN ($service), $service)"
 
   $variableName / \${variableName} / \${variableName:format}
@@ -1220,7 +1313,25 @@ Only add one when the default is wrong. \${service:sqlstring} is redundant in a 
   sqlstring  'a', 'b'             NULL        the default in SQL inputs
   lucene     ("a" OR "b")         ("")        the default in Lucene inputs; ("") is a match-all, so no guard is needed
   regex      (a|b)                .*          use with match()
+  promql     a  or  (a|b)         ""  or  .*  the default in PromQL; a single-select variable (maxSelections: 1) renders its raw value for {label="$var"}, a multi-select one an escaped regex for {label=~"$var"}
   csv        a,b                  <empty>     use INSIDE a string literal
+  markdown   a, b                 <empty>     the default in markdown tiles; markdown syntax in values is escaped
+  sqlidentifier \`a\`, \`b c\`      <empty>     backtick-quotes each value, for a table, database, or column name
+
+DATA_SOURCE AND CONNECTION VARIABLES IN TEXT
+
+Besides sourceId / connectionId, a DATA_SOURCE or CONNECTION variable can be referenced in any text input. Use the braced form to read a field.
+  $src / \${src}                 the source's database.table (a connection's name)
+  \${src.table}                  the table name
+  \${src.database}               the database name
+  \${src.name}                   the source's (or connection's) display name
+  \${src.id}                     the source's (or connection's) ID
+  \${src.table.<type>}           a metric source's gauge, sum, histogram, summary, or exponential_histogram table. Always required for a metric source.
+  \${src.select}                 a log or trace source's default select expression list, e.g. Timestamp, ServiceName, Body. Fails for a source without one.
+In SQL, table and database references default to the sqlidentifier format (FROM $src renders FROM \`default\`.\`otel_logs\`), names to sqlstring, and \${src.select} renders as written. In markdown, every field defaults to markdown. Formats combine with fields, as in \${src.name:csv}. On the dashboard, a tile that references an unselected variable waits for a selection, like one with sourceId: "$src"; a markdown tile renders the reference as nothing. $__filter and $__conditionalAll do not accept these variables.
+  sqlTemplate: "SELECT count() FROM $src WHERE $__timeFilter(Timestamp)"
+  sqlTemplate: "SELECT \${src.select} FROM $src WHERE $__timeFilter(Timestamp) LIMIT 100"
+  markdown: "Showing \${src.name}"
 
 BUILDER TILES
 
@@ -1233,6 +1344,11 @@ Every expression on a builder tile accepts variable references, in either langua
 In a LUCENE input the macros have no meaning and are matched as literal text. Reference the variable directly instead, which renders in the lucene format and needs no guard: with nothing selected it becomes ServiceName:("") and the translator drops that to a match-all, so the tile returns everything rather than going empty.
   select: [{ aggFn: "count", whereLanguage: "lucene", where: "ServiceName:$service" }]
 When in doubt on a variable-driven tile, set whereLanguage: "sql" and use $__filter.
+
+MARKDOWN TILES
+
+The markdown field substitutes $variableName / \${variableName} / \${variableName:format} with the selected values as plain text, so a note can name what the dashboard is scoped to. Nothing is selected on a freshly-opened dashboard, so the reference renders as nothing until the user picks a value; write the surrounding text so it still reads. The macros have no meaning here and are left as written.
+  markdown: "Latency for the selected services: $service"
 
 RAW SQL TILES (for advanced use-cases only)
 
@@ -1269,6 +1385,7 @@ VALIDATING
 clickstack_query_tile and clickstack_query_tiles expand variables with an EMPTY selection by default, which is what a freshly-opened dashboard looks like. Optionally, pass variableValues to check that a tile narrows correctly once something is picked:
   variableValues: [{ name: "service", values: ["checkout"] }]
 For a STATIC_LIST filter's variable, every supplied value must be one of the filter's declared options; the dashboard UI can never select anything else, so other values are rejected.
+For a filter with allowAll, simulate "All" with { name, values: [], all: true }. For a SQL_QUERY filter, the tools run the filter's query to fill in its options, as the dashboard does.
 Both tools report variable problems under "warnings". Alerts on a tile always evaluate with every variable empty, so a tile carrying an alert must stay correct with nothing selected.
 
 == TABLE TILE LINKING (config.onClick) ==
@@ -1278,8 +1395,8 @@ Table tiles can wire up row-click navigation via config.onClick. Builder table t
 Destination types:
   { type: "search",    target, whereLanguage, whereTemplate?, filters? }
     Opens the /search page for a log or trace source. Metric and session sources are rejected by the server (the /search page does not render those kinds).
-  { type: "dashboard", target, whereLanguage, whereTemplate?, filters? }
-    Opens another ClickStack dashboard owned by the same team.
+  { type: "dashboard", target, whereLanguage, whereTemplate?, filters?, includeCurrentFilters? }
+    Opens another ClickStack dashboard owned by the same team. includeCurrentFilters: true carries the current dashboard's filter selections over; a filter set by \`filters\` replaces the carried-over selection for the same expression or variable.
   { type: "external",  urlTemplate }
     Opens an arbitrary external URL in a new tab (e.g. a Grafana or Langfuse dashboard, a runbook). The urlTemplate is rendered against the clicked row and the rendered value must be an absolute http(s) URL. It takes no target, whereLanguage, whereTemplate, or filters, and references no ClickStack source or dashboard.
 
@@ -1291,9 +1408,18 @@ Target shape, how the destination is identified:
 
 Templating values come from the clicked row's columns. The column name in {{...}} must match a column produced by the table query (group-by columns and aliases both work).
 
+Every template can also read these globals:
+  {{__from}} / {{__to}}   the selected time range, as epoch milliseconds
+  {{__timezone}}          the IANA time zone times are shown in
+  {{__url_time_range}}    "from=<ms>&to=<ms>", ready to drop into a ClickStack URL
+  {{__all_variables}}     "filters=<…>" carrying the current dashboard's filter selections, or empty
+  {{formatDate <value> "iso"}}  formats a timestamp as ISO 8601; "seconds" and "ms" also work
+Search and dashboard links already carry the time range, so the globals matter most in external urlTemplates. Markdown tiles accept the same globals as $__from, $__to, $__timezone, $__url_time_range, and $__all_variables, and \${var:url} URL-encodes a variable's values, e.g. [Service detail](/dashboards/<id>?$__url_time_range&$__all_variables).
+
   whereTemplate    Handlebars-style template. The rendered string is placed in the destination's \`where\` query param. Uses Lucene or SQL syntax matching \`whereLanguage\`. Example: "ServiceName = '{{service.name}}'".
 
   filters          Array of { kind: "expressionTemplate", expression, template }. Each filter renders to an IN clause on the destination (\`expression IN ('rendered-value')\`). When multiple filters share an expression they are merged into one IN clause. The destination dashboard auto-populates its filter list (matched by expression), so prefer this shape over whereTemplate when the target dashboard already declares the same filter expressions. If the destination dashboard does not declare a top-level filter whose \`expression\` matches, that value is dropped at click time and the destination opens unfiltered for that expression.
+                   Dashboard links also accept { kind: "variableTemplate", variableName, template }, which sets the destination filter whose variableName matches. Use it for STATIC_LIST filters, which have no expression.
 
 whereLanguage is optional, but set it to "sql" or "lucene" so the destination knows how to parse whereTemplate / filter values when a template is rendered.
 
@@ -1331,7 +1457,7 @@ Example, dashboard drill-down with multiple row-driven filters:
       {
         "kind": "expressionTemplate",
         "expression": "Environment",
-        "template": "{{ResourceAttributes['deployment.environment']}}"
+        "template": "{{ResourceAttributes['deployment.environment.name']}}"
       }
     ]
   }
@@ -1360,7 +1486,7 @@ When pairing a service-inventory table with a service-detail dashboard, use targ
 
 Builder table tiles do NOT currently expose a groupBy alias / "AS" field. When the groupBy expression is a plain column (ServiceName, SpanName, StatusCode, SeverityText), the result column comes back with that same name, so {{ServiceName}} in an onClick template just works.
 
-When the groupBy expression is a map attribute (SpanAttributes['http.route'], ResourceAttributes['deployment.environment']), the result column name is the raw expression (arrayElement(SpanAttributes, 'http.route') or similar), which is not a valid Handlebars identifier and cannot be referenced as {{Route}} or {{http.route}}.
+When the groupBy expression is a map attribute (SpanAttributes['http.route'], ResourceAttributes['deployment.environment.name']), the result column name is the raw expression (arrayElement(SpanAttributes, 'http.route') or similar), which is not a valid Handlebars identifier and cannot be referenced as {{Route}} or {{http.route}}.
 
 Workaround: when you need a row-click drill-down from a map-attribute groupBy, author the tile as raw SQL (configType: "sql", displayType: "table") with an explicit AS alias on the groupBy column. Reference that alias from the onClick template.
 
@@ -1440,33 +1566,10 @@ containers[i].tabs[j].id). Read the path to know which input to fix.
 
 == EVENT PATTERN MINING ==
 
-Use clickstack_event_patterns when asked to find common log messages, recurring
-patterns, noisy services, or top event types. This is the right choice whenever
-the question is about "most common logs", "top patterns", "what is generating
-the most log volume", or similar pattern-discovery questions.
-
-It samples random events and clusters them with the Drain algorithm, returning:
-  - pattern templates (with <*> wildcards for variable parts)
-  - estimated counts (scaled from the sample to the full time range)
-  - time-bucketed trends
-  - a whereSnippet for each pattern to drill into matching raw events
-
-Required parameters:
-  - sourceId (call clickstack_list_sources first)
-  - startTime / endTime for the time window
-
-Optional parameters:
-  - where: filter to specific services or severity levels before mining
-  - sampleSize: increase for more accurate patterns (default 10000, max 25000)
-  - bodyExpression: column to mine (auto-detected: Body for logs, SpanName for traces)
-
-Example: find top patterns for production services over the last 4 hours:
-  clickstack_event_patterns({
-    sourceId: "<log-source-id>",
-    startTime: "<4 hours ago ISO>",
-    endTime: "<now ISO>",
-    where: "service.name:prod-*"
-  })
+Use clickstack_event_patterns for pattern-discovery questions: most common
+logs, top patterns, noisy services, what generates the most log volume. Its
+tool description covers parameters, examples, sampling limits, and how to
+drill into a pattern with clickstack_search.
 
 == COMMON MISTAKES ==
 
@@ -1479,8 +1582,8 @@ Example: find top patterns for production services over the last 4 hours:
    Correct: { aggFn: "avg", valueExpression: "Duration" }
 
 3. Using dot notation for Map-type attributes in valueExpression or groupBy
-   Wrong:   groupBy: "SpanAttributes.http.method"
-   Correct: groupBy: "SpanAttributes['http.method']"
+   Wrong:   groupBy: "SpanAttributes.http.request.method"
+   Correct: groupBy: "SpanAttributes['http.request.method']"
    NOTE: JSON-type columns DO use dot notation. Check jsType from clickstack_describe_source.
 
 4. Multiple select items on number / pie / bar / heatmap tiles
@@ -1503,7 +1606,7 @@ Example: find top patterns for production services over the last 4 hours:
    The dashboard filter applies globally; tiles do not need the literal. On mixed-source dashboards where only some tiles carry the column, add appliesToSourceIds: ["<id>", ...] to scope the filter to just those sources instead of breaking the unrelated tiles.
 
 8. Forgetting to validate tiles after saving
-   Always call clickstack_query_tile on EVERY tile after clickstack_save_dashboard, not just one. Save validates input shape but not query semantics. Several known gaps (Lucene comparison/wildcard on map attributes, malformed having) pass save and fail at render time. A dashboard with one bad tile renders the whole page in a degraded state; the user sees "Error loading chart" with no way to know which tile broke unless you validated. If query_tile returns an error, fix the where / SQL and re-save before declaring the dashboard ready.
+   Always call clickstack_query_tile on EVERY tile after clickstack_save_dashboard, not just one. Save validates input shape but not query semantics. Several known gaps (Lucene on a map key without its map column prefix, malformed having) pass save and fail at render time. A dashboard with one bad tile renders the whole page in a degraded state; the user sees "Error loading chart" with no way to know which tile broke unless you validated. If query_tile returns an error, fix the where / SQL and re-save before declaring the dashboard ready.
 
 9. Using connectionId with builder tiles, or omitting connectionId or sourceId on a single-table SQL tile
    Builder tiles (line, table, etc.) use sourceId (no connectionId).
@@ -1512,7 +1615,9 @@ Example: find top patterns for production services over the last 4 hours:
    Only omit sourceId on a SQL tile when the query spans multiple tables (e.g. JOINs).
 
 10. Assuming StatusCode or SeverityText values
-    Values like STATUS_CODE_ERROR, Ok, error, fatal vary by deployment.
+    Values like Ok, error, fatal vary by deployment. Errored spans have StatusCode Error or
+    STATUS_CODE_ERROR depending on the exporter: match both with Lucene StatusCode:Error or SQL
+    lower(StatusCode) IN ('error', 'status_code_error').
     Always call clickstack_describe_source and inspect the lowCardinalityValues
     before writing filters that depend on these columns.
 
@@ -1532,20 +1637,21 @@ Example: find top patterns for production services over the last 4 hours:
     Correct: select: [{ aggFn: "quantile", level: 0.95, valueExpression: "Duration", alias: "P95" }]
     Every select entry MUST carry an alias. This applies to number tiles too, not just tables. Without alias the result column is named after the raw expression, which breaks orderBy references, breaks onClick template lookups, and shows ugly headers on tables. Number tiles render the value with the tile name in the UI, so the missing alias is invisible there, but the underlying query still emits a raw-expression column name. Treat "no alias" as a save-time bug, not a style nit.
 
-14. Lucene on a map-attribute path (any operation)
-    Wrong:   where: "http.status_code:>=500"      (operator)
-    Wrong:   where: "http.route:*"                (wildcard)
-    Wrong:   where: "db.system:mongodb"           (equality; translator does NOT map to SpanAttributes['db.system'])
-    Correct: where: "SpanAttributes['http.status_code'] >= '500'"   (whereLanguage: "sql")
-    Correct: where: "SpanAttributes['db.system'] = 'mongodb'"        (whereLanguage: "sql")
-    Lucene parses dotted-path queries happily at save time but the translator does not reliably map them to bracket access. Behavior varies by column and operator. Treat any Lucene filter on a map-attribute key as a save-time bug and use SQL with bracket access for ALL map-attribute filtering. Map values are stored as strings; quote the comparison value.
+14. Lucene on a map-attribute key without its map column
+    Wrong:   where: "http.response.status_code:>=500"    (read as a column name; fails at query time)
+    Wrong:   where: "db.system.name:mongodb"             (NOT mapped to SpanAttributes['db.system.name'])
+    Correct: where: "SpanAttributes.http.response.status_code:>=500"   (whereLanguage: "lucene")
+    Correct: where: "SpanAttributes.http.route:*"                      (whereLanguage: "lucene"; key set and non-empty)
+    Correct: where: "SpanAttributes['db.system.name'] = 'mongodb'"     (whereLanguage: "sql"; exact match)
+    Lucene resolves a field as a column or as <MapColumn>.<key>; any other dotted name is passed through as a column identifier, so the tile saves and then fails to render. Lucene has no _exists_ (use field:*) and no level field (use SeverityText or SeverityNumber). Map values are stored as strings; in SQL, quote string values and cast numeric ones (toFloat64OrNull(...) >= 100).
 
 15. Lucene field:value and field:value* (substring matching, not exact or true prefix)
     Wrong:   where: "SpanKind:Server"             (whereLanguage: "lucene"; translates to ilike(SpanKind, '%Server%') and matches "ServerStreaming", "InternalServer", etc.)
     Wrong:   where: "ServiceName:api*"            (whereLanguage: "lucene"; NOT a true prefix match -- it is prefix-within-substring)
     Correct: where: "SpanKind = 'Server'"          (whereLanguage: "sql"; exact match)
+    Correct: where: 'SpanKind:"Server"'            (whereLanguage: "lucene"; a quoted value is an exact match)
     Correct: where: "ServiceName LIKE 'api%'"      (whereLanguage: "sql"; true prefix match)
-    Lucene field:value is a substring match (ilike with surrounding wildcards), not exact equality. Lucene field:value* is prefix-within-substring, not SQL LIKE 'value%'. Fine for free-text columns (Body, StatusMessage); wrong for enum-like columns where exact match matters (SpanKind, SeverityText, StatusCode) and wrong when true prefix matching is needed. Use SQL for exact match (=), prefix (LIKE 'x%'), contains (LIKE '%x%'), or regex (match(col, 'pattern')).
+    Lucene field:value is a substring match (ilike with surrounding wildcards), not exact equality. Lucene field:value* is prefix-within-substring, not SQL LIKE 'value%'. Fine for free-text columns (StatusMessage; for Body use a bare term or phrase, which uses the index); wrong for enum-like columns where exact match matters (SpanKind, SeverityText, StatusCode) and wrong when true prefix matching is needed. Use SQL for exact match (=), prefix (LIKE 'x%'), contains (LIKE '%x%'), or regex (match(col, 'pattern')).
 
 16. Forgetting that map-attribute values are often empty strings
     Wrong:   groupBy on SpanAttributes['db.collection.name'] without filtering empty values; the result has an empty-string bucket alongside the real ones, which renders as a blank row in tables and an unlabelled slice in pies.

@@ -1,29 +1,31 @@
 import { memo } from 'react';
-import cx from 'classnames';
 import {
   Bar,
   BarChart,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { Flex } from '@mantine/core';
 
+import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
 import type { NumberFormat } from '@/types';
-import { formatNumber } from '@/utils';
+import { useContentFontSize } from '@/useUserPreferences';
 
 import {
   CategoricalChartProps,
   useCategoricalChart,
 } from './charts/CategoricalChart';
 import ChartContainer from './charts/ChartContainer';
+import ChartEmptyState from './charts/ChartEmptyState';
 import ChartErrorState from './charts/ChartErrorState';
 import { ChartTooltipContainer, ChartTooltipItem } from './charts/ChartTooltip';
 
 const MAX_BAR_LABEL_LENGTH = 14;
 const BAR_LABEL_AXIS_HEIGHT = 80; // increased height to accommodate rotated + truncated labels
+const Y_AXIS_WIDTH = 40;
 
 const truncateBarLabel = (value: string) =>
   value.length > MAX_BAR_LABEL_LENGTH
@@ -70,14 +72,25 @@ export const DBBarChart = (props: CategoricalChartProps) => {
     error,
     chartData,
     responseFormatError,
+    entryCells,
+    onEntryClick,
+    isPinned,
+    pinnedTooltipProps,
   } = useCategoricalChart(props);
+  // Both axis allocations are character budgets at the default tick font, so
+  // they scale with it rather than clipping the labels.
+  const { base: axisTickFontSize, scale: contentFontScale } =
+    useContentFontSize();
+  const barLabelAxisHeight = Math.round(
+    BAR_LABEL_AXIS_HEIGHT * contentFontScale,
+  );
+  const yAxisWidth = Math.round(Y_AXIS_WIDTH * contentFontScale);
 
   return (
     <ChartContainer title={props.title} toolbarItems={toolbarItems}>
+      <ChartTooltipOverlay {...pinnedTooltipProps} />
       {isLoading && !data ? (
-        <div className="d-flex h-100 w-100 align-items-center justify-content-center text-muted">
-          Loading Chart Data...
-        </div>
+        <ChartEmptyState isLoading />
       ) : isError && error ? (
         <ChartErrorState error={error} variant={props.errorVariant} />
       ) : responseFormatError ? (
@@ -86,14 +99,7 @@ export const DBBarChart = (props: CategoricalChartProps) => {
           variant={props.errorVariant}
         />
       ) : data?.data.length === 0 ? (
-        <div
-          className={cx(
-            'd-flex h-100 w-100 align-items-center justify-content-center text-muted',
-            { 'effect-pulse': isPlaceholderData },
-          )}
-        >
-          No data found within time range.
-        </div>
+        <ChartEmptyState isLoading={isPlaceholderData} />
       ) : (
         <Flex
           data-testid="bar-chart-container"
@@ -113,12 +119,15 @@ export const DBBarChart = (props: CategoricalChartProps) => {
                 interval={0}
                 angle={-45}
                 textAnchor="end"
-                height={BAR_LABEL_AXIS_HEIGHT}
+                height={barLabelAxisHeight}
                 tickFormatter={truncateBarLabel}
-                tick={{ fontSize: 12, fontFamily: 'IBM Plex Mono, monospace' }}
+                tick={{
+                  fontSize: axisTickFontSize,
+                  fontFamily: 'IBM Plex Mono, monospace',
+                }}
               />
               <YAxis
-                width={40}
+                width={yAxisWidth}
                 minTickGap={25}
                 tickFormatter={(value: number) =>
                   resolvedNumberFormat
@@ -128,14 +137,16 @@ export const DBBarChart = (props: CategoricalChartProps) => {
                         compactDisplay: 'short',
                       }).format(value)
                 }
-                tick={{ fontSize: 12, fontFamily: 'IBM Plex Mono, monospace' }}
+                tick={{
+                  fontSize: axisTickFontSize,
+                  fontFamily: 'IBM Plex Mono, monospace',
+                }}
               />
-              <Bar dataKey="value">
-                {chartData.map(entry => (
-                  <Cell key={entry.label} fill={entry.color} stroke="none" />
-                ))}
+              <Bar dataKey="value" onClick={onEntryClick}>
+                {entryCells}
               </Bar>
               <Tooltip
+                active={isPinned ? false : undefined}
                 content={
                   <BarChartTooltip numberFormat={resolvedNumberFormat} />
                 }

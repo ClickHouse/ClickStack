@@ -3,6 +3,16 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 
+// jsdom has no IntersectionObserver; PageHeader observes its sticky row.
+class IntersectionObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+if (!('IntersectionObserver' in globalThis)) {
+  Object.assign(globalThis, { IntersectionObserver: IntersectionObserverStub });
+}
+
 // Render the dynamic() wrapper's inner component. The page passes
 // `async () => ServicesDashboardPage`, so the loader resolves asynchronously;
 // hold the resolved component in state so its arrival triggers a re-render
@@ -159,11 +169,14 @@ jest.mock('@/hooks/useChartConfig', () => ({
 jest.mock('@/layout', () => ({
   __esModule: true,
   withAppNav: (page: unknown) => page,
+  withAppNavForSurface: () => (page: unknown) => page,
 }));
 
-jest.mock('@/theme/ThemeProvider', () => ({
+jest.mock('@/brand', () => ({
   __esModule: true,
-  useBrandDisplayName: () => 'HyperDX',
+  useBrandDisplayName: () => 'ClickStack',
+  usePageTitle: (page?: string) =>
+    page ? `${page} - ClickStack` : 'ClickStack',
 }));
 
 import ServicesDashboardPage from '@/ServicesDashboardPage';

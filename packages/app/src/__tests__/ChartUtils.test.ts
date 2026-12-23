@@ -1,4 +1,5 @@
 import { DEFAULT_PROMQL_REDUCER } from '@hyperdx/common-utils/dist/core/promql';
+import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
   BuilderChartConfigWithDateRange,
   DisplayType,
@@ -6,25 +7,33 @@ import {
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { fromAny, fromPartial } from '@total-typescript/shoehorn';
 
 import {
   ChartKeyJoiner,
   convertToNumberChartConfig,
-  convertToPromqlNumberChartConfig,
+  convertToPromqlSparklineChartConfig,
   convertToPromqlTableChartConfig,
+  convertToReducedPromqlChartConfig,
   convertToTableChartConfig,
   convertToTimeChartConfig,
+  convertV1ChartConfigToV2,
   findNearestSeriesKey,
   formatResponseForCategoricalChart,
   formatResponseForTimeChart,
+  getSelectSeriesColors,
   getSeriesColorForGroup,
   type LineData,
 } from '@/ChartUtils';
 import {
+  DEFAULT_SERIES_LIMIT,
+  getStackedBarSeriesCap,
+  MAX_DEFAULT_STACKED_BARS,
   MAX_RENDERED_TIME_CHART_SERIES,
+  MIN_DEFAULT_STACKED_BAR_SERIES,
   resolveRenderedSeriesCap,
 } from '@/defaults';
-import { COLORS } from '@/utils';
+import { COLORS, getColorFromCSSToken } from '@/utils';
 import { stripClientSideConfigFields } from '@/utils/chartConfig';
 
 // Anchor info/error to concrete hexes rather than `getChartColorInfo()` /
@@ -65,6 +74,32 @@ describe('ChartUtils', () => {
       ).toThrow(
         'No timestamp column found in result column metadata. Make sure a Date/DateTime column exists in the result set.\n\nResult column metadata: [{"name":"AVG(toFloat64OrDefault(toString(Duration)))","type":"Float64"}]',
       );
+    });
+
+    it('should assign the same color to a series regardless of row order', () => {
+      const meta = [
+        { name: 'count()', type: 'UInt64' },
+        { name: 'ServiceName', type: 'String' },
+        { name: '__hdx_time_bucket', type: 'DateTime' },
+      ];
+      const row = (ServiceName: string) => ({
+        'count()': 1,
+        ServiceName,
+        __hdx_time_bucket: '2025-11-26T11:12:00Z',
+      });
+      const colorsByService = (services: string[]) =>
+        Object.fromEntries(
+          formatResponseForTimeChart({
+            currentPeriodResponse: { data: services.map(row), meta },
+            dateRange: [new Date(), new Date()],
+            granularity: '1 minute',
+            generateEmptyBuckets: false,
+          }).lineData.map(line => [line.dataKey, line.color]),
+        );
+
+      const colors = colorsByService(['cart', 'checkout', 'email']);
+      expect(new Set(Object.values(colors)).size).toBe(3);
+      expect(colorsByService(['email', 'cart', 'checkout'])).toEqual(colors);
     });
 
     it('should return empty results for an empty response', () => {
@@ -153,9 +188,84 @@ describe('ChartUtils', () => {
             'AVG(toFloat64OrDefault(toString(Duration))) (previous)',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration)))',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: [],
           isDashed: false,
         },
       ]);
+    });
+
+    it('pins a series to a palette token via seriesColors, overriding the positional palette', () => {
+      const res = {
+        data: [
+          { p99: 100, __hdx_time_bucket: '2025-11-26T11:12:00Z' },
+          { p99: 200, __hdx_time_bucket: '2025-11-26T11:13:00Z' },
+        ],
+        meta: [
+          { name: 'p99', type: 'Float64' },
+          { name: '__hdx_time_bucket', type: 'DateTime' },
+        ],
+      };
+
+      const pinned = formatResponseForTimeChart({
+        currentPeriodResponse: res,
+        dateRange: [new Date(), new Date()],
+        granularity: '1 minute',
+        generateEmptyBuckets: false,
+        seriesColors: { p99: 'chart-purple' },
+      });
+      // The pinned token wins over the default first palette hue and stays
+      // fixed regardless of where the series sorts.
+      expect(pinned.lineData[0].color).toBe(
+        getColorFromCSSToken('chart-purple'),
+      );
+      expect(pinned.lineData[0].color).not.toBe(COLORS[0]);
+
+      // Without the pin, the same single series takes the positional palette.
+      const unpinned = formatResponseForTimeChart({
+        currentPeriodResponse: res,
+        dateRange: [new Date(), new Date()],
+        granularity: '1 minute',
+        generateEmptyBuckets: false,
+      });
+      expect(unpinned.lineData[0].color).toBe(COLORS[0]);
+    });
+
+    it('does not let a pinned series consume a positional palette slot', () => {
+      // seriesHi sorts (and colors) first, since series are ordered by key. If
+      // a pinned series wrongly advanced the positional index, the one unpinned
+      // series would land on COLORS[1] instead of COLORS[0].
+      const res = {
+        data: [
+          {
+            seriesHi: 500,
+            seriesLo: 100,
+            __hdx_time_bucket: '2025-11-26T11:12:00Z',
+          },
+          {
+            seriesHi: 600,
+            seriesLo: 200,
+            __hdx_time_bucket: '2025-11-26T11:13:00Z',
+          },
+        ],
+        meta: [
+          { name: 'seriesHi', type: 'Float64' },
+          { name: 'seriesLo', type: 'Float64' },
+          { name: '__hdx_time_bucket', type: 'DateTime' },
+        ],
+      };
+
+      const actual = formatResponseForTimeChart({
+        currentPeriodResponse: res,
+        dateRange: [new Date(), new Date()],
+        granularity: '1 minute',
+        generateEmptyBuckets: false,
+        seriesColors: { seriesHi: 'chart-purple' },
+      });
+
+      const pinned = actual.lineData.find(l => l.dataKey === 'seriesHi');
+      const plain = actual.lineData.find(l => l.dataKey === 'seriesLo');
+      expect(pinned?.color).toBe(getColorFromCSSToken('chart-purple'));
+      expect(plain?.color).toBe(COLORS[0]);
     });
 
     it('should format a response with multiple value columns and a group by', () => {
@@ -244,19 +354,11 @@ describe('ChartUtils', () => {
             'AVG(toFloat64OrDefault(toString(Duration))) · checkout (previous)',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration))) · checkout',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: ['checkout'],
           isDashed: false,
         },
         {
           color: COLORS[1],
-          dataKey: 'max · checkout',
-          currentPeriodKey: 'max · checkout',
-          previousPeriodKey: 'max · checkout (previous)',
-          displayName: 'max · checkout',
-          valueColumnName: 'max',
-          isDashed: false,
-        },
-        {
-          color: COLORS[2],
           dataKey: 'AVG(toFloat64OrDefault(toString(Duration))) · shipping',
           currentPeriodKey:
             'AVG(toFloat64OrDefault(toString(Duration))) · shipping',
@@ -264,6 +366,17 @@ describe('ChartUtils', () => {
             'AVG(toFloat64OrDefault(toString(Duration))) · shipping (previous)',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration))) · shipping',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: ['shipping'],
+          isDashed: false,
+        },
+        {
+          color: COLORS[2],
+          dataKey: 'max · checkout',
+          currentPeriodKey: 'max · checkout',
+          previousPeriodKey: 'max · checkout (previous)',
+          displayName: 'max · checkout',
+          valueColumnName: 'max',
+          groupValues: ['checkout'],
           isDashed: false,
         },
         {
@@ -273,6 +386,7 @@ describe('ChartUtils', () => {
           previousPeriodKey: 'max · shipping (previous)',
           displayName: 'max · shipping',
           valueColumnName: 'max',
+          groupValues: ['shipping'],
           isDashed: false,
         },
       ]);
@@ -313,10 +427,10 @@ describe('ChartUtils', () => {
         ],
       };
 
-      const source = {
+      const source = fromPartial<TSource>({
         kind: SourceKind.Log,
         severityTextExpression: 'SeverityText',
-      } as TSource;
+      });
 
       const actual = formatResponseForTimeChart({
         currentPeriodResponse: res,
@@ -329,20 +443,22 @@ describe('ChartUtils', () => {
       expect(actual.lineData).toEqual([
         {
           color: SEMANTIC_INFO_HEX,
-          dataKey: 'info',
-          currentPeriodKey: 'info',
-          previousPeriodKey: 'info (previous)',
-          displayName: 'info',
-          valueColumnName: 'count()',
-          isDashed: false,
-        },
-        {
-          color: SEMANTIC_INFO_HEX,
           dataKey: 'debug',
           currentPeriodKey: 'debug',
           previousPeriodKey: 'debug (previous)',
           displayName: 'debug',
           valueColumnName: 'count()',
+          groupValues: ['debug'],
+          isDashed: false,
+        },
+        {
+          color: SEMANTIC_INFO_HEX,
+          dataKey: 'info',
+          currentPeriodKey: 'info',
+          previousPeriodKey: 'info (previous)',
+          displayName: 'info',
+          valueColumnName: 'count()',
+          groupValues: ['info'],
           isDashed: false,
         },
         {
@@ -352,6 +468,7 @@ describe('ChartUtils', () => {
           previousPeriodKey: 'error (previous)',
           displayName: 'error',
           valueColumnName: 'count()',
+          groupValues: ['error'],
           isDashed: false,
         },
       ]);
@@ -442,19 +559,11 @@ describe('ChartUtils', () => {
             'AVG(toFloat64OrDefault(toString(Duration))) · checkout (previous)',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration))) · checkout',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: ['checkout'],
           isDashed: false,
         },
         {
           color: COLORS[1],
-          dataKey: 'max · checkout',
-          currentPeriodKey: 'max · checkout',
-          previousPeriodKey: 'max · checkout (previous)',
-          displayName: 'max · checkout',
-          valueColumnName: 'max',
-          isDashed: false,
-        },
-        {
-          color: COLORS[2],
           dataKey: 'AVG(toFloat64OrDefault(toString(Duration))) · shipping',
           currentPeriodKey:
             'AVG(toFloat64OrDefault(toString(Duration))) · shipping',
@@ -462,6 +571,17 @@ describe('ChartUtils', () => {
             'AVG(toFloat64OrDefault(toString(Duration))) · shipping (previous)',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration))) · shipping',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: ['shipping'],
+          isDashed: false,
+        },
+        {
+          color: COLORS[2],
+          dataKey: 'max · checkout',
+          currentPeriodKey: 'max · checkout',
+          previousPeriodKey: 'max · checkout (previous)',
+          displayName: 'max · checkout',
+          valueColumnName: 'max',
+          groupValues: ['checkout'],
           isDashed: false,
         },
         {
@@ -471,6 +591,7 @@ describe('ChartUtils', () => {
           previousPeriodKey: 'max · shipping (previous)',
           displayName: 'max · shipping',
           valueColumnName: 'max',
+          groupValues: ['shipping'],
           isDashed: false,
         },
       ]);
@@ -670,9 +791,39 @@ describe('ChartUtils', () => {
           previousPeriodKey: 'foo · {"key":"val"} · [1,2,3] (previous)',
           displayName: 'foo · {"key":"val"} · [1,2,3]',
           valueColumnName: 'count()',
+          groupValues: ['foo', { key: 'val' }, [1, 2, 3]],
           isDashed: false,
         },
       ]);
+    });
+
+    it('keeps raw group values, including nulls and values containing the key joiner', () => {
+      const path = `GET${ChartKeyJoiner}/api`;
+      const actual = formatResponseForTimeChart({
+        currentPeriodResponse: {
+          data: [
+            {
+              'count()': 5,
+              severity: null,
+              span_name: path,
+              __hdx_time_bucket: '2025-11-26T11:12:00Z',
+            },
+          ],
+          meta: [
+            { name: 'count()', type: 'UInt64' },
+            { name: 'severity', type: 'Nullable(String)' },
+            { name: 'span_name', type: 'String' },
+            { name: '__hdx_time_bucket', type: 'DateTime' },
+          ],
+        },
+        dateRange: [new Date(), new Date()],
+        granularity: '1 minute',
+        generateEmptyBuckets: false,
+      });
+
+      expect(actual.lineData).toHaveLength(1);
+      expect(actual.lineData[0].dataKey).toBe(`${ChartKeyJoiner}${path}`);
+      expect(actual.lineData[0].groupValues).toEqual([null, path]);
     });
 
     it('should plot previous period data when provided, shifted to align with current period', () => {
@@ -760,6 +911,7 @@ describe('ChartUtils', () => {
           dataKey: 'AVG(toFloat64OrDefault(toString(Duration)))',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration)))',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: [],
           isDashed: false,
         },
         {
@@ -770,6 +922,7 @@ describe('ChartUtils', () => {
           dataKey: 'AVG(toFloat64OrDefault(toString(Duration))) (previous)',
           displayName: 'AVG(toFloat64OrDefault(toString(Duration))) (previous)',
           valueColumnName: 'AVG(toFloat64OrDefault(toString(Duration)))',
+          groupValues: [],
           isDashed: true,
         },
       ]);
@@ -1190,15 +1343,42 @@ describe('ChartUtils', () => {
     });
   });
 
+  describe('getStackedBarSeriesCap', () => {
+    it('fits the series into the bar budget for the bucket count', () => {
+      expect(getStackedBarSeriesCap(60)).toBe(
+        Math.floor(MAX_DEFAULT_STACKED_BARS / 60),
+      );
+    });
+
+    it('never exceeds the draw cap with few buckets', () => {
+      expect(getStackedBarSeriesCap(1)).toBe(DEFAULT_SERIES_LIMIT);
+    });
+
+    it('keeps a minimum number of series with many buckets', () => {
+      expect(getStackedBarSeriesCap(100_000)).toBe(
+        MIN_DEFAULT_STACKED_BAR_SERIES,
+      );
+    });
+
+    it('falls back to the draw cap for an invalid bucket count', () => {
+      expect(getStackedBarSeriesCap(NaN)).toBe(DEFAULT_SERIES_LIMIT);
+      expect(getStackedBarSeriesCap(0)).toBe(DEFAULT_SERIES_LIMIT);
+      // A zero-second granularity divides to Infinity.
+      expect(getStackedBarSeriesCap(Number.POSITIVE_INFINITY)).toBe(
+        DEFAULT_SERIES_LIMIT,
+      );
+    });
+  });
+
   describe('convertToTimeChartConfig', () => {
     it('should set granularity when granularity is auto', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         granularity: 'auto',
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const granularityFromFunction =
         convertToTimeChartConfig(config).granularity;
@@ -1207,12 +1387,12 @@ describe('ChartUtils', () => {
     });
 
     it('should set granularity when granularity is undefined', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const granularityFromFunction =
         convertToTimeChartConfig(config).granularity;
@@ -1221,13 +1401,13 @@ describe('ChartUtils', () => {
     });
 
     it('should retain the specified granularity when not auto', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         granularity: '5 minute',
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const granularityFromFunction =
         convertToTimeChartConfig(config).granularity;
@@ -1235,20 +1415,45 @@ describe('ChartUtils', () => {
       expect(granularityFromFunction).toBe('5 minute');
     });
 
+    it('drops eventTableSelect so table column changes do not change the query key', () => {
+      const config: BuilderChartConfigWithDateRange = {
+        select: 'count()',
+        from: { databaseName: 'test', tableName: 'logs' },
+        where: '',
+        timestampValueExpression: 'timestamp',
+        connection: 'test-connection',
+        granularity: '5 minute',
+        dateRange: [
+          new Date('2025-11-26T00:00:00Z'),
+          new Date('2025-11-27T00:00:00Z'),
+        ],
+        eventTableSelect: 'Timestamp, Body',
+      };
+
+      expect(convertToTimeChartConfig(config)).toMatchObject({
+        eventTableSelect: undefined,
+      });
+    });
+
     // seriesLimit lives on the builder member of the ChartConfigWithDateRange
     // union, so narrow the result before reading it. The per-tile value is
     // read from the config itself (no team override anymore).
-    const seriesLimitOf = (seriesLimit?: number | null) =>
-      (
-        convertToTimeChartConfig({
+    const seriesLimitOf = (seriesLimit?: number | null) => {
+      const result = convertToTimeChartConfig(
+        fromPartial<BuilderChartConfigWithDateRange>({
           granularity: '5 minute',
           dateRange: [
             new Date('2025-11-26T00:00:00Z'),
             new Date('2025-11-27T00:00:00Z'),
           ],
           ...(seriesLimit !== undefined ? { seriesLimit } : {}),
-        } as BuilderChartConfigWithDateRange) as BuilderChartConfigWithDateRange
-      ).seriesLimit;
+        }),
+      );
+      if (!isBuilderChartConfig(result)) {
+        throw new Error('Expected builder chart config');
+      }
+      return result.seriesLimit;
+    };
 
     it('omits seriesLimit (capping disabled) when the tile has no limit', () => {
       expect(seriesLimitOf()).toBeUndefined();
@@ -1269,14 +1474,14 @@ describe('ChartUtils', () => {
 
   describe('convertToNumberChartConfig', () => {
     it('should remove granularity and groupBy from the config', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         granularity: '5 minute',
         groupBy: 'ServiceName',
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const convertedConfig = convertToNumberChartConfig(config);
 
@@ -1290,6 +1495,7 @@ describe('ChartUtils', () => {
       configType: 'promql' as const,
       displayType: DisplayType.Table,
       connection: 'conn',
+      source: 'source-promql',
       promqlExpression: [{ expression: 'up' }, { expression: 'down' }],
       dateRange: [
         new Date('2025-11-26T00:00:14.076Z'),
@@ -1316,13 +1522,37 @@ describe('ChartUtils', () => {
 
       expect(result.dateRange).toEqual(promqlConfig.dateRange);
     });
+
+    it("floors an auto granularity at the source's minimum", () => {
+      const result = convertToPromqlTableChartConfig({
+        ...promqlConfig,
+        minGranularitySeconds: 300,
+      });
+
+      expect(result.granularity).toBe('5 minute');
+      expect(result.dateRange).toEqual([
+        new Date('2025-11-26T00:00:00Z'),
+        new Date('2025-11-26T01:05:00Z'),
+      ]);
+    });
+
+    it('never floors a granularity the tile picked', () => {
+      const result = convertToPromqlTableChartConfig({
+        ...promqlConfig,
+        granularity: '15 second',
+        minGranularitySeconds: 300,
+      });
+
+      expect(result.granularity).toBe('15 second');
+    });
   });
 
-  describe('convertToPromqlNumberChartConfig', () => {
+  describe('convertToReducedPromqlChartConfig and convertToPromqlSparklineChartConfig', () => {
     const promqlConfig = {
       configType: 'promql' as const,
       displayType: DisplayType.Number,
       connection: 'conn',
+      source: 'source-promql',
       promqlExpression: [
         { expression: 'up', queryType: 'range' as const },
         { expression: 'down', queryType: 'range' as const },
@@ -1337,9 +1567,7 @@ describe('ChartUtils', () => {
     // unresolved step puts the samples between the buckets the sparkline plots
     // on -- which the empty-bucket filler then fills with zeros.
     it('aligns the date range and resolves the granularity', () => {
-      const result = convertToPromqlNumberChartConfig(promqlConfig, {
-        withReducer: true,
-      });
+      const result = convertToReducedPromqlChartConfig(promqlConfig);
 
       expect(result.dateRange).toEqual([
         new Date('2025-11-26T00:00:00Z'),
@@ -1349,17 +1577,14 @@ describe('ChartUtils', () => {
     });
 
     it('leaves the date range unaligned for an instant query', () => {
-      const result = convertToPromqlNumberChartConfig(
-        {
-          ...promqlConfig,
-          promqlExpression: [{ expression: 'up', queryType: 'instant' }],
-          dateRange: [
-            new Date('2025-11-26T00:00:14.076Z'),
-            new Date('2025-11-27T00:00:14.076Z'),
-          ],
-        },
-        { withReducer: true },
-      );
+      const result = convertToReducedPromqlChartConfig({
+        ...promqlConfig,
+        promqlExpression: [{ expression: 'up', queryType: 'instant' }],
+        dateRange: [
+          new Date('2025-11-26T00:00:14.076Z'),
+          new Date('2025-11-27T00:00:14.076Z'),
+        ],
+      });
 
       expect(result.dateRange).toEqual([
         new Date('2025-11-26T00:00:14.076Z'),
@@ -1368,10 +1593,31 @@ describe('ChartUtils', () => {
       expect(result.granularity).toBe('30 minute');
     });
 
-    it('names the reducer, defaulting it, and queries one expression', () => {
-      const result = convertToPromqlNumberChartConfig(promqlConfig, {
-        withReducer: true,
+    it("floors an auto granularity at the source's minimum", () => {
+      const result = convertToReducedPromqlChartConfig({
+        ...promqlConfig,
+        minGranularitySeconds: 300,
       });
+
+      expect(result.granularity).toBe('5 minute');
+      expect(result.dateRange).toEqual([
+        new Date('2025-11-26T00:00:00Z'),
+        new Date('2025-11-26T01:05:00Z'),
+      ]);
+    });
+
+    it('never floors a granularity the tile picked', () => {
+      const result = convertToReducedPromqlChartConfig({
+        ...promqlConfig,
+        granularity: '15 second',
+        minGranularitySeconds: 300,
+      });
+
+      expect(result.granularity).toBe('15 second');
+    });
+
+    it('names the reducer, defaulting it, and queries one expression', () => {
+      const result = convertToReducedPromqlChartConfig(promqlConfig);
 
       expect(result).toEqual(
         expect.objectContaining({
@@ -1387,19 +1633,16 @@ describe('ChartUtils', () => {
     });
 
     it('keeps a chosen reducer', () => {
-      const result = convertToPromqlNumberChartConfig(
-        {
-          ...promqlConfig,
-          promqlExpression: [
-            {
-              expression: 'up',
-              queryType: 'range' as const,
-              reducer: PromqlReducer.Max,
-            },
-          ],
-        },
-        { withReducer: true },
-      );
+      const result = convertToReducedPromqlChartConfig({
+        ...promqlConfig,
+        promqlExpression: [
+          {
+            expression: 'up',
+            queryType: 'range' as const,
+            reducer: PromqlReducer.Max,
+          },
+        ],
+      });
 
       expect(result).toEqual(
         expect.objectContaining({
@@ -1417,12 +1660,8 @@ describe('ChartUtils', () => {
     // Without a reducer named, the hook leaves the buckets alone -- which is
     // how the sparkline reads the same response as the value.
     it('names no reducer for the sparkline, otherwise matching the value', () => {
-      const value = convertToPromqlNumberChartConfig(promqlConfig, {
-        withReducer: true,
-      });
-      const sparkline = convertToPromqlNumberChartConfig(promqlConfig, {
-        withReducer: false,
-      });
+      const value = convertToReducedPromqlChartConfig(promqlConfig);
+      const sparkline = convertToPromqlSparklineChartConfig(promqlConfig);
 
       expect(sparkline).toEqual({
         ...value,
@@ -1438,13 +1677,13 @@ describe('ChartUtils', () => {
 
   describe('convertToTableChartConfig', () => {
     it('should remove granularity from the config', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         granularity: '5 minute',
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const convertedConfig = convertToTableChartConfig(config);
 
@@ -1452,13 +1691,13 @@ describe('ChartUtils', () => {
     });
 
     it('should apply a default sort if none is provided', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         groupBy: 'ServiceName',
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const convertedConfig = convertToTableChartConfig(config);
 
@@ -1466,13 +1705,13 @@ describe('ChartUtils', () => {
     });
 
     it('should apply a default limit if none is provided', () => {
-      const config = {
+      const config = fromPartial<BuilderChartConfigWithDateRange>({
         groupBy: 'ServiceName',
         dateRange: [
           new Date('2025-11-26T00:00:00Z'),
           new Date('2025-11-27T00:00:00Z'),
         ],
-      } as BuilderChartConfigWithDateRange;
+      });
 
       const convertedConfig = convertToTableChartConfig(config);
 
@@ -1498,7 +1737,7 @@ describe('ChartUtils', () => {
     it('throws when meta is missing', () => {
       expect(() =>
         formatResponseForCategoricalChart(
-          { data: [{ 'count()': 10 }] } as any,
+          fromAny({ data: [{ 'count()': 10 }] }),
           getColor,
         ),
       ).toThrow('No meta data found in response');
@@ -1527,7 +1766,12 @@ describe('ChartUtils', () => {
         getColor,
       );
       expect(result).toEqual([
-        { label: 'count()', value: 10, color: 'color-0-count()' },
+        {
+          label: 'count()',
+          value: 10,
+          color: 'color-0-count()',
+          groupValues: [],
+        },
       ]);
     });
 
@@ -1551,11 +1795,13 @@ describe('ChartUtils', () => {
           label: 'checkout - prod',
           value: 10,
           color: 'color-0-checkout - prod',
+          groupValues: ['checkout', 'prod'],
         },
         {
           label: 'shipping - prod',
           value: 5,
           color: 'color-1-shipping - prod',
+          groupValues: ['shipping', 'prod'],
         },
       ]);
     });
@@ -1569,7 +1815,12 @@ describe('ChartUtils', () => {
         getColor,
       );
       expect(result).toEqual([
-        { label: 'count()', value: 42, color: 'color-0-count()' },
+        {
+          label: 'count()',
+          value: 42,
+          color: 'color-0-count()',
+          groupValues: [],
+        },
       ]);
     });
 
@@ -1582,7 +1833,12 @@ describe('ChartUtils', () => {
         getColor,
       );
       expect(result).toEqual([
-        { label: 'count()', value: 5, color: 'color-0-count()' },
+        {
+          label: 'count()',
+          value: 5,
+          color: 'color-0-count()',
+          groupValues: [],
+        },
       ]);
     });
 
@@ -1646,9 +1902,9 @@ describe('ChartUtils', () => {
 
       // Row order is preserved exactly as provided (no descending re-sort).
       expect(result).toEqual([
-        { label: 'c', value: 3, color: 'color-0-c' },
-        { label: 'a', value: 10, color: 'color-1-a' },
-        { label: 'b', value: 1, color: 'color-2-b' },
+        { label: 'c', value: 3, color: 'color-0-c', groupValues: ['c'] },
+        { label: 'a', value: 10, color: 'color-1-a', groupValues: ['a'] },
+        { label: 'b', value: 1, color: 'color-2-b', groupValues: ['b'] },
       ]);
     });
 
@@ -1670,9 +1926,9 @@ describe('ChartUtils', () => {
       );
 
       expect(result).toEqual([
-        { label: 'a', value: 10, color: 'color-0-a' },
-        { label: 'c', value: 3, color: 'color-1-c' },
-        { label: 'b', value: 1, color: 'color-2-b' },
+        { label: 'a', value: 10, color: 'color-0-a', groupValues: ['a'] },
+        { label: 'c', value: 3, color: 'color-1-c', groupValues: ['c'] },
+        { label: 'b', value: 1, color: 'color-2-b', groupValues: ['b'] },
       ]);
     });
 
@@ -1689,8 +1945,49 @@ describe('ChartUtils', () => {
         getColor,
       );
       expect(result).toEqual([
-        { label: 'svc', value: 5, color: 'color-0-svc' },
+        { label: 'svc', value: 5, color: 'color-0-svc', groupValues: ['svc'] },
       ]);
+    });
+
+    describe('maxGroups', () => {
+      const manyGroups = (count: number) => ({
+        data: Array.from({ length: count }, (_, i) => ({
+          value: i,
+          series_name: `s${i}`,
+        })),
+        meta: [
+          { name: 'value', type: 'Float64' },
+          { name: 'series_name', type: 'String' },
+        ],
+      });
+
+      it('keeps the largest maxGroups groups', () => {
+        const result = formatResponseForCategoricalChart(
+          manyGroups(5),
+          getColor,
+          true,
+          2,
+        );
+        expect(result.map(e => e.label)).toEqual(['s4', 's3']);
+      });
+
+      it('caps at 500 groups by default', () => {
+        const result = formatResponseForCategoricalChart(
+          manyGroups(600),
+          getColor,
+        );
+        expect(result).toHaveLength(500);
+      });
+
+      it('cannot raise the 500-group cap', () => {
+        const result = formatResponseForCategoricalChart(
+          manyGroups(600),
+          getColor,
+          true,
+          1000,
+        );
+        expect(result).toHaveLength(500);
+      });
     });
   });
 
@@ -1762,6 +2059,7 @@ describe('getSeriesColorForGroup', () => {
     previousPeriodKey: `${currentPeriodKey} (previous)`,
     displayName: currentPeriodKey,
     valueColumnName: 'count()',
+    groupValues: [],
     color,
     isDashed,
   });
@@ -1800,5 +2098,148 @@ describe('getSeriesColorForGroup', () => {
     const lineData = [line('api', '#dashed', true), line('api', '#solid')];
 
     expect(getSeriesColorForGroup(lineData, 'api')).toBe('#solid');
+  });
+});
+
+describe('getSelectSeriesColors', () => {
+  const config = (
+    select: BuilderChartConfigWithDateRange['select'],
+  ): BuilderChartConfigWithDateRange => ({
+    connection: 'conn',
+    from: { databaseName: 'default', tableName: 'otel_traces' },
+    timestampValueExpression: 'Timestamp',
+    select,
+    where: '',
+    dateRange: [new Date(0), new Date(60_000)],
+  });
+
+  it('keys each aliased select item that sets a color by its alias', () => {
+    expect(
+      getSelectSeriesColors(
+        config([
+          {
+            alias: 'Avg',
+            aggFn: 'avg',
+            aggCondition: '',
+            valueExpression: 'Duration',
+            color: 'chart-blue',
+          },
+          {
+            alias: 'P99',
+            aggFn: 'quantile',
+            level: 0.99,
+            aggCondition: '',
+            valueExpression: 'Duration',
+            color: 'chart-purple',
+          },
+          {
+            alias: 'Total',
+            aggFn: 'count',
+            aggCondition: '',
+            valueExpression: '',
+          },
+        ]),
+      ),
+    ).toEqual({ Avg: 'chart-blue', P99: 'chart-purple' });
+  });
+
+  it('maps a legacy numeric token to its hue', () => {
+    expect(
+      getSelectSeriesColors(
+        config([
+          {
+            alias: 'Total',
+            aggFn: 'count',
+            aggCondition: '',
+            valueExpression: '',
+            // @ts-expect-error legacy token saved before the hue-named palette
+            color: 'chart-1',
+          },
+        ]),
+      ),
+    ).toEqual({ Total: 'chart-green' });
+  });
+
+  // An unknown token would make the CSS resolver throw and fail the whole
+  // chart, so the series falls back to the positional palette instead.
+  it('skips unrecognized tokens and items without an alias', () => {
+    expect(
+      getSelectSeriesColors(
+        config([
+          {
+            alias: 'Total',
+            aggFn: 'count',
+            aggCondition: '',
+            valueExpression: '',
+            // @ts-expect-error unrecognized token from a hand-edited config
+            color: 'not-a-token',
+          },
+          {
+            aggFn: 'count',
+            aggCondition: '',
+            valueExpression: '',
+            color: 'chart-blue',
+          },
+        ]),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('returns undefined for a SQL select string', () => {
+    expect(getSelectSeriesColors(config('count() AS Total'))).toBeUndefined();
+  });
+});
+
+describe('convertV1ChartConfigToV2', () => {
+  const metricSource: Parameters<typeof convertV1ChartConfigToV2>[1]['metric'] =
+    fromPartial({
+      id: 'metric-source',
+      kind: SourceKind.Metric,
+      connection: 'connection-id',
+      from: { databaseName: 'default', tableName: '' },
+      timestampValueExpression: 'TimeUnix',
+      resourceAttributesExpression: 'ResourceAttributes',
+      metricTables: {
+        gauge: 'otel_metrics_gauge',
+        histogram: 'otel_metrics_histogram',
+        sum: 'otel_metrics_sum',
+      },
+    });
+
+  const convertMetricSeries = (aggFn: 'p95' | 'p99_rate' | 'avg') =>
+    convertV1ChartConfigToV2(
+      {
+        series: [
+          {
+            type: 'time',
+            table: 'metrics',
+            aggFn,
+            field: 'http.server.duration - Gauge',
+            where: '',
+            groupBy: [],
+          },
+        ],
+        dateRange: [new Date('2025-02-12'), new Date('2025-02-14')],
+        seriesReturnType: 'column',
+      },
+      { metric: metricSource },
+    ).select;
+
+  it('converts a percentile to quantile with its level', () => {
+    expect(convertMetricSeries('p95')).toEqual([
+      expect.objectContaining({ aggFn: 'quantile', level: 0.95 }),
+    ]);
+  });
+
+  it('converts a percentile rate to quantile with its level', () => {
+    expect(convertMetricSeries('p99_rate')).toEqual([
+      expect.objectContaining({ aggFn: 'quantile', level: 0.99 }),
+    ]);
+  });
+
+  it('sets no level for other aggregations', () => {
+    const [select] = convertMetricSeries('avg');
+    expect(select).toEqual(expect.objectContaining({ aggFn: 'avg' }));
+    expect(select).not.toHaveProperty('level');
   });
 });

@@ -1,9 +1,9 @@
-# HyperDX Architecture
+# ClickStack Architecture
 
 ## Core Services
 
-- **HyperDX UI (`packages/app`)**: Next.js frontend serving the user interface
-- **HyperDX API (`packages/api`)**: Node.js/Express backend handling queries and business logic
+- **ClickStack UI (`packages/app`)**: Next.js frontend serving the user interface
+- **ClickStack API (`packages/api`)**: Node.js/Express backend handling queries and business logic
 - **OpenTelemetry Collector**: Receives and processes telemetry data
 - **ClickHouse**: Primary data store for all telemetry (logs, metrics, traces)
 - **MongoDB**: Metadata storage (users, dashboards, alerts, saved searches)
@@ -70,7 +70,8 @@ the OpenAPI spec and `yarn lint:openapi` to validate it.
 
 `scripts/ci/check-openapi-sync.sh` (run by `make ci-lint` and by CI) fails if the
 committed spec is stale. `swaggerOptions` in `src/utils/swagger.ts` is also an
-input, and the spec is in `.prettierignore` because docgen owns its formatting.
+input, and the spec is in `ignorePatterns` in `.oxfmtrc.json` because docgen owns
+its formatting.
 
 ### MCP Server (`src/mcp/`)
 
@@ -87,6 +88,9 @@ Key, rate-limited to 600 req/min.
   tracing)
 - **Dev/debug**: `yarn dev:mcp` launches the MCP Inspector for interactive
   testing
+- **Response size**: each tool call records the UTF-8 bytes it returns
+  (`mcp.tool.response.size_bytes` span attribute,
+  `hyperdx.mcp.tool.response.size_bytes` histogram)
 
 See `MCP.md` in the repo root for user-facing setup instructions.
 
@@ -102,7 +106,7 @@ pings `/v1/opamp` with status, and the server returns updated config when needed
 - **Model**: `models/agent.ts` - agent state persistence
 - **Proto**: `proto/` - Protocol Buffer definitions for OpAMP and anyvalue
 
-Config is derived from the team document with the ingestion API key.
+Config is derived from the team document with the ingestion API key. `INGESTION_API_KEY` is also accepted on all-in-one and dev builds, or anywhere with `ENABLE_INGESTION_API_KEY=true`.
 
 ### Background Tasks (`src/tasks/`)
 
@@ -129,6 +133,51 @@ Note: Background tasks do **not** run in Vercel preview deployments (see
 - **Relationships**: Use ObjectId references with proper population
 - **Indexing**: Strategic indexes for query performance
 - **Migrations**: Versioned migrations for schema changes (see `packages/api/migrations/`)
+- **No read-after-write**: see
+  [Reads can be stale](#reads-can-be-stale-read-after-write) below.
+
+### Reads can be stale (read-after-write)
+
+Some deployments send Mongo reads to replicas, which lag the primary by a few
+milliseconds. Writes and `findOneAndUpdate`/`findOneAndDelete` go to the
+primary; `find`, `findOne`, `countDocuments`, `distinct` and `aggregate` can
+go to a replica unless the query says otherwise. Tests run against a single
+Mongo node, so they never see a stale read.
+
+The rule: **a read whose result can depend on a write made earlier in the same
+unit of work (request, event, task), or by a writer you just raced, must not
+go to a replica.** This covers more than re-reading the document you wrote:
+reading *other* documents to decide what to do next counts too.
+
+Prefer, in order:
+
+1. **No read.** Use what the write returned (`Model.create(...)`,
+   `findOneAndUpdate(..., { new: true })`, `findOneAndDelete`, `deletedCount`,
+   `insertMany` results), or keep the state you already loaded in memory and
+   update it as you write.
+2. **Put the precondition in the write**, e.g.
+   `updateOne({ _id, team: oldTeam }, ...)` instead of read, check, write.
+3. **Pin the read**: `.read('primary')`, with a comment naming the write it
+   must see, e.g. `// Primary: must see the deleteMany above.`
+
+Patterns that need one of the above:
+
+- **Delete, then read what's left.** For example: removing a member deletes
+  their team role, then reads their remaining roles to pick a new default
+  team. A replica that still has the deleted role makes the code think the
+  user never left, so `User.team` keeps pointing at a team they are no longer
+  on, and the auth middleware rejects every request.
+- **Duplicate-key fallback.** After an insert loses a race, re-reading the
+  winner's document hits a replica at the moment it is least likely to have
+  it.
+- **Write, then check.** Counting managers, admins or members after changing
+  them gives a stale count. Even when the check is only telemetry, the alarm
+  it feeds is wrong.
+- **Loops over related records.** Each iteration re-reading state the previous
+  iteration wrote (e.g. a team's roles while removing its members one by one).
+
+Reads that only display data, or that run before any write in the unit of
+work, can stay on replicas.
 
 ## Security Requirements
 

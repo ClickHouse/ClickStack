@@ -52,6 +52,11 @@ mongoose.connection.on('reconnectFailed', () => {
   logger.error('Failed to reconnect to MongoDB');
 });
 
+// Resolves on the first successful connect, which connectDBWithRetry keeps retrying.
+export const mongooseOpened = new Promise<void>(resolve =>
+  mongoose.connection.once('open', () => resolve()),
+);
+
 export const connectDB = async (options?: mongoose.ConnectOptions) => {
   // breadcrumbs for future greppers: aws4 is included as a dependency of the api so that
   // users can use AWS auth in their mongo connection string here, e.g.
@@ -83,7 +88,7 @@ export type ConnectRetryOptions = {
  * first `mongoose.connect()` is terminal. Long-lived servers must keep
  * retrying, otherwise a Mongo that comes up moments after the API leaves the
  * process permanently unable to serve while still listening (see
- * https://github.com/hyperdxio/hyperdx/issues/2966).
+ * https://github.com/ClickHouse/ClickStack/issues/2966).
  *
  * Configuration errors (missing or malformed MONGO_URI) are not retryable
  * and are rethrown immediately so startup fails fast.

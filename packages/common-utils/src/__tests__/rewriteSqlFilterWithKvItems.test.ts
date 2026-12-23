@@ -166,14 +166,54 @@ describe('rewriteSqlFilterWithKvItems', () => {
       expect(result).not.toContain('has(');
       expect(result).not.toContain('hasAny(');
     });
+  });
 
-    it('does not rewrite NOT IN', () => {
-      const result = rewriteSqlFilterWithKvItems(
+  describe('NOT IN operator', () => {
+    it.each([
+      [
+        "LogAttributes['k'] NOT IN ('a')",
+        "NOT has(`LogAttributeItems`, concat('k', '=', 'a'))",
+      ],
+      [
         "LogAttributes['k'] NOT IN ('a', 'b')",
-        defaultLookup,
+        "NOT hasAny(`LogAttributeItems`, array(concat('k', '=', 'a'), concat('k', '=', 'b')))",
+      ],
+      [
+        "toString(LogAttributes['k']) NOT IN ('a', 'b')",
+        "NOT hasAny(`LogAttributeItems`, array(concat('k', '=', 'a'), concat('k', '=', 'b')))",
+      ],
+      [
+        "LogAttributes['k'] not in ('a')",
+        "NOT has(`LogAttributeItems`, concat('k', '=', 'a'))",
+      ],
+    ])('rewrites %s', (condition, expected) => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        expected,
       );
-      expect(result).not.toContain('has(');
-      expect(result).not.toContain('hasAny(');
+    });
+
+    it('rewrites the exclusion and leaves the rest of the condition', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "Severity = 'error' AND LogAttributes['a'] NOT IN ('x') OR LogAttributes['b'] NOT IN ('y')",
+          defaultLookup,
+        ),
+      ).toBe(
+        "Severity = 'error' AND NOT has(`LogAttributeItems`, concat('a', '=', 'x')) OR NOT has(`LogAttributeItems`, concat('b', '=', 'y'))",
+      );
+    });
+
+    it.each([
+      ["LogAttributes['k'] NOT IN ('')", 'an empty value'],
+      ["LogAttributes['k'] NOT IN ('a', '')", 'an empty value among others'],
+      ["LogAttributes['k'] NOT IN ('a', 5)", 'a numeric value'],
+      ["LogAttributes['k'] NOT IN (SELECT 1)", 'a subquery'],
+      ["OtherMap['k'] NOT IN ('a')", 'a map not in the lookup'],
+      ["Severity NOT IN ('a')", 'no subscript'],
+    ])('leaves NOT IN with %s untouched', condition => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        condition,
+      );
     });
   });
 
@@ -346,6 +386,112 @@ describe('rewriteSqlFilterWithKvItems', () => {
     });
   });
 
+  describe('toString() wrapper', () => {
+    // Ad hoc and dashboard filters render keys as toString(<key>).
+    it.each([
+      [
+        "toString(LogAttributes['k']) = 'v'",
+        "has(`LogAttributeItems`, concat('k', '=', 'v'))",
+      ],
+      [
+        "toString(LogAttributes['k']) IN ('a')",
+        "has(`LogAttributeItems`, concat('k', '=', 'a'))",
+      ],
+      [
+        "toString(LogAttributes['k']) IN ('a', 'b')",
+        "hasAny(`LogAttributeItems`, array(concat('k', '=', 'a'), concat('k', '=', 'b')))",
+      ],
+    ])('rewrites %s', (condition, expected) => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        expected,
+      );
+    });
+
+    it('rewrites wrapped and bare subscripts in the same condition', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "toString(LogAttributes['a']) = 'x' AND LogAttributes['b'] = 'y'",
+          defaultLookup,
+        ),
+      ).toBe(
+        "has(`LogAttributeItems`, concat('a', '=', 'x')) AND has(`LogAttributeItems`, concat('b', '=', 'y'))",
+      );
+    });
+
+    it.each([
+      ["toString(LogAttributes['k']) = ''", 'empty value'],
+      ["toString(LogAttributes['k']) != 'v'", '!='],
+      ["toString(LogAttributes['k']) LIKE '%v%'", 'LIKE'],
+      ["toString(ServiceName) = 'v'", 'no subscript'],
+      ["toString(OtherMap['k']) = 'v'", 'map not in lookup'],
+      ["toString(LogAttributes['k'], 'UTC') = 'v'", 'two arguments'],
+      ["lower(LogAttributes['k']) = 'v'", 'other function'],
+      ["toString(toString(LogAttributes['k'])) = 'v'", 'nested toString'],
+      ["TOSTRING(LogAttributes['k']) = 'v'", 'wrong case'],
+      ["toStringCutToZero(LogAttributes['k']) = 'v'", 'name prefix match'],
+      ["'v' = toString(LogAttributes['k'])", 'wrapper on the right'],
+      ["toString(LogAttributes['k']) = toString('v')", 'non-literal value'],
+      ["toString(LogAttributes['k']) = 5", 'numeric value'],
+      ["toString(LogAttributes['k']) IN ('a', '')", 'empty IN value'],
+      ["toString(LogAttributes['k']) IN ('a', 5)", 'numeric IN value'],
+      ["toString(LogAttributes['k']['k2']) = 'v'", 'chained subscript'],
+      ["toString(LogAttributes) = 'v'", 'whole map'],
+      ["match(toString(LogAttributes['k']), '^v')", 'regex'],
+      ["NOT match(toString(LogAttributes['k']), '^v')", 'negated regex'],
+    ])('leaves %s untouched (%s)', condition => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        condition,
+      );
+    });
+
+    it('rewrites only the eligible side of a mixed OR', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "toString(LogAttributes['a']) = 'x' OR toString(LogAttributes['b']) != 'y'",
+          defaultLookup,
+        ),
+      ).toBe(
+        "has(`LogAttributeItems`, concat('a', '=', 'x')) OR toString(LogAttributes['b']) != 'y'",
+      );
+    });
+
+    it.each([
+      "(toString(LogAttributes['k']) = 'v')",
+      "(toString(LogAttributes['k'])) = 'v'",
+    ])('rewrites the parenthesized %s', condition => {
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        "has(`LogAttributeItems`, concat('k', '=', 'v'))",
+      );
+    });
+
+    it('keeps escaped quotes in the value as written', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "toString(LogAttributes['k']) = 'it''s'",
+          defaultLookup,
+        ),
+      ).toBe("has(`LogAttributeItems`, concat('k', '=', 'it''s'))");
+    });
+
+    it('falls back to an OR chain for IN without hasAny support', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "toString(LogAttributes['k']) IN ('a', 'b') AND Severity = 'error'",
+          legacyLookup,
+        ),
+      ).toBe(
+        "(has(`LogAttributeItems`, concat('k', '=', 'a')) OR has(`LogAttributeItems`, concat('k', '=', 'b'))) AND Severity = 'error'",
+      );
+    });
+
+    it('returns an unparseable condition verbatim', () => {
+      const condition = "toString(LogAttributes['k'] = 'v'";
+      expect(rewriteSqlFilterWithKvItems(condition, defaultLookup)).toBe(
+        condition,
+      );
+    });
+  });
+
   describe('hasAny fallback (useHasAny: false)', () => {
     it("still rewrites Map['key'] = 'value' to has(...)", () => {
       const result = rewriteSqlFilterWithKvItems(
@@ -423,6 +569,111 @@ describe('rewriteSqlFilterWithKvItems', () => {
       );
       expect(result).not.toContain('has(');
       expect(result).not.toContain('hasAny(');
+    });
+
+    it('negates the whole OR chain for NOT IN, inside an AND', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          "Severity = 'error' AND LogAttributes['k'] NOT IN ('a', 'b') AND Body = 'x'",
+          legacyLookup,
+        ),
+      ).toBe(
+        "Severity = 'error' AND NOT(has(`LogAttributeItems`, concat('k', '=', 'a')) OR has(`LogAttributeItems`, concat('k', '=', 'b'))) AND Body = 'x'",
+      );
+    });
+  });
+
+  describe('string literal escaping', () => {
+    // node-sql-parser keeps escape sequences undecoded in `.value`, so the
+    // rewrite must emit the original literal rather than re-escape it.
+    it.each([
+      ['backslash-escaped double quotes', String.raw`'[\"x\"]'`],
+      ['backslash-escaped single quote', String.raw`'it\'s'`],
+      ['doubled single quote', `'it''s'`],
+      ['escaped backslash', String.raw`'a\\b'`],
+    ])('keeps %s in the value as written', (_, literal) => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          `LogAttributes['k'] = ${literal}`,
+          defaultLookup,
+        ),
+      ).toBe(`has(\`LogAttributeItems\`, concat('k', '=', ${literal}))`);
+    });
+
+    it('keeps escaped characters in the map key as written', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          String.raw`LogAttributes['k\'y'] = 'v'`,
+          defaultLookup,
+        ),
+      ).toBe(
+        String.raw`has(` +
+          '`LogAttributeItems`' +
+          String.raw`, concat('k\'y', '=', 'v'))`,
+      );
+    });
+
+    it('keeps escaped characters in the key and value of a NOT IN rewrite', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          String.raw`LogAttributes['k\'y'] NOT IN ('a\"b')`,
+          defaultLookup,
+        ),
+      ).toBe(
+        'NOT has(`LogAttributeItems`, ' +
+          String.raw`concat('k\'y', '=', 'a\"b'))`,
+      );
+    });
+
+    it('keeps escaped values in a hasAny IN rewrite', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          String.raw`LogAttributes['k'] IN ('a\"b', 'c''d')`,
+          defaultLookup,
+        ),
+      ).toBe(
+        'hasAny(`LogAttributeItems`, array(' +
+          String.raw`concat('k', '=', 'a\"b'), concat('k', '=', 'c''d')))`,
+      );
+    });
+
+    it('keeps escaped values in the legacy has OR has IN rewrite', () => {
+      expect(
+        rewriteSqlFilterWithKvItems(
+          String.raw`LogAttributes['k'] IN ('a\"b', 'c\\d')`,
+          legacyLookup,
+        ),
+      ).toBe(
+        '(has(`LogAttributeItems`, ' +
+          String.raw`concat('k', '=', 'a\"b')) OR ` +
+          'has(`LogAttributeItems`, ' +
+          String.raw`concat('k', '=', 'c\\d')))`,
+      );
+    });
+
+    it('rewrites a side panel rowWhere with JSON in an attribute value', () => {
+      const lookup = makeLookup([
+        [
+          'SpanAttributes',
+          { columnName: 'SpanAttributeItems', separator: '=' },
+        ],
+      ]);
+      const message = String.raw`'[\"useMetadata.useTableMetadata\",{\"connectionId\":\"6a0c3937cc01bdc90179f030\"}] data is undefined'`;
+      const result = rewriteSqlFilterWithKvItems(
+        "Timestamp=parseDateTime64BestEffort('2026-10-28T13:50:49.762000000Z', 9) " +
+          "AND ServiceName='chc-hdx-app-prod' " +
+          "AND SpanAttributes['error.object']='Error' " +
+          `AND SpanAttributes['error.message']=${message} ` +
+          "AND SpanName='console.error'",
+        lookup,
+      );
+      expect(result).toContain(
+        `has(\`SpanAttributeItems\`, concat('error.message', '=', ${message}))`,
+      );
+      expect(result).toContain(
+        "has(`SpanAttributeItems`, concat('error.object', '=', 'Error'))",
+      );
+      expect(result).not.toContain('\\\\');
     });
   });
 

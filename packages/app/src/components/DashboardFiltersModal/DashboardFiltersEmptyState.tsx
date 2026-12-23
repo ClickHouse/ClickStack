@@ -1,4 +1,5 @@
-import { Button, Modal, Stack, Text, Title } from '@mantine/core';
+import { Title } from '@clickhouse/click-ui';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { IconFilter } from '@tabler/icons-react';
 
 import { MODAL_SIZE } from './constants';
@@ -22,7 +23,9 @@ export const DashboardFiltersEmptyState = ({
         data-testid="dashboard-filters-empty-state"
       >
         <IconFilter />
-        <Title order={4}>No filters yet.</Title>
+        <Title type="h4" size="lg">
+          No filters yet.
+        </Title>
         <Text size="sm" ta="center" px="xl">
           Add filters to let viewers quickly narrow data on key columns. Saved
           filters will stay with this dashboard.

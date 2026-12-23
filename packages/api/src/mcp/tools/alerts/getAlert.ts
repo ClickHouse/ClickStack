@@ -1,11 +1,12 @@
 import { type AlertInterval } from '@hyperdx/common-utils/dist/types';
 import { ObjectId } from 'mongodb';
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { getRecentAlertHistories } from '@/controllers/alertHistory';
 import { getAlertById } from '@/controllers/alerts';
+import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import type { ToolRegistrar } from '@/mcp/tools/types';
 import { mcpUserError, validateObjectId } from '@/mcp/utils/errors';
 import Alert from '@/models/alert';
@@ -13,6 +14,7 @@ import type { IDashboard } from '@/models/dashboard';
 import type { ISavedSearch } from '@/models/savedSearch';
 import { translateAlertDocumentToExternalAlertWithChartConfig } from '@/routers/external-api/v2/utils/alertChartConfig';
 import { resolveAlertDisplayFields } from '@/utils/alerts';
+import { transformSilencedToExternalSilenced } from '@/utils/externalApi';
 
 export function registerGetAlert({
   context,
@@ -25,27 +27,33 @@ export function registerGetAlert({
     'clickstack_get_alert',
     {
       title: 'Get Alert(s)',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_TOOL,
       description:
         'Without an ID: list all alerts as a high-level summary ' +
-        '(id, name, displayName, tags, state, source, interval). Optionally ' +
+        '(id, name, displayName, tags, state, source, interval, silenced when ' +
+        'set). Optionally ' +
         'filter by state ' +
         '(e.g. state="ALERT" for firing alerts). ' +
         'With an ID: get full alert detail including configuration, ' +
-        'displayName, tags, and recent evaluation history.',
+        'displayName, tags, silenced status, and recent evaluation history. ' +
+        'An alert is silenced only while silenced.until is in the future; ' +
+        'the field may remain after the silence expires. Use ' +
+        'clickstack_silence_alert / clickstack_unsilence_alert to mute or ' +
+        'unmute an alert.',
       inputSchema: z.object({
         id: z
           .string()
           .optional()
           .describe(
-            'Alert ID. Omit to list all alerts, provide to get full detail.',
+            'Alert ID from a previous list call or clickstack_save_alert. ' +
+              'Omit to list all alerts, provide to get full detail.',
           ),
         state: z
           .enum(['ALERT', 'OK', 'DISABLED', 'INSUFFICIENT_DATA'])
           .optional()
           .describe(
-            'Filter list by alert state (only applies when id is omitted). ' +
-              'Use "ALERT" to find currently firing alerts.',
+            'List only alerts currently in this state; ignored when id is ' +
+              'provided. Use ALERT to find alerts that are firing now.',
           ),
       }),
     },
@@ -73,6 +81,7 @@ export function registerGetAlert({
             name: alert.name,
             displayName,
             tags,
+            silenced: transformSilencedToExternalSilenced(alert.silenced),
             state: alert.state,
             source: alert.source,
             interval: alert.interval,

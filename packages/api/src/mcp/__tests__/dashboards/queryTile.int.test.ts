@@ -8,9 +8,11 @@ import {
   DEFAULT_DATABASE,
   DEFAULT_LOGS_TABLE,
   DEFAULT_METRICS_TABLE,
+  DEFAULT_TRACES_TABLE,
   seedExponentialHistogramMetric,
 } from '@/fixtures';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
+import Dashboard from '@/models/dashboard';
 import { Source } from '@/models/source';
 
 import { setupDashboardTests } from './setup';
@@ -438,6 +440,71 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
     expect(result.isError).toBeFalsy();
   });
 
+  it('returns time-bucketed rows for a series-mode heatmap tile', async () => {
+    const logSource = await Source.create({
+      kind: SourceKind.Log,
+      team: ctx.team._id,
+      from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
+      timestampValueExpression: 'Timestamp',
+      connection: ctx.connection._id,
+      name: 'Series Heatmap Logs',
+      bodyExpression: 'Body',
+      severityTextExpression: 'SeverityText',
+    });
+    const now = new Date();
+    const logs: Parameters<typeof bulkInsertLogs>[0] = [];
+    for (const minutesAgo of [10, 5]) {
+      for (const serviceName of ['svc-a', 'svc-b']) {
+        logs.push({
+          Body: `series heatmap log ${serviceName} ${minutesAgo}`,
+          ServiceName: serviceName,
+          SeverityText: 'INFO',
+          Timestamp: new Date(now.getTime() - minutesAgo * 60 * 1000),
+        });
+      }
+    }
+    await bulkInsertLogs(logs);
+
+    const createResult = await callTool(
+      ctx.client!,
+      'clickstack_save_dashboard',
+      {
+        name: 'Series Heatmap Dashboard',
+        tiles: [
+          {
+            name: 'Count by service',
+            config: {
+              displayType: 'heatmap',
+              heatmapMode: 'series',
+              sourceId: logSource._id.toString(),
+              select: [{ aggFn: 'count' }],
+              groupBy: 'ServiceName',
+            },
+          },
+        ],
+      },
+    );
+    if (createResult.isError) {
+      throw new Error(getFirstText(createResult));
+    }
+    const dashboard = JSON.parse(getFirstText(createResult));
+
+    const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+      dashboardId: dashboard.id,
+      tileId: dashboard.tiles[0].id,
+      startTime: new Date(now.getTime() - 15 * 60 * 1000).toISOString(),
+      endTime: new Date(now.getTime() + 60 * 1000).toISOString(),
+    });
+
+    expect(result.isError).toBeFalsy();
+    const parsed: { result: { data: Array<Record<string, string>> } } =
+      JSON.parse(getFirstText(result));
+    expect(parsed.result.data).toHaveLength(4);
+    for (const row of parsed.result.data) {
+      expect(row).toHaveProperty('__hdx_time_bucket');
+    }
+  });
+
   // Regression: a metric source rendered as a categorical (bar/pie) tile with a
   // groupBy runs the chart config through convertToCategoricalChartConfig, which
   // structuredClones it. `source.metricTables` is a live Mongoose subdocument
@@ -826,6 +893,30 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       };
     };
 
+    // clickstack_search has no variable context, so each snippet must carry
+    // the expanded selection and return only the selected service's rows.
+    const expectDrilldownServices = async (text: string, service: string) => {
+      const { patterns } = JSON.parse(text);
+      expect(patterns.length).toBeGreaterThan(0);
+      for (const p of patterns) {
+        expect(p.whereSnippet).not.toContain('$__filter');
+        expect(p.whereSnippet).not.toContain('$service');
+        const search = await callTool(ctx.client!, 'clickstack_search', {
+          sourceId: logSourceId,
+          startTime,
+          endTime,
+          where: p.whereSnippet,
+          whereLanguage: 'sql',
+          columns: 'ServiceName',
+        });
+        expect(search.isError).toBeFalsy();
+        const rows: { ServiceName: string }[] = JSON.parse(getFirstText(search))
+          .result.data;
+        expect(rows.length).toBeGreaterThan(0);
+        for (const r of rows) expect(r.ServiceName).toBe(service);
+      }
+    };
+
     it('expands $__filter to a no-op on an event_patterns tile with nothing selected', async () => {
       const dashboard = await saveDashboard([eventPatternsTile()]);
 
@@ -866,6 +957,7 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       expect(sampledCount).toBe(2);
       expect(bodies.some(b => b.includes('checkout'))).toBe(true);
       expect(bodies.some(b => b.includes('payments'))).toBe(false);
+      await expectDrilldownServices(getFirstText(result), 'checkout');
     });
 
     it('expands a Lucene variable reference on an event_patterns tile', async () => {
@@ -888,6 +980,7 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
       expect(totalCount).toBe(1);
       expect(bodies.some(b => b.includes('checkout'))).toBe(false);
       expect(bodies.some(b => b.includes('payments'))).toBe(true);
+      await expectDrilldownServices(getFirstText(result), 'payments');
     });
 
     it('reports an event_patterns macro naming a variable the dashboard does not declare', async () => {
@@ -1280,6 +1373,309 @@ describe('MCP Dashboard Tools - clickstack_query_tile', () => {
 
       expect(rows).toHaveLength(3);
       expect(rows.map(r => r.ServiceName)).toEqual(['svc-e', 'svc-d', 'svc-c']);
+    });
+  });
+
+  describe('reference variables', () => {
+    const createVariableDashboard = (savedFilterValues: unknown[] = []) =>
+      new Dashboard({
+        name: 'Variable dashboard',
+        tiles: [
+          {
+            id: 'variable-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              name: 'Count',
+              source: '$traces',
+              displayType: 'number',
+              select: [{ aggFn: 'count', valueExpression: '' }],
+              where: '',
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'ds-filter',
+            type: 'DATA_SOURCE',
+            name: 'Traces source',
+            variableName: 'traces',
+            allowedSourceKinds: [SourceKind.Trace],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        savedFilterValues,
+        team: ctx.team._id,
+      }).save();
+
+    it("runs a tile on its data source variable's saved selection", async () => {
+      const dashboard = await createVariableDashboard([
+        {
+          type: 'variable',
+          name: 'traces',
+          values: [ctx.traceSource._id.toString()],
+        },
+      ]);
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'variable-tile',
+      });
+
+      expect(result.isError).toBeFalsy();
+    });
+
+    it('runs a tile on a selection passed in variableValues', async () => {
+      const dashboard = await createVariableDashboard();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'variable-tile',
+        variableValues: [
+          { name: 'traces', values: [ctx.traceSource._id.toString()] },
+        ],
+      });
+
+      expect(result.isError).toBeFalsy();
+    });
+
+    it('reports a data source variable with no selection', async () => {
+      const dashboard = await createVariableDashboard();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'variable-tile',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('$traces variable');
+    });
+
+    it("expands a metric source variable's table field in a raw SQL tile", async () => {
+      const metricSource = await Source.create({
+        kind: SourceKind.Metric,
+        team: ctx.team._id,
+        from: { databaseName: DEFAULT_DATABASE, tableName: '' },
+        timestampValueExpression: 'TimeUnix',
+        connection: ctx.connection._id,
+        metricTables: {
+          [MetricsDataType.Gauge.toLowerCase()]: DEFAULT_METRICS_TABLE.GAUGE,
+        },
+        name: 'Gauge Metrics',
+      });
+      const dashboard = await new Dashboard({
+        name: 'Metric variable dashboard',
+        tiles: [
+          {
+            id: 'metric-sql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              configType: 'sql',
+              name: 'Gauge table',
+              displayType: 'table',
+              connection: ctx.connection._id.toString(),
+              sqlTemplate:
+                'SELECT ${metrics.table.gauge:sqlstring} AS gauge_table',
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'metrics-filter',
+            type: 'DATA_SOURCE',
+            name: 'Metrics source',
+            variableName: 'metrics',
+            allowedSourceKinds: [SourceKind.Metric],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        savedFilterValues: [
+          {
+            type: 'variable',
+            name: 'metrics',
+            values: [metricSource._id.toString()],
+          },
+        ],
+        team: ctx.team._id,
+      }).save();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'metric-sql-tile',
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).result.data).toEqual([
+        { gauge_table: DEFAULT_METRICS_TABLE.GAUGE },
+      ]);
+    });
+
+    it("expands a trace source variable's default select in a raw SQL tile", async () => {
+      const traceSource = await Source.create({
+        kind: SourceKind.Trace,
+        team: ctx.team._id,
+        from: {
+          databaseName: DEFAULT_DATABASE,
+          tableName: DEFAULT_TRACES_TABLE,
+        },
+        timestampValueExpression: 'Timestamp',
+        defaultTableSelectExpression: 'a, b',
+        connection: ctx.connection._id,
+        name: 'Traces with default select',
+      });
+      const dashboard = await new Dashboard({
+        name: 'Default select dashboard',
+        tiles: [
+          {
+            id: 'select-sql-tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              configType: 'sql',
+              name: 'Default select',
+              displayType: 'table',
+              connection: ctx.connection._id.toString(),
+              sqlTemplate:
+                "SELECT ${traces.select} FROM (SELECT 'x' AS a, 'y' AS b)",
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'traces-filter',
+            type: 'DATA_SOURCE',
+            name: 'Traces source',
+            variableName: 'traces',
+            allowedSourceKinds: [SourceKind.Trace],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        savedFilterValues: [
+          {
+            type: 'variable',
+            name: 'traces',
+            values: [traceSource._id.toString()],
+          },
+        ],
+        team: ctx.team._id,
+      }).save();
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard._id.toString(),
+        tileId: 'select-sql-tile',
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).result.data).toEqual([
+        { a: 'x', b: 'y' },
+      ]);
+    });
+  });
+
+  describe('"All" on a SQL query filter', () => {
+    const saveDashboard = async (filterSql: string) => {
+      const connectionId = ctx.connection._id.toString();
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'SQL query "All"',
+        tiles: [
+          {
+            name: 'Regions',
+            config: {
+              configType: 'sql',
+              displayType: 'table',
+              connectionId,
+              sqlTemplate:
+                "SELECT region FROM (SELECT arrayJoin(['us-east-1', 'us-west-1', 'eu-west-1']) AS region) " +
+                'WHERE $__filter(region, $region) ORDER BY region',
+            },
+          },
+        ],
+        filters: [
+          {
+            type: 'SQL_QUERY',
+            name: 'Region',
+            connectionId,
+            sqlTemplate: filterSql,
+            allowAll: true,
+            variableName: 'region',
+          },
+        ],
+      });
+      expect(result.isError).toBeFalsy();
+      return JSON.parse(getFirstText(result));
+    };
+
+    const queryAll = (dashboard: { id: string; tiles: { id: string }[] }) =>
+      callTool(ctx.client!, 'clickstack_query_tile', {
+        dashboardId: dashboard.id,
+        tileId: dashboard.tiles[0].id,
+        variableValues: [{ name: 'region', values: [], all: true }],
+      });
+
+    it("expands to the options the filter's query returns", async () => {
+      const dashboard = await saveDashboard(
+        "SELECT arrayJoin(['us-west-1', 'us-east-1'])",
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBeFalsy();
+      const rows = JSON.parse(getFirstText(result)).result.data;
+      expect(rows.map((row: { region: string }) => row.region)).toEqual([
+        'us-east-1',
+        'us-west-1',
+      ]);
+    });
+
+    it('rejects more than 1,000 options', async () => {
+      const dashboard = await saveDashboard(
+        'SELECT toString(number) FROM numbers(1001)',
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('covers more than 1,000 options');
+    });
+
+    it('fails a tile that uses "All" when the query returns no options', async () => {
+      const dashboard = await saveDashboard("SELECT 'us-west-1' WHERE 0");
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(
+        '"All" on Region has no options: its query returned no rows.',
+      );
+    });
+
+    it('reports a failing options query', async () => {
+      const dashboard = await saveDashboard(
+        'SELECT region FROM default.no_such_table',
+      );
+
+      const result = await queryAll(dashboard);
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(
+        `Couldn't load the options for "All" on Region`,
+      );
     });
   });
 });

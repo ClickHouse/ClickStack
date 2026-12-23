@@ -243,6 +243,9 @@ describe('MCP Dashboard Tools - clickstack_query_tiles', () => {
     expect(tile.status).toBe('ok');
     expect(tile.hasData).toBe(true);
     expect(tile.rowCount).toBeGreaterThan(0);
+    expect(tile.elapsedMs).toEqual(expect.any(Number));
+    expect(tile.rowsRead).toBeGreaterThan(0);
+    expect(tile.bytesRead).toBeGreaterThan(0);
   });
 
   it('skips a markdown tile passed explicitly in tileIds', async () => {
@@ -528,6 +531,62 @@ describe('MCP Dashboard Tools - clickstack_query_tiles', () => {
       expect(parsed.summary).toMatchObject({ total: 1, ok: 1, error: 0 });
     });
 
+    it('fails only the tiles that use "All" with no options', async () => {
+      const connectionId = ctx.connection._id.toString();
+      const sqlTile = (name: string, sqlTemplate: string) => ({
+        name,
+        config: {
+          configType: 'sql',
+          displayType: 'table',
+          connectionId,
+          sqlTemplate,
+        },
+      });
+      const createResult = await callTool(
+        ctx.client!,
+        'clickstack_save_dashboard',
+        {
+          name: 'Batch "All" with no options',
+          tiles: [
+            sqlTile('Fixed', 'SELECT 1 AS c'),
+            sqlTile(
+              'Variable',
+              "SELECT 1 AS c WHERE $__filter('us-west-1', $region)",
+            ),
+          ],
+          filters: [
+            {
+              type: 'SQL_QUERY',
+              name: 'Region',
+              connectionId,
+              sqlTemplate: "SELECT 'us-west-1' WHERE 0",
+              allowAll: true,
+              variableName: 'region',
+            },
+          ],
+        },
+      );
+      expect(createResult.isError).toBeFalsy();
+      const dashboard = JSON.parse(getFirstText(createResult));
+
+      const result = await callTool(ctx.client!, 'clickstack_query_tiles', {
+        dashboardId: dashboard.id,
+        variableValues: [{ name: 'region', values: [], all: true }],
+        ...wideRange(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      const { tiles } = JSON.parse(getFirstText(result));
+      expect(tiles).toEqual([
+        expect.objectContaining({ name: 'Fixed', status: 'ok' }),
+        expect.objectContaining({
+          name: 'Variable',
+          status: 'error',
+          error: '"All" on Region has no options: its query returned no rows.',
+        }),
+      ]);
+    });
+
     it('rejects a variableValues name the dashboard does not declare', async () => {
       const sourceId = ctx.traceSource._id.toString();
       const dashboard = await saveDashboard([
@@ -593,5 +652,60 @@ describe('MCP Dashboard Tools - clickstack_query_tiles', () => {
       expect(text).toContain('"dev"');
       expect(text).toContain('prod, staging');
     });
+  });
+
+  it('reports a tile whose data source variable has no selection without failing the batch', async () => {
+    const sourceId = ctx.traceSource._id.toString();
+    const createResult = await callTool(
+      ctx.client!,
+      'clickstack_save_dashboard',
+      {
+        name: 'Batch reference variable test',
+        tiles: [
+          {
+            name: 'Fixed',
+            config: {
+              displayType: 'number',
+              sourceId,
+              select: [{ aggFn: 'count' }],
+            },
+          },
+          {
+            name: 'Variable',
+            config: {
+              displayType: 'number',
+              sourceId: '$traces',
+              select: [{ aggFn: 'count' }],
+            },
+          },
+        ],
+        filters: [
+          {
+            type: 'DATA_SOURCE',
+            name: 'Traces source',
+            variableName: 'traces',
+            allowedSourceKinds: [SourceKind.Trace],
+          },
+        ],
+      },
+    );
+    expect(createResult.isError).toBeFalsy();
+    const dashboard = JSON.parse(getFirstText(createResult));
+
+    const result = await callTool(ctx.client!, 'clickstack_query_tiles', {
+      dashboardId: dashboard.id,
+      ...wideRange(),
+    });
+
+    expect(result.isError).toBeFalsy();
+    const { tiles } = JSON.parse(getFirstText(result));
+    expect(tiles).toEqual([
+      expect.objectContaining({ name: 'Fixed', status: 'ok' }),
+      expect.objectContaining({
+        name: 'Variable',
+        status: 'error',
+        error: expect.stringContaining('$traces variable'),
+      }),
+    ]);
   });
 });

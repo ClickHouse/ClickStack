@@ -6,6 +6,8 @@ import {
   convertToCategoricalChartConfig,
   convertToNumberChartConfig,
   convertToTableChartConfig,
+  isTimeSeriesDisplayType,
+  quoteSqlIdentifier,
 } from '@/core/utils';
 import { isBuilderChartConfig } from '@/guards';
 import { format } from '@/sqlFormatter';
@@ -20,6 +22,7 @@ const RAW_SQL_DISPLAY_TYPES = new Set<DisplayType>([
   DisplayType.Table,
   DisplayType.Line,
   DisplayType.StackedBar,
+  DisplayType.StackedLine,
   DisplayType.Pie,
   DisplayType.Bar,
   DisplayType.Number,
@@ -40,7 +43,7 @@ function inlineParams(sql: string, params: Record<string, any>): string {
         throw new Error(`Unbound query param ${match} in SQL template`);
       }
       if (type === 'Identifier') {
-        return `\`${String(value).replaceAll('`', '\\`')}\``;
+        return quoteSqlIdentifier(String(value));
       }
       if (type === 'String') {
         return SqlString.escape(String(value));
@@ -114,8 +117,7 @@ export async function renderBuilderConfigAsSqlTemplate(
   // The intervalSeconds param behind $__timeInterval is only bound for
   // time-series display types (QUERY_PARAMS_BY_DISPLAY_TYPE), so only those
   // keep a granularity; its concrete value is resolved at query time.
-  const isTimeSeries =
-    displayType === DisplayType.Line || displayType === DisplayType.StackedBar;
+  const isTimeSeries = isTimeSeriesDisplayType(displayType);
 
   // Metric queries time-bucket inside their CTEs and therefore need the
   // interval macros that only time-series display types bind, so metric

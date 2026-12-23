@@ -7,16 +7,17 @@ import { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/node';
 import {
   Metadata,
   MetadataCache,
+  quoteIdentifierIfNeeded,
 } from '@hyperdx/common-utils/dist/core/metadata';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-import {
-  getConnectionById,
-  getConnectionsByTeam,
-} from '@/controllers/connection';
-import { getSources } from '@/controllers/sources';
-import type { ToolRegistrar } from '@/mcp/tools/types';
+import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
+import type { McpContext, ToolRegistrar } from '@/mcp/tools/types';
+import { getMcpConnection, getMcpConnections } from '@/mcp/utils/connections';
+import { PROMQL_SOURCE_USAGE } from '@/mcp/utils/promql';
+import { getVisibleMcpSources } from '@/mcp/utils/sources';
+import { runWithTimeout } from '@/mcp/utils/timeout';
 import logger from '@/utils/logger';
 
 import { QUERYABLE_METRIC_KINDS, sanitizeMetricTables } from './metricKinds';
@@ -35,15 +36,15 @@ const MAX_PREVIEW_NAMES_PER_KIND = 10;
 const PREVIEW_CONCURRENCY = 6;
 
 // Server-side cap per preview query, slightly under the wall-clock budget
-// so break-mode partial results make it back and get attached before the
-// AbortController fires.
+// so break-mode partial results make it back and get attached before it
+// aborts.
 const PREVIEW_QUERY_MAX_EXECUTION_SEC = 2.5;
 
 /**
  * ClickhouseClient that caps every query with max_execution_time +
  * timeout_overflow_mode=break, so a slow sampling query returns whatever
  * rows ClickHouse processed within the budget instead of timing out with
- * nothing. The AbortController in attachMetricNamePreviews remains the
+ * nothing. The timeout in attachMetricNamePreviews remains the
  * wall-clock backstop for stalls the server-side cap cannot cover (e.g.
  * network).
  */
@@ -71,10 +72,10 @@ class PreviewClickhouseClient extends ClickhouseClient {
  * carries metricTables + the discovery nextSteps).
  */
 async function attachMetricNamePreviews({
-  teamId,
+  context,
   entries,
 }: {
-  teamId: string;
+  context: McpContext;
   entries: Array<{
     summary: Record<string, unknown>;
     databaseName: string;
@@ -96,7 +97,9 @@ async function attachMetricNamePreviews({
   >();
   await Promise.all(
     connectionIds.map(async connectionId => {
-      const connection = await getConnectionById(teamId, connectionId, true);
+      const connection = await getMcpConnection(context, connectionId, {
+        selectPassword: true,
+      });
       if (!connection) return;
       const clickhouseClient = new PreviewClickhouseClient({
         host: connection.host,
@@ -111,12 +114,6 @@ async function attachMetricNamePreviews({
     }),
   );
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(
-    () => controller.abort(),
-    METRIC_PREVIEW_TIMEOUT_MS,
-  );
-
   const now = new Date();
   // Multiple sources can point at the same physical table (e.g. cloned
   // source configs) — dedupe the sampling per (connection, db, table,
@@ -129,13 +126,13 @@ async function attachMetricNamePreviews({
   // clickstack_timeseries / clickstack_table, and summary metrics are not.
   const queryableKinds = new Set<string>(QUERYABLE_METRIC_KINDS);
 
-  const tasks: Array<() => Promise<void>> = [];
+  const tasks: Array<(signal: AbortSignal) => Promise<void>> = [];
   for (const entry of entries) {
     const client = clients.get(entry.connectionId);
     if (!client) continue;
     for (const [kind, tableName] of Object.entries(entry.metricTables)) {
       if (!queryableKinds.has(kind)) continue;
-      tasks.push(async () => {
+      tasks.push(async signal => {
         // JSON-encode the tuple so delimiter characters inside a
         // component cannot make two distinct tuples collide.
         const cacheKey = JSON.stringify([
@@ -154,7 +151,7 @@ async function attachMetricNamePreviews({
             connectionId: entry.connectionId,
             now,
             timestampValueExpression: entry.timestampValueExpression,
-            signal: controller.signal,
+            signal,
             maxNames: MAX_PREVIEW_NAMES_PER_KIND,
             enrich: false,
           }).then(samples => samples.map(s => s.name));
@@ -172,34 +169,26 @@ async function attachMetricNamePreviews({
     }
   }
 
-  const abortedPromise = new Promise<void>(resolve => {
-    controller.signal.addEventListener('abort', () => resolve(), {
-      once: true,
-    });
-  });
-
   const queue = new PQueue({ concurrency: PREVIEW_CONCURRENCY });
-  const drained = Promise.all(
-    tasks.map(task =>
-      queue.add(async () => {
-        // Don't start new sampling once the budget has expired.
-        if (controller.signal.aborted) return;
-        try {
-          await task();
-        } catch {
-          // Best-effort: individual sampling failures never fail the call.
-        }
-      }),
-    ),
+  // Stops waiting at the budget even if a ClickHouse call ignores the
+  // signal, so it cannot hold list_sources past it.
+  await runWithTimeout(
+    signal =>
+      Promise.all(
+        tasks.map(task =>
+          queue.add(async () => {
+            // Don't start new sampling once the budget has expired.
+            if (signal.aborted) return;
+            try {
+              await task(signal);
+            } catch {
+              // Best-effort: individual sampling failures never fail the call.
+            }
+          }),
+        ),
+      ),
+    { timeoutMs: METRIC_PREVIEW_TIMEOUT_MS },
   );
-
-  try {
-    // Race the queue against the abort so a ClickHouse call that ignores
-    // the signal cannot hold list_sources past its budget.
-    await Promise.race([drained, abortedPromise]);
-  } finally {
-    clearTimeout(timeoutId);
-  }
 
   for (const [summary, preview] of previews) {
     if (preview.size > 0) {
@@ -218,7 +207,7 @@ export function registerListSources({
     'clickstack_list_sources',
     {
       title: 'List Sources & Connections',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_TOOL,
       description:
         'List all data sources (logs, metrics, traces) and database connections available to this team. ' +
         'Returns source IDs, names, kinds, and connection IDs as a lightweight catalog. ' +
@@ -235,9 +224,9 @@ export function registerListSources({
       inputSchema: z.object({}),
     },
     async () => {
-      const [sources, connections] = await Promise.all([
-        getSources(teamId.toString()),
-        getConnectionsByTeam(teamId.toString()),
+      const [visibleSources, connections] = await Promise.all([
+        getVisibleMcpSources(context),
+        getMcpConnections(context),
       ]);
 
       const metricPreviewEntries: Array<{
@@ -248,7 +237,13 @@ export function registerListSources({
         metricTables: Record<string, string>;
       }> = [];
 
-      const sourceSummaries = sources.map(s => {
+      const prometheusEndpointIds = new Set(
+        connections
+          .filter(c => c.isPrometheusEndpoint)
+          .map(c => c._id.toString()),
+      );
+
+      const sourceSummaries = visibleSources.map(s => {
         const meta: Record<string, unknown> = {
           id: s._id.toString(),
           name: s.name,
@@ -256,6 +251,26 @@ export function registerListSources({
           connectionId: s.connection.toString(),
           timestampColumn: s.timestampValueExpression,
         };
+
+        // For clickstack_sql's FROM, so each part is quoted when it needs to
+        // be. An unqualified name only resolves in the connection's default
+        // database. Metric sources query the tables in metricTables, even
+        // when from.tableName is set, so they get the database instead.
+        // A PromQL source on a Prometheus endpoint has no ClickHouse table:
+        // its database and table are placeholders, so it gets neither.
+        const onPrometheusEndpoint =
+          s.kind === SourceKind.Promql &&
+          prometheusEndpointIds.has(s.connection.toString());
+        if (s.kind === SourceKind.Promql) {
+          meta.backend = onPrometheusEndpoint ? 'prometheus' : 'clickhouse';
+        }
+        if (!onPrometheusEndpoint) {
+          if (s.kind !== SourceKind.Metric && s.from.tableName) {
+            meta.table = `${quoteIdentifierIfNeeded(s.from.databaseName)}.${quoteIdentifierIfNeeded(s.from.tableName)}`;
+          } else {
+            meta.database = quoteIdentifierIfNeeded(s.from.databaseName);
+          }
+        }
 
         if (s.section) {
           meta.section = s.section;
@@ -286,6 +301,8 @@ export function registerListSources({
             body: s.bodyExpression,
             serviceName: s.serviceNameExpression,
             severityText: s.severityTextExpression,
+            severityNumber: s.severityNumberExpression,
+            eventName: s.eventNameExpression,
             traceId: s.traceIdExpression,
           };
         } else if (s.kind === SourceKind.Metric) {
@@ -313,7 +330,7 @@ export function registerListSources({
       // Best-effort: never let preview sampling fail or stall the catalog.
       try {
         await attachMetricNamePreviews({
-          teamId: teamId.toString(),
+          context,
           entries: metricPreviewEntries,
         });
       } catch (e) {
@@ -340,6 +357,9 @@ export function registerListSources({
                 'quantify impact (request/error counters), and rule resource saturation in or out ' +
                 '(cpu/memory gauges).',
             }
+          : {}),
+        ...(visibleSources.some(s => s.kind === SourceKind.Promql)
+          ? { promqlUsage: PROMQL_SOURCE_USAGE }
           : {}),
         nextStep:
           'Call clickstack_describe_source with a sourceId above to get the full column schema, ' +

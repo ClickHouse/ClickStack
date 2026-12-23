@@ -1,9 +1,9 @@
+import { Separator } from '@clickhouse/click-ui';
 import {
   ActionIcon,
   Anchor,
   Card,
   Collapse,
-  Divider,
   Group,
   Stack,
   Text,
@@ -29,7 +29,6 @@ const OnboardingChecklist = ({
     steps,
     phaseLabel,
     completedCount,
-    activeStepId,
     isCelebrating,
     shouldShow,
     dismiss,
@@ -73,11 +72,7 @@ const OnboardingChecklist = ({
       <Collapse expanded={!isCollapsed}>
         <Stack gap={6}>
           {steps.map(step => (
-            <StepRow
-              key={step.id}
-              step={step}
-              isActive={step.id === activeStepId}
-            />
+            <StepRow key={step.id} step={step} />
           ))}
 
           {isCelebrating && (
@@ -94,7 +89,7 @@ const OnboardingChecklist = ({
           )}
         </Stack>
 
-        <Divider my="sm" />
+        <Separator size="md" />
 
         <Anchor
           component="button"

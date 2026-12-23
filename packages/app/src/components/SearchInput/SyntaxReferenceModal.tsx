@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Separator, Title } from '@clickhouse/click-ui';
 import {
   Box,
   Code,
-  Divider,
   Group,
   Modal,
   ScrollArea,
@@ -11,10 +11,13 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
   Tooltip,
 } from '@mantine/core';
 import { IconExternalLink, IconSearch } from '@tabler/icons-react';
+
+import { useBrandDisplayName } from '@/brand';
+
+import styles from './SyntaxReferenceModal.module.scss';
 
 type Language = 'sql' | 'lucene';
 
@@ -245,13 +248,8 @@ function SyntaxTable({
     <Stack gap="xs">
       {filtered.map((section, si) => (
         <Box key={section.title}>
-          {si > 0 && <Divider mb={4} />}
-          <Title
-            order={6}
-            mt="sm"
-            mb={4}
-            style={{ color: 'var(--color-text)' }}
-          >
+          {si > 0 && <Separator size="xs" style={{ marginBottom: 4 }} />}
+          <Title type="h6" size="sm" className={styles.sectionTitle}>
             {section.title}
           </Title>
           <Table withColumnBorders={false} withRowBorders={false} fz="sm">
@@ -292,6 +290,7 @@ export default function SyntaxReferenceModal({
   onClose: () => void;
   language: Language;
 }) {
+  const brandName = useBrandDisplayName();
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const [query, setQuery] = useState('');
 
@@ -336,7 +335,7 @@ export default function SyntaxReferenceModal({
             size="xs"
             style={{ flex: 1 }}
           />
-          <Tooltip label="ClickStack search documentation" withArrow>
+          <Tooltip label={`${brandName} search documentation`} withArrow>
             <Text
               size="xs"
               c="dimmed"

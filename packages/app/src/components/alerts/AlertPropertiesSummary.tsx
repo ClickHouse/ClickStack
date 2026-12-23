@@ -204,6 +204,15 @@ export function AlertPropertiesSummary({
                 </span>
               </>
             )}
+          {alert.renotifyIntervalMinutes != null && (
+            <>
+              <span>&middot;</span>
+              <span className={styles.propertySegment}>
+                Re-notifies every {alert.renotifyIntervalMinutes} min while
+                firing
+              </span>
+            </>
+          )}
         </>
       )}
       <span>&middot;</span>

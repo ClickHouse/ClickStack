@@ -16,29 +16,41 @@ import { pick } from 'lodash';
 import {
   parseAsArrayOf,
   parseAsBoolean,
+  parseAsFloat,
   parseAsString,
+  parseAsStringEnum,
   useQueryState,
+  useQueryStates,
 } from 'nuqs';
 import { ErrorBoundary } from 'react-error-boundary';
 import RGL from 'react-grid-layout';
 import { useForm, useWatch } from 'react-hook-form';
+import { arrayMove } from '@dnd-kit/sortable';
 import {
   TableConnection,
   tcFromSource,
 } from '@hyperdx/common-utils/dist/core/metadata';
 import {
   convertToDashboardTemplate,
-  displayTypeSupportsBuilderAlerts,
-  displayTypeSupportsPromQLAlerts,
-  displayTypeSupportsRawSqlAlerts,
   Granularity,
+  isDateRangeEqual,
   isTimeSeriesDisplayType,
+  savedChartConfigSupportsAlerts,
 } from '@hyperdx/common-utils/dist/core/utils';
-import { getBlockingRequiredFilterNames } from '@hyperdx/common-utils/dist/dashboardFilterValues';
+import {
+  getAdhocFilterTargetsForTile,
+  getBlockingRequiredFilterNames,
+} from '@hyperdx/common-utils/dist/dashboardFilterValues';
+import {
+  getPromqlFilters,
+  getSqlFilters,
+} from '@hyperdx/common-utils/dist/filters';
 import {
   displayTypeRequiresSource,
+  getSavedConfigAllowedSourceKinds,
   isBuilderChartConfig,
   isBuilderSavedChartConfig,
+  isPromqlChartConfig,
   isPromqlSavedChartConfig,
   isRawSqlChartConfig,
   isRawSqlSavedChartConfig,
@@ -49,14 +61,18 @@ import {
 } from '@hyperdx/common-utils/dist/iac';
 import { isMissingFiltersMacro } from '@hyperdx/common-utils/dist/macros';
 import {
+  getConfigReferenceVariables,
+  resolveConfigReferences,
+  restoreConfigReferences,
+} from '@hyperdx/common-utils/dist/referenceVariables';
+import {
   AlertState,
-  BuilderChartConfigWithDateRange,
+  BroadcastFilter,
   ChartConfigWithDateRange,
   ChartVariable,
   DashboardContainer as DashboardContainerSchema,
   DashboardFilter,
   DisplayType,
-  Filter,
   getSampleWeightExpression,
   isLogSource,
   isTraceSource,
@@ -99,11 +115,11 @@ import {
   IconChevronsDown,
   IconChevronsUp,
   IconCopy,
-  IconCornerDownRight,
   IconDeviceFloppy,
   IconDotsVertical,
   IconDownload,
   IconFilterEdit,
+  IconInfoCircle,
   IconLayoutSidebarRightCollapse,
   IconLayoutSidebarRightExpand,
   IconPencil,
@@ -123,8 +139,14 @@ import {
 } from '@tabler/icons-react';
 
 import { IsolatedChartSyncProvider } from '@/chartSync';
+import { getAllowedSourceKinds } from '@/components/ChartEditor/utils';
 import { mergeAnnotations } from '@/components/charts/chartAnnotations';
 import { ContactSupportText } from '@/components/ContactSupportText';
+import {
+  buildMoveTargets,
+  MoveTarget,
+  MoveToGroupSubmenu,
+} from '@/components/dashboard/MoveToGroupSubmenu';
 import SnapGridLayout from '@/components/dashboard/SnapGridLayout';
 import DashboardContainer from '@/components/DashboardContainer';
 import {
@@ -136,16 +158,20 @@ import {
   type DragHandleProps,
 } from '@/components/DashboardDndContext';
 import { DashboardKioskHeader } from '@/components/DashboardKioskHeader';
+import { DashboardLiveButton } from '@/components/DashboardLiveButton';
 import DashboardTableOfContents from '@/components/DashboardTableOfContents';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
 import DBNumberChart from '@/components/DBNumberChart';
+import type { RowSidePanelContextProps } from '@/components/DBRowSidePanel';
 import DBTableChart from '@/components/DBTableChart';
 import { DBTimeChart } from '@/components/DBTimeChart';
 import { FavoriteButton } from '@/components/FavoriteButton';
 import FullscreenPanelModal from '@/components/FullscreenPanelModal';
 import ResourceTerraformPopover from '@/components/Iac/ResourceTerraformPopover';
+import { InlineNameInput } from '@/components/InlineNameInput/InlineNameInput';
 import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
+import { ReferenceVariablesProvider } from '@/components/sourceSelectUtils';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { TimePicker } from '@/components/TimePicker';
 import {
@@ -158,13 +184,17 @@ import {
   useCreateDashboard,
   useDashboards,
   useDeleteDashboard,
+  withoutAlert,
 } from '@/dashboard';
 import { useAlertAnnotations } from '@/hooks/useAlertAnnotations';
+import { getMinGranularitySeconds } from '@/hooks/useChartConfig';
 import useDashboardContainers, {
   TabDeleteAction,
 } from '@/hooks/useDashboardContainers';
 import { useDashboardKioskMode } from '@/hooks/useDashboardKioskMode';
 import { useReleaseAnnotations } from '@/hooks/useReleaseAnnotations';
+import { QueryAttributionProvider } from '@/queryAttribution';
+import type { TileFilterHandler } from '@/types';
 import { calculateNextTilePosition, makeId } from '@/utils/tilePositioning';
 
 import ChartContainer, {
@@ -175,7 +205,8 @@ import ChartContainer, {
 import DashboardFiltersModal from './components/DashboardFiltersModal';
 import { DBBarChart } from './components/DBBarChart';
 import DBHeatmapChart, {
-  toHeatmapChartConfig,
+  HeatmapSeriesChartConfig,
+  toHeatmapQuery,
 } from './components/DBHeatmapChart';
 import { DBPieChart } from './components/DBPieChart';
 import DBSqlRowTableWithSideBar from './components/DBSqlRowTableWithSidebar';
@@ -185,11 +216,20 @@ import SearchWhereInput, {
   getStoredLanguage,
 } from './components/SearchInput/SearchWhereInput';
 import { Tags } from './components/Tags';
+import {
+  AllSelectionOutcomes,
+  getAllSelectionOutcomes,
+  getUnavailableVariablesMessage,
+  getVariableWarningsMessage,
+  sameAllSelectionOutcomes,
+  UnavailableVariable,
+} from './hooks/allOptionsOutcomes';
 import useDashboardFilters from './hooks/useDashboardFilters';
 import { useDashboardRefresh } from './hooks/useDashboardRefresh';
+import { useExpandedSqlQueryVariables } from './hooks/useExpandedSqlQueryVariables';
 import useTileSelection from './hooks/useTileSelection';
-import { useBrandDisplayName } from './theme/ThemeProvider';
 import { parseAsJsonEncoded, parseAsStringEncoded } from './utils/queryParsers';
+import { usePageTitle } from './brand';
 import {
   buildDashboardReplaySearchUrl,
   buildEventsSearchUrl,
@@ -199,13 +239,12 @@ import {
 import { useConnections } from './connection';
 import { useDashboard } from './dashboard';
 import DashboardFilters from './DashboardFilters';
-import { EditablePageName } from './EditablePageName';
 import {
   GranularityPicker,
   GranularityPickerControlled,
 } from './GranularityPicker';
 import HDXMarkdownChart from './HDXMarkdownChart';
-import { withAppNav } from './layout';
+import { withAppNavForSurface } from './layout';
 import {
   getEventBody,
   getFirstTimestampValueExpression,
@@ -218,10 +257,15 @@ import {
   parseRelativeTimeQuery,
   useDefaultTimeRange,
   useNewTimeQuery,
+  useTimeRangeInputText,
 } from './timeQuery';
+import {
+  TimeZoneOverrideProvider,
+  useTimeZoneLinkParam,
+} from './timeZoneOverride';
 import { useConfirm } from './useConfirm';
+import { useDisplayTimeZone } from './useDisplayTimeZone';
 import { FormatTime } from './useFormatTime';
-import { useUserPreferences } from './useUserPreferences';
 import { getMetricTableName, useLocalStorage } from './utils';
 import { useZIndex, ZIndexContext } from './zIndex';
 
@@ -244,20 +288,32 @@ function HeatmapTile({
   title: React.ReactNode;
   toolbarPrefix: React.ReactNode[];
   toolbarSuffix: React.ReactNode[];
-  queriedConfig: BuilderChartConfigWithDateRange;
+  queriedConfig: HeatmapSeriesChartConfig;
   source: TSource | undefined;
   dateRange: [Date, Date];
   enabled?: boolean;
 }) {
-  const { heatmapConfig, scaleType } = toHeatmapChartConfig(queriedConfig);
+  const heatmapQuery = toHeatmapQuery({
+    ...queriedConfig,
+    minGranularitySeconds: getMinGranularitySeconds(source),
+  });
+  const { mode } = heatmapQuery;
 
   const [clickPos, setClickPos] = useState<{ x: number; y: number } | null>(
     null,
   );
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const addTimeZone = useTimeZoneLinkParam();
   const eventDeltasUrl = useMemo(() => {
-    if (!source) return null;
+    // Search page event deltas only supports trace sources and distribution mode
+    if (
+      !source ||
+      !isTraceSource(source) ||
+      mode !== 'distribution' ||
+      !isBuilderChartConfig(queriedConfig)
+    )
+      return null;
     const url = buildEventsSearchUrl({
       source,
       config: queriedConfig,
@@ -265,8 +321,8 @@ function HeatmapTile({
     });
     if (!url) return null;
     const separator = url.includes('?') ? '&' : '?';
-    return `${url}${separator}mode=delta`;
-  }, [source, queriedConfig, dateRange]);
+    return addTimeZone(`${url}${separator}mode=delta`);
+  }, [source, mode, queriedConfig, dateRange, addTimeZone]);
 
   const handleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -291,8 +347,7 @@ function HeatmapTile({
         title={title}
         toolbarPrefix={toolbarPrefix}
         toolbarSuffix={toolbarSuffix}
-        config={heatmapConfig}
-        scaleType={scaleType}
+        query={heatmapQuery}
         enabled={enabled}
         showLegend
       />
@@ -363,14 +418,6 @@ function HeatmapTile({
   );
 }
 
-type MoveTarget = {
-  containerId: string;
-  tabId?: string;
-  label: string;
-  // For tabs: all tabs in order with the target tab ID
-  allTabs?: { id: string; title: string }[];
-};
-
 const tileToLayoutItem = (chart: Tile): RGL.Layout => ({
   i: chart.id,
   x: chart.x,
@@ -384,6 +431,41 @@ const tileToLayoutItem = (chart: Tile): RGL.Layout => ({
 const whereLanguageParser = parseAsString.withDefault(
   typeof window !== 'undefined' ? (getStoredLanguage() ?? 'lucene') : 'lucene',
 );
+
+function toWhereLanguage(value: string | null): SearchConditionLanguage {
+  return value === 'sql' || value === 'lucene'
+    ? value
+    : (getStoredLanguage() ?? 'lucene');
+}
+
+// Shared by "Save query" and saving a temporary dashboard so both persist a
+// view the same way.
+function toViewDefaults({
+  where,
+  whereLanguage,
+  rangeSeconds,
+  filterValues,
+}: {
+  where: string;
+  whereLanguage: SearchConditionLanguage;
+  rangeSeconds: number | null;
+  filterValues: Dashboard['savedFilterValues'] | null;
+}): Pick<
+  Dashboard,
+  'savedQuery' | 'savedQueryLanguage' | 'savedFilterValues' | 'savedDateRange'
+> {
+  const savedQuery = where || null;
+  return {
+    savedQuery,
+    savedQueryLanguage: savedQuery ? whereLanguage || 'lucene' : null,
+    savedFilterValues: filterValues ?? [],
+    // The time input shows absolute text even for relative picks, so a saved
+    // range can only be its duration.
+    savedDateRange: rangeSeconds
+      ? { type: 'relative', value: rangeSeconds }
+      : undefined,
+  };
+}
 
 /**
  * A tile that cannot draw its chart yet, explaining why in its place. Keeps the
@@ -415,24 +497,46 @@ const TilePlaceholder = ({
   </ChartContainer>
 );
 
+type FullscreenTileView = {
+  dateRange?: [Date, Date];
+  granularity?: Granularity | 'auto';
+};
+
+// Module-level so useQueryStates gets a stable key map and setter.
+const fullscreenQueryStateMap = {
+  fullscreenTileId: parseAsString,
+  fullscreenFrom: parseAsFloat,
+  fullscreenTo: parseAsFloat,
+  fullscreenGranularity: parseAsStringEnum<Granularity | 'auto'>([
+    ...Object.values(Granularity),
+    'auto',
+  ]),
+};
+
 const Tile = ({
   chart,
   dateRange,
   onDuplicateClick,
   onEditClick,
+  onAlertClick,
   onDeleteClick,
   onUpdateChart,
   onMoveToGroup,
   moveTargets,
-  granularity,
+  granularity: dashboardGranularity,
   onTimeRangeSelect,
   filters,
   variables,
+  unavailableVariables,
+  variableWarnings,
   unsatisfiedRequiredFilters,
+  referenceVariableNames,
   showAlertAnnotations,
   showReleaseAnnotations,
   isLive,
+  isLiveMode,
   readOnly,
+  onFilter,
 
   // Properties forwarded by grid layout
   className,
@@ -442,6 +546,10 @@ const Tile = ({
   onTouchEnd,
   children,
   isHighlighted,
+  isFullscreen,
+  onFullscreenChange,
+  fullscreenView,
+  onFullscreenViewChange,
   isSelected,
   onSelect,
   ref,
@@ -450,7 +558,7 @@ const Tile = ({
   dateRange: [Date, Date];
   onDuplicateClick: () => void;
   onEditClick: () => void;
-  onAddAlertClick?: () => void;
+  onAlertClick: () => void;
   onDeleteClick: () => void;
   onUpdateChart?: (chart: Tile) => void;
   onMoveToGroup?: (containerId: string | undefined, tabId?: string) => void;
@@ -458,16 +566,33 @@ const Tile = ({
   onSettled?: () => void;
   granularity: SQLInterval | undefined;
   onTimeRangeSelect: (start: Date, end: Date) => void;
-  filters?: Filter[];
+  filters?: BroadcastFilter[];
   variables?: ChartVariable[];
+  /** Variables whose "All" can't be expanded yet, keyed by variable name. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
+  /** Warnings for variables whose "All" may be incomplete, by variable name. */
+  variableWarnings?: ReadonlyMap<string, string>;
   /** The dashboard's required filters that have nothing selected. */
   unsatisfiedRequiredFilters?: DashboardFilter[];
+  /**
+   * The data source and connection variables the tile's stored config
+   * references. `chart` carries their selections, or the references while
+   * unselected.
+   */
+  referenceVariableNames?: string[];
   // When true, draw alert firing/recovery annotations on this tile's chart.
   showAlertAnnotations?: boolean;
   // When true, draw release markers on this tile's chart.
   showReleaseAnnotations?: boolean;
   isLive?: boolean;
+  /**
+   * The dashboard is in live mode. Unlike `isLive`, stays true while the
+   * browser tab is hidden and refreshes pause.
+   */
+  isLiveMode?: boolean;
   readOnly?: boolean;
+  /** Set when an ad hoc filter broadcasts to this tile; clicked values update it. */
+  onFilter?: TileFilterHandler;
 
   // Properties forwarded by grid layout
   className?: string;
@@ -477,12 +602,23 @@ const Tile = ({
   onTouchEnd?: (e: React.TouchEvent) => void;
   children?: React.ReactNode; // Resizer tooltip
   isHighlighted?: boolean;
+  isFullscreen: boolean;
+  onFullscreenChange: (isFullscreen: boolean) => void;
+  /** The fullscreen view's own picker values, where they differ from the dashboard's. */
+  fullscreenView?: FullscreenTileView;
+  onFullscreenViewChange: (view: FullscreenTileView) => void;
   isSelected?: boolean;
   onSelect?: (tileId: string) => void;
   ref?: ForwardedRef<HTMLDivElement>;
 }) => {
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+
+  // A live dashboard's granularity is the coarse refresh interval; heatmaps
+  // ignore it and stay on their own finer auto granularity.
+  const granularity =
+    isLive && chart.config.displayType === DisplayType.Heatmap
+      ? undefined
+      : dashboardGranularity;
 
   // Lazy loading: only fetch a tile's data once it has scrolled into the
   // browser viewport. React Grid Layout mounts every tile up front, so
@@ -504,40 +640,80 @@ const Tile = ({
     setHasBeenVisible(true);
   }
 
-  const {
-    userPreferences: { isUTC },
-  } = useUserPreferences();
+  const timeZone = useDisplayTimeZone();
 
-  // Date range and granularity state local to the fullscreen view so that
-  // changing them does not propagate up to the dashboard.
-  const [fullscreenDateRange, setFullscreenDateRange] =
-    useState<[Date, Date]>(dateRange);
-  const [fullscreenInputValue, setFullscreenInputValue] = useState<string>(() =>
-    dateRangeToString(dateRange, isUTC),
+  // The fullscreen view starts from the dashboard's range and granularity.
+  // Its own picker changes go to `fullscreenView` (URL params read only by
+  // this view), so they never refetch the dashboard. `fullscreenSeed` holds
+  // the dashboard values the view starts from, or null while closed. It
+  // follows the dashboard when those values change underneath (back/forward,
+  // a shared link whose range resolves after mount), except on a live
+  // dashboard, whose range moves every refresh.
+  const [fullscreenSeed, setFullscreenSeed] = useState<{
+    dateRange: [Date, Date];
+    granularity: SQLInterval | undefined;
+  } | null>(null);
+  const isOpeningFullscreen = isFullscreen && fullscreenSeed == null;
+  if (!isFullscreen && fullscreenSeed != null) {
+    setFullscreenSeed(null);
+  } else if (
+    isOpeningFullscreen ||
+    (isFullscreen &&
+      fullscreenSeed != null &&
+      !isLiveMode &&
+      (fullscreenSeed.dateRange !== dateRange ||
+        fullscreenSeed.granularity !== granularity))
+  ) {
+    setFullscreenSeed({ dateRange, granularity });
+  }
+  const fullscreenDateRange =
+    fullscreenView?.dateRange ?? fullscreenSeed?.dateRange ?? dateRange;
+  const fullscreenGranularity: Granularity | 'auto' =
+    fullscreenView?.granularity ??
+    ((fullscreenSeed ? fullscreenSeed.granularity : granularity) as
+      | Granularity
+      | undefined) ??
+    'auto';
+
+  // Rewrite the picker text on open and when the range changes from outside
+  // it (back/forward, chart brush), but keep what the user typed or picked
+  // ("Last 15 minutes") for the range their own search produced.
+  const [fullscreenInputValue, setFullscreenInputValue] =
+    useTimeRangeInputText(fullscreenDateRange);
+  const [fullscreenInputRange, setFullscreenInputRange] =
+    useState(fullscreenDateRange);
+  const [fullscreenSearchedRange, setFullscreenSearchedRange] = useState<
+    [Date, Date] | null
+  >(null);
+  if (
+    isOpeningFullscreen ||
+    !isDateRangeEqual(fullscreenInputRange, fullscreenDateRange)
+  ) {
+    setFullscreenInputRange(fullscreenDateRange);
+    setFullscreenSearchedRange(null);
+    if (
+      isOpeningFullscreen ||
+      fullscreenSearchedRange == null ||
+      !isDateRangeEqual(fullscreenSearchedRange, fullscreenDateRange)
+    ) {
+      setFullscreenInputValue(dateRangeToString(fullscreenDateRange, timeZone));
+    }
+  }
+
+  const openFullscreen = useCallback(
+    () => onFullscreenChange(true),
+    [onFullscreenChange],
   );
-  const [fullscreenGranularity, setFullscreenGranularity] = useState<
-    Granularity | 'auto' | undefined
-  >(() => (granularity as Granularity | undefined) ?? 'auto');
-
-  const openFullscreen = useCallback(() => {
-    // Reinitialize to the dashboard's current date range and granularity
-    // each time the fullscreen view is opened.
-    setFullscreenDateRange(dateRange);
-    setFullscreenInputValue(dateRangeToString(dateRange, isUTC));
-    setFullscreenGranularity(
-      (granularity as Granularity | undefined) ?? 'auto',
-    );
-    setIsFullscreen(true);
-  }, [dateRange, granularity, isUTC]);
 
   const handleFullscreenSearch = useCallback(
     (value: string) => {
-      const [start, end] = parseTimeRangeInput(value, isUTC);
+      const [start, end] = parseTimeRangeInput(value, timeZone);
       if (start != null && end != null) {
-        setFullscreenDateRange([start, end]);
+        setFullscreenSearchedRange([start, end]);
+        onFullscreenViewChange({ dateRange: [start, end] });
       }
     },
-    [isUTC],
+    [timeZone, onFullscreenViewChange],
   );
 
   useEffect(() => {
@@ -554,11 +730,7 @@ const Tile = ({
       'f',
       () => {
         if (!isFocused) return;
-        if (isFullscreen) {
-          setIsFullscreen(false);
-        } else {
-          openFullscreen();
-        }
+        onFullscreenChange(!isFullscreen);
       },
     ],
   ]);
@@ -571,8 +743,23 @@ const Tile = ({
     id: chart.config.source,
   });
 
+  const usesReferenceVariable = !!referenceVariableNames?.length;
+
   const isSourceMissing =
     !!chart.config.source && isSourceFetched && source == null;
+  // A data source or connection variable can select a source on another
+  // connection than the one a raw SQL tile queries.
+  const isSourceOnOtherConnection =
+    usesReferenceVariable &&
+    source != null &&
+    isRawSqlSavedChartConfig(chart.config) &&
+    source.connection !== chart.config.connection;
+  // A variable's kinds can change after tiles use it, and saves don't check a
+  // source's kind against the tile's display type.
+  const isSourceKindUnsupported =
+    usesReferenceVariable &&
+    source != null &&
+    !getSavedConfigAllowedSourceKinds(chart.config).includes(source.kind);
   const isSourceUnset =
     !!chart.config &&
     isBuilderSavedChartConfig(chart.config) &&
@@ -596,6 +783,21 @@ const Tile = ({
     [serializedTileVariables],
   );
 
+  // Serialized for the same reason as `tileVariables`. Markdown tiles flag
+  // references to names outside this list, which `tileVariables` filters out.
+  const serializedVariableNames = useMemo(
+    () =>
+      variables
+        ? JSON.stringify(variables.map(variable => variable.name))
+        : undefined,
+    [variables],
+  );
+  const variableNames = useMemo<string[] | undefined>(
+    () =>
+      serializedVariableNames ? JSON.parse(serializedVariableNames) : undefined,
+    [serializedVariableNames],
+  );
+
   // Serialized for the same reason as `tileVariables`: any change to the
   // dashboard's filters hands this tile a new array, and only a change to the
   // names this tile is blocked on should churn the render memo below.
@@ -607,9 +809,15 @@ const Tile = ({
           sourceId: chart.config.source,
           unsatisfiedRequiredFilters,
           referencedVariables: tileVariables,
+          referenceVariableNames,
         }),
       ),
-    [unsatisfiedRequiredFilters, chart.config, tileVariables],
+    [
+      unsatisfiedRequiredFilters,
+      chart.config,
+      tileVariables,
+      referenceVariableNames,
+    ],
   );
   const missingRequiredFilterNames = useMemo<string[]>(
     () => JSON.parse(serializedMissingRequiredFilterNames),
@@ -618,6 +826,49 @@ const Tile = ({
   const isBlockedByRequiredFilters =
     missingRequiredFilterNames.length > 0 &&
     displayTypeRequiresSource(chart.config.displayType);
+  // Unlike required filters, also blocks markdown, which would render the
+  // variable empty
+  const unavailableVariablesMessage = useMemo(
+    () => getUnavailableVariablesMessage(tileVariables, unavailableVariables),
+    [tileVariables, unavailableVariables],
+  );
+  const variableWarningsMessage = useMemo(
+    () => getVariableWarningsMessage(tileVariables, variableWarnings),
+    [tileVariables, variableWarnings],
+  );
+
+  const sqlFilters = useMemo(
+    () => (filters ? getSqlFilters(filters) : undefined),
+    [filters],
+  );
+
+  // `source` keeps the handler off rows from other sources, e.g. a linked trace
+  const searchRowContext = useMemo<RowSidePanelContextProps | undefined>(
+    () =>
+      onFilter &&
+      source &&
+      getAllowedSourceKinds({
+        configType: 'builder',
+        displayType: DisplayType.Search,
+      }).includes(source.kind)
+        ? {
+            // Only the cell popover passes an action; the side panel's
+            // "Add to filters" passes none and shouldn't toggle a condition off.
+            onPropertyAddClick: (key, value, action) =>
+              onFilter(
+                [{ key, value: String(value) }],
+                action === 'include' || action === 'exclude' ? action : 'add',
+              ),
+            source,
+            isAdhocFilterTarget: true,
+          }
+        : undefined,
+    [onFilter, source],
+  );
+  const promqlFilters = useMemo(
+    () => (filters ? getPromqlFilters(filters) : undefined),
+    [filters],
+  );
 
   useEffect(() => {
     if (isPromqlSavedChartConfig(chart.config)) {
@@ -629,6 +880,7 @@ const Tile = ({
           dateRange,
           granularity,
           variables: tileVariables,
+          filters: promqlFilters,
         });
       }
       return;
@@ -641,7 +893,7 @@ const Tile = ({
           ...chart.config,
           dateRange,
           granularity,
-          filters,
+          filters: sqlFilters,
           variables: tileVariables,
         });
       } else if (source != null) {
@@ -660,7 +912,7 @@ const Tile = ({
           sampleWeightExpression: getSampleWeightExpression(source),
           dateRange,
           granularity,
-          filters,
+          filters: sqlFilters,
           variables: tileVariables,
         });
       }
@@ -701,13 +953,21 @@ const Tile = ({
             ? source.bodyExpression
             : undefined,
           sampleWeightExpression: getSampleWeightExpression(source),
-          filters,
+          filters: sqlFilters,
           variables: tileVariables,
           metricTables: isMetricSource ? source.metricTables : undefined,
         });
       }
     }
-  }, [source, chart, dateRange, granularity, filters, tileVariables]);
+  }, [
+    source,
+    chart,
+    dateRange,
+    granularity,
+    sqlFilters,
+    promqlFilters,
+    tileVariables,
+  ]);
 
   const [hovered, setHovered] = useState(false);
 
@@ -735,7 +995,7 @@ const Tile = ({
     let tooltip = `Has alert and is in ${alert.state} state`;
     if (alert.silenced?.at) {
       const silencedAt = new Date(alert.silenced.at);
-      // eslint-disable-next-line no-restricted-syntax
+      // eslint-disable-next-line react-hooks/purity
       tooltip += `. Ack'd ${formatRelative(silencedAt, new Date())}`;
     }
     return tooltip;
@@ -778,7 +1038,7 @@ const Tile = ({
       where: builderConfig?.where,
       whereLanguage: builderConfig?.whereLanguage,
       select: builderConfig?.select,
-      filters,
+      filters: sqlFilters,
     },
   );
 
@@ -788,10 +1048,10 @@ const Tile = ({
   );
 
   const filterWarning = useMemo(() => {
-    const doFiltersExist = !!filters?.filter(
+    const doFiltersExist = !!sqlFilters?.filter(
       f => (f.type === 'lucene' || f.type === 'sql') && f.condition.trim(),
     )?.length;
-    const doLuceneFiltersExist = !!filters?.filter(
+    const doLuceneFiltersExist = !!sqlFilters?.filter(
       f => f.type === 'lucene' && f.condition.trim(),
     )?.length;
 
@@ -827,26 +1087,47 @@ const Tile = ({
         <IconZoomExclamation size={16} color="var(--color-text-danger)" />
       </Tooltip>
     );
-  }, [filters, queriedConfig, source]);
+  }, [sqlFilters, queriedConfig, source]);
 
+  const variableWarning = useMemo(
+    () =>
+      variableWarningsMessage ? (
+        <Tooltip
+          multiline
+          maw={500}
+          label={variableWarningsMessage}
+          key="variable-warning"
+        >
+          <IconAlertTriangle
+            size={16}
+            color="var(--color-text-warning)"
+            data-testid="tile-variable-warning"
+          />
+        </Tooltip>
+      ) : null,
+    [variableWarningsMessage],
+  );
+
+  const addTimeZone = useTimeZoneLinkParam();
   const replaySearchUrl = useMemo(() => {
-    return buildDashboardReplaySearchUrl({
+    const url = buildDashboardReplaySearchUrl({
       source,
       config: queriedConfig,
       dateRange,
     });
-  }, [dateRange, queriedConfig, source]);
+    return url && addTimeZone(url);
+  }, [dateRange, queriedConfig, source, addTimeZone]);
+
+  // An alert must query one fixed source and connection, and runs with every
+  // variable unselected, so text referencing one would render as nothing.
+  const supportsAlerts =
+    !usesReferenceVariable &&
+    savedChartConfigSupportsAlerts(chart.config) &&
+    !tileVariables?.some(variable => variable.reference != null);
 
   const hoverToolbar = useMemo(() => {
     if (readOnly) return null;
 
-    const isRawSql = isRawSqlSavedChartConfig(chart.config);
-    const isPromQL = isPromqlSavedChartConfig(chart.config);
-    const displayTypeSupportsAlerts = isRawSql
-      ? displayTypeSupportsRawSqlAlerts(chart.config.displayType)
-      : isPromQL
-        ? displayTypeSupportsPromQLAlerts(chart.config.displayType)
-        : displayTypeSupportsBuilderAlerts(chart.config.displayType);
     const canMoveToGroup =
       onMoveToGroup && moveTargets && moveTargets.length > 0;
     return (
@@ -876,7 +1157,7 @@ const Tile = ({
           </Tooltip>
         )}
 
-        {displayTypeSupportsAlerts &&
+        {supportsAlerts &&
           (alert ? (
             // Existing alert: bell with a colored status dot indicator.
             <Indicator
@@ -891,7 +1172,7 @@ const Tile = ({
                   data-testid={`tile-alerts-button-${chart.id}`}
                   variant="subtle"
                   size="sm"
-                  onClick={onEditClick}
+                  onClick={onAlertClick}
                 >
                   <IconBell size={16} />
                 </ActionIcon>
@@ -905,7 +1186,7 @@ const Tile = ({
                 data-testid={`tile-alerts-button-${chart.id}`}
                 variant="subtle"
                 size="sm"
-                onClick={onEditClick}
+                onClick={onAlertClick}
                 mr={4}
               >
                 <IconBellPlus size={16} />
@@ -955,64 +1236,12 @@ const Tile = ({
               Edit
             </Menu.Item>
             {canMoveToGroup && (
-              <>
-                <Menu.Divider />
-                <Menu.Label>Move to Group</Menu.Label>
-                {chart.containerId && (
-                  <Menu.Item
-                    leftSection={<IconCornerDownRight size={14} />}
-                    onClick={() => onMoveToGroup(undefined)}
-                  >
-                    (Ungrouped)
-                  </Menu.Item>
-                )}
-                {moveTargets
-                  .filter(
-                    t =>
-                      !(
-                        t.containerId === chart.containerId &&
-                        t.tabId === chart.tabId
-                      ),
-                  )
-                  .map(t => (
-                    <Menu.Item
-                      key={`${t.containerId}-${t.tabId ?? ''}`}
-                      leftSection={<IconCornerDownRight size={14} />}
-                      onClick={() => onMoveToGroup(t.containerId, t.tabId)}
-                    >
-                      {t.allTabs ? (
-                        <span>
-                          {t.allTabs.map((tab, i) => (
-                            <span key={tab.id}>
-                              {i > 0 && (
-                                <span
-                                  style={{
-                                    color: 'var(--mantine-color-dimmed)',
-                                  }}
-                                >
-                                  {' | '}
-                                </span>
-                              )}
-                              <span
-                                style={
-                                  tab.id !== t.tabId
-                                    ? {
-                                        color: 'var(--mantine-color-dimmed)',
-                                      }
-                                    : undefined
-                                }
-                              >
-                                {tab.title}
-                              </span>
-                            </span>
-                          ))}
-                        </span>
-                      ) : (
-                        t.label
-                      )}
-                    </Menu.Item>
-                  ))}
-              </>
+              <MoveToGroupSubmenu
+                moveTargets={moveTargets}
+                containerId={chart.containerId}
+                tabId={chart.tabId}
+                onMoveToGroup={onMoveToGroup}
+              />
             )}
             <Menu.Divider />
             <Menu.Item
@@ -1033,31 +1262,25 @@ const Tile = ({
     alertTooltip,
     moveTargets,
     replaySearchUrl,
-    chart.config,
+    supportsAlerts,
     chart.id,
     chart.containerId,
     chart.tabId,
     onDeleteClick,
     onDuplicateClick,
     onEditClick,
+    onAlertClick,
     onMoveToGroup,
     openFullscreen,
     readOnly,
   ]);
 
-  // Flat Menu.Item list for the collapsed (narrow-tile) toolbar.
-  // Merges the alert action + all kebab items into a single flat list
-  // so ChartContainer can render them without nested menus.
+  // Menu items for the collapsed (narrow-tile) toolbar.
+  // Merges the alert action + all kebab items into a single list
+  // for ChartContainer's menu.
   const collapsedMenuItems = useMemo(() => {
     if (readOnly) return null;
 
-    const isRawSql = isRawSqlSavedChartConfig(chart.config);
-    const isPromQL = isPromqlSavedChartConfig(chart.config);
-    const showAlerts = isRawSql
-      ? displayTypeSupportsRawSqlAlerts(chart.config.displayType)
-      : isPromQL
-        ? displayTypeSupportsPromQLAlerts(chart.config.displayType)
-        : displayTypeSupportsBuilderAlerts(chart.config.displayType);
     const canMoveToGroup =
       onMoveToGroup && moveTargets && moveTargets.length > 0;
     return (
@@ -1073,13 +1296,13 @@ const Tile = ({
             Replay search
           </Menu.Item>
         )}
-        {showAlerts && (
+        {supportsAlerts && (
           <>
             <Menu.Item
               leftSection={
                 alert ? <IconBell size={14} /> : <IconBellPlus size={14} />
               }
-              onClick={onEditClick}
+              onClick={onAlertClick}
             >
               {alertTooltip}
             </Menu.Item>
@@ -1102,64 +1325,12 @@ const Tile = ({
           Edit
         </Menu.Item>
         {canMoveToGroup && (
-          <>
-            <Menu.Divider />
-            <Menu.Label>Move to Group</Menu.Label>
-            {chart.containerId && (
-              <Menu.Item
-                leftSection={<IconCornerDownRight size={14} />}
-                onClick={() => onMoveToGroup(undefined)}
-              >
-                (Ungrouped)
-              </Menu.Item>
-            )}
-            {moveTargets
-              .filter(
-                t =>
-                  !(
-                    t.containerId === chart.containerId &&
-                    t.tabId === chart.tabId
-                  ),
-              )
-              .map(t => (
-                <Menu.Item
-                  key={`collapsed-${t.containerId}-${t.tabId ?? ''}`}
-                  leftSection={<IconCornerDownRight size={14} />}
-                  onClick={() => onMoveToGroup(t.containerId, t.tabId)}
-                >
-                  {t.allTabs ? (
-                    <span>
-                      {t.allTabs.map((tab, i) => (
-                        <span key={tab.id}>
-                          {i > 0 && (
-                            <span
-                              style={{
-                                color: 'var(--mantine-color-dimmed)',
-                              }}
-                            >
-                              {' | '}
-                            </span>
-                          )}
-                          <span
-                            style={
-                              tab.id !== t.tabId
-                                ? {
-                                    color: 'var(--mantine-color-dimmed)',
-                                  }
-                                : undefined
-                            }
-                          >
-                            {tab.title}
-                          </span>
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    t.label
-                  )}
-                </Menu.Item>
-              ))}
-          </>
+          <MoveToGroupSubmenu
+            moveTargets={moveTargets}
+            containerId={chart.containerId}
+            tabId={chart.tabId}
+            onMoveToGroup={onMoveToGroup}
+          />
         )}
         <Menu.Divider />
         <Menu.Item
@@ -1176,12 +1347,13 @@ const Tile = ({
     alertTooltip,
     moveTargets,
     replaySearchUrl,
-    chart.config,
+    supportsAlerts,
     chart.containerId,
     chart.tabId,
     onDeleteClick,
     onDuplicateClick,
     onEditClick,
+    onAlertClick,
     onMoveToGroup,
     openFullscreen,
     readOnly,
@@ -1190,9 +1362,25 @@ const Tile = ({
   const title = useMemo(
     () =>
       chart.config.name ? (
-        <Text size="sm">{chart.config.name}</Text>
+        <Group gap={4} wrap="nowrap">
+          <Text size="sm">{chart.config.name}</Text>
+          {chart.config.description && (
+            <Tooltip
+              label={chart.config.description}
+              multiline
+              maw={360}
+              withArrow
+            >
+              <IconInfoCircle
+                size={14}
+                aria-label={chart.config.description}
+                data-testid={`tile-description-${chart.id}`}
+              />
+            </Tooltip>
+          )}
+        </Group>
       ) : undefined,
-    [chart.config.name],
+    [chart.config.name, chart.config.description, chart.id],
   );
 
   // Render chart content (used in both tile and fullscreen views)
@@ -1201,7 +1389,7 @@ const Tile = ({
       // Tile-level actions (alert bell + kebab) render as a suffix so they
       // sit to the right of each chart's own controls (display switcher,
       // granularity, etc.), keeping the kebab at the far right edge.
-      const toolbarPrefixItems = [filterWarning];
+      const toolbarPrefixItems = [filterWarning, variableWarning];
       const toolbarSuffixItems = hideToolbar ? [] : [hoverToolbar];
       // Combined + ordered for containers that only accept `toolbarItems`
       // (they have no chart-specific controls to interleave).
@@ -1210,11 +1398,12 @@ const Tile = ({
 
       // The fullscreen view is always visible, so it should always load.
       // In the tile (grid) view, gate data fetching on viewport visibility.
-      const chartEnabled = isBlockedByRequiredFilters
-        ? false
-        : isFullscreenView
-          ? true
-          : hasBeenVisible;
+      const chartEnabled =
+        isBlockedByRequiredFilters || unavailableVariablesMessage
+          ? false
+          : isFullscreenView
+            ? true
+            : hasBeenVisible;
 
       // Use the fullscreen-local date range and granularity when rendering
       // inside the fullscreen modal so that changing them does not affect
@@ -1251,9 +1440,17 @@ const Tile = ({
               toolbarItems={toolbar}
               data-testid="tile-missing-required-filters"
             >
-              {`Missing required filters: ${missingRequiredFilterNames.join(
+              {`Missing required filters or variables: ${missingRequiredFilterNames.join(
                 ', ',
               )}. Select a value for each to load this tile.`}
+            </TilePlaceholder>
+          ) : unavailableVariablesMessage ? (
+            <TilePlaceholder
+              title={title}
+              toolbarItems={toolbar}
+              data-testid="tile-unavailable-variables"
+            >
+              {unavailableVariablesMessage}
             </TilePlaceholder>
           ) : isSourceMissing ? (
             <TilePlaceholder title={title} toolbarItems={toolbar}>
@@ -1265,43 +1462,60 @@ const Tile = ({
               The data source for this tile is not set. Edit the tile to select
               a data source.
             </TilePlaceholder>
+          ) : isSourceOnOtherConnection ? (
+            <TilePlaceholder title={title} toolbarItems={toolbar}>
+              The selected data source is on a different connection than this
+              tile&apos;s query. Select a source on the same connection.
+            </TilePlaceholder>
+          ) : isSourceKindUnsupported ? (
+            <TilePlaceholder
+              title={title}
+              toolbarItems={toolbar}
+              data-testid="tile-unsupported-source-kind"
+            >
+              The selected data source can&apos;t be used with this chart type.
+              Select a different source.
+            </TilePlaceholder>
           ) : (
             <>
-              {(effectiveQueriedConfig?.displayType === DisplayType.Line ||
-                effectiveQueriedConfig?.displayType ===
-                  DisplayType.StackedBar) && (
-                <DBTimeChart
-                  key={`${keyPrefix}-${chart.id}`}
-                  title={title}
-                  toolbarPrefix={toolbarPrefixItems}
-                  toolbarSuffix={toolbarSuffixItems}
-                  sourceId={chart.config.source}
-                  showDisplaySwitcher={!readOnly}
-                  enabled={chartEnabled}
-                  config={effectiveQueriedConfig}
-                  annotations={annotations}
-                  onTimeRangeSelect={
-                    readOnly
-                      ? undefined
-                      : isFullscreenView
-                        ? (start, end) => setFullscreenDateRange([start, end])
-                        : onTimeRangeSelect
-                  }
-                  setDisplayType={
-                    readOnly
-                      ? undefined
-                      : displayType => {
-                          onUpdateChart?.({
-                            ...chart,
-                            config: {
-                              ...chart.config,
-                              displayType,
-                            },
-                          });
-                        }
-                  }
-                />
-              )}
+              {effectiveQueriedConfig &&
+                isTimeSeriesDisplayType(effectiveQueriedConfig.displayType) && (
+                  <DBTimeChart
+                    key={`${keyPrefix}-${chart.id}`}
+                    title={title}
+                    toolbarPrefix={toolbarPrefixItems}
+                    toolbarSuffix={toolbarSuffixItems}
+                    sourceId={chart.config.source}
+                    showDisplaySwitcher={!readOnly}
+                    enabled={chartEnabled}
+                    config={effectiveQueriedConfig}
+                    annotations={annotations}
+                    onTimeRangeSelect={
+                      readOnly
+                        ? undefined
+                        : isFullscreenView
+                          ? (start, end) =>
+                              onFullscreenViewChange({
+                                dateRange: [start, end],
+                              })
+                          : onTimeRangeSelect
+                    }
+                    setDisplayType={
+                      readOnly
+                        ? undefined
+                        : displayType => {
+                            onUpdateChart?.({
+                              ...chart,
+                              config: {
+                                ...chart.config,
+                                displayType,
+                              },
+                            });
+                          }
+                    }
+                    onFilter={onFilter}
+                  />
+                )}
               {effectiveQueriedConfig?.displayType === DisplayType.Table && (
                 <Box h="100%">
                   <DBTableChart
@@ -1314,15 +1528,18 @@ const Tile = ({
                     variant="default"
                     getRowSearchLink={
                       isBuilderChartConfig(effectiveQueriedConfig)
-                        ? row =>
-                            buildTableRowSearchUrl({
+                        ? row => {
+                            const url = buildTableRowSearchUrl({
                               row,
                               source,
                               config: effectiveQueriedConfig,
                               dateRange: effectiveDateRange,
-                            })
+                            });
+                            return url && addTimeZone(url);
+                          }
                         : undefined
                     }
+                    onFilter={onFilter}
                   />
                 </Box>
               )}
@@ -1344,6 +1561,7 @@ const Tile = ({
                   toolbarSuffix={toolbarSuffixItems}
                   enabled={chartEnabled}
                   config={effectiveQueriedConfig}
+                  onFilter={onFilter}
                 />
               )}
               {effectiveQueriedConfig?.displayType === DisplayType.Bar && (
@@ -1354,10 +1572,12 @@ const Tile = ({
                   toolbarSuffix={toolbarSuffixItems}
                   enabled={chartEnabled}
                   config={effectiveQueriedConfig}
+                  onFilter={onFilter}
                 />
               )}
               {effectiveQueriedConfig?.displayType === DisplayType.Heatmap &&
-                isBuilderChartConfig(effectiveQueriedConfig) && (
+                (isBuilderChartConfig(effectiveQueriedConfig) ||
+                  isPromqlChartConfig(effectiveQueriedConfig)) && (
                   <HeatmapTile
                     keyPrefix={keyPrefix}
                     chartId={chart.id}
@@ -1377,6 +1597,9 @@ const Tile = ({
                     title={title}
                     toolbarItems={toolbar}
                     config={effectiveMarkdownConfig}
+                    variables={tileVariables}
+                    availableVariableNames={variableNames}
+                    dateRange={effectiveDateRange}
                   />
                 )}
               {effectiveQueriedConfig?.displayType === DisplayType.Search &&
@@ -1416,6 +1639,7 @@ const Tile = ({
                       queryKeyPrefix={'search'}
                       variant="default"
                       errorVariant="collapsible"
+                      context={searchRowContext}
                     />
                   </ChartContainer>
                 )}
@@ -1476,6 +1700,7 @@ const Tile = ({
       );
     },
     [
+      addTimeZone,
       hoverToolbar,
       queriedConfig,
       title,
@@ -1486,20 +1711,29 @@ const Tile = ({
       dateRange,
       fullscreenDateRange,
       fullscreenGranularity,
+      onFullscreenViewChange,
       filterWarning,
+      variableWarning,
       isSourceMissing,
       isSourceUnset,
+      isSourceOnOtherConnection,
+      isSourceKindUnsupported,
       isBlockedByRequiredFilters,
       missingRequiredFilterNames,
+      unavailableVariablesMessage,
       hasBeenVisible,
       annotations,
       isLive,
       readOnly,
+      tileVariables,
+      variableNames,
+      searchRowContext,
+      onFilter,
     ],
   );
 
   return (
-    <>
+    <QueryAttributionProvider attribution={{ tile: chart.id }}>
       <div
         data-testid={`dashboard-tile-${chart.id}`}
         // `dashboard-chart-highlighted` triggers a one-shot flash animation
@@ -1574,7 +1808,7 @@ const Tile = ({
       {/* Fullscreen Modal */}
       <FullscreenPanelModal
         opened={isFullscreen}
-        onClose={() => setIsFullscreen(false)}
+        onClose={() => onFullscreenChange(false)}
       >
         {isFullscreen && (
           <Flex direction="column" gap="sm" h="100%" w="100%">
@@ -1586,7 +1820,9 @@ const Tile = ({
               />
               <GranularityPicker
                 value={fullscreenGranularity}
-                onChange={setFullscreenGranularity}
+                onChange={value =>
+                  onFullscreenViewChange({ granularity: value ?? 'auto' })
+                }
               />
             </Flex>
             <Box style={{ flex: 1, minHeight: 0 }}>
@@ -1595,29 +1831,33 @@ const Tile = ({
           </Flex>
         )}
       </FullscreenPanelModal>
-    </>
+    </QueryAttributionProvider>
   );
 };
 
 const EditTileModal = ({
   dashboardId,
   chart,
+  defaultAlertPanelOpened,
   onClose,
   onSave,
   isSaving,
   dateRange,
   variables,
+  unavailableVariables,
   getDashboardFilters,
   unsatisfiedRequiredFilters,
 }: {
   dashboardId?: string;
   chart: Tile | undefined;
+  defaultAlertPanelOpened?: boolean;
   onClose: () => void;
   dateRange: [Date, Date];
   isSaving?: boolean;
   onSave: (chart: Tile) => void;
   variables?: ChartVariable[];
-  getDashboardFilters: (sourceId: string | undefined) => Filter[];
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
+  getDashboardFilters: (sourceId: string | undefined) => BroadcastFilter[];
   unsatisfiedRequiredFilters?: DashboardFilter[];
 }) => {
   const contextZIndex = useZIndex();
@@ -1666,36 +1906,45 @@ const EditTileModal = ({
       zIndex={modalZIndex}
     >
       {chart != null && (
-        <ZIndexContext value={modalZIndex + 10}>
-          {/* Isolate chart cross-syncing to this edit modal: the preview chart
+        <QueryAttributionProvider
+          attribution={{
+            surface: 'chart-preview',
+            tile: chart.id,
+          }}
+        >
+          <ZIndexContext value={modalZIndex + 10}>
+            {/* Isolate chart cross-syncing to this edit modal: the preview chart
               must not drive shadow tooltips on the dashboard tiles behind it. */}
-          <IsolatedChartSyncProvider>
-            {/* Offers the dashboard's variables as completions in every
+            <IsolatedChartSyncProvider>
+              {/* Offers the dashboard's variables as completions in every
                 expression input the editor renders. */}
-            <SqlVariablesProvider variables={variables}>
-              <EditTimeChartForm
-                data-testid="tile-editor-form"
-                dashboardId={dashboardId}
-                chartConfig={chart.config}
-                variables={variables}
-                getDashboardFilters={getDashboardFilters}
-                unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
-                dateRange={dateRange}
-                isSaving={isSaving}
-                onSave={config => {
-                  onSave({
-                    ...chart,
-                    config: config,
-                  });
-                }}
-                onClose={handleClose}
-                onDirtyChange={setHasUnsavedChanges}
-                isDashboardForm
-                autoRun
-              />
-            </SqlVariablesProvider>
-          </IsolatedChartSyncProvider>
-        </ZIndexContext>
+              <SqlVariablesProvider variables={variables}>
+                <EditTimeChartForm
+                  data-testid="tile-editor-form"
+                  dashboardId={dashboardId}
+                  chartConfig={chart.config}
+                  variables={variables}
+                  unavailableVariables={unavailableVariables}
+                  getDashboardFilters={getDashboardFilters}
+                  unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
+                  dateRange={dateRange}
+                  isSaving={isSaving}
+                  onSave={config => {
+                    onSave({
+                      ...chart,
+                      config: config,
+                    });
+                  }}
+                  onClose={handleClose}
+                  onDirtyChange={setHasUnsavedChanges}
+                  isDashboardForm
+                  autoRun
+                  defaultAlertPanelOpened={defaultAlertPanelOpened}
+                />
+              </SqlVariablesProvider>
+            </IsolatedChartSyncProvider>
+          </ZIndexContext>
+        </QueryAttributionProvider>
       )}
     </Modal>
   );
@@ -1863,11 +2112,9 @@ function DBDashboardPage({
     isFetching: isFetchingDashboard,
     isSetting: isSavingDashboard,
   } = dashboardProps;
-  const brandName = useBrandDisplayName();
+  const title = usePageTitle(dashboard?.name ? dashboard.name : 'Dashboard');
   const confirm = useConfirm();
-  const {
-    userPreferences: { isUTC },
-  } = useUserPreferences();
+  const timeZone = useDisplayTimeZone();
 
   const router = useRouter();
   const dashboardId = router.query.dashboardId as string | undefined;
@@ -1879,28 +2126,50 @@ function DBDashboardPage({
   const { data: allDashboards } = useDashboards();
 
   const [highlightedTileId] = useQueryState('highlightedTileId');
-  const tableConnections = useMemo(() => {
-    if (!dashboard) return [];
-    const tc: TableConnection[] = [];
-
-    for (const { config } of dashboard.tiles) {
-      if (!isBuilderSavedChartConfig(config)) continue;
-      const source = sources?.find(v => v.id === config.source);
-      if (!source || source.disabled) continue;
-      // TODO: will need to update this when we allow for multiple metrics per chart
-      const firstSelect = config.select[0];
-      const metricType =
-        typeof firstSelect !== 'string' ? firstSelect?.metricType : undefined;
-      const tableName = getMetricTableName(source, metricType);
-      if (!tableName) continue;
-      tc.push({
-        ...tcFromSource(source),
-        tableName,
-      });
-    }
-
-    return tc;
-  }, [dashboard, sources]);
+  // The fullscreen tile and the range and granularity picked inside its view,
+  // so a link reopens exactly that view. Kept apart from `from`/`to` and
+  // `granularity` so fullscreen changes don't refetch every dashboard tile.
+  // Pushed (not replaced) so back/forward steps through them.
+  const [fullscreenState, setFullscreenState] = useQueryStates(
+    fullscreenQueryStateMap,
+    { history: 'push' },
+  );
+  const { fullscreenTileId, fullscreenFrom, fullscreenTo } = fullscreenState;
+  const fullscreenView = useMemo((): FullscreenTileView => {
+    const hasRange =
+      fullscreenFrom != null &&
+      fullscreenTo != null &&
+      Number.isFinite(fullscreenFrom) &&
+      Number.isFinite(fullscreenTo) &&
+      fullscreenFrom < fullscreenTo;
+    return {
+      dateRange: hasRange
+        ? [new Date(fullscreenFrom), new Date(fullscreenTo)]
+        : undefined,
+      granularity: fullscreenState.fullscreenGranularity ?? undefined,
+    };
+  }, [fullscreenFrom, fullscreenTo, fullscreenState.fullscreenGranularity]);
+  const setFullscreenTileId = useCallback(
+    (tileId: string | null) =>
+      setFullscreenState({
+        fullscreenTileId: tileId,
+        fullscreenFrom: null,
+        fullscreenTo: null,
+        fullscreenGranularity: null,
+      }),
+    [setFullscreenState],
+  );
+  const setFullscreenView = useCallback(
+    ({ dateRange, granularity }: FullscreenTileView) =>
+      setFullscreenState({
+        ...(dateRange && {
+          fullscreenFrom: dateRange[0].getTime(),
+          fullscreenTo: dateRange[1].getTime(),
+        }),
+        ...(granularity && { fullscreenGranularity: granularity }),
+      }),
+    [setFullscreenState],
+  );
 
   const [granularity, setGranularity] = useQueryState(
     'granularity',
@@ -1932,18 +2201,88 @@ function DBDashboardPage({
 
   const [showFiltersModal, setShowFiltersModal] = useState(false);
 
-  const filters = dashboard?.filters ?? [];
+  const filters = useMemo(() => dashboard?.filters ?? [], [dashboard?.filters]);
+  // Fed back from the "All" expansion below, a render later, so data source
+  // and connection variable regexes match an "All" selection's options
+  const [allSelectionOutcomes, setAllSelectionOutcomes] =
+    useState<AllSelectionOutcomes>(() => ({
+      options: new Map(),
+      failures: new Map(),
+    }));
   const {
     selectionByFilterId,
     setFilterValue,
+    adhocConditionsByFilterId,
+    setAdhocConditions,
+    applyAdhocAction,
     setFilterValueEntries,
     filterValueEntries,
     ignoredFilterExpressions,
     ignoredVariableNames,
+    removeIgnoredFilterState,
     getFilterQueriesForSource,
     variables,
+    referenceVariableValues,
+    optionRegexByFilterId,
+    resolvedFilters,
+    unresolvedReferenceVariablesByFilterId,
+    incompatibleReferenceVariablesByFilterId,
     unsatisfiedRequiredFilters,
-  } = useDashboardFilters(filters);
+  } = useDashboardFilters(filters, {
+    sources,
+    connections,
+    allOptions: allSelectionOutcomes.options,
+    allFailures: allSelectionOutcomes.failures,
+  });
+  // Tiles as they query, by ID: source and connection variable references
+  // replaced by the selections. Edits and saves read `dashboard.tiles`, so the
+  // stored references survive.
+  const resolvedTiles = useMemo(
+    () =>
+      new Map(
+        (dashboard?.tiles ?? []).map(tile => {
+          const config = resolveConfigReferences(
+            tile.config,
+            referenceVariableValues,
+          );
+          return [tile.id, config === tile.config ? tile : { ...tile, config }];
+        }),
+      ),
+    [dashboard?.tiles, referenceVariableValues],
+  );
+  // Kept apart from `resolvedTiles` so a tile's list only changes with its config
+  const referenceVariableNamesByTileId = useMemo(
+    () =>
+      new Map(
+        (dashboard?.tiles ?? []).map(tile => [
+          tile.id,
+          getConfigReferenceVariables(tile.config),
+        ]),
+      ),
+    [dashboard?.tiles],
+  );
+
+  const tableConnections = useMemo(() => {
+    const tc: TableConnection[] = [];
+
+    for (const { config } of resolvedTiles.values()) {
+      if (!isBuilderSavedChartConfig(config)) continue;
+      const source = sources?.find(v => v.id === config.source);
+      if (!source || source.disabled) continue;
+      // TODO: will need to update this when we allow for multiple metrics per chart
+      const firstSelect = config.select[0];
+      const metricType =
+        typeof firstSelect !== 'string' ? firstSelect?.metricType : undefined;
+      const tableName = getMetricTableName(source, metricType);
+      if (!tableName) continue;
+      tc.push({
+        ...tcFromSource(source),
+        tableName,
+      });
+    }
+
+    return tc;
+  }, [resolvedTiles, sources]);
 
   const dashboardReady =
     !!dashboard?.id &&
@@ -2000,7 +2339,22 @@ function DBDashboardPage({
     });
   };
 
+  const handleReorderFilter = (fromIndex: number, toIndex: number) => {
+    if (!dashboard?.filters) return;
+
+    setDashboard(
+      produce(dashboard, draft => {
+        if (draft.filters) {
+          draft.filters = arrayMove(draft.filters, fromIndex, toIndex);
+        }
+      }),
+    );
+  };
+
   const [isLive, setIsLive] = useState(false);
+  const [selectedRefreshInterval, setSelectedRefreshInterval] = useState<
+    Granularity | undefined
+  >();
 
   const { control, setValue, getValues, handleSubmit } = useForm<{
     granularity: SQLInterval | 'auto';
@@ -2038,16 +2392,52 @@ function DBDashboardPage({
     setDisplayedTimeInputValue,
   });
 
+  // "All" on SQL query filters, expanded for tiles and dropdown queries
+  const {
+    variables: expandedVariables,
+    unavailableVariables,
+    unavailableByFilterId,
+    variableWarnings,
+  } = useExpandedSqlQueryVariables({
+    filters: resolvedFilters,
+    unresolvedReferenceVariablesByFilterId,
+    variables,
+    dateRange: searchedTimeRange,
+    getDashboardFilters: getFilterQueriesForSource,
+  });
+  // Set during render, as useExpandedSqlQueryVariables does with its options
+  const nextAllSelectionOutcomes = getAllSelectionOutcomes(
+    expandedVariables,
+    unavailableVariables,
+  );
+  if (
+    !sameAllSelectionOutcomes(nextAllSelectionOutcomes, allSelectionOutcomes)
+  ) {
+    setAllSelectionOutcomes(nextAllSelectionOutcomes);
+  }
+
   const {
     granularityOverride,
     isRefreshEnabled,
     manualRefreshCooloff,
     refresh,
+    refreshInterval,
+    refreshIntervalOptions,
+    isAutoRefreshInterval,
   } = useDashboardRefresh({
     searchedTimeRange,
     onTimeRangeSelect,
     isLive: isLive || isKioskMode,
+    selectedRefreshInterval,
   });
+
+  const onRefreshIntervalChange = useCallback(
+    (interval: Granularity | undefined) => {
+      setSelectedRefreshInterval(interval);
+      setIsLive(true);
+    },
+    [],
+  );
 
   const onSubmit = useCallback(() => {
     onSearch(displayedTimeInputValue);
@@ -2125,46 +2515,27 @@ function DBDashboardPage({
   // Sync changes to the URL params into the form
   useEffect(() => {
     setValue('where', where);
-    setValue(
-      'whereLanguage',
-      whereLanguage === 'sql' || whereLanguage === 'lucene'
-        ? whereLanguage
-        : (getStoredLanguage() ?? 'lucene'),
-    );
+    setValue('whereLanguage', toWhereLanguage(whereLanguage));
   }, [setValue, where, whereLanguage]);
 
   const handleSaveQuery = useCallback(() => {
     if (!dashboard || isLocalDashboard) return;
 
-    // Execute the query first (updates URL)
+    // Apply the draft query/time input so what's saved is what's shown.
     onSubmit();
-
-    // Then save to database (reads from form values which were just submitted to URL)
     const formValues = getValues();
-    const currentWhere = formValues.where || null;
-    const currentWhereLanguage = currentWhere
-      ? formValues.whereLanguage || 'lucene'
-      : null;
-    const currentFilterValues = filterValueEntries?.length
-      ? filterValueEntries
-      : [];
-
-    const currentRelativeDateRange = timeRangeInputToSeconds(
-      displayedTimeInputValue,
-      isUTC,
-    );
+    const { savedDateRange, ...defaults } = toViewDefaults({
+      where: formValues.where,
+      whereLanguage: formValues.whereLanguage,
+      rangeSeconds: timeRangeInputToSeconds(displayedTimeInputValue, timeZone),
+      filterValues: filterValueEntries,
+    });
 
     setDashboard(
       produce(dashboard, draft => {
-        draft.savedQuery = currentWhere;
-        draft.savedQueryLanguage = currentWhereLanguage;
-        draft.savedFilterValues = currentFilterValues;
-        // Only supporting relative date range saving ATM
-        if (currentRelativeDateRange) {
-          draft.savedDateRange = {
-            type: 'relative',
-            value: currentRelativeDateRange,
-          };
+        Object.assign(draft, defaults);
+        if (savedDateRange) {
+          draft.savedDateRange = savedDateRange;
         }
       }),
       () => {
@@ -2181,11 +2552,11 @@ function DBDashboardPage({
     dashboard,
     isLocalDashboard,
     setDashboard,
-    getValues,
-    filterValueEntries,
     onSubmit,
-    isUTC,
+    getValues,
     displayedTimeInputValue,
+    timeZone,
+    filterValueEntries,
   ]);
   const handleRemoveSavedQuery = useCallback(() => {
     if (!dashboard || isLocalDashboard) return;
@@ -2209,6 +2580,7 @@ function DBDashboardPage({
   }, [dashboard, isLocalDashboard, setDashboard]);
 
   const [editedTile, setEditedTile] = useState<undefined | Tile>();
+  const [isEditingTileAlert, setIsEditingTileAlert] = useState(false);
 
   const containers = useMemo(
     () => dashboard?.containers ?? [],
@@ -2285,59 +2657,10 @@ function DBDashboardPage({
     [setUrlActiveTabs],
   );
 
-  // When arriving via ?highlightedTileId, switch to the tile's tab if it
-  // isn't already active so the tile is in the DOM for the Tile-level
-  // scroll/highlight effect to take effect. Guard with a ref keyed on the
-  // highlighted id so a user manually switching tabs afterwards doesn't
-  // get reverted on the next render.
-  const handledHighlightRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!highlightedTileId || !dashboard) return;
-    if (handledHighlightRef.current === highlightedTileId) return;
-    handledHighlightRef.current = highlightedTileId;
-    const tile = dashboard.tiles.find(t => t.id === highlightedTileId);
-    if (!tile?.containerId || !tile.tabId) return;
-    const container = containers.find(c => c.id === tile.containerId);
-    if (!container || getActiveTabId(container) === tile.tabId) return;
-    setUrlActiveTabs(prev => ({
-      ...(prev ?? {}),
-      [container.id]: tile.tabId!,
-    }));
-  }, [
-    highlightedTileId,
-    dashboard,
-    containers,
-    getActiveTabId,
-    setUrlActiveTabs,
-  ]);
-
-  // Valid move targets: groups and individual tabs within groups
-  const moveTargetContainers = useMemo<MoveTarget[]>(() => {
-    const targets: MoveTarget[] = [];
-    for (const c of containers) {
-      const cTabs = c.tabs ?? [];
-      if (cTabs.length >= 2) {
-        for (const tab of cTabs) {
-          targets.push({
-            containerId: c.id,
-            tabId: tab.id,
-            label: tab.title,
-            allTabs: cTabs.map(t => ({ id: t.id, title: t.title })),
-          });
-        }
-      } else if (cTabs.length === 1) {
-        // 1-tab group: show just the group name, target the single tab
-        targets.push({
-          containerId: c.id,
-          tabId: cTabs[0].id,
-          label: cTabs[0].title,
-        });
-      } else {
-        targets.push({ containerId: c.id, label: c.title });
-      }
-    }
-    return targets;
-  }, [containers]);
+  const moveTargetContainers = useMemo(
+    () => buildMoveTargets(containers),
+    [containers],
+  );
 
   const hasContainers = containers.length > 0;
   const allTiles = useMemo(() => dashboard?.tiles ?? [], [dashboard?.tiles]);
@@ -2387,7 +2710,7 @@ function DBDashboardPage({
   // `sourceId`. Shared with the tile editor so its preview queries what the
   // tile does.
   const getTileFilters = useCallback(
-    (sourceId: string | undefined): Filter[] => [
+    (sourceId: string | undefined): BroadcastFilter[] => [
       {
         type: whereLanguage === 'sql' ? 'sql' : 'lucene',
         condition: where,
@@ -2397,31 +2720,78 @@ function DBDashboardPage({
     [where, whereLanguage, getFilterQueriesForSource],
   );
 
+  // Built once per tile list so each tile's `onFilter` keeps its identity
+  // across renders; a fresh closure would rebuild the tile's row-panel context
+  // and re-render every cell in its search table.
+  const tileFilterHandlers = useMemo(() => {
+    const handlers = new Map<string, TileFilterHandler>();
+    // The filter bar is hidden in kiosk mode, so a click would add conditions
+    // the viewer can't see or remove.
+    if (isKioskMode) return handlers;
+    for (const tile of resolvedTiles.values()) {
+      const sourceId = 'source' in tile.config ? tile.config.source : undefined;
+      const targetIds = getAdhocFilterTargetsForTile(
+        resolvedFilters,
+        tile.config,
+        sourceId,
+      ).map(filter => filter.id);
+      if (targetIds.length > 0) {
+        handlers.set(tile.id, (entries, action) =>
+          applyAdhocAction(targetIds, entries, action),
+        );
+      }
+    }
+    return handlers;
+  }, [isKioskMode, resolvedTiles, resolvedFilters, applyAdhocAction]);
+
   const renderTileComponent = useCallback(
     (chart: Tile) => {
+      const resolvedChart = resolvedTiles.get(chart.id) ?? chart;
       // Resolve the tile's source ID so per-source-scoped filters can be
       // narrowed to only the tiles they target. Builder and RawSQL configs
       // both carry a `source` field; markdown / other configs don't.
       const tileSourceId =
-        'source' in chart.config ? chart.config.source : undefined;
+        'source' in resolvedChart.config
+          ? resolvedChart.config.source
+          : undefined;
       return (
         <Tile
           key={chart.id}
-          chart={chart}
+          chart={resolvedChart}
+          referenceVariableNames={referenceVariableNamesByTileId.get(chart.id)}
           dateRange={searchedTimeRange}
-          onEditClick={() => setEditedTile(chart)}
+          onEditClick={() => {
+            setIsEditingTileAlert(false);
+            setEditedTile(chart);
+          }}
+          onAlertClick={() => {
+            setIsEditingTileAlert(true);
+            setEditedTile(chart);
+          }}
           readOnly={isKioskMode}
           isLive={isRefreshEnabled}
+          isLiveMode={isLive || isKioskMode}
           granularity={
             isRefreshEnabled ? granularityOverride : (granularity ?? undefined)
           }
           filters={getTileFilters(tileSourceId)}
-          variables={variables}
+          onFilter={tileFilterHandlers.get(chart.id)}
+          variables={expandedVariables}
+          unavailableVariables={unavailableVariables}
+          variableWarnings={variableWarnings}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           onTimeRangeSelect={onTimeRangeSelect}
           showAlertAnnotations={showAlertAnnotations}
           showReleaseAnnotations={showReleaseAnnotations}
           isHighlighted={highlightedTileId === chart.id}
+          isFullscreen={fullscreenTileId === chart.id}
+          onFullscreenChange={isFullscreen =>
+            setFullscreenTileId(isFullscreen ? chart.id : null)
+          }
+          fullscreenView={
+            fullscreenTileId === chart.id ? fullscreenView : undefined
+          }
+          onFullscreenViewChange={setFullscreenView}
           onUpdateChart={
             isKioskMode
               ? undefined
@@ -2433,7 +2803,14 @@ function DBDashboardPage({
                         c => c.id === chart.id,
                       );
                       if (chartIndex === -1) return;
-                      draft.tiles[chartIndex] = newChart;
+                      // Keep the source as stored, not as resolved for display
+                      draft.tiles[chartIndex] = {
+                        ...newChart,
+                        config: restoreConfigReferences(
+                          newChart.config,
+                          chart.config,
+                        ),
+                      };
                     }),
                   );
                 }
@@ -2458,14 +2835,7 @@ function DBDashboardPage({
                 ...dashboard,
                 tiles: [
                   ...dashboard.tiles,
-                  {
-                    ...chart,
-                    id: makeId(),
-                    config: {
-                      ...chart.config,
-                      alert: undefined,
-                    },
-                  },
+                  { ...withoutAlert(chart), id: makeId() },
                 ],
               });
             }
@@ -2506,19 +2876,29 @@ function DBDashboardPage({
       );
     },
     [
+      resolvedTiles,
+      referenceVariableNamesByTileId,
       dashboard,
       searchedTimeRange,
       isRefreshEnabled,
+      isLive,
       granularityOverride,
       granularity,
       highlightedTileId,
+      fullscreenTileId,
+      setFullscreenTileId,
+      fullscreenView,
+      setFullscreenView,
       confirm,
       setDashboard,
       onTimeRangeSelect,
       showAlertAnnotations,
       showReleaseAnnotations,
       getTileFilters,
-      variables,
+      tileFilterHandlers,
+      expandedVariables,
+      unavailableVariables,
+      variableWarnings,
       unsatisfiedRequiredFilters,
       moveTargetContainers,
       handleMoveTileToGroup,
@@ -2604,6 +2984,58 @@ function DBDashboardPage({
       setUrlExpandedIds,
     ],
   );
+
+  // Activate the tile's tab, and with `expand` its collapsed group, so a
+  // deep-linked tile mounts. A tile ID that matches no tile does nothing.
+  const revealTile = useCallback(
+    (tileId: string, { expand }: { expand: boolean }) => {
+      const tile = dashboard?.tiles.find(t => t.id === tileId);
+      const container = tile?.containerId
+        ? containers.find(c => c.id === tile.containerId)
+        : undefined;
+      if (!tile || !container) return;
+      const { tabId } = tile;
+      // A stale tabId never becomes active, so setting it would loop.
+      const isKnownTab = container.tabs?.some(t => t.id === tabId) ?? false;
+      if (tabId && isKnownTab && getActiveTabId(container) !== tabId) {
+        setUrlActiveTabs(prev => ({ ...(prev ?? {}), [container.id]: tabId }));
+      }
+      if (expand && isContainerCollapsed(container)) {
+        addToUrlSet(setUrlExpandedIds, container.id);
+        removeFromUrlSet(setUrlCollapsedIds, container.id);
+      }
+    },
+    [
+      dashboard,
+      containers,
+      getActiveTabId,
+      isContainerCollapsed,
+      setUrlActiveTabs,
+      addToUrlSet,
+      removeFromUrlSet,
+      setUrlCollapsedIds,
+      setUrlExpandedIds,
+    ],
+  );
+
+  // When arriving via ?highlightedTileId, switch to the tile's tab so the
+  // tile is in the DOM for the Tile-level scroll/highlight effect. Guard
+  // with a ref keyed on the highlighted id so a user manually switching tabs
+  // afterwards doesn't get reverted on the next render.
+  const handledHighlightRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!highlightedTileId || !dashboard) return;
+    if (handledHighlightRef.current === highlightedTileId) return;
+    handledHighlightRef.current = highlightedTileId;
+    revealTile(highlightedTileId, { expand: false });
+  }, [highlightedTileId, dashboard, revealTile]);
+
+  // The fullscreen view renders inside its tile, so a ?fullscreenTileId link
+  // must reveal the tile for it to mount. No ref guard: back/forward onto a
+  // fullscreen entry must reveal the tile again.
+  useEffect(() => {
+    if (fullscreenTileId) revealTile(fullscreenTileId, { expand: true });
+  }, [fullscreenTileId, revealTile]);
 
   // Collapsible-only subset, used both for bulk collapse/expand and for
   // disabling the menu items when nothing can be toggled.
@@ -2710,6 +3142,7 @@ function DBDashboardPage({
       return !t.containerId;
     });
     const pos = calculateNextTilePosition(targetTiles, newW);
+    setIsEditingTileAlert(false);
     setEditedTile({
       id: makeId(),
       x: pos.x,
@@ -2819,25 +3252,60 @@ function DBDashboardPage({
 
   const createDashboard = useCreateDashboard();
   const onCreateDashboard = useCallback(() => {
+    if (!dashboard) return;
+
+    // The new /dashboards/{id} page drops this page's URL state, so the view
+    // only survives as saved defaults.
+    // Reads the applied URL state rather than calling onSubmit(): its queued
+    // URL update would cancel the navigation to the new dashboard.
+    const [start, end] = searchedTimeRange;
+    const viewDefaults = toViewDefaults({
+      where,
+      whereLanguage: toWhereLanguage(whereLanguage),
+      rangeSeconds: (end.getTime() - start.getTime()) / 1000,
+      filterValues: filterValueEntries,
+    });
+
     createDashboard.mutate(
       {
-        name: 'My Dashboard',
-        tiles: [],
-        tags: [],
+        name: dashboard.name?.trim() ? dashboard.name : 'My New Dashboard',
+        tiles: dashboard.tiles.map(withoutAlert),
+        tags: dashboard.tags ?? [],
+        filters: dashboard.filters,
+        containers: dashboard.containers,
+        ...viewDefaults,
       },
       {
         onSuccess: data => {
           router.push(`/dashboards/${data.id}`);
         },
+        onError: e => {
+          notifications.show({
+            color: 'red',
+            title: 'Unable to save dashboard',
+            message: e.message.slice(0, 100),
+            autoClose: 5000,
+          });
+        },
       },
     );
-  }, [createDashboard, router]);
+  }, [
+    createDashboard,
+    router,
+    dashboard,
+    searchedTimeRange,
+    where,
+    whereLanguage,
+    filterValueEntries,
+  ]);
 
   const [isSaving, setIsSaving] = useState(false);
 
   const hasTiles = dashboard && dashboard.tiles.length > 0;
-  const hasSavedQueryAndFilterDefaults = Boolean(
-    dashboard?.savedQuery || dashboard?.savedFilterValues?.length,
+  const hasSavedDefaults = Boolean(
+    dashboard?.savedQuery ||
+    dashboard?.savedFilterValues?.length ||
+    dashboard?.savedDateRange,
   );
 
   const dashboardMeta =
@@ -2845,7 +3313,8 @@ function DBDashboardPage({
       <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
         {dashboard.createdBy && (
           <span>
-            Created by {dashboard.createdBy.name || dashboard.createdBy.email}.{' '}
+            Created by {dashboard.createdBy.name || dashboard.createdBy.email}
+            .{' '}
           </span>
         )}
         {dashboard.updatedAt && (
@@ -2882,16 +3351,21 @@ function DBDashboardPage({
   );
 
   const dashboardName = (
-    <EditablePageName
+    <InlineNameInput
       key={`${dashboardHash}`}
-      name={dashboard?.name ?? ''}
-      onSave={editedName => {
-        if (dashboard != null) {
-          setDashboard({
-            ...dashboard,
-            name: editedName,
-          });
-        }
+      value={dashboard?.name ?? ''}
+      placeholder="Untitled dashboard"
+      aria-label="Dashboard name"
+      size="md"
+      headingLevel={3}
+      data-testid="dashboard-name-input"
+      onCommit={editedName => {
+        if (dashboard == null) return;
+        return new Promise<void>((resolve, reject) => {
+          setDashboard({ ...dashboard, name: editedName }, resolve, () =>
+            reject(new Error('Unable to save dashboard')),
+          );
+        });
       }}
     />
   );
@@ -3064,11 +3538,11 @@ function DBDashboardPage({
             leftSection={<IconDeviceFloppy size={16} />}
             onClick={handleSaveQuery}
           >
-            {hasSavedQueryAndFilterDefaults
+            {hasSavedDefaults
               ? 'Update Default Query & Filters'
               : 'Save Query & Filters as Default'}
           </Menu.Item>
-          {hasSavedQueryAndFilterDefaults && (
+          {hasSavedDefaults && (
             <Menu.Item
               data-testid="remove-default-query-filters-menu-item"
               leftSection={<IconX size={16} />}
@@ -3130,25 +3604,15 @@ function DBDashboardPage({
         }}
       />
       <GranularityPickerControlled control={control} name="granularity" />
-      <Tooltip
-        withArrow
-        label={
-          isRefreshEnabled
-            ? `Auto-refreshing with ${granularityOverride} interval`
-            : 'Enable auto-refresh'
-        }
-        fz="xs"
-        color="gray"
-      >
-        <Button
-          onClick={() => setIsLive(prev => !prev)}
-          size="sm"
-          variant={isLive ? 'primary' : 'secondary'}
-          title={isLive ? 'Disable auto-refresh' : 'Enable auto-refresh'}
-        >
-          Live
-        </Button>
-      </Tooltip>
+      <DashboardLiveButton
+        isLive={isLive}
+        onToggleLive={() => setIsLive(prev => !prev)}
+        refreshInterval={refreshInterval}
+        isAutoRefreshInterval={isAutoRefreshInterval}
+        defaultRefreshInterval={granularityOverride}
+        refreshIntervalOptions={refreshIntervalOptions}
+        onRefreshIntervalChange={onRefreshIntervalChange}
+      />
       <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
         <ActionIcon
           onClick={refresh}
@@ -3192,22 +3656,25 @@ function DBDashboardPage({
   // `<PageLayout>` return shallow and prevents the tile-grid tree below
   // from being wrapped in an extra indentation level.
   const dashboardBody = (
-    <>
+    <ReferenceVariablesProvider
+      filters={filters}
+      values={referenceVariableValues}
+    >
       <Head>
-        <title>
-          {dashboard?.name ? `${dashboard.name}` : 'Dashboard'} – {brandName}
-        </title>
+        <title>{title}</title>
       </Head>
       {!isKioskMode && <OnboardingModal />}
       {!isKioskMode && (
         <EditTileModal
           dashboardId={dashboardId}
           chart={editedTile}
+          defaultAlertPanelOpened={isEditingTileAlert}
           onClose={() => {
             if (!isSaving) setEditedTile(undefined);
           }}
           dateRange={searchedTimeRange}
-          variables={variables}
+          variables={expandedVariables}
+          unavailableVariables={unavailableVariables}
           getDashboardFilters={getTileFilters}
           unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
           isSaving={isSaving}
@@ -3243,15 +3710,16 @@ function DBDashboardPage({
         <Paper mt="xs" mb="md" p="md" data-testid="temporary-dashboard-banner">
           <Flex justify="space-between" align="center">
             <Text size="sm">
-              This is a temporary dashboard and can not be saved.
+              This is currently an unsaved, temporary dashboard.
             </Text>
             <Button
               variant="primary"
               fw={400}
               onClick={onCreateDashboard}
+              loading={createDashboard.isPending || createDashboard.isSuccess}
               data-testid="create-dashboard-button"
             >
-              Create New Saved Dashboard
+              Save dashboard
             </Button>
           </Flex>
         </Paper>
@@ -3290,15 +3758,41 @@ function DBDashboardPage({
                 </List.Item>
               )}
             </List>
+            <Group>
+              <Button
+                variant="secondary"
+                size="compact-sm"
+                data-testid="remove-ignored-url-filters-button"
+                onClick={() => {
+                  removeIgnoredFilterState();
+                  setShouldShowIgnoredFiltersBanner(false);
+                }}
+              >
+                Remove ignored values from URL
+              </Button>
+            </Group>
           </Alert>
         )}
       {!isKioskMode && (
         <DashboardFilters
-          filters={filters}
+          filters={resolvedFilters}
           selectionByFilterId={selectionByFilterId}
           onSetFilterValue={setFilterValue}
+          adhocConditionsByFilterId={adhocConditionsByFilterId}
+          onSetAdhocConditions={setAdhocConditions}
           dateRange={searchedTimeRange}
-          variables={variables}
+          variables={expandedVariables}
+          unavailableByFilterId={unavailableByFilterId}
+          unsatisfiedRequiredFilters={unsatisfiedRequiredFilters}
+          referenceVariableValues={referenceVariableValues}
+          optionRegexByFilterId={optionRegexByFilterId}
+          unresolvedReferenceVariablesByFilterId={
+            unresolvedReferenceVariablesByFilterId
+          }
+          incompatibleReferenceVariablesByFilterId={
+            incompatibleReferenceVariablesByFilterId
+          }
+          getDashboardFilters={getFilterQueriesForSource}
         />
       )}
       {/* Selection indicator */}
@@ -3473,13 +3967,17 @@ function DBDashboardPage({
           filters={filters}
           onSaveFilter={handleSaveFilter}
           onRemoveFilter={handleRemoveFilter}
+          onReorderFilter={handleReorderFilter}
           isLoading={isSavingDashboard || isFetchingDashboard}
           showVariableOptions
           showRequiredFilterOptions
-          variables={variables}
+          variables={expandedVariables}
+          unavailableVariables={unavailableVariables}
+          dateRange={searchedTimeRange}
+          getDashboardFilters={getFilterQueriesForSource}
         />
       )}
-    </>
+    </ReferenceVariablesProvider>
   );
 
   return (
@@ -3516,9 +4014,7 @@ function DBDashboardPageGuarded({
     dashboardId: dashboardId as string | undefined,
     presetConfig,
   });
-  const {
-    userPreferences: { isUTC },
-  } = useUserPreferences();
+  const timeZone = useDisplayTimeZone();
 
   const savedDateRange = dashboardProps.dashboard?.savedDateRange;
   // Keyed on the saved range, not the render: a relative range re-stringifies
@@ -3531,24 +4027,38 @@ function DBDashboardPageGuarded({
         ? parseRelativeTimeQuery(savedDateRange.value * 1000)
         : savedDateRange.value.map(v => new Date(v));
     // TODO: show relative ranges as "Past Xh" via getRelativeInterval
-    return dateRangeToString([start, end], isUTC);
-  }, [savedDateRange, isUTC]);
+    return dateRangeToString([start, end], timeZone);
+  }, [savedDateRange, timeZone]);
 
   if (!dashboardProps || !router.isReady) return <Loader size="lg" />;
 
   return (
-    <DBDashboardPage
-      dashboardProps={dashboardProps}
-      defaultTimeInput={defaultTimeInput}
-    />
+    <QueryAttributionProvider
+      attribution={{ surface: 'dashboard', dashboard: dashboardId }}
+    >
+      <DBDashboardPage
+        dashboardProps={dashboardProps}
+        defaultTimeInput={defaultTimeInput}
+      />
+    </QueryAttributionProvider>
   );
 }
 
-const DBDashboardPageDynamic = dynamic(async () => DBDashboardPageGuarded, {
-  ssr: false,
-});
+// Outside DBDashboardPageGuarded, which formats the saved range in the zone.
+function DBDashboardPageWithTimeZone(props: { presetConfig?: Dashboard }) {
+  return (
+    <TimeZoneOverrideProvider>
+      <DBDashboardPageGuarded {...props} />
+    </TimeZoneOverrideProvider>
+  );
+}
+
+const DBDashboardPageDynamic = dynamic(
+  async () => DBDashboardPageWithTimeZone,
+  { ssr: false },
+);
 
 // @ts-expect-error for getLayout
-DBDashboardPageDynamic.getLayout = withAppNav;
+DBDashboardPageDynamic.getLayout = withAppNavForSurface('dashboard');
 
 export default DBDashboardPageDynamic;

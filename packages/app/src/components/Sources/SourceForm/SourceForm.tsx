@@ -7,7 +7,8 @@ import {
   useState,
 } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+import { RadioGroup } from '@clickhouse/click-ui';
 import {
   SourceKind,
   SourceSchema,
@@ -24,7 +25,6 @@ import {
   Group,
   Modal,
   Paper,
-  Radio,
   Stack,
   Switch,
   Text,
@@ -60,7 +60,12 @@ import {
   PairingWarning,
 } from '@/utils/sourceFieldSuggestions';
 
-import { DEFAULT_DATABASE, PROMETHEUS_PLACEHOLDER } from './constants';
+import {
+  DEFAULT_DATABASE,
+  getSourceKindLabel,
+  PROMETHEUS_PLACEHOLDER,
+  SOURCE_KIND_LABELS,
+} from './constants';
 import {
   CORRELATION_FIELD_MAP,
   CorrelationField,
@@ -575,11 +580,9 @@ export function TableSourceForm({
 
   return (
     <div
-      style={
-        {
-          // maxWidth: 700
-        }
-      }
+      style={{
+        // maxWidth: 700
+      }}
     >
       <Stack gap="md" mb="md">
         <Flex justify="space-between" align="center" mb="lg">
@@ -620,25 +623,42 @@ export function TableSourceForm({
             control={control}
             name="kind"
             render={({ field: { onChange, value } }) => (
-              <Radio.Group
+              <RadioGroup
+                name="kind"
                 value={value}
-                onChange={v => onChange(v)}
-                withAsterisk
+                onValueChange={onChange}
+                required
               >
-                <Group>
-                  <Radio value={SourceKind.Log} label="Log" />
-                  <Radio value={SourceKind.Trace} label="Trace" />
-                  {IS_METRICS_ENABLED && (
-                    <Radio value={SourceKind.Metric} label="OTEL Metrics" />
-                  )}
-                  {IS_SESSIONS_ENABLED && (
-                    <Radio value={SourceKind.Session} label="Session" />
-                  )}
-                  {IS_PROMQL_ENABLED && (
-                    <Radio value={SourceKind.Promql} label="PromQL" />
-                  )}
-                </Group>
-              </Radio.Group>
+                <RadioGroup.Item
+                  value={SourceKind.Log}
+                  label={SOURCE_KIND_LABELS[SourceKind.Log]}
+                />
+                <RadioGroup.Item
+                  value={SourceKind.Trace}
+                  label={SOURCE_KIND_LABELS[SourceKind.Trace]}
+                />
+                {IS_METRICS_ENABLED && (
+                  <RadioGroup.Item
+                    value={SourceKind.Metric}
+                    label={SOURCE_KIND_LABELS[SourceKind.Metric]}
+                  />
+                )}
+                {IS_SESSIONS_ENABLED && (
+                  <RadioGroup.Item
+                    value={SourceKind.Session}
+                    label={SOURCE_KIND_LABELS[SourceKind.Session]}
+                  />
+                )}
+                {IS_PROMQL_ENABLED && (
+                  <RadioGroup.Item
+                    value={SourceKind.Promql}
+                    label={getSourceKindLabel(
+                      SourceKind.Promql,
+                      selectedConnection,
+                    )}
+                  />
+                )}
+              </RadioGroup>
             )}
           />
         </FormRow>
@@ -715,7 +735,7 @@ export function TableSourceForm({
             variant="secondary"
             size="sm"
             color="gray"
-            mt="md"
+            mt={querySettingFields.length ? 'md' : 0}
             disabled={querySettingFields.length >= 10}
             onClick={() => {
               if (querySettingFields.length < 10) {
@@ -733,6 +753,7 @@ export function TableSourceForm({
         setValue={setValue}
         kind={kind}
         sourceId={sourceId}
+        isPrometheusEndpoint={isPrometheusOnlyConnection}
       />
       <Group justify="flex-end" mt="lg">
         {onCancel && (

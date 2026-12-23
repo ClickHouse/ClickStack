@@ -1,22 +1,31 @@
 import {
   configConsumesBroadcastFilters,
+  dropUnsupportedAllValues,
   filterSelectionKey,
+  getAdhocFilterTargetsForTile,
   getBlockingRequiredFilterNames,
   getBlockingRequiredFilters,
+  getFiltersDeclaringVariables,
   getUnsatisfiedRequiredFilters,
   parseDashboardFilterValues,
   resolveFilterSelection,
+  resolveVariableSelection,
   serializeDashboardFilterValues,
+  VariableEntryValue,
 } from '@/dashboardFilterValues';
 import { FilterState, filtersToQuery } from '@/filters';
 import type {
+  AdhocDashboardFilter,
+  AdhocFilterCondition,
   ChartConfigWithOptDateRange,
   DashboardFilter,
   DashboardFilterValue,
   PromqlLabelDashboardFilter,
   QueryExpressionDashboardFilter,
+  SavedChartConfig,
   StaticListDashboardFilter,
 } from '@/types';
+import { SourceKind } from '@/types';
 
 const filter = (
   overrides: Partial<QueryExpressionDashboardFilter> = {},
@@ -56,6 +65,17 @@ const promqlFilter = (
   ...overrides,
 });
 
+const condition: AdhocFilterCondition = {
+  key: 'ServiceName',
+  operator: '=',
+  value: 'api',
+};
+
+const variableValue = (...values: string[]): VariableEntryValue => ({
+  type: 'variable',
+  values,
+});
+
 const included = (...values: (string | boolean)[]) => ({
   included: new Set(values),
   excluded: new Set<string | boolean>(),
@@ -79,7 +99,9 @@ describe('dashboardFilterValues', () => {
       ]);
 
       expect(parsed.byExpression).toEqual({ Env: included('prod') });
-      expect(Array.from(parsed.byVariable)).toEqual([['svc', ['accounting']]]);
+      expect(Array.from(parsed.byVariable)).toEqual([
+        ['svc', variableValue('accounting')],
+      ]);
       expect(parsed.passthrough).toEqual([]);
     });
 
@@ -91,8 +113,8 @@ describe('dashboardFilterValues', () => {
 
       expect(parsed.byExpression).toEqual({});
       expect(Array.from(parsed.byVariable)).toEqual([
-        ['svc', ['a', 'b']],
-        ['env', []],
+        ['svc', variableValue('a', 'b')],
+        ['env', variableValue()],
       ]);
     });
 
@@ -114,7 +136,9 @@ describe('dashboardFilterValues', () => {
         { type: 'variable', name: 'svc', values: ['second'] },
       ]);
 
-      expect(Array.from(parsed.byVariable)).toEqual([['svc', ['first']]]);
+      expect(Array.from(parsed.byVariable)).toEqual([
+        ['svc', variableValue('first')],
+      ]);
     });
 
     it('routes non-sql entries to passthrough', () => {
@@ -137,6 +161,29 @@ describe('dashboardFilterValues', () => {
 
       expect(parsed.passthrough).toEqual([lucene, sqlAst]);
       expect(parsed.byExpression).toEqual({ Env: included('prod') });
+    });
+
+    it('carries ad hoc entries through a parse and serialize round trip', () => {
+      const adhoc: DashboardFilterValue = {
+        type: 'adhoc',
+        name: 'adhoc',
+        conditions: [{ key: 'ServiceName', operator: '=~', value: 'api.*' }],
+      };
+
+      const parsed = parseDashboardFilterValues([
+        adhoc,
+        { type: 'variable', name: 'env', values: ['prod'] },
+      ]);
+
+      expect(Array.from(parsed.byVariable)).toEqual([
+        ['adhoc', { type: 'adhoc', conditions: adhoc.conditions }],
+        ['env', variableValue('prod')],
+      ]);
+      expect(parsed.passthrough).toEqual([]);
+      expect(serializeDashboardFilterValues(parsed)).toEqual([
+        adhoc,
+        { type: 'variable', name: 'env', values: ['prod'] },
+      ]);
     });
 
     it('drops a sql entry it can extract nothing from, rather than carrying it', () => {
@@ -171,8 +218,8 @@ describe('dashboardFilterValues', () => {
         serializeDashboardFilterValues({
           byExpression: { Env: included('prod'), Region: included('us') },
           byVariable: new Map([
-            ['svc', ['accounting']],
-            ['team', ['platform']],
+            ['svc', variableValue('accounting')],
+            ['team', variableValue('platform')],
           ]),
           passthrough: [passthrough],
         }),
@@ -192,15 +239,26 @@ describe('dashboardFilterValues', () => {
             Env: included(),
             Region: included('us'),
           },
-          byVariable: new Map([
-            ['svc', []],
-            ['team', ['platform']],
+          byVariable: new Map<string, VariableEntryValue>([
+            ['svc', variableValue()],
+            ['team', variableValue('platform')],
+            ['conds', { type: 'adhoc', conditions: [] }],
           ]),
         }),
       ).toEqual([
         { type: 'sql', condition: "Region IN ('us')" },
         { type: 'variable', name: 'team', values: ['platform'] },
       ]);
+    });
+
+    it('keeps an "all" selection even though it carries no values', () => {
+      expect(
+        serializeDashboardFilterValues({
+          byVariable: new Map<string, VariableEntryValue>([
+            ['env', { type: 'variable', values: ['ignored'], all: true }],
+          ]),
+        }),
+      ).toEqual([{ type: 'variable', name: 'env', values: [], all: true }]);
     });
 
     it('emits legacy entries byte-identically to filtersToQuery', () => {
@@ -246,7 +304,7 @@ describe('dashboardFilterValues', () => {
       'preserves %s exactly on the variable path',
       (_label, value) => {
         const entries = serializeDashboardFilterValues({
-          byVariable: new Map([['svc', [value]]]),
+          byVariable: new Map([['svc', variableValue(value)]]),
         });
         expect(entries).toEqual([
           { type: 'variable', name: 'svc', values: [value] },
@@ -257,7 +315,7 @@ describe('dashboardFilterValues', () => {
         const parsed = parseDashboardFilterValues(
           JSON.parse(JSON.stringify(entries)),
         );
-        expect(parsed.byVariable.get('svc')).toEqual([value]);
+        expect(parsed.byVariable.get('svc')).toEqual(variableValue(value));
         expect(parsed.byExpression).toEqual({});
         expect(parsed.passthrough).toEqual([]);
       },
@@ -301,7 +359,7 @@ describe('dashboardFilterValues', () => {
       ]);
       expect(
         serializeDashboardFilterValues({
-          byVariable: new Map([['svc', ['true']]]),
+          byVariable: new Map([['svc', variableValue('true')]]),
         }),
       ).toEqual([{ type: 'variable', name: 'svc', values: ['true'] }]);
     });
@@ -401,6 +459,18 @@ describe('dashboardFilterValues', () => {
       );
     });
 
+    it('resolves an "all" entry to an empty selection', () => {
+      // The included/excluded shape can't hold "all", and the entry's values
+      // are ignored, so neither may leak into it.
+      const parsed = parseDashboardFilterValues([
+        { type: 'variable', name: 'env', values: ['prod'], all: true },
+      ]);
+
+      expect(resolveFilterSelection(staticFilter(), parsed)).toEqual(
+        included(),
+      );
+    });
+
     it('treats an explicitly empty variable entry as a selection', () => {
       const parsed = parseDashboardFilterValues([
         { type: 'sql', condition: "ServiceName IN ('legacy')" },
@@ -410,6 +480,14 @@ describe('dashboardFilterValues', () => {
       expect(resolveFilterSelection(variableFilter, parsed)).toEqual(
         included(),
       );
+    });
+
+    it('does not read an ad hoc entry as a selection', () => {
+      const parsed = parseDashboardFilterValues([
+        { type: 'adhoc', name: 'svc', conditions: [condition] },
+      ]);
+
+      expect(resolveFilterSelection(variableFilter, parsed)).toBeUndefined();
     });
 
     it('falls back to the expression entry for back-compat', () => {
@@ -492,6 +570,38 @@ describe('dashboardFilterValues', () => {
     });
   });
 
+  describe('resolveFilterSelection for a single-select filter', () => {
+    it('keeps only the first value of a variable entry', () => {
+      const parsed = parseDashboardFilterValues([
+        { type: 'variable', name: 'env', values: ['staging', 'prod'] },
+      ]);
+
+      expect(
+        resolveFilterSelection(staticFilter({ maxSelections: 1 }), parsed),
+      ).toEqual(included('staging'));
+    });
+
+    it('keeps only the first value of an expression entry', () => {
+      const parsed = parseDashboardFilterValues([
+        { type: 'sql', condition: "ServiceName IN ('b', 'a')" },
+      ]);
+
+      expect(
+        resolveFilterSelection(filter({ maxSelections: 1 }), parsed),
+      ).toEqual(included('b'));
+    });
+
+    it('leaves a multi-select filter untouched', () => {
+      const parsed = parseDashboardFilterValues([
+        { type: 'variable', name: 'env', values: ['staging', 'prod'] },
+      ]);
+
+      expect(resolveFilterSelection(staticFilter(), parsed)).toEqual(
+        included('staging', 'prod'),
+      );
+    });
+  });
+
   describe('getUnsatisfiedRequiredFilters', () => {
     const required = (
       overrides: Partial<QueryExpressionDashboardFilter> = {},
@@ -569,6 +679,115 @@ describe('dashboardFilterValues', () => {
         getUnsatisfiedRequiredFilters(filters, new Map()).map(f => f.name),
       ).toEqual(['A', 'C']);
     });
+
+    it('omits a required filter with "All" selected', () => {
+      expect(
+        getUnsatisfiedRequiredFilters(
+          [required()],
+          new Map([['f1', included()]]),
+          new Map([['f1', { all: true }]]),
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  describe('resolveVariableSelection', () => {
+    const allCapable = staticFilter({ allowAll: true });
+    const parse = (...entries: DashboardFilterValue[]) =>
+      parseDashboardFilterValues(entries);
+
+    it('reads "All" and explicit values for a filter that offers "All"', () => {
+      expect(
+        resolveVariableSelection(
+          allCapable,
+          parse({ type: 'variable', name: 'env', values: [], all: true }),
+        ),
+      ).toEqual({ all: true });
+      expect(
+        resolveVariableSelection(
+          allCapable,
+          parse({ type: 'variable', name: 'env', values: ['prod'] }),
+        ),
+      ).toEqual(['prod']);
+    });
+
+    it('is undefined for a filter that does not offer "All"', () => {
+      expect(
+        resolveVariableSelection(
+          staticFilter(),
+          parse({ type: 'variable', name: 'env', values: [], all: true }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it('is undefined when nothing is stored for the filter', () => {
+      expect(resolveVariableSelection(allCapable, parse())).toBeUndefined();
+    });
+  });
+
+  describe('getFiltersDeclaringVariables', () => {
+    const dataSource: DashboardFilter = {
+      id: 'ds',
+      type: 'DATA_SOURCE',
+      name: 'Logs source',
+      variableName: 'logs',
+      allowedSourceKinds: [SourceKind.Log],
+      minSelections: 1,
+      maxSelections: 1,
+      isBroadcastEnabled: false,
+      isVariableEnabled: true,
+    };
+    const env = staticFilter();
+
+    it('matches value and data source variables by name', () => {
+      expect(
+        getFiltersDeclaringVariables([env, dataSource], ['logs', 'env']),
+      ).toEqual([env, dataSource]);
+      expect(getFiltersDeclaringVariables([env, dataSource], ['logs'])).toEqual(
+        [dataSource],
+      );
+    });
+  });
+
+  describe('dropUnsupportedAllValues', () => {
+    const all = (name: string): DashboardFilterValue => ({
+      type: 'variable',
+      name,
+      values: [],
+      all: true,
+    });
+
+    it('drops "all" for a filter without allowAll or made single-select', () => {
+      const filters = [
+        staticFilter({ id: 'a', variableName: 'a' }),
+        staticFilter({
+          id: 'b',
+          variableName: 'b',
+          allowAll: true,
+          maxSelections: 1,
+        }),
+      ];
+      expect(dropUnsupportedAllValues(filters, [all('a'), all('b')])).toEqual(
+        [],
+      );
+    });
+
+    it('keeps "all" on a filter that offers it, explicit values, and undeclared names', () => {
+      const prod: DashboardFilterValue = {
+        type: 'variable',
+        name: 'tier',
+        values: ['prod'],
+      };
+      expect(
+        dropUnsupportedAllValues(
+          [
+            staticFilter({ allowAll: true }),
+            staticFilter({ id: 'f2', variableName: 'tier' }),
+          ],
+          [all('env'), prod, all('removed')],
+        ),
+      ).toEqual([all('env'), prod, all('removed')]);
+    });
   });
 
   describe('getBlockingRequiredFilters', () => {
@@ -618,6 +837,33 @@ describe('dashboardFilterValues', () => {
         'Environment',
       ]);
       expect(names(filters, { referencedVariableNames: [] })).toEqual([]);
+    });
+
+    it('blocks a tile whose text references a data source variable', () => {
+      const dataSource: DashboardFilter = {
+        id: 'ds',
+        type: 'DATA_SOURCE',
+        name: 'Logs source',
+        variableName: 'logs',
+        allowedSourceKinds: [SourceKind.Log],
+        minSelections: 1,
+        maxSelections: 1,
+        isBroadcastEnabled: false,
+        isVariableEnabled: true,
+      };
+
+      expect(
+        names([dataSource], {
+          referencedVariableNames: ['logs'],
+          consumesBroadcastFilters: false,
+        }),
+      ).toEqual(['Logs source']);
+      expect(
+        names([dataSource], {
+          referencedVariableNames: [],
+          consumesBroadcastFilters: false,
+        }),
+      ).toEqual([]);
     });
 
     // A filter with no explicit variableName is still referenced by the token
@@ -761,6 +1007,7 @@ describe('dashboardFilterValues', () => {
       configType: 'promql',
       promqlExpression: 'up',
       connection: 'local',
+      source: 'promql-source',
     };
 
     it('applies to a builder tile', () => {
@@ -801,6 +1048,78 @@ describe('dashboardFilterValues', () => {
     });
   });
 
+  describe('getAdhocFilterTargetsForTile', () => {
+    const builderTile: SavedChartConfig = {
+      source: 'logs',
+      select: 'count()',
+      where: '',
+    };
+    const rawSqlTile = (sqlTemplate: string): SavedChartConfig => ({
+      configType: 'sql',
+      sqlTemplate,
+      connection: 'local',
+    });
+    const promqlTile: SavedChartConfig = {
+      configType: 'promql',
+      promqlExpression: 'up',
+      source: 'logs',
+    };
+    const adhoc = (
+      overrides: Partial<AdhocDashboardFilter> = {},
+    ): AdhocDashboardFilter => ({
+      id: 'a1',
+      type: 'ADHOC',
+      isBroadcastEnabled: true,
+      name: 'Conditions',
+      sourceType: 'sql',
+      sources: ['logs'],
+      isVariableEnabled: true,
+      ...overrides,
+    });
+    const ids = (
+      filters: DashboardFilter[],
+      config: SavedChartConfig,
+      sourceId: string | undefined,
+    ) => getAdhocFilterTargetsForTile(filters, config, sourceId).map(f => f.id);
+
+    it('returns every ad hoc filter covering the tile source', () => {
+      const filters = [
+        adhoc(),
+        adhoc({ id: 'a2', sources: ['traces'], appliesToSourceIds: ['logs'] }),
+        adhoc({ id: 'a3', sources: ['traces'] }),
+        filter(),
+      ];
+      expect(ids(filters, builderTile, 'logs')).toEqual(['a1', 'a2']);
+    });
+
+    it('matches the filter language to the tile', () => {
+      const filters = [
+        adhoc(),
+        adhoc({ id: 'p1', sourceType: 'promql', sources: ['logs'] }),
+      ];
+      expect(ids(filters, builderTile, 'logs')).toEqual(['a1']);
+      expect(ids(filters, promqlTile, 'logs')).toEqual(['p1']);
+    });
+
+    it('requires $__filters and a source on raw SQL tiles', () => {
+      const filters = [adhoc()];
+      expect(
+        ids(filters, rawSqlTile('SELECT 1 FROM t WHERE $__filters'), 'logs'),
+      ).toEqual(['a1']);
+      expect(
+        ids(filters, rawSqlTile('SELECT 1 FROM t WHERE $__filters'), undefined),
+      ).toEqual([]);
+      expect(ids(filters, rawSqlTile('SELECT 1 FROM t'), 'logs')).toEqual([]);
+      expect(
+        ids(
+          filters,
+          rawSqlTile('SELECT 1 FROM t WHERE $__filter(ServiceName, $svc)'),
+          'logs',
+        ),
+      ).toEqual([]);
+    });
+  });
+
   describe('getBlockingRequiredFilterNames', () => {
     const builderTile: ChartConfigWithOptDateRange = {
       select: 'count()',
@@ -814,6 +1133,7 @@ describe('dashboardFilterValues', () => {
       configType: 'promql',
       promqlExpression: 'up',
       connection: 'local',
+      source: 'promql-source',
     };
 
     const unsatisfied = [

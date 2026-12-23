@@ -63,7 +63,11 @@ jest.mock('../../DBHeatmapChart', () => ({
   ColorLegend: jest.fn(() => <div data-testid="color-legend">color scale</div>),
   darkPalette: ['#000'],
   lightPalette: ['#fff'],
-  toHeatmapChartConfig: jest.fn(() => ({ heatmapConfig: {} })),
+  toHeatmapQuery: jest.fn(() => ({
+    mode: 'distribution',
+    config: {},
+    scaleType: 'log',
+  })),
 }));
 
 // Capture props passed to DBDeltaChart so we can assert URL coords forward.
@@ -186,8 +190,6 @@ describe('DBSearchHeatmapChart', () => {
     const lastProps = deltaChartPropsLog[deltaChartPropsLog.length - 1];
     expect(lastProps.legendPrefix).toBeTruthy();
     expect(React.isValidElement(lastProps.legendPrefix)).toBe(true);
-    expect((lastProps.legendPrefix as React.ReactElement).type).toBe(
-      MockedColorLegend,
-    );
+    expect(lastProps.legendPrefix).toMatchObject({ type: MockedColorLegend });
   });
 });

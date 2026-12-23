@@ -3,16 +3,16 @@ import {
   MalformedMacroArgsError,
   UnknownVariableError,
 } from '@/macroErrors';
-import type { BuilderChartConfig, ChartVariable } from '@/types';
+import { BuilderChartConfig, ChartVariable, DisplayType } from '@/types';
 import {
   filterReferencedVariables,
   formatVariableValues,
   getAlertVariableWarning,
+  getAllSelectionDependencies,
   getReferencedVariableNames,
   getVariableReferences,
   hasVariableMacro,
   substituteChartConfigVariables,
-  substitutePromqlChartConfigVariables,
   substituteVariables,
   validateVariableReferencesInTemplate,
   VariableContext,
@@ -41,6 +41,8 @@ const substituteVariablesSql = (
 
 const SERVICE = variable('service', ['api', 'web'], 'ServiceName');
 const EMPTY_SERVICE = variable('service', [], 'ServiceName');
+/** "All" selected, with the filter's options already expanded into `values`. */
+const ALL_SERVICE: ChartVariable = { ...SERVICE, all: true };
 
 const builderConfig = (
   overrides: Partial<BuilderChartConfig> = {},
@@ -57,53 +59,125 @@ const builderConfig = (
 describe('formatVariableValues', () => {
   describe('sqlstring', () => {
     it('renders NULL when nothing is selected', () => {
-      expect(formatVariableValues([], 'sqlstring')).toBe('NULL');
+      expect(formatVariableValues({ values: [] }, 'sqlstring')).toBe('NULL');
     });
 
     it('renders a single quoted value', () => {
-      expect(formatVariableValues(['api'], 'sqlstring')).toBe("'api'");
+      expect(formatVariableValues({ values: ['api'] }, 'sqlstring')).toBe(
+        "'api'",
+      );
     });
 
     it('renders a comma-separated list', () => {
-      expect(formatVariableValues(['api', 'web'], 'sqlstring')).toBe(
-        "'api', 'web'",
-      );
+      expect(
+        formatVariableValues({ values: ['api', 'web'] }, 'sqlstring'),
+      ).toBe("'api', 'web'");
     });
 
     it('escapes quotes and backslashes the same way the broadcast path does', () => {
-      expect(formatVariableValues(["o'brien", 'a\\b'], 'sqlstring')).toBe(
-        "'o''brien', 'a\\\\b'",
-      );
+      expect(
+        formatVariableValues({ values: ["o'brien", 'a\\b'] }, 'sqlstring'),
+      ).toBe("'o''brien', 'a\\\\b'");
     });
   });
 
   describe('regex', () => {
     it('matches anything when nothing is selected', () => {
-      expect(formatVariableValues([], 'regex')).toBe('.*');
+      expect(formatVariableValues({ values: [] }, 'regex')).toBe('.*');
     });
 
     it('leaves a single value unwrapped', () => {
-      expect(formatVariableValues(['api'], 'regex')).toBe('api');
+      expect(formatVariableValues({ values: ['api'] }, 'regex')).toBe('api');
     });
 
     it('wraps an alternation of multiple values', () => {
-      expect(formatVariableValues(['api', 'web'], 'regex')).toBe('(api|web)');
+      expect(formatVariableValues({ values: ['api', 'web'] }, 'regex')).toBe(
+        '(api|web)',
+      );
     });
 
     it('escapes regex metacharacters', () => {
-      expect(formatVariableValues(['a.b+c', 'x(y)'], 'regex')).toBe(
+      expect(formatVariableValues({ values: ['a.b+c', 'x(y)'] }, 'regex')).toBe(
         '(a\\.b\\+c|x\\(y\\))',
       );
     });
   });
 
+  describe('regex for a single-select variable', () => {
+    it('still escapes regex metacharacters', () => {
+      expect(
+        formatVariableValues({ values: ['a.b'], maxSelections: 1 }, 'regex'),
+      ).toBe('a\\.b');
+    });
+  });
+
+  describe('promql', () => {
+    const single = (values: string[]) =>
+      formatVariableValues({ values, maxSelections: 1 }, 'promql');
+    const multi = (values: string[]) =>
+      formatVariableValues({ values }, 'promql');
+
+    it('renders a single-select value without regex escaping', () => {
+      expect(single(['a.b+c'])).toBe('a.b+c');
+    });
+
+    it('renders an empty string for an empty single-select variable', () => {
+      expect(single([])).toBe('');
+    });
+
+    it('renders only the first value of a single-select variable', () => {
+      expect(single(['api', 'web'])).toBe('api');
+    });
+
+    it('renders a multi-select variable as an escaped alternation', () => {
+      expect(multi(['a.b', 'web'])).toBe('(a\\.b|web)');
+    });
+
+    it('escapes a multi-select variable even with one value selected', () => {
+      expect(multi(['a.b'])).toBe('a\\.b');
+    });
+
+    it('matches anything for an empty multi-select variable', () => {
+      expect(multi([])).toBe('.*');
+    });
+  });
+
   describe('csv', () => {
     it('renders empty when nothing is selected', () => {
-      expect(formatVariableValues([], 'csv')).toBe('');
+      expect(formatVariableValues({ values: [] }, 'csv')).toBe('');
     });
 
     it('joins values with commas', () => {
-      expect(formatVariableValues(['api', 'web'], 'csv')).toBe('api,web');
+      expect(formatVariableValues({ values: ['api', 'web'] }, 'csv')).toBe(
+        'api,web',
+      );
+    });
+  });
+
+  describe('markdown', () => {
+    it('renders empty when nothing is selected', () => {
+      expect(formatVariableValues({ values: [] }, 'markdown')).toBe('');
+    });
+
+    it('joins values with a comma and a space', () => {
+      expect(formatVariableValues({ values: ['api', 'web'] }, 'markdown')).toBe(
+        'api, web',
+      );
+    });
+
+    it('escapes markdown syntax in values', () => {
+      expect(
+        formatVariableValues(
+          { values: ['[x](https://e.com)', '*a_b* \\ `c`'] },
+          'markdown',
+        ),
+      ).toBe('\\[x\\]\\(https\\:\\/\\/e\\.com\\), \\*a\\_b\\* \\\\ \\`c\\`');
+    });
+
+    it('replaces newlines with spaces', () => {
+      expect(
+        formatVariableValues({ values: ['a\n# b\r\nc'] }, 'markdown'),
+      ).toBe('a \\# b c');
     });
   });
 
@@ -111,21 +185,23 @@ describe('formatVariableValues', () => {
     it('renders an empty term when nothing is selected', () => {
       // Parenthesized so it stays a no-op in a field-scoped position; see the
       // queryParser test that pins `ServiceName:("")` to `1=1`.
-      expect(formatVariableValues([], 'lucene')).toBe('("")');
+      expect(formatVariableValues({ values: [] }, 'lucene')).toBe('("")');
     });
 
     it('renders a single quoted term', () => {
-      expect(formatVariableValues(['api'], 'lucene')).toBe('("api")');
+      expect(formatVariableValues({ values: ['api'] }, 'lucene')).toBe(
+        '("api")',
+      );
     });
 
     it('ORs multiple terms', () => {
-      expect(formatVariableValues(['api', 'web'], 'lucene')).toBe(
+      expect(formatVariableValues({ values: ['api', 'web'] }, 'lucene')).toBe(
         '("api" OR "web")',
       );
     });
 
     it('escapes backslashes and double quotes', () => {
-      expect(formatVariableValues(['a"b', 'c\\d'], 'lucene')).toBe(
+      expect(formatVariableValues({ values: ['a"b', 'c\\d'] }, 'lucene')).toBe(
         '("a\\"b" OR "c\\\\d")',
       );
     });
@@ -164,6 +240,14 @@ describe('substituteVariables', () => {
           variable('service_name', ['checkout']),
         ]),
       ).toBe("'checkout'");
+    });
+
+    it('renders every option when "All" is selected', () => {
+      expect(
+        substituteVariablesSql('WHERE ServiceName IN ($service)', [
+          ALL_SERVICE,
+        ]),
+      ).toBe("WHERE ServiceName IN ('api', 'web')");
     });
 
     it('leaves a lone $ and $-digit sequences alone', () => {
@@ -296,6 +380,14 @@ describe('substituteVariables', () => {
       ).toBe("WHERE (1=1 /** no values selected for variable 'service' */)");
     });
 
+    it('matches every option when "All" is selected', () => {
+      expect(
+        substituteVariablesSql('WHERE $__filter(ServiceName, $service)', [
+          ALL_SERVICE,
+        ]),
+      ).toBe("WHERE (ServiceName IN ('api', 'web'))");
+    });
+
     it('substitutes references nested in the expression argument', () => {
       expect(
         substituteVariablesSql(
@@ -387,6 +479,15 @@ describe('substituteVariables', () => {
           [SERVICE],
         ),
       ).toBe("WHERE (ServiceName IN ('api', 'web'))");
+    });
+
+    it('emits a no-op predicate when "All" is selected', () => {
+      expect(
+        substituteVariablesSql(
+          'WHERE $__conditionalAll(ServiceName IN ($service), $service)',
+          [ALL_SERVICE],
+        ),
+      ).toBe("WHERE (1=1 /** all values selected for variable 'service' */)");
     });
 
     it('rejects a name argument written without its $', () => {
@@ -804,6 +905,88 @@ describe('substituteVariables per language', () => {
   });
 });
 
+describe('substituteVariables for markdown', () => {
+  const markdown = (input: string, variables: ChartVariable[]) =>
+    substituteVariables(input, { variables, inputLanguage: 'markdown' });
+
+  it('joins the selected values with a comma and a space by default', () => {
+    expect(markdown('Services: $service', [SERVICE])).toBe(
+      'Services: api, web',
+    );
+  });
+
+  it('renders nothing when no values are selected', () => {
+    expect(markdown('Services: ${service}', [EMPTY_SERVICE])).toBe(
+      'Services: ',
+    );
+  });
+
+  it('substitutes in headings and lines SQL would treat as comments', () => {
+    expect(markdown('# $service\n-- $service /* $service */', [SERVICE])).toBe(
+      '# api, web\n-- api, web /* api, web */',
+    );
+  });
+
+  it('substitutes after an apostrophe', () => {
+    expect(markdown("Today's services: $service", [SERVICE])).toBe(
+      "Today's services: api, web",
+    );
+  });
+
+  it('substitutes inside link URLs', () => {
+    expect(markdown('[logs](/search?where=${service:csv})', [SERVICE])).toBe(
+      '[logs](/search?where=api,web)',
+    );
+  });
+
+  it('honors an explicit format', () => {
+    expect(markdown('${service:regex}', [SERVICE])).toBe('(api|web)');
+  });
+
+  it('escapes markdown syntax in values by default', () => {
+    expect(markdown('$service', [variable('service', ['*prod*'])])).toBe(
+      '\\*prod\\*',
+    );
+  });
+
+  it('leaves values unescaped with the csv format', () => {
+    expect(
+      markdown('`${service:csv}`', [variable('service', ['*prod*'])]),
+    ).toBe('`*prod*`');
+  });
+
+  it('leaves unknown references and variable macros as written', () => {
+    expect(markdown('$nope $__filter(ServiceName, $service)', [SERVICE])).toBe(
+      '$nope $__filter(ServiceName, $service)',
+    );
+  });
+
+  it('URL-encodes values with the url format', () => {
+    expect(
+      markdown('[x](/d?s=${service:url})', [
+        variable('service', ['a b', "(c)'"]),
+      ]),
+    ).toBe('[x](/d?s=a%20b,%28c%29%27)');
+  });
+
+  it('expands text macros, leaving unknown and argument-carrying ones as written', () => {
+    const textMacros = new Map([
+      ['url_time_range', 'from=1&to=2'],
+      ['to', '2'],
+    ]);
+    expect(
+      substituteVariables(
+        '[x](/d?$__url_time_range) $__to $__toTime $__to(1)',
+        {
+          variables: [],
+          inputLanguage: 'markdown',
+          textMacros,
+        },
+      ),
+    ).toBe('[x](/d?from=1&to=2) 2 $__toTime $__to(1)');
+  });
+});
+
 describe('substituteVariables for promql', () => {
   const promql = (input: string, variables: ChartVariable[]) =>
     substituteVariables(input, { variables, inputLanguage: 'promql' });
@@ -840,6 +1023,10 @@ describe('substituteVariables for promql', () => {
       expect(matcher(['a\\b'])).toBe('up{service=~"a\\\\\\\\b"}');
     });
 
+    it('escapes a newline, which a PromQL string literal cannot contain', () => {
+      expect(matcher(['a\nb'])).toBe('up{service=~"a\\nb"}');
+    });
+
     it("leaves ' alone, which is not an RE2 metacharacter and invalid to escape here", () => {
       expect(matcher(["o'brien"])).toBe('up{service=~"o\'brien"}');
     });
@@ -851,10 +1038,42 @@ describe('substituteVariables for promql', () => {
     });
   });
 
+  describe('a single-select variable', () => {
+    const singleSelect = (values: string[]): ChartVariable => ({
+      ...variable('service', values),
+      maxSelections: 1,
+    });
+
+    it('defaults to the unescaped value, for an exact matcher', () => {
+      expect(promql('up{service="$service"}', [singleSelect(['v1.2'])])).toBe(
+        'up{service="v1.2"}',
+      );
+    });
+
+    it('defaults to an empty string when nothing is selected', () => {
+      expect(promql('up{service="$service"}', [singleSelect([])])).toBe(
+        'up{service=""}',
+      );
+    });
+
+    it('still escapes the value for the string literal', () => {
+      expect(promql('up{service="$service"}', [singleSelect(['a"b\\c'])])).toBe(
+        'up{service="a\\"b\\\\c"}',
+      );
+    });
+
+    it('is regex escaped when the regex format is requested', () => {
+      expect(
+        promql('up{service=~"${service:regex}"}', [singleSelect(['v1.2'])]),
+      ).toBe('up{service=~"v1\\\\.2"}');
+    });
+  });
+
   describe('behaviour', () => {
-    it('uses the regex format for an unformatted reference', () => {
+    it('uses the promql format for an unformatted reference', () => {
       expect(promql('${service}', [SERVICE])).toBe('(api|web)');
       expect(promql('$service', [SERVICE])).toBe('(api|web)');
+      expect(promql('${service:promql}', [SERVICE])).toBe('(api|web)');
     });
 
     it('still honours an explicitly requested format', () => {
@@ -917,6 +1136,15 @@ describe('substituteVariables regex escaping for sql', () => {
 
   it('renders the empty selection as an unconstrained pattern', () => {
     expect(sqlMatch([])).toBe("match(x, '.*')");
+  });
+
+  it('escapes a single-select promql value for the SQL literal only', () => {
+    expect(
+      substituteVariables("x = '${service:promql}'", {
+        variables: [{ ...variable('service', ["a.b'c"]), maxSelections: 1 }],
+        inputLanguage: 'sql',
+      }),
+    ).toBe("x = 'a.b''c'");
   });
 });
 
@@ -1196,6 +1424,89 @@ describe('hasVariableMacro', () => {
   });
 });
 
+describe('getAllSelectionDependencies', () => {
+  it('returns the candidates referenced bare, braced or through $__filter', () => {
+    expect(
+      getAllSelectionDependencies(
+        'region IN ($region) AND zone IN (${zone:csv}) AND $__filter(c, $cloud) AND $other',
+        ['region', 'zone', 'cloud'],
+      ),
+    ).toEqual(['region', 'zone', 'cloud']);
+  });
+
+  it('skips $__conditionalAll and the references it guards', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $region)',
+        ['region'],
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    '$__conditionalAll(cloud IN ($cloud), $region)',
+    '$__conditionalAll($__filter(cloud, $cloud), $region)',
+    '$__conditionalAll($__conditionalAll(cloud IN ($cloud), $env), $region)',
+  ])('skips every reference in a discarded condition: %s', input => {
+    expect(getAllSelectionDependencies(input, ['region', 'cloud'])).toEqual([]);
+  });
+
+  it('keeps the dependency when the conditionalAll guard is not on "All"', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region)',
+        ['cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('keeps references outside the discarded condition', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(cloud IN ($cloud), $region) AND cloud IN ($cloud)',
+        ['region', 'cloud'],
+      ),
+    ).toEqual(['cloud']);
+  });
+
+  it('keeps dependencies in a filter macro expression', () => {
+    expect(
+      getAllSelectionDependencies('$__filter(cloud IN ($cloud), $region)', [
+        'region',
+        'cloud',
+      ]),
+    ).toEqual(['region', 'cloud']);
+  });
+
+  it('can skip a condition guarded by an "All" outside the candidates', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $env)',
+        ['region'],
+        'sql',
+        new Set(['region', 'env']),
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not discard a condition guarded by an unavailable explicit selection', () => {
+    expect(
+      getAllSelectionDependencies(
+        '$__conditionalAll(region IN ($region), $env)',
+        ['region', 'env'],
+        'sql',
+        new Set(['region']),
+      ),
+    ).toEqual(['region']);
+  });
+
+  it('skips SQL comments', () => {
+    expect(
+      getAllSelectionDependencies('SELECT 1 -- $region', ['region']),
+    ).toEqual([]);
+  });
+});
+
 describe('getReferencedVariableNames', () => {
   it('returns an empty list for a template with no references', () => {
     expect(getReferencedVariableNames('SELECT 1 FROM t')).toEqual([]);
@@ -1248,6 +1559,15 @@ describe('getReferencedVariableNames', () => {
       'env',
     ]);
   });
+
+  it('skips SQL comments for SQL but not for markdown', () => {
+    const template = '# $service\n$env';
+    expect(getReferencedVariableNames(template)).toEqual(['env']);
+    expect(getReferencedVariableNames(template, 'markdown')).toEqual([
+      'service',
+      'env',
+    ]);
+  });
 });
 
 describe('filterReferencedVariables', () => {
@@ -1293,6 +1613,7 @@ describe('filterReferencedVariables', () => {
           configType: 'promql',
           promqlExpression: 'up{service=~"$service"}',
           connection: 'local',
+          source: 'promql-source',
         },
         variables,
       ),
@@ -1309,6 +1630,7 @@ describe('filterReferencedVariables', () => {
             { expression: 'up{service=~"$service"}' },
           ],
           connection: 'local',
+          source: 'promql-source',
         },
         variables,
       ),
@@ -1330,6 +1652,30 @@ describe('filterReferencedVariables', () => {
         variables,
       ),
     ).toEqual(variables);
+  });
+
+  it('keeps the variables a markdown tile references', () => {
+    expect(
+      filterReferencedVariables(
+        builderConfig({
+          displayType: DisplayType.Markdown,
+          markdown: '# Service $service',
+        }),
+        variables,
+      ),
+    ).toEqual([SERVICE]);
+  });
+
+  it('ignores leftover markdown on a tile that is not markdown', () => {
+    expect(
+      filterReferencedVariables(
+        builderConfig({
+          displayType: DisplayType.Line,
+          markdown: '$service',
+        }),
+        variables,
+      ),
+    ).toEqual([]);
   });
 
   it('returns an empty array when a builder config references none of them', () => {
@@ -1372,6 +1718,7 @@ describe('getAlertVariableWarning', () => {
           configType: 'promql',
           promqlExpression: 'up{service=~"$service"}',
           connection: 'local',
+          source: 'promql-source',
         },
         variables,
       ),
@@ -1561,62 +1908,6 @@ describe('substituteChartConfigVariables', () => {
         }),
       ).where,
     ).toBe("(1=1 /** no values selected for variable 'service' */)");
-  });
-});
-
-describe('substitutePromqlChartConfigVariables', () => {
-  const promqlConfig = (
-    promqlExpression: string,
-    variables?: ChartVariable[],
-  ) => ({
-    configType: 'promql' as const,
-    promqlExpression,
-    connection: 'local',
-    variables,
-  });
-
-  it('returns the config untouched when there is no variable context', () => {
-    const config = promqlConfig('up{service=~"$service"}');
-    expect(substitutePromqlChartConfigVariables(config)).toBe(config);
-  });
-
-  it('expands the expression and consumes the variables', () => {
-    expect(
-      substitutePromqlChartConfigVariables(
-        promqlConfig('up{service=~"$service"}', [SERVICE]),
-      ),
-    ).toMatchObject({
-      promqlExpression: 'up{service=~"(api|web)"}',
-      variables: undefined,
-    });
-  });
-
-  it('renders an empty selection as an unconstrained matcher', () => {
-    expect(
-      substitutePromqlChartConfigVariables(
-        promqlConfig('up{service=~"$service"}', [EMPTY_SERVICE]),
-      ).promqlExpression,
-    ).toBe('up{service=~".*"}');
-  });
-
-  it('expands every expression of a multi-expression config', () => {
-    expect(
-      substitutePromqlChartConfigVariables({
-        configType: 'promql' as const,
-        connection: 'local',
-        promqlExpression: [
-          { expression: 'up{service=~"$service"}', alias: 'up' },
-          { expression: 'rate(errors{service=~"$service"}[5m])' },
-        ],
-        variables: [SERVICE],
-      }),
-    ).toMatchObject({
-      promqlExpression: [
-        { expression: 'up{service=~"(api|web)"}', alias: 'up' },
-        { expression: 'rate(errors{service=~"(api|web)"}[5m])' },
-      ],
-      variables: undefined,
-    });
   });
 });
 
@@ -1897,6 +2188,38 @@ describe('validateVariableReferencesInTemplate', () => {
       ]);
     });
 
+    it('suggests a regex matcher for an unquoted single-select regex reference', () => {
+      const { warnings } = promql('up{service=${service:regex}}', [
+        { ...SERVICE, maxSelections: 1 },
+      ]);
+
+      expect(warnings).toEqual([
+        '${service:regex} expands to a regular expression, which is only valid inside a quoted matcher value. Wrap it as {<label>=~"$service"}, or use ${service:csv} to interpolate the values as written.',
+      ]);
+    });
+
+    it('suggests an exact matcher for an unquoted single-select reference', () => {
+      const { warnings } = promql('up{service=$service}', [
+        { ...SERVICE, maxSelections: 1 },
+      ]);
+
+      expect(warnings).toEqual([
+        '$service expands to a string, which is only valid inside a quoted matcher value. Wrap it as {<label>="$service"}, or use ${service:csv} to interpolate the values as written.',
+      ]);
+    });
+
+    it('warns separately about unquoted single- and multi-select references', () => {
+      const { warnings } = promql('up{service=$service} / up{env=$env}', [
+        { ...SERVICE, maxSelections: 1 },
+        { name: 'env', values: ['prod'] },
+      ]);
+
+      expect(warnings).toEqual([
+        '$service expands to a string, which is only valid inside a quoted matcher value. Wrap it as {<label>="$service"}, or use ${service:csv} to interpolate the values as written.',
+        '$env expands to a regular expression, which is only valid inside a quoted matcher value. Wrap it as {<label>=~"$env"}, or use ${env:csv} to interpolate the values as written.',
+      ]);
+    });
+
     it('warns about a regex reference outside a quoted matcher value', () => {
       const { errors, warnings } = promql('up{service=~$service}', [SERVICE]);
 
@@ -1938,6 +2261,42 @@ describe('validateVariableReferencesInTemplate', () => {
           'This expression references $service, but no variables are available here.',
         ],
       });
+    });
+  });
+
+  describe('for markdown', () => {
+    const markdown = (template: string, variables: ChartVariable[]) =>
+      validate(template, variables, {
+        subject: 'Markdown',
+        language: 'markdown',
+      });
+
+    it('says nothing when every reference is known', () => {
+      expect(markdown("# $service\nToday's ${service:csv}", [SERVICE])).toEqual(
+        { errors: [], warnings: [] },
+      );
+    });
+
+    it('checks references in headings', () => {
+      expect(markdown('# $srvice', [SERVICE]).warnings).toEqual([
+        'Markdown references unknown variable $srvice. Available variables: service.',
+      ]);
+    });
+
+    it('warns about an unknown format', () => {
+      expect(markdown('${service:nope}', [SERVICE]).warnings).toEqual([
+        '${service:nope} uses an unknown format, so no variables are substituted. ' +
+          'Expected one of: sqlstring, sqlidentifier, regex, csv, lucene, markdown, promql, url.',
+      ]);
+    });
+
+    it('warns that a macro is left as written', () => {
+      expect(
+        markdown('$__filter(ServiceName, $service)', [SERVICE]).warnings,
+      ).toEqual([
+        '$__filter has no meaning in markdown — it is left as written. ' +
+          'Reference the variable directly, as in $service.',
+      ]);
     });
   });
 });

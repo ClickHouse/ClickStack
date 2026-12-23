@@ -12,7 +12,7 @@ import {
   DEFAULT_METRICS_SOURCE_NAME,
   DEFAULT_TRACES_SOURCE_NAME,
 } from '../utils/constants';
-import { runMongoshScript } from '../utils/db-helpers';
+import { ObjectId, withE2eDb } from '../utils/db-helpers';
 import { getSqlEditor } from '../utils/locators';
 
 test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
@@ -121,6 +121,44 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
       // Verify we're on the right dashboard
       const dashboardTiles = dashboardPage.getTiles();
       await expect(dashboardTiles).toHaveCount(1);
+    });
+  });
+
+  test('persists a stacked line display type across a reload', async () => {
+    const uniqueDashboardName = `Stacked Line Dashboard ${Date.now()}`;
+
+    await test.step('Create a dashboard with a time-series tile', async () => {
+      await expect(dashboardPage.createButton).toBeVisible();
+      await dashboardPage.createNewDashboard();
+      await dashboardPage.editDashboardName(uniqueDashboardName);
+
+      await dashboardPage.addTile();
+      await expect(dashboardPage.chartEditor.nameInput).toBeVisible();
+      await dashboardPage.chartEditor.createBasicChart('Stacked line tile');
+
+      await expect(dashboardPage.getTiles()).toHaveCount(1, { timeout: 10000 });
+      await expect(dashboardPage.getChartContainers()).toHaveCount(1, {
+        timeout: 10000,
+      });
+    });
+
+    await test.step('Switch the tile to stacked line via the switcher', async () => {
+      await expect(
+        dashboardPage.getTileDisplaySwitcherOption('line'),
+      ).toHaveAttribute('data-active', 'true');
+
+      await dashboardPage.getTileDisplaySwitcherOption('stacked_line').click();
+      await expect(
+        dashboardPage.getTileDisplaySwitcherOption('stacked_line'),
+      ).toHaveAttribute('data-active', 'true');
+    });
+
+    await test.step('Reload and confirm the stacked line shape persisted', async () => {
+      await dashboardPage.page.reload();
+      await expect(dashboardPage.getChartContainers().first()).toBeVisible();
+      await expect(
+        dashboardPage.getTileDisplaySwitcherOption('stacked_line'),
+      ).toHaveAttribute('data-active', 'true');
     });
   });
 
@@ -258,7 +296,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         const currentValue = await granularityDropdown.inputValue();
 
         // Change to a different granularity (e.g., "1m")
-        await dashboardPage.changeGranularity('1 Minute Granularity');
+        await dashboardPage.changeGranularity('1m');
 
         // Verify the value changed
         const newValue = granularityDropdown;
@@ -273,6 +311,15 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
 
   test('should warn when closing tile editor with unsaved changes', async () => {
     await dashboardPage.openNewTileEditor();
+    // In CI, Escape pressed while the new editor was still loading its preview
+    // closed it with no prompt. Wait for the preview to settle first.
+    const editor = dashboardPage.page.getByRole('dialog');
+    await expect(
+      editor
+        .locator('.recharts-responsive-container')
+        .or(editor.getByText('No data found within time range.'))
+        .first(),
+    ).toBeVisible({ timeout: 15000 });
     await dashboardPage.chartEditor.setChartName('My Unsaved Chart');
 
     await dashboardPage.page.keyboard.press('Escape');
@@ -292,6 +339,17 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
     });
     await dashboardPage.unsavedChangesConfirmDiscardButton.click();
     await expect(dashboardPage.chartEditor.nameInput).toBeHidden({
+      timeout: 5000,
+    });
+  });
+
+  test('should warn when closing tile editor after changing only the chart type', async () => {
+    await dashboardPage.openNewTileEditor();
+    await dashboardPage.chartEditor.waitForDataToLoad();
+    await dashboardPage.chartEditor.setPreviewDisplayType('stacked_bar');
+
+    await dashboardPage.page.keyboard.press('Escape');
+    await expect(dashboardPage.unsavedChangesConfirmModal).toBeAttached({
       timeout: 5000,
     });
   });
@@ -353,7 +411,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
       await dashboardPage.chartEditor.setChartName(tileName);
 
       await expect(dashboardPage.chartEditor.alertButton).toHaveText(
-        'Add Alert',
+        'Add alert',
       );
       await dashboardPage.chartEditor.clickAddAlert();
       await dashboardPage.chartEditor.addNewWebhookButton.click();
@@ -419,6 +477,9 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
       // Hover over first tile to reveal edit button
       await dashboardPage.editTile(0);
 
+      await expect(dashboardPage.chartEditor.alertButton).toHaveText(
+        'Edit alert',
+      );
       await dashboardPage.chartEditor.clickRemoveAlert();
 
       await dashboardPage.saveTile();
@@ -1120,17 +1181,16 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         // Written straight to Mongo: the API and the form both refuse this
         // state now, so the only way to hold it is to predate that rule.
         const dashboardId = dashboardPage.getCurrentDashboardId();
-        const out = runMongoshScript(
-          [
-            "use('hyperdx-e2e');",
-            'print(JSON.stringify(db.dashboards.updateOne(',
-            `  { _id: ObjectId(${JSON.stringify(dashboardId)}) },`,
-            '  { $set: { "filters.0.isVariableEnabled": false } }',
-            ')));',
-          ].join('\n'),
+        const out = await withE2eDb(db =>
+          db
+            .collection('dashboards')
+            .updateOne(
+              { _id: new ObjectId(dashboardId) },
+              { $set: { 'filters.0.isVariableEnabled': false } },
+            ),
         );
-        expect(out).toContain('"matchedCount":1');
-        expect(out).toContain('"modifiedCount":1');
+        expect(out.matchedCount).toBe(1);
+        expect(out.modifiedCount).toBe(1);
 
         await dashboardPage.gotoDashboard(dashboardId);
 
@@ -1377,6 +1437,85 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         await expect(dashboardPage.searchInput).toBeVisible();
         await expect(dashboardPage.addButton).toBeVisible();
         await expect(dashboardPage.menuButton).toBeVisible();
+      });
+    },
+  );
+
+  test(
+    'replay search keeps a multi-line SQL where after the search page rewrites the URL',
+    { tag: '@full-stack' },
+    async () => {
+      const chartName = `E2E Multiline Replay Tile ${Date.now()}`;
+      // The line break must be the only whitespace between the two tokens: the
+      // browser strips raw newlines from URLs but keeps spaces, so an indented
+      // second line would survive the bug as valid SQL.
+      const whereLines = ["ServiceName != '' AND", "SeverityText != ''"];
+      const multilineWhere = whereLines.join('\n');
+
+      await test.step('Save a builder tile with a multi-line SQL where', async () => {
+        await dashboardPage.createNewDashboard();
+        await dashboardPage.addTile();
+        await expect(dashboardPage.chartEditor.nameInput).toBeVisible();
+        await dashboardPage.chartEditor.waitForDataToLoad();
+        await dashboardPage.chartEditor.setChartType(DisplayType.Line);
+        await dashboardPage.chartEditor.setChartName(chartName);
+        await dashboardPage.chartEditor.selectSource(DEFAULT_LOGS_SOURCE_NAME);
+        await dashboardPage.chartEditor.setMultilineSqlWhere(whereLines);
+        await dashboardPage.chartEditor.runQuery();
+        await dashboardPage.saveTile();
+      });
+
+      const tile = dashboardPage.getTiles().filter({ hasText: chartName });
+      const replayButton = tile.locator(
+        '[data-testid^="tile-replay-search-button-"]',
+      );
+
+      await test.step('The replay link carries the where with its line break', async () => {
+        await tile.hover();
+        await expect(replayButton).toBeVisible();
+        const href = String(await replayButton.getAttribute('href'));
+        const where = String(
+          new URL(href, 'http://localhost').searchParams.get('where'),
+        );
+        expect(decodeURIComponent(where)).toBe(multilineWhere);
+      });
+
+      await test.step('Changing the time range on the search page keeps the line break', async () => {
+        const popupPromise = dashboardPage.page.waitForEvent('popup');
+        await replayButton.click();
+        const searchTab = await popupPromise;
+        const searchPage = new SearchPage(searchTab);
+        const readWhere = () =>
+          decodeURIComponent(
+            new URL(searchTab.url()).searchParams.get('where') ?? '',
+          );
+
+        await expect(searchTab).toHaveURL(/\/search\?/, { timeout: 15000 });
+        await expect(searchPage.table.firstRow).toBeVisible({
+          timeout: 30000,
+        });
+        const landedFrom = new URL(searchTab.url()).searchParams.get('from');
+
+        // A nuqs write that doesn't touch `where` rebuilds the whole query
+        // string from the decoded params. A single-encoded `where` comes back
+        // with a raw newline that the browser strips, joining the lines.
+        await searchPage.timePicker.selectRelativeTime('Last 1 days');
+        await expect
+          .poll(() => new URL(searchTab.url()).searchParams.get('from'), {
+            timeout: 10000,
+          })
+          .not.toBe(landedFrom);
+
+        expect(readWhere()).toBe(multilineWhere);
+        await expect(
+          searchPage.whereInput.sqlEditor.locator('.cm-line'),
+        ).toHaveCount(2);
+        await expect(searchPage.table.firstRow).toBeVisible({
+          timeout: 30000,
+        });
+        await expect(searchPage.chartErrorState).toHaveCount(0);
+
+        await searchTab.close();
       });
     },
   );
@@ -1815,13 +1954,14 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           // entries the popup is empty the moment the brace is typed.
           await dashboardPage.chartEditor.replaceSqlQuery('${');
           const options = dashboardPage.chartEditor.sqlCompletionOptions();
-          await expect(options).toHaveCount(5);
+          await expect(options).toHaveCount(6);
           // Compared as a set: ranking between equally-good matches is
           // CodeMirror's business, not something worth pinning here.
           expect((await options.allTextContents()).sort()).toEqual(
             [
               '${svc}',
               '${svc:sqlstring}',
+              '${svc:sqlidentifier}',
               '${svc:regex}',
               '${svc:csv}',
               '${svc:lucene}',
@@ -2213,7 +2353,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           // put an `accounting` row down roughly every 3.6 minutes — so most
           // buckets are legitimately empty and the search below would have
           // nothing to show. A 30-minute bucket always holds several.
-          await dashboardPage.changeGranularity('30 Minutes Granularity');
+          await dashboardPage.changeGranularity('30m');
         });
 
         await test.step('Save a builder line tile whose WHERE uses $__filter', async () => {
@@ -2248,7 +2388,11 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
 
           const href = (await link.getAttribute('href')) ?? '';
           const params = new URL(href, 'http://localhost').searchParams;
-          expect(params.get('where')).toBe("(ServiceName IN ('accounting'))");
+          // The search page reads `where` with nuqs (double-encoded), so decode
+          // the extra layer before asserting on the expanded predicate.
+          expect(decodeURIComponent(params.get('where') ?? '')).toBe(
+            "(ServiceName IN ('accounting'))",
+          );
           expect(decodeURIComponent(href)).not.toContain('$svc');
         });
 
@@ -2263,9 +2407,11 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
           const searchPage = new SearchPage(searchTab);
 
           await expect(searchTab).toHaveURL(/\/search\?/, { timeout: 15000 });
-          expect(new URL(searchTab.url()).searchParams.get('where')).toBe(
-            "(ServiceName IN ('accounting'))",
-          );
+          expect(
+            decodeURIComponent(
+              new URL(searchTab.url()).searchParams.get('where') ?? '',
+            ),
+          ).toBe("(ServiceName IN ('accounting'))");
 
           await expect(searchPage.table.firstRow).toBeVisible({
             timeout: 30000,
@@ -3313,19 +3459,18 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
       await test.step('Mark it provisioned', async () => {
         // ProvisionDashboardsTask is the only thing that sets this in normal
         // operation, so write it directly rather than running that job.
-        const out = runMongoshScript(
-          [
-            "use('hyperdx-e2e');",
-            'print(JSON.stringify(db.dashboards.updateOne(',
-            `  { _id: ObjectId(${JSON.stringify(dashboardId)}) },`,
-            '  { $set: { provisioned: true } }',
-            ')));',
-          ].join('\n'),
+        const out = await withE2eDb(db =>
+          db
+            .collection('dashboards')
+            .updateOne(
+              { _id: new ObjectId(dashboardId) },
+              { $set: { provisioned: true } },
+            ),
         );
         // A zero-match write would make the assertion below pass for a reason
         // that has nothing to do with the gate.
-        expect(out).toContain('"matchedCount":1');
-        expect(out).toContain('"modifiedCount":1');
+        expect(out.matchedCount).toBe(1);
+        expect(out.modifiedCount).toBe(1);
       });
 
       await test.step('Verify it is withheld after reload', async () => {
@@ -3333,7 +3478,7 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         // Wait for THIS dashboard's data to land before asserting absence —
         // otherwise the assertion races an unrendered page and passes for the
         // wrong reason.
-        await expect(dashboardPage.dashboardName).toHaveText(uniqueName);
+        await expect(dashboardPage.dashboardName).toHaveValue(uniqueName);
         // Terraform and ProvisionDashboardsTask would both claim ownership of
         // this dashboard, so the popover must not appear.
         await expect(terraformButton).toBeHidden();
@@ -3369,24 +3514,38 @@ test.describe('Dashboard', { tag: ['@dashboard'] }, () => {
         // Written directly rather than built in the chart editor: the editor
         // flow for a PromQL tile is long and this test is about the gate, not
         // the editor.
-        const out = runMongoshScript(
-          [
-            "use('hyperdx-e2e');",
-            'print(JSON.stringify(db.dashboards.updateOne(',
-            `  { _id: ObjectId(${JSON.stringify(dashboardId)}) },`,
-            "  { $set: { tiles: [{ id: 'promql-1', x: 0, y: 0, w: 4, h: 2,",
-            "      config: { configType: 'promql', promqlExpression: 'up',",
-            "                connection: 'c1', displayType: 'line' } }] } }",
-            ')));',
-          ].join('\n'),
+        const out = await withE2eDb(db =>
+          db.collection('dashboards').updateOne(
+            { _id: new ObjectId(dashboardId) },
+            {
+              $set: {
+                tiles: [
+                  {
+                    id: 'promql-1',
+                    x: 0,
+                    y: 0,
+                    w: 4,
+                    h: 2,
+                    config: {
+                      configType: 'promql',
+                      promqlExpression: 'up',
+                      connection: 'c1',
+                      source: 's1',
+                      displayType: 'line',
+                    },
+                  },
+                ],
+              },
+            },
+          ),
         );
-        expect(out).toContain('"matchedCount":1');
-        expect(out).toContain('"modifiedCount":1');
+        expect(out.matchedCount).toBe(1);
+        expect(out.modifiedCount).toBe(1);
       });
 
       await test.step('Verify it is withheld after reload', async () => {
         await dashboardPage.gotoDashboard(dashboardId);
-        await expect(dashboardPage.dashboardName).toHaveText(uniqueName);
+        await expect(dashboardPage.dashboardName).toHaveValue(uniqueName);
         // Importing this dashboard would delete the PromQL tile on the next
         // apply, because the provider reads it back through external API v2.
         await expect(terraformButton).toBeHidden();

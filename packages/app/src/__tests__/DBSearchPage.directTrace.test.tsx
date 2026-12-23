@@ -129,9 +129,10 @@ jest.mock('@/hooks/useExplainQuery', () => ({
   useExplainQuery: () => ({}),
 }));
 
-jest.mock('@/theme/ThemeProvider', () => ({
-  useAppTheme: () => ({ themeName: 'hyperdx' }),
-  useBrandDisplayName: () => 'HyperDX',
+jest.mock('@/brand', () => ({
+  useBrandDisplayName: () => 'ClickStack',
+  usePageTitle: (page?: string) =>
+    page ? `${page} - ClickStack` : 'ClickStack',
 }));
 
 jest.mock('../hooks/useMetadata', () => ({
@@ -191,7 +192,19 @@ jest.mock('@/components/SearchInput/SearchWhereInput', () => ({
   default: () => <div />,
   getStoredLanguage: () => 'lucene',
 }));
+jest.mock('@/components/SearchGroupBy/SearchGroupBySelect', () => ({
+  SearchGroupBySelect: () => <div />,
+}));
 jest.mock('@/components/SearchPageActionBar', () => () => <div />);
+jest.mock('@/components/SearchResultsToolbar/ColumnsPopover', () => ({
+  ColumnsPopover: () => <div />,
+}));
+jest.mock('@/components/SearchResultsToolbar/SortPopover', () => ({
+  SortPopover: () => <div />,
+}));
+jest.mock('@/components/SearchResultsToolbar/useClauseFieldOptions', () => ({
+  useClauseFieldOptions: () => [],
+}));
 jest.mock('@/components/SearchTotalCountChart', () => () => <div />);
 jest.mock('@/components/Sources/SourceForm', () => ({
   TableSourceForm: () => <div />,
@@ -254,6 +267,7 @@ jest.mock('@/utils', () => ({
     jest.fn(),
   ],
   usePrevious: (value: unknown) => value,
+  useWindowSize: () => ({ width: 1200, height: 800 }),
 }));
 
 jest.mock('@tanstack/react-query', () => ({

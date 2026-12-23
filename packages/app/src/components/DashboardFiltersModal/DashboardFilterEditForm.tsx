@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import {
   deriveVariableName,
   getFilterVariableName,
+  isReferenceVariableFilterType,
 } from '@hyperdx/common-utils/dist/filters';
 import {
+  BroadcastFilter,
   ChartVariable,
   DashboardFilter,
   DashboardFilterType,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
+import { getAllOptionsLoopErrors } from '@hyperdx/common-utils/dist/variableSelection';
 import {
   Alert,
   Box,
   Button,
-  Divider,
   Group,
   Modal,
+  Select,
   Stack,
   TextInput,
 } from '@mantine/core';
@@ -24,28 +28,35 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 
 import { ErrorBoundary } from '@/components/Error/ErrorBoundary';
 import { CheckBoxControlled } from '@/components/InputControlled';
-import SelectControlled from '@/components/SelectControlled';
 import { SqlVariablesProvider } from '@/components/SQLEditor/variableCompletions';
 import { IS_PROMQL_ENABLED } from '@/config';
+import { UnavailableVariable } from '@/hooks/allOptionsOutcomes';
 import { useConfirm } from '@/useConfirm';
 import { useZIndex } from '@/zIndex';
 
+import { AdhocFilterEditForm } from './AdhocFilterEditForm';
+import { AllOptionCheckbox, isAllOptionFilterType } from './AllOptionCheckbox';
 import { MODAL_SIZE } from './constants';
 import { CustomInputWrapper } from './CustomInputWrapper';
+import { DataSourceFilterEditForm } from './DataSourceFilterEditForm';
 import {
   FilterFormValues,
   toFormValues,
   toSavedFilter,
 } from './filterFormState';
+import { OptionRegexInput } from './OptionRegexInput';
 import { PromqlLabelFilterEditForm } from './PromqlLabelFilterEditForm';
 import { QueryExpressionFilterEditForm } from './QueryExpressionFilterEditForm';
+import { SqlQueryFilterEditForm } from './SqlQueryFilterEditForm';
 import { StaticListFilterEditForm } from './StaticListFilterEditForm';
+import { VariableNameInput } from './VariableNameInput';
 
 const FILTER_TYPE_OPTIONS = [
   {
     value: DashboardFilterType.enum.QUERY_EXPRESSION,
-    label: 'Queried values',
+    label: 'SQL expression values',
   },
+  { value: DashboardFilterType.enum.SQL_QUERY, label: 'SQL query values' },
   { value: DashboardFilterType.enum.STATIC_LIST, label: 'Static values' },
   ...(IS_PROMQL_ENABLED
     ? [
@@ -55,6 +66,9 @@ const FILTER_TYPE_OPTIONS = [
         },
       ]
     : []),
+  { value: DashboardFilterType.enum.ADHOC, label: 'Ad hoc keys and values' },
+  { value: DashboardFilterType.enum.DATA_SOURCE, label: 'Data source' },
+  { value: DashboardFilterType.enum.CONNECTION, label: 'Connection' },
 ];
 
 interface DashboardFilterEditFormProps {
@@ -70,6 +84,12 @@ interface DashboardFilterEditFormProps {
   showRequiredFilterOptions: boolean;
   /** The dashboard's current variable state, if any */
   variables?: ChartVariable[];
+  /** Variables whose "All" options are loading or unavailable, which filter previews wait on. */
+  unavailableVariables?: ReadonlyMap<string, UnavailableVariable>;
+  /** The dashboard's date range, which filter previews run over */
+  dateRange?: [Date, Date];
+  /** The dashboard filter selections that broadcast to the given source */
+  getDashboardFilters?: (sourceId: string) => BroadcastFilter[];
   onSave: (filter: DashboardFilter) => void;
   onClose: () => void;
   onCancel: () => void;
@@ -88,6 +108,9 @@ export const DashboardFilterEditForm = ({
   showVariableOptions,
   showRequiredFilterOptions,
   variables,
+  unavailableVariables,
+  dateRange,
+  getDashboardFilters,
   onSave,
   onClose,
   onCancel,
@@ -100,9 +123,27 @@ export const DashboardFilterEditForm = ({
     setValue,
     setError,
     trigger,
+    getValues,
   } = useForm<FilterFormValues>({
     defaultValues: toFormValues(filter, presetSource?.id),
   });
+
+  // react-hook-form keeps a field's rules after its input unmounts, and merges
+  // the next input's rules over them. Without this, the previous editor's rules
+  // (say, PromQL's required source) would still apply to the next editor's
+  // input for the same field. Runs on the type change itself, before the next
+  // editor registers its own rules.
+  const changeType = (type: FilterFormValues['type']) => {
+    const values = getValues();
+    if (type === values.type) return;
+    const fields = Object.keys(values).filter(
+      (key): key is keyof FilterFormValues => key in values,
+    );
+    for (const field of fields) {
+      register(field, { required: false, validate: undefined });
+    }
+    setValue('type', type, { shouldDirty: true });
+  };
 
   const confirm = useConfirm();
   // Read during render so react-hook-form subscribes this component to it.
@@ -175,8 +216,29 @@ export const DashboardFilterEditForm = ({
     return variables?.filter(variable => variable.name !== ownName);
   }, [variables, filter]);
 
+  // Ad hoc conditions and reference variables have fixed selection rules.
+  // Reference variables are always required, so only the global choice is left.
+  const isReferenceVariable = isReferenceVariableFilterType(formFilterType);
+  const showSelectionOptions =
+    showRequiredFilterOptions &&
+    formFilterType !== 'ADHOC' &&
+    !isReferenceVariable;
+  const showGlobalRequirementOption =
+    showRequiredFilterOptions && (isReferenceVariable || !!isRequired);
+
   const isNew = !filter;
   const showTypeInput = !!showVariableOptions;
+
+  const globalRequirementCheckbox = (
+    <CheckBoxControlled
+      control={control}
+      name="isGlobalRequirement"
+      size="xs"
+      label="Block every tile"
+      description="Block every tile until the filter has a selection, instead of just the tiles that use this filter's value."
+      data-testid="filter-global-requirement-checkbox"
+    />
+  );
 
   return (
     <Modal
@@ -190,6 +252,14 @@ export const DashboardFilterEditForm = ({
         onSubmit={handleSubmit(values => {
           try {
             const validated = toSavedFilter(values);
+            const loopError = getAllOptionsLoopErrors([
+              ...otherFilters,
+              validated,
+            ]).get(validated);
+            if (loopError) {
+              setError('root', { message: loopError });
+              return;
+            }
             onSave(validated);
           } catch {
             // The field rules should make this unreachable
@@ -202,9 +272,11 @@ export const DashboardFilterEditForm = ({
         <Stack>
           {showTypeInput && (
             <CustomInputWrapper label="Type">
-              <SelectControlled
-                control={control}
-                name="type"
+              <Select
+                value={formFilterType}
+                onChange={value =>
+                  value && changeType(DashboardFilterType.parse(value))
+                }
                 data={FILTER_TYPE_OPTIONS}
                 data-testid="filter-type-picker"
                 allowDeselect={false}
@@ -227,11 +299,51 @@ export const DashboardFilterEditForm = ({
             message="Failed to load filter"
             showErrorMessage
           >
-            {formFilterType === 'STATIC_LIST' ? (
+            {formFilterType === 'CONNECTION' ? (
+              <>
+                <OptionRegexInput
+                  control={control}
+                  otherFilters={otherFilters}
+                  target="connections"
+                  variables={otherVariables}
+                  unavailableVariables={unavailableVariables}
+                />
+                <VariableNameInput
+                  control={control}
+                  otherFilters={otherFilters}
+                />
+              </>
+            ) : formFilterType === 'DATA_SOURCE' ? (
+              <DataSourceFilterEditForm
+                control={control}
+                otherFilters={otherFilters}
+                variables={otherVariables}
+                unavailableVariables={unavailableVariables}
+              />
+            ) : formFilterType === 'STATIC_LIST' ? (
               <StaticListFilterEditForm
                 control={control}
                 otherFilters={otherFilters}
               />
+            ) : formFilterType === 'ADHOC' ? (
+              <SqlVariablesProvider variables={otherVariables}>
+                <AdhocFilterEditForm
+                  control={control}
+                  setValue={setValue}
+                  otherFilters={otherFilters}
+                />
+              </SqlVariablesProvider>
+            ) : formFilterType === 'SQL_QUERY' ? (
+              <SqlVariablesProvider variables={otherVariables}>
+                <SqlQueryFilterEditForm
+                  control={control}
+                  setValue={setValue}
+                  otherFilters={otherFilters}
+                  dateRange={dateRange}
+                  getDashboardFilters={getDashboardFilters}
+                  unavailableVariables={unavailableVariables}
+                />
+              </SqlVariablesProvider>
             ) : formFilterType === 'PROMETHEUS_LABEL' ? (
               <SqlVariablesProvider variables={otherVariables}>
                 <PromqlLabelFilterEditForm
@@ -252,9 +364,23 @@ export const DashboardFilterEditForm = ({
             )}
           </ErrorBoundary>
 
-          {showRequiredFilterOptions && (
+          {showSelectionOptions && (
             <Stack gap="xs">
-              <Divider my="xs" />
+              <Separator size="md" />
+              <CheckBoxControlled
+                control={control}
+                name="isSingleSelect"
+                size="xs"
+                label="Single select"
+                description="Only one value can be selected at a time."
+                data-testid="filter-single-select-checkbox"
+              />
+              {isAllOptionFilterType(formFilterType) && (
+                <AllOptionCheckbox
+                  control={control}
+                  filterType={formFilterType}
+                />
+              )}
               <CheckBoxControlled
                 control={control}
                 name="isRequired"
@@ -263,18 +389,15 @@ export const DashboardFilterEditForm = ({
                 description="Tiles will not load until this filter has a selection."
                 data-testid="filter-required-checkbox"
               />
-              {!!isRequired && (
-                <Box ml={27}>
-                  <CheckBoxControlled
-                    control={control}
-                    name="isGlobalRequirement"
-                    size="xs"
-                    label="Block every tile"
-                    description="Block every tile until the filter has a selection, instead of just the tiles that use this filter's value."
-                    data-testid="filter-global-requirement-checkbox"
-                  />
-                </Box>
+              {showGlobalRequirementOption && (
+                <Box ml={27}>{globalRequirementCheckbox}</Box>
               )}
+            </Stack>
+          )}
+          {isReferenceVariable && showGlobalRequirementOption && (
+            <Stack gap="xs">
+              <Separator size="md" />
+              {globalRequirementCheckbox}
             </Stack>
           )}
 

@@ -1,14 +1,19 @@
 import React from 'react';
+import { isPromqlChartConfig } from '@hyperdx/common-utils/dist/guards';
 import { DisplayType, PromqlReducer } from '@hyperdx/common-utils/dist/types';
 import { screen } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
-import { convertToPromqlNumberChartConfig } from '@/ChartUtils';
+import { convertToPromqlSparklineChartConfig } from '@/ChartUtils';
 import NumberTileBackgroundChart, {
   buildSparklineQueryConfig,
   sparklinePointsFromGraphResults,
 } from '@/components/NumberTileBackgroundChart';
 import { Sparkline } from '@/components/Sparkline';
-import { useQueriedChartConfig } from '@/hooks/useChartConfig';
+import {
+  getMinGranularitySeconds,
+  useQueriedChartConfig,
+} from '@/hooks/useChartConfig';
 import { useSource } from '@/source';
 
 jest.mock('@/hooks/useChartConfig', () => ({
@@ -122,6 +127,7 @@ describe('buildSparklineQueryConfig', () => {
       configType: 'promql' as const,
       displayType: DisplayType.Number,
       connection: 'test-connection',
+      source: 'source-promql',
       dateRange: baseConfig.dateRange,
       promqlExpression: [
         {
@@ -133,7 +139,7 @@ describe('buildSparklineQueryConfig', () => {
     };
 
     expect(buildSparklineQueryConfig(promqlConfig)).toEqual(
-      convertToPromqlNumberChartConfig(promqlConfig, { withReducer: false }),
+      convertToPromqlSparklineChartConfig(promqlConfig),
     );
   });
 
@@ -146,12 +152,12 @@ describe('buildSparklineQueryConfig', () => {
 });
 
 describe('NumberTileBackgroundChart', () => {
-  const mockUseQueriedChartConfig = useQueriedChartConfig as jest.Mock;
+  const mockUseQueriedChartConfig = jest.mocked(useQueriedChartConfig);
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseQueriedChartConfig.mockReturnValue({ data: undefined });
-    (useSource as jest.Mock).mockReturnValue({ data: null });
+    mockUseQueriedChartConfig.mockReturnValue(fromPartial({ data: undefined }));
+    jest.mocked(useSource).mockReturnValue(fromPartial({ data: undefined }));
   });
 
   it('strips groupBy from the issued query so the sparkline matches the single displayed aggregate', () => {
@@ -181,7 +187,10 @@ describe('NumberTileBackgroundChart', () => {
     expect(queriedConfig).not.toHaveProperty('groupBy');
     // A builder tile has no query to share with its value, so it keeps its own
     // namespaced key rather than the one the hook builds.
-    expect(options.queryKey).toEqual(['number-tile-background', queriedConfig]);
+    expect(options?.queryKey).toEqual([
+      'number-tile-background',
+      queriedConfig,
+    ]);
   });
 
   it('issues no query while the tile is disabled', () => {
@@ -204,7 +213,7 @@ describe('NumberTileBackgroundChart', () => {
     );
 
     const [, options] = mockUseQueriedChartConfig.mock.calls[0];
-    expect(options.enabled).toBe(false);
+    expect(options?.enabled).toBe(false);
   });
 
   it("scopes a builder tile's own key with the prefix, when given one", () => {
@@ -227,7 +236,7 @@ describe('NumberTileBackgroundChart', () => {
     );
 
     const [queriedConfig, options] = mockUseQueriedChartConfig.mock.calls[0];
-    expect(options.queryKey).toEqual([
+    expect(options?.queryKey).toEqual([
       'tile-1',
       'number-tile-background',
       queriedConfig,
@@ -242,6 +251,7 @@ describe('NumberTileBackgroundChart', () => {
         { expression: 'e2e_service_up', queryType: 'range' as const },
       ],
       connection: 'test-connection',
+      source: 'source-promql',
       granularity: '1 minute' as const,
       dateRange: [
         new Date('2024-01-01T00:00:00Z'),
@@ -298,11 +308,36 @@ describe('NumberTileBackgroundChart', () => {
       expect(queriedConfig.granularity).toBe('1 minute');
     });
 
+    // The number tile applies the source's floor to its own config, and the two
+    // share one cached query, so the sparkline has to apply it identically.
+    it("floors an auto granularity at the source's minimum, like the value", () => {
+      jest.mocked(getMinGranularitySeconds).mockReturnValueOnce(300);
+      const autoConfig = { ...promqlConfig, granularity: 'auto' };
+
+      renderWithMantine(
+        <NumberTileBackgroundChart
+          config={autoConfig}
+          backgroundChart={{ type: 'area' }}
+        />,
+      );
+
+      const queriedConfig = mockUseQueriedChartConfig.mock.calls[0][0];
+      expect(queriedConfig.granularity).toBe('5 minute');
+      expect(queriedConfig).toEqual(
+        convertToPromqlSparklineChartConfig({
+          ...autoConfig,
+          minGranularitySeconds: 300,
+        }),
+      );
+    });
+
     it('plots one point per sample, with no zeros between them', () => {
       const values = [1, 1.2, 1.1, 1.3, 1.25, 1.4, 1.35, 1.5, 1.45, 1.6, 1.55];
-      mockUseQueriedChartConfig.mockReturnValue({
-        data: sampleRows(values, promqlConfig.dateRange[0], 60),
-      });
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: sampleRows(values, promqlConfig.dateRange[0], 60),
+        }),
+      );
 
       renderWithMantine(
         <NumberTileBackgroundChart
@@ -346,9 +381,9 @@ describe('NumberTileBackgroundChart', () => {
       );
 
       const queriedConfig = mockUseQueriedChartConfig.mock.calls[0][0];
-      expect(queriedConfig.promqlExpression).toEqual([
-        { expression: 'e2e_service_up', queryType: 'range' },
-      ]);
+      expect(
+        isPromqlChartConfig(queriedConfig) && queriedConfig.promqlExpression,
+      ).toEqual([{ expression: 'e2e_service_up', queryType: 'range' }]);
     });
 
     // An instant query answers with a single point, so there is no trend.

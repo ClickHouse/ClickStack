@@ -1,13 +1,13 @@
 import {
   ChartPaletteTokenSchema,
   ColorCondition,
-  NumericUnit,
+  SourceKind,
+  TLogSource,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { SortingState } from '@tanstack/react-table';
 import { act, renderHook } from '@testing-library/react';
+import { fromAny, fromPartial } from '@total-typescript/shoehorn';
 
-import { MetricsDataType, NumberFormat } from '@/types';
 import * as utils from '@/utils';
 import {
   COLORS,
@@ -15,20 +15,21 @@ import {
   formatAttributeClause,
   formatColumnEquals,
   formatDistanceToNowStrictShort,
-  formatDurationMs,
   formatDurationMsCompact,
-  formatNumber,
   getAllMetricTables,
   getColorFromCSSToken,
+  getLogSeverityLevel,
   getMetricTableName,
+  getTableConnectionsForConnection,
   isColumnInSelect,
   mapKeyBy,
   mergePath,
   orderByAfterRemovingSelectItem,
-  orderByStringToSortingState,
+  orderByAfterRemovingSelectItems,
+  orderByAfterSelectChange,
   parseTimestampToMs,
   resolveConditionalColor,
-  sortingStateToOrderByString,
+  selectItemsWithRemovedAlias,
   stripTrailingSlash,
   useQueryHistory,
   withMapKeyAlias,
@@ -51,6 +52,10 @@ describe('formatAttributeClause', () => {
     expect(formatAttributeClause('data', 'user-id', "O'Brien", true)).toBe(
       "data['user-id']='O''Brien'",
     );
+
+    expect(formatAttributeClause('data', "k' OR 1=1 --\\", 'v', true)).toBe(
+      "data['k'' OR 1=1 --\\\\']='v'",
+    );
   });
 
   it('should format lucene attribute clause correctly', () => {
@@ -68,6 +73,10 @@ describe('formatAttributeClause', () => {
 
     expect(formatAttributeClause('data', 'user-id', 'say "hello"', false)).toBe(
       'data.user-id:"say \\"hello\\""',
+    );
+
+    expect(formatAttributeClause('data', 'k OR x', 'v\\', false)).toBe(
+      'data.k\\ OR\\ x:"v\\\\"',
     );
   });
 
@@ -127,104 +136,94 @@ describe('getMetricTableName', () => {
     name: 'test-source',
     timestampValueExpression: 'timestamp',
     connection: 'test-connection',
-    kind: 'metric' as const,
+    kind: SourceKind.Metric,
   });
 
   // Source with metric tables
-  const createSourceWithMetrics = () => ({
-    ...createBaseSource(),
-    metricTables: {
-      gauge: 'gauge_table',
-      counter: 'counter_table',
-    },
-  });
+  // `counter` is not a MetricsDataType, so this source is deliberately invalid.
+  const createSourceWithMetrics = (): TSource =>
+    fromAny({
+      ...createBaseSource(),
+      metricTables: {
+        gauge: 'gauge_table',
+        counter: 'counter_table',
+      },
+    });
 
   it('returns the default table name when metricType is null', () => {
-    const source = createSourceWithMetrics() as unknown as TSource;
+    const source = createSourceWithMetrics();
 
     expect(getMetricTableName(source)).toBe('');
     expect(getMetricTableName(source, undefined)).toBe('');
   });
 
   it('returns the specific metric table when metricType is provided', () => {
-    const source = createSourceWithMetrics() as unknown as TSource;
+    const source = createSourceWithMetrics();
 
-    expect(getMetricTableName(source, 'gauge' as MetricsDataType)).toBe(
-      'gauge_table',
-    );
-    expect(getMetricTableName(source, 'counter' as MetricsDataType)).toBe(
-      'counter_table',
-    );
+    expect(getMetricTableName(source, 'gauge')).toBe('gauge_table');
+    expect(getMetricTableName(source, 'counter')).toBe('counter_table');
   });
 
   it('handles case insensitivity for metric types', () => {
-    const source = createSourceWithMetrics() as unknown as TSource;
+    const source = createSourceWithMetrics();
 
-    expect(getMetricTableName(source, 'GAUGE' as MetricsDataType)).toBe(
-      'gauge_table',
-    );
-    expect(getMetricTableName(source, 'Counter' as MetricsDataType)).toBe(
-      'counter_table',
-    );
+    expect(getMetricTableName(source, 'GAUGE')).toBe('gauge_table');
+    expect(getMetricTableName(source, 'Counter')).toBe('counter_table');
   });
 
   it('returns undefined when the requested metric type does not exist', () => {
-    const source = {
+    const source = fromPartial<TSource>({
       ...createBaseSource(),
       metricTables: {
         gauge: 'gauge_table',
       },
-    } as unknown as TSource;
+    });
 
-    expect(
-      getMetricTableName(source, 'histogram' as MetricsDataType),
-    ).toBeUndefined();
+    expect(getMetricTableName(source, 'histogram')).toBeUndefined();
   });
 
   it('handles sources without metricTables property', () => {
-    const source = createBaseSource() as unknown as TSource;
+    const source = fromPartial<TSource>(createBaseSource());
 
     expect(getMetricTableName(source)).toBe('');
-    expect(
-      getMetricTableName(source, 'gauge' as MetricsDataType),
-    ).toBeUndefined();
+    expect(getMetricTableName(source, 'gauge')).toBeUndefined();
   });
 });
 
 describe('getAllMetricTables', () => {
   const createMetricSource = (metricTables: Record<string, string>): TSource =>
-    ({
-      kind: 'metric' as const,
+    fromAny({
+      kind: SourceKind.Metric,
       from: { databaseName: 'test_db', tableName: '' },
       connection: 'test-conn',
       id: 'test-id',
       name: 'test',
       timestampValueExpression: 'timestamp',
       metricTables,
-    }) as unknown as TSource;
+    });
 
   it('returns empty array for non-metric source', () => {
-    const source = {
-      kind: 'log' as const,
+    const source = fromPartial<TSource>({
+      kind: SourceKind.Log,
       from: { databaseName: 'test_db', tableName: 'logs' },
       connection: 'test-conn',
       id: 'test-id',
       name: 'test',
       timestampValueExpression: 'timestamp',
-    } as unknown as TSource;
+    });
 
     expect(getAllMetricTables(source)).toEqual([]);
   });
 
   it('returns empty array when metricTables is undefined', () => {
-    const source = {
-      kind: 'metric' as const,
+    const source = fromPartial<TSource>({
+      kind: SourceKind.Metric,
       from: { databaseName: 'test_db', tableName: '' },
       connection: 'test-conn',
       id: 'test-id',
       name: 'test',
       timestampValueExpression: 'timestamp',
-    } as unknown as TSource;
+    });
 
     expect(getAllMetricTables(source)).toEqual([]);
   });
@@ -302,472 +301,57 @@ describe('getAllMetricTables', () => {
   });
 });
 
-describe('formatNumber', () => {
-  it('handles undefined/null values', () => {
-    expect(formatNumber(undefined)).toBe('N/A');
-    expect(formatNumber(null as any)).toBe('N/A');
+describe('getTableConnectionsForConnection', () => {
+  const logSource: TLogSource = {
+    kind: SourceKind.Log,
+    id: 'logs',
+    name: 'Logs',
+    connection: 'conn1',
+    from: { databaseName: 'otel', tableName: 'logs' },
+    timestampValueExpression: 'Timestamp',
+    defaultTableSelectExpression: 'Body',
+    materializedViews: [
+      {
+        databaseName: 'otel',
+        tableName: 'logs_mv',
+        dimensionColumns: 'ServiceName',
+        minGranularity: '1 minute',
+        timestampColumn: 'Timestamp',
+        aggregatedColumns: [],
+      },
+    ],
+  };
+  const otherConnectionSource: TLogSource = {
+    ...logSource,
+    id: 'other',
+    connection: 'conn2',
+    from: { databaseName: 'other', tableName: 'logs' },
+    materializedViews: undefined,
+  };
+  const disabledSource: TLogSource = {
+    ...logSource,
+    id: 'disabled',
+    disabled: true,
+    from: { databaseName: 'otel', tableName: 'disabled' },
+  };
+
+  const tables = (connectionId: string | undefined) =>
+    getTableConnectionsForConnection(
+      [logSource, otherConnectionSource, disabledSource],
+      connectionId,
+    ).map(tc => `${tc.connectionId}:${tc.databaseName}.${tc.tableName}`);
+
+  it('lists source tables and materialized views on the connection', () => {
+    expect(tables('conn1')).toEqual(['conn1:otel.logs', 'conn1:otel.logs_mv']);
   });
 
-  it('returns string representation when no format options provided', () => {
-    expect(formatNumber(1234)).toBe('1234');
-    expect(formatNumber(0)).toBe('0');
-    expect(formatNumber(-1234)).toBe('-1234');
+  it('skips disabled sources and other connections', () => {
+    expect(tables('conn2')).toEqual(['conn2:other.logs']);
   });
 
-  describe('number format', () => {
-    it('formats with mantissa', () => {
-      const format: NumberFormat = {
-        output: 'number',
-        mantissa: 2,
-      };
-      expect(formatNumber(1234.5678, format)).toBe('1234.57');
-    });
-
-    it('formats with thousand separator', () => {
-      const format: NumberFormat = {
-        output: 'number',
-        thousandSeparated: true,
-      };
-      expect(formatNumber(1234567, format)).toBe('1,234,567');
-    });
-
-    it('does not apply factor multiplication', () => {
-      const format: NumberFormat = {
-        output: 'number',
-        factor: 0.001, // Convert to milliseconds
-      };
-      expect(formatNumber(1000, format)).toBe('1000');
-    });
-  });
-
-  describe('currency format', () => {
-    it('formats with default currency symbol', () => {
-      const format: NumberFormat = {
-        output: 'currency',
-        thousandSeparated: true,
-      };
-      expect(formatNumber(1234.56, format)).toBe('$1,235');
-    });
-
-    it('formats with custom currency symbol', () => {
-      const format: NumberFormat = {
-        output: 'currency',
-        currencySymbol: '€',
-      };
-      expect(formatNumber(1234.56, format)).toBe('€1235');
-    });
-  });
-
-  describe('percentage format', () => {
-    it('formats as percentage', () => {
-      const format: NumberFormat = {
-        output: 'percent',
-      };
-      expect(formatNumber(0.1234, format)).toBe('12%');
-    });
-
-    it('formats percentage with mantissa', () => {
-      const format: NumberFormat = {
-        output: 'percent',
-        mantissa: 2,
-      };
-      expect(formatNumber(0.1234, format)).toBe('12.34%');
-    });
-  });
-
-  describe('byte format', () => {
-    it('formats bytes with binary base', () => {
-      const format: NumberFormat = {
-        output: 'byte',
-        decimalBytes: false,
-      };
-      expect(formatNumber(1024, format)).toBe('1 KB');
-    });
-
-    it('formats bytes with decimal base', () => {
-      const format: NumberFormat = {
-        output: 'byte',
-        decimalBytes: true,
-      };
-      expect(formatNumber(1000, format)).toBe('1 KB');
-    });
-  });
-
-  describe('time format', () => {
-    it('formats seconds input', () => {
-      const format: NumberFormat = {
-        output: 'time',
-        factor: 1, // seconds
-      };
-      expect(formatNumber(3661, format)).toBe('1:01:01');
-    });
-
-    it('formats milliseconds input', () => {
-      const format: NumberFormat = {
-        output: 'time',
-        factor: 0.001, // milliseconds
-      };
-      expect(formatNumber(61000, format)).toBe('0:01:01');
-    });
-
-    it('formats microseconds input', () => {
-      const format: NumberFormat = {
-        output: 'time',
-        factor: 0.000001, // microseconds
-      };
-      expect(formatNumber(1000000, format)).toBe('0:00:01');
-    });
-
-    it('formats nanoseconds input', () => {
-      const format: NumberFormat = {
-        output: 'time',
-        factor: 0.000000001, // nanoseconds
-      };
-      expect(formatNumber(1000000001, format)).toBe('0:00:01');
-    });
-  });
-
-  describe('duration format', () => {
-    it('formats seconds input as adaptive duration', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-        factor: 1,
-      };
-      expect(formatNumber(30.41, format)).toBe('30.41s');
-      expect(formatNumber(0.045, format)).toBe('45ms');
-      expect(formatNumber(3661, format)).toBe('1.02h');
-    });
-
-    it('formats milliseconds input as adaptive duration', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-        factor: 0.001,
-      };
-      expect(formatNumber(30410, format)).toBe('30.41s');
-      expect(formatNumber(45, format)).toBe('45ms');
-    });
-
-    it('formats nanoseconds input as adaptive duration', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-        factor: 0.000000001,
-      };
-      expect(formatNumber(30410000000, format)).toBe('30.41s');
-      expect(formatNumber(45000000, format)).toBe('45ms');
-      expect(formatNumber(500, format)).toBe('0.5µs');
-    });
-
-    it('handles zero value', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-        factor: 1,
-      };
-      expect(formatNumber(0, format)).toBe('0ms');
-    });
-
-    it('defaults factor to 1 (seconds) when not specified', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-      };
-      expect(formatNumber(1.5, format)).toBe('1.5s');
-    });
-
-    it('formats sub-millisecond values as microseconds', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-        factor: 1,
-      };
-      expect(formatNumber(0.0003, format)).toBe('300µs');
-    });
-
-    it('formats large values as hours', () => {
-      const format: NumberFormat = {
-        output: 'duration',
-        factor: 1,
-      };
-      expect(formatNumber(7200, format)).toBe('2h');
-    });
-  });
-
-  describe('unit handling', () => {
-    it('appends unit to formatted number', () => {
-      const format: NumberFormat = {
-        output: 'number',
-        unit: 'ms',
-      };
-      expect(formatNumber(1234, format)).toBe('1234 ms');
-    });
-  });
-
-  describe('average format', () => {
-    it('formats large numbers with abbreviations when average is true', () => {
-      const format: NumberFormat = {
-        output: 'number',
-        average: true,
-      };
-      expect(formatNumber(1234567, format)).toBe('1m');
-    });
-  });
-
-  describe('numericUnit with data output (byte)', () => {
-    it('formats with fixed unit suffix', () => {
-      expect(
-        formatNumber(500, {
-          output: 'byte',
-          numericUnit: NumericUnit.Kibibytes,
-        }),
-      ).toBe('500 KiB');
-      expect(
-        formatNumber(500, {
-          output: 'byte',
-          numericUnit: NumericUnit.Megabytes,
-          mantissa: 1,
-        }),
-      ).toBe('500.0 MB');
-    });
-
-    it('auto-scales IEC bytes', () => {
-      expect(
-        formatNumber(0, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesIEC,
-        }),
-      ).toBe('0 B');
-      expect(
-        formatNumber(1024, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesIEC,
-        }),
-      ).toBe('1 KiB');
-      expect(
-        formatNumber(1048576, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesIEC,
-          mantissa: 2,
-        }),
-      ).toBe('1.00 MiB');
-    });
-
-    it('auto-scales SI bytes', () => {
-      expect(
-        formatNumber(1000, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesSI,
-        }),
-      ).toBe('1 KB');
-      expect(
-        formatNumber(1000000, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesSI,
-        }),
-      ).toBe('1 MB');
-    });
-
-    it('auto-scales IEC bits', () => {
-      expect(
-        formatNumber(1024, {
-          output: 'byte',
-          numericUnit: NumericUnit.BitsIEC,
-        }),
-      ).toBe('1 Kibit');
-    });
-
-    it('auto-scales SI bits', () => {
-      expect(
-        formatNumber(1000, {
-          output: 'byte',
-          numericUnit: NumericUnit.BitsSI,
-        }),
-      ).toBe('1 Kbit');
-    });
-
-    it('handles negative values in auto-scale', () => {
-      expect(
-        formatNumber(-1024, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesIEC,
-        }),
-      ).toBe('-1 KiB');
-      expect(
-        formatNumber(-1500000, {
-          output: 'byte',
-          numericUnit: NumericUnit.BytesSI,
-          mantissa: 2,
-        }),
-      ).toBe('-1.50 MB');
-    });
-
-    it('falls back to numbro for byte output without numericUnit', () => {
-      // Without numericUnit, the legacy numbro byte formatting is used
-      expect(formatNumber(1024, { output: 'byte', decimalBytes: false })).toBe(
-        '1 KB',
-      );
-    });
-  });
-
-  describe('numericUnit with data_rate output', () => {
-    it('formats fixed data rate units', () => {
-      expect(
-        formatNumber(42, {
-          output: 'data_rate',
-          numericUnit: NumericUnit.PacketsSec,
-        }),
-      ).toBe('42 pkt/s');
-      expect(
-        formatNumber(100, {
-          output: 'data_rate',
-          numericUnit: NumericUnit.KilobytesSec,
-          mantissa: 1,
-        }),
-      ).toBe('100.0 KB/s');
-    });
-
-    it('auto-scales data rate (IEC bytes/s)', () => {
-      expect(
-        formatNumber(1024, {
-          output: 'data_rate',
-          numericUnit: NumericUnit.BytesSecIEC,
-        }),
-      ).toBe('1 KiB/s');
-    });
-
-    it('auto-scales data rate (SI bits/s)', () => {
-      expect(
-        formatNumber(1000, {
-          output: 'data_rate',
-          numericUnit: NumericUnit.BitsSecSI,
-        }),
-      ).toBe('1 Kbit/s');
-    });
-
-    it('falls back to plain toFixed for data_rate without numericUnit', () => {
-      expect(formatNumber(1234.567, { output: 'data_rate', mantissa: 2 })).toBe(
-        '1234.57',
-      );
-    });
-
-    it('handles string-type numeric values', () => {
-      expect(
-        formatNumber('500', {
-          output: 'byte',
-          numericUnit: NumericUnit.Kibibytes,
-        }),
-      ).toBe('500 KiB');
-
-      expect(
-        formatNumber('1024', {
-          output: 'data_rate',
-          numericUnit: NumericUnit.BytesSecIEC,
-        }),
-      ).toBe('1 KiB/s');
-    });
-  });
-
-  describe('numericUnit with throughput output', () => {
-    it('formats fixed throughput units', () => {
-      expect(
-        formatNumber(100, {
-          output: 'throughput',
-          numericUnit: NumericUnit.Rps,
-        }),
-      ).toBe('100 rps');
-      expect(
-        formatNumber(50, {
-          output: 'throughput',
-          numericUnit: NumericUnit.Iops,
-        }),
-      ).toBe('50 iops');
-      expect(
-        formatNumber(200, {
-          output: 'throughput',
-          numericUnit: NumericUnit.Opm,
-          mantissa: 1,
-        }),
-      ).toBe('200.0 opm');
-    });
-
-    it('falls back to plain toFixed for throughput without numericUnit', () => {
-      expect(formatNumber(9999, { output: 'throughput' })).toBe('9999');
-    });
-  });
-
-  describe('numericUnit ignored for non-data outputs', () => {
-    it('ignores numericUnit for number output', () => {
-      // numericUnit is only checked for byte/data_rate/throughput
-      expect(
-        formatNumber(1024, {
-          output: 'number',
-          numericUnit: NumericUnit.BytesIEC,
-        }),
-      ).toBe('1024');
-    });
-
-    it('ignores numericUnit for percent output', () => {
-      expect(
-        formatNumber(0.5, {
-          output: 'percent',
-          numericUnit: NumericUnit.BytesIEC,
-        }),
-      ).toBe('50%');
-    });
-  });
-
-  describe('NaN handling', () => {
-    it('returns "N/A" for NaN without options', () => {
-      expect(formatNumber(NaN)).toBe('N/A');
-      expect(formatNumber(NaN, { output: 'number', mantissa: 2 })).toBe('N/A');
-    });
-
-    it('returns a string unchanged if a number cannot be parsed from it', () => {
-      expect(formatNumber('not a number')).toBe('not a number');
-
-      expect(
-        formatNumber('not a number', { output: 'number', mantissa: 2 }),
-      ).toBe('not a number');
-    });
-  });
-});
-
-describe('formatDurationMs', () => {
-  it('formats zero', () => {
-    expect(formatDurationMs(0)).toBe('0ms');
-  });
-
-  it('formats microseconds', () => {
-    expect(formatDurationMs(0.5)).toBe('500µs');
-    expect(formatDurationMs(0.003)).toBe('3µs');
-    expect(formatDurationMs(0.01)).toBe('10µs');
-  });
-
-  it('formats milliseconds', () => {
-    expect(formatDurationMs(1)).toBe('1ms');
-    expect(formatDurationMs(45)).toBe('45ms');
-    expect(formatDurationMs(999)).toBe('999ms');
-    expect(formatDurationMs(5.5)).toBe('5.5ms');
-  });
-
-  it('formats seconds', () => {
-    expect(formatDurationMs(1000)).toBe('1s');
-    expect(formatDurationMs(1500)).toBe('1.5s');
-    expect(formatDurationMs(30410)).toBe('30.41s');
-  });
-
-  it('formats minutes', () => {
-    expect(formatDurationMs(60000)).toBe('1min');
-    expect(formatDurationMs(90000)).toBe('1.5min');
-  });
-
-  it('formats hours', () => {
-    expect(formatDurationMs(3600000)).toBe('1h');
-    expect(formatDurationMs(7200000)).toBe('2h');
-  });
-
-  it('handles negative values', () => {
-    expect(formatDurationMs(-1500)).toBe('-1.5s');
-  });
-
-  it('handles sub-microsecond precision', () => {
-    expect(formatDurationMs(0.0005)).toBe('0.5µs');
+  it('returns nothing without sources or a connection', () => {
+    expect(getTableConnectionsForConnection(undefined, 'conn1')).toEqual([]);
+    expect(tables(undefined)).toEqual([]);
   });
 });
 
@@ -1026,10 +610,10 @@ describe('stripTrailingSlash', () => {
   });
 
   it('should throw an error for non-string values', () => {
-    expect(() => stripTrailingSlash(123 as any)).toThrow(
+    expect(() => stripTrailingSlash(fromAny(123))).toThrow(
       'URL must be a non-empty string',
     );
-    expect(() => stripTrailingSlash({} as any)).toThrow(
+    expect(() => stripTrailingSlash(fromAny({}))).toThrow(
       'URL must be a non-empty string',
     );
   });
@@ -1118,99 +702,6 @@ describe('useQueryHistory', () => {
       setQueryHistory('   '); // empty after trim
     });
     expect(mockSetItem).not.toHaveBeenCalled();
-  });
-});
-
-describe('sortingStateToOrderByString', () => {
-  it('returns undefined for null input', () => {
-    expect(sortingStateToOrderByString(null)).toBeUndefined();
-  });
-
-  it('returns undefined for empty array', () => {
-    const sortingState: SortingState = [];
-    expect(sortingStateToOrderByString(sortingState)).toBeUndefined();
-  });
-
-  it('converts sorting state with desc: false to ASC order', () => {
-    const sortingState: SortingState = [{ id: 'timestamp', desc: false }];
-    expect(sortingStateToOrderByString(sortingState)).toBe('timestamp ASC');
-  });
-
-  it('converts sorting state with desc: true to DESC order', () => {
-    const sortingState: SortingState = [{ id: 'timestamp', desc: true }];
-    expect(sortingStateToOrderByString(sortingState)).toBe('timestamp DESC');
-  });
-
-  it('handles column names with special characters', () => {
-    const sortingState: SortingState = [{ id: 'user_count', desc: false }];
-    expect(sortingStateToOrderByString(sortingState)).toBe('user_count ASC');
-  });
-});
-
-describe('orderByStringToSortingState', () => {
-  it('returns undefined for undefined input', () => {
-    expect(orderByStringToSortingState(undefined)).toBeUndefined();
-  });
-
-  it('returns undefined for empty string', () => {
-    expect(orderByStringToSortingState('')).toBeUndefined();
-  });
-
-  it('converts "column ASC" to sorting state with desc: false', () => {
-    const result = orderByStringToSortingState('timestamp ASC');
-    expect(result).toEqual([{ id: 'timestamp', desc: false }]);
-  });
-
-  it('converts "column DESC" to sorting state with desc: true', () => {
-    const result = orderByStringToSortingState('timestamp DESC');
-    expect(result).toEqual([{ id: 'timestamp', desc: true }]);
-  });
-
-  it('handles case insensitive direction keywords', () => {
-    expect(orderByStringToSortingState('col asc')).toEqual([
-      { id: 'col', desc: false },
-    ]);
-    expect(orderByStringToSortingState('col Asc')).toEqual([
-      { id: 'col', desc: false },
-    ]);
-    expect(orderByStringToSortingState('col desc')).toEqual([
-      { id: 'col', desc: true },
-    ]);
-    expect(orderByStringToSortingState('col Desc')).toEqual([
-      { id: 'col', desc: true },
-    ]);
-    expect(orderByStringToSortingState('col DESC')).toEqual([
-      { id: 'col', desc: true },
-    ]);
-  });
-
-  it('returns undefined for invalid format without direction', () => {
-    expect(orderByStringToSortingState('timestamp')).toBeUndefined();
-  });
-
-  it('returns undefined for invalid format with wrong number of parts', () => {
-    expect(orderByStringToSortingState('col name ASC')).toBeUndefined();
-  });
-
-  it('returns undefined for invalid direction keyword', () => {
-    expect(orderByStringToSortingState('col INVALID')).toBeUndefined();
-  });
-
-  it('handles column names with underscores', () => {
-    const result = orderByStringToSortingState('user_count DESC');
-    expect(result).toEqual([{ id: 'user_count', desc: true }]);
-  });
-
-  it('handles column names with numbers', () => {
-    const result = orderByStringToSortingState('col123 ASC');
-    expect(result).toEqual([{ id: 'col123', desc: false }]);
-  });
-
-  it('round-trips correctly with sortingStateToOrderByString', () => {
-    const originalSort: SortingState = [{ id: 'service_name', desc: true }];
-    const orderByString = sortingStateToOrderByString(originalSort);
-    const roundTripSort = orderByStringToSortingState(orderByString);
-    expect(roundTripSort).toEqual(originalSort);
   });
 });
 
@@ -1340,6 +831,49 @@ describe('mergePath', () => {
     it('emits dotted backtick-quoted accessor', () => {
       expect(mergePath(['BodyJson', 'service', 'name'], ['BodyJson'])).toBe(
         'BodyJson.`service`.`name`',
+      );
+    });
+
+    it('escapes backticks and backslashes in keys', () => {
+      expect(mergePath(['BodyJson', 'a`b', 'c\\'], ['BodyJson'])).toBe(
+        'BodyJson.`a\\`b`.`c\\\\`',
+      );
+      expect(mergePath(['BodyJson', '`a` OR 1=1 OR `b`'], ['BodyJson'])).toBe(
+        'BodyJson.`\\`a\\` OR 1=1 OR \\`b\\``',
+      );
+    });
+
+    // Without array positions a numeric segment is a JSON object key, as
+    // before: facet keys come from the JSON schema, where `1` is a real key.
+    it('keeps a numeric segment as a quoted key when no array positions are given', () => {
+      expect(mergePath(['Body', 'events', '0', 'id'], ['Body'])).toBe(
+        'Body.`events`.`0`.`id`',
+      );
+    });
+
+    // The row viewer knows which segments index into an array. A JSON array
+    // element is addressed with a 1-based subscript; the quoted key
+    // (`.`0``) matches nothing, so the filter silently returns no rows.
+    it('emits a 1-based subscript for segments marked as array positions', () => {
+      expect(
+        mergePath(
+          ['message', 'events', '0', 'detail', 'parameters', '1', 'value'],
+          ['message'],
+          [],
+          new Set([2, 5]),
+        ),
+      ).toBe('message.`events`[1].`detail`.`parameters`[2].`value`');
+    });
+
+    it('chains subscripts for nested arrays', () => {
+      expect(
+        mergePath(['m', 'grid', '0', '1', 'x'], ['m'], [], new Set([2, 3])),
+      ).toBe('m.`grid`[1][2].`x`');
+    });
+
+    it('keeps a numeric object key quoted when it is not marked as an array position', () => {
+      expect(mergePath(['m', 'counts', '200', 'n'], ['m'], [], new Set())).toBe(
+        'm.`counts`.`200`.`n`',
       );
     });
   });
@@ -1533,6 +1067,252 @@ describe('orderByAfterRemovingSelectItem', () => {
       orderByAfterRemovingSelectItem('Body', 'Body DESC', 'Timestamp DESC'),
     ).toBe('Body DESC');
   });
+
+  it('drops only the removed alias from a multi-field sort', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        item,
+        '"service.name" ASC, Timestamp DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+    expect(
+      orderByAfterRemovingSelectItem(
+        item,
+        '"http.method" DESC, "service.name" ASC',
+        'Timestamp DESC',
+      ),
+    ).toBe('"http.method" DESC');
+  });
+
+  it('drops a sort on an alias written without quotes', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        'message DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        '`message` ASC, Timestamp DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('keeps a sort when the alias is still in the new SELECT', () => {
+    expect(
+      selectItemsWithRemovedAlias(
+        ['upper(Body) AS message'],
+        'lower(Body) AS message',
+      ),
+    ).toEqual([]);
+    expect(
+      selectItemsWithRemovedAlias(
+        ['upper(Body) as message'],
+        'upper(Body) AS message',
+      ),
+    ).toEqual([]);
+    expect(
+      selectItemsWithRemovedAlias(
+        ['upper(Body) AS message'],
+        'lower(Body) AS "message"',
+      ),
+    ).toEqual([]);
+    expect(
+      orderByAfterRemovingSelectItems(
+        selectItemsWithRemovedAlias(
+          ['upper(Body) AS message'],
+          'lower(Body) AS message',
+        ),
+        'message DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('message DESC');
+    expect(
+      selectItemsWithRemovedAlias(
+        ['upper(Body) AS message', 'Body'],
+        'lower(Body) AS note',
+      ),
+    ).toEqual(['upper(Body) AS message', 'Body']);
+  });
+
+  it('keeps a sort on an alias the default SELECT still defines after Reset', () => {
+    const defaultSelect = 'upper(Body) AS message, Timestamp';
+    expect(
+      orderByAfterRemovingSelectItems(
+        selectItemsWithRemovedAlias(['lower(Body) AS message'], defaultSelect),
+        'message DESC',
+        '',
+        'Timestamp DESC',
+      ),
+    ).toBe('message DESC');
+  });
+
+  it('does not restore a saved sort that still names the removed alias', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        'message DESC',
+        'message DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        'message DESC',
+        'message DESC, ServiceName ASC',
+        'Timestamp DESC',
+      ),
+    ).toBe('ServiceName ASC');
+  });
+
+  it('strips a saved sort when the form sort is empty', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        '',
+        'message DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        '',
+        'message DESC, ServiceName ASC',
+        'Timestamp DESC',
+      ),
+    ).toBe('ServiceName ASC');
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        '',
+        'Timestamp DESC',
+        'ServiceName ASC',
+      ),
+    ).toBe('');
+  });
+
+  it('strips every removed alias from the saved sort at once', () => {
+    expect(
+      orderByAfterRemovingSelectItems(
+        ['upper(Body) AS message', 'lower(ServiceName) AS service'],
+        'message DESC',
+        'message DESC, service DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('keeps a comma inside a backtick-quoted sort name', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS "message"',
+        '"message" ASC, `a,b` DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('`a,b` DESC');
+  });
+
+  it('drops a sort on the alias when the key has modifiers after it', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        "message DESC NULLS LAST, `message` ASC COLLATE 'en', Timestamp DESC",
+        'Timestamp DESC',
+      ),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('keeps a sort on a different name that starts with the alias', () => {
+    expect(
+      orderByAfterRemovingSelectItem(
+        'upper(Body) AS message',
+        'message_id DESC',
+        'Timestamp DESC',
+      ),
+    ).toBe('message_id DESC');
+  });
+});
+
+describe('orderByAfterSelectChange', () => {
+  const change = (
+    prevSelect: string,
+    nextSelect: string,
+    orderBy: string,
+    fallbackOrderBy = 'Timestamp DESC',
+  ) =>
+    orderByAfterSelectChange({
+      prevSelect,
+      nextSelect,
+      orderBy,
+      fallbackOrderBy,
+      sourceOrderBy: 'Timestamp DESC',
+    });
+
+  it('leaves the sort alone when no column left the list', () => {
+    expect(change('Timestamp', 'Timestamp, Body', 'Body ASC')).toBe('Body ASC');
+    expect(change('Timestamp, Body', 'Body, Timestamp', '')).toBe('');
+  });
+
+  it('drops the sort on the alias of a column that left', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp',
+        'message DESC, Timestamp ASC',
+      ),
+    ).toBe('Timestamp ASC');
+  });
+
+  it('keeps the sort when the alias is still defined, even on a new expression', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp, lower(Body) AS message',
+        'message DESC',
+      ),
+    ).toBe('message DESC');
+  });
+
+  it('falls back when every sort key went with its column', () => {
+    expect(
+      change('Timestamp, upper(Body) AS message', 'Timestamp', 'message DESC'),
+    ).toBe('Timestamp DESC');
+  });
+
+  it('strips the alias from the fallback sort when the form sort is empty', () => {
+    expect(
+      change(
+        'Timestamp, upper(Body) AS message',
+        'Timestamp',
+        '',
+        'message DESC, ServiceName ASC',
+      ),
+    ).toBe('ServiceName ASC');
+  });
+});
+
+describe('getLogSeverityLevel', () => {
+  it.each([
+    [12, 'error', undefined],
+    [13, undefined, 'warn'],
+    [16, 'error', 'warn'],
+    [17, 'info', 'error'],
+    ['17', undefined, 'error'],
+    [0, 'ERROR', 'error'],
+    [undefined, 'Warning', 'warn'],
+    ['', 'fatal', 'error'],
+    [undefined, 'info', undefined],
+  ])('maps %p and %p to %p', (severityNumber, severityText, expected) => {
+    expect(getLogSeverityLevel({ severityNumber, severityText })).toBe(
+      expected,
+    );
+  });
 });
 
 describe('getColorFromCSSToken', () => {
@@ -1547,19 +1327,23 @@ describe('getColorFromCSSToken', () => {
     // value (and shouldn't be relied upon by JS callers).
     const getComputedStyleSpy = jest
       .spyOn(global, 'getComputedStyle')
-      .mockReturnValue({
-        getPropertyValue: () => '#should-be-ignored',
-      } as unknown as CSSStyleDeclaration);
+      .mockReturnValue(
+        fromPartial<CSSStyleDeclaration>({
+          getPropertyValue: () => '#should-be-ignored',
+        }),
+      );
 
     expect(getColorFromCSSToken('chart-blue')).toBe(COLORS[0]);
     expect(getComputedStyleSpy).not.toHaveBeenCalled();
   });
 
   it('returns the CSS variable value for semantic tokens when provided', () => {
-    jest.spyOn(global, 'getComputedStyle').mockReturnValue({
-      getPropertyValue: (name: string) =>
-        name === '--color-chart-success' ? '#theme-green' : '',
-    } as unknown as CSSStyleDeclaration);
+    jest.spyOn(global, 'getComputedStyle').mockReturnValue(
+      fromPartial<CSSStyleDeclaration>({
+        getPropertyValue: (name: string) =>
+          name === '--color-chart-success' ? '#theme-green' : '',
+      }),
+    );
 
     expect(getColorFromCSSToken('chart-success')).toBe('#theme-green');
   });
@@ -1569,8 +1353,7 @@ describe('getColorFromCSSToken', () => {
       throw new Error('getComputedStyle unavailable');
     });
 
-    // Defaults to HyperDX in jsdom because the document has no
-    // theme-clickstack class.
+    // Falls back to the semantic palette when the CSS var cannot be read.
     expect(getColorFromCSSToken('chart-success')).toBe('#3ca951');
     expect(getColorFromCSSToken('chart-warning')).toBe('#efb118');
     expect(getColorFromCSSToken('chart-error')).toBe('#ff725c');

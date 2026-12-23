@@ -2,9 +2,10 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
-import { parseAsJson, parseAsString, useQueryState } from 'nuqs';
+import { parseAsString, useQueryState } from 'nuqs';
 import { useForm } from 'react-hook-form';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { Badge, Separator } from '@clickhouse/click-ui';
 import { SavedChartConfig, SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
   Alert,
@@ -12,10 +13,8 @@ import {
   Box,
   Button,
   Collapse,
-  Divider,
   Group,
   Loader,
-  Pill,
   Skeleton,
   Stack,
   Text,
@@ -29,21 +28,21 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 
 import api from '@/api';
+import { useBrandDisplayName, usePageTitle } from '@/brand';
 import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
 import EditTimeChartForm from '@/components/DBEditTimeChartForm';
 import { InputControlled } from '@/components/InputControlled';
 import { SourceSelectControlled } from '@/components/SourceSelect';
-import { IS_ALERT_DETAILS_ENABLED } from '@/config';
 import { useChartAssistant } from '@/hooks/ai';
 import { useAlertSeededChartConfig } from '@/hooks/useAlertSeededChartConfig';
 import { useResolvedSourceParam } from '@/hooks/useResolvedSourceParam';
-import { withAppNav } from '@/layout';
+import { withAppNavForSurface } from '@/layout';
 import { useSources } from '@/source';
-import { useBrandDisplayName } from '@/theme/ThemeProvider';
 import { useDefaultTimeRange, useNewTimeQuery } from '@/timeQuery';
 import { useLocalStorage } from '@/utils';
 import { buildInlineAlertPayload } from '@/utils/alerts';
 import { getApiErrorMessage } from '@/utils/apiErrors';
+import { parseAsJsonEncoded } from '@/utils/queryParsers';
 
 import OnboardingModal from './components/OnboardingModal';
 
@@ -146,7 +145,10 @@ function AIAssistant({
             {brandName} server.
           </Text>
         </Alert>
-        <Divider mt="sm" />
+        <Separator
+          size="xs"
+          style={{ marginTop: 'var(--mantine-spacing-sm)' }}
+        />
       </Box>
     );
   } else if (!aiAssistantEnabled) {
@@ -166,7 +168,7 @@ function AIAssistant({
             <Text size="xxs">AI Assistant [A]</Text>
           </Group>
         </Button>
-        <Pill size="xs">Experimental</Pill>
+        <Badge size="sm" text="Experimental" state="info" />
       </Group>
       <Collapse expanded={opened}>
         {opened && (
@@ -202,7 +204,7 @@ function AIAssistant({
           </form>
         )}
       </Collapse>
-      <Divider />
+      <Separator size="xs" />
     </Box>
   );
 }
@@ -211,7 +213,7 @@ const DEFAULT_INTERVAL = 'Past 1h';
 
 function DBChartExplorerPage() {
   const defaultTimeRange = useDefaultTimeRange(DEFAULT_INTERVAL);
-  const brandName = useBrandDisplayName();
+  const title = usePageTitle('Chart Explorer');
   const {
     searchedTimeRange,
     displayedTimeInputValue,
@@ -232,7 +234,7 @@ function DBChartExplorerPage() {
 
   const [rawChartConfig, setChartConfig] = useQueryState(
     'config',
-    parseAsJson<SavedChartConfig>().withDefault({
+    parseAsJsonEncoded<SavedChartConfig>().withDefault({
       ...DEFAULT_CHART_CONFIG,
       source: sources?.[0]?.id ?? '',
       connection: sources?.[0]?.connection,
@@ -283,11 +285,7 @@ function DBChartExplorerPage() {
               Alert created.{' '}
               <Anchor
                 component={Link}
-                href={
-                  IS_ALERT_DETAILS_ENABLED && created?.id
-                    ? `/alerts/${created.id}`
-                    : '/alerts'
-                }
+                href={created?.id ? `/alerts/${created.id}` : '/alerts'}
                 inherit
                 underline="always"
               >
@@ -316,7 +314,7 @@ function DBChartExplorerPage() {
   return (
     <Box data-testid="chart-explorer-page" p="sm">
       <Head>
-        <title>Chart Explorer - {brandName}</title>
+        <title>{title}</title>
       </Head>
       <OnboardingModal />
       <AIAssistant
@@ -362,6 +360,6 @@ const DBChartExplorerPageDynamic = dynamic(async () => DBChartExplorerPage, {
 });
 
 // @ts-expect-error next/dynamic component type does not include the getLayout static
-DBChartExplorerPageDynamic.getLayout = withAppNav;
+DBChartExplorerPageDynamic.getLayout = withAppNavForSurface('chart-explorer');
 
 export default DBChartExplorerPageDynamic;

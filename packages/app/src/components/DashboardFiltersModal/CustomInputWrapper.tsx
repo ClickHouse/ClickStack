@@ -1,4 +1,5 @@
 import { FieldError, Merge } from 'react-hook-form';
+import { Label } from '@clickhouse/click-ui';
 import { Input, Tooltip } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
 
@@ -22,9 +23,9 @@ export const CustomInputWrapper = ({
 
   return (
     <div>
-      <Input.Label>{label}</Input.Label>
+      <Label>{label}</Label>
       {tooltipText && (
-        <Tooltip label={tooltipText}>
+        <Tooltip label={tooltipText} multiline maw={400}>
           <IconInfoCircle size={14} className="ms-2" />
         </Tooltip>
       )}

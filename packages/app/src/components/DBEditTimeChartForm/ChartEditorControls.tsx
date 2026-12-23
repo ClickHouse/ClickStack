@@ -8,20 +8,19 @@ import {
   UseFormSetValue,
   useWatch,
 } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
+import { displayTypeSupportsBuilderAlerts } from '@hyperdx/common-utils/dist/core/utils';
 import { isBuilderChartConfig } from '@hyperdx/common-utils/dist/guards';
 import {
   ChartConfigWithOptTimestamp,
   DisplayType,
+  HeatmapMode,
   SourceKind,
   TSource,
 } from '@hyperdx/common-utils/dist/types';
-import { Box, Button, Divider, Flex, Group, Switch, Text } from '@mantine/core';
-import {
-  IconBell,
-  IconCirclePlus,
-  IconMathFunction,
-} from '@tabler/icons-react';
+import { Button, Flex, Group, Switch, Text } from '@mantine/core';
+import { IconCirclePlus, IconMathFunction } from '@tabler/icons-react';
 
 import {
   ChartEditorFormState,
@@ -44,6 +43,7 @@ import { getEventBody, isSingleExpression } from '@/source';
 import { DEFAULT_TILE_ALERT } from '@/utils/alerts';
 
 import { OnClickFormButton } from './OnClickForm/OnClickFormButton';
+import { AlertPanelButton } from './AlertPanelButton';
 import { ChartFormulaEditor } from './ChartFormulaEditor';
 import { ChartSeriesEditor } from './ChartSeriesEditor';
 import { HeatmapSeriesEditor } from './HeatmapSeriesEditor';
@@ -75,6 +75,8 @@ type ChartEditorControlsProps = {
   additionalWarnings?: string[];
   /** Whether this editor offers an alert (see EditTimeChartForm.enableAlerts). */
   alertsEnabled?: boolean;
+  /** Why an alert can't be added; shows the alert button disabled. */
+  alertsDisabledReason?: string;
   /** Hides the alert editor's remove control. */
   isAlertRequired?: boolean;
   isRawSqlInput: boolean;
@@ -83,7 +85,8 @@ type ChartEditorControlsProps = {
   chartConfigForExplanations?: ChartConfigWithOptTimestamp;
   onSubmit: (suppressErrorNotification?: boolean) => void;
   openDisplaySettings: () => void;
-  openHeatmapSettings: () => void;
+  heatmapMode: HeatmapMode;
+  onHeatmapModeChange: (mode: HeatmapMode) => void;
 };
 
 export function ChartEditorControls({
@@ -110,6 +113,7 @@ export function ChartEditorControls({
   alert,
   additionalWarnings,
   alertsEnabled,
+  alertsDisabledReason,
   isAlertRequired,
   isRawSqlInput,
   dashboardId,
@@ -117,7 +121,8 @@ export function ChartEditorControls({
   chartConfigForExplanations,
   onSubmit,
   openDisplaySettings,
-  openHeatmapSettings,
+  heatmapMode,
+  onHeatmapModeChange,
 }: ChartEditorControlsProps) {
   // Formulas (HDX-5080): derived series computed from the chart's series via
   // letter-ref arithmetic expressions. Metric and event (log/trace) sources,
@@ -185,6 +190,18 @@ export function ChartEditorControls({
   const chartName = useWatch({ control, name: 'name' });
   const hasGroupBy = typeof groupBy === 'string' && groupBy.trim().length > 0;
 
+  const showAlertButton =
+    (alert != null && !isRawSqlInput) ||
+    (displayTypeSupportsBuilderAlerts(displayType) &&
+      (alertsEnabled || alertsDisabledReason != null) &&
+      !IS_LOCAL_MODE);
+
+  const alertWarning = useMemo(
+    () =>
+      additionalWarnings?.length ? additionalWarnings.join(' ') : undefined,
+    [additionalWarnings],
+  );
+
   return (
     <>
       <Flex mb="md" align="center" justify="space-between">
@@ -198,6 +215,7 @@ export function ChartEditorControls({
             name="source"
             data-testid="source-selector"
             allowedSourceKinds={allowedSourceKinds}
+            allowSourceVariables
             onSchemaPreview={() => setIsSourceSchemaPreviewOpen(true)}
             isSchemaPreviewEnabled={isSourceSchemaPreviewEnabled(tableSource)}
           />
@@ -224,12 +242,18 @@ export function ChartEditorControls({
       </Flex>
       {displayType === DisplayType.Heatmap && Array.isArray(select) ? (
         <HeatmapSeriesEditor
+          key={fields[0]?.id}
           control={control}
           setValue={setValue}
+          clearErrors={clearErrors}
+          errors={errors}
           tableSource={tableSource}
           dateRange={dateRange}
+          parentRef={parentRef}
           onSubmit={onSubmit}
-          onOpenDisplaySettings={openHeatmapSettings}
+          onOpenDisplaySettings={openDisplaySettings}
+          mode={heatmapMode}
+          onModeChange={onHeatmapModeChange}
         />
       ) : displayType === DisplayType.EventPatterns ? (
         <Flex gap="xs" direction="column">
@@ -320,7 +344,13 @@ export function ChartEditorControls({
             ))}
           {fields.length > 1 && displayType !== DisplayType.Number && (
             <>
-              <Divider mt="md" mb="sm" />
+              <Separator
+                size="xs"
+                style={{
+                  marginTop: 'var(--mantine-spacing-md)',
+                  marginBottom: 'var(--mantine-spacing-sm)',
+                }}
+              />
               <div
                 className="gap-2"
                 style={{
@@ -383,7 +413,13 @@ export function ChartEditorControls({
               </div>
             </>
           )}
-          <Divider mt="md" mb="sm" />
+          <Separator
+            size="xs"
+            style={{
+              marginTop: 'var(--mantine-spacing-md)',
+              marginBottom: 'var(--mantine-spacing-sm)',
+            }}
+          />
           <Flex mt={4} align="center" justify="space-between">
             <Group gap="xs">
               {canAddSeries && (
@@ -489,27 +525,19 @@ export function ChartEditorControls({
                     checked={ratioMode === 'share_of_total'}
                   />
                 )}
-              {(displayType === DisplayType.Line ||
-                displayType === DisplayType.StackedBar ||
-                displayType === DisplayType.Number) &&
-                alertsEnabled &&
-                !alert &&
-                !IS_LOCAL_MODE && (
-                  <Button
-                    variant="subtle"
-                    data-testid="alert-button"
-                    size="sm"
-                    onClick={() =>
-                      setValue('alert', {
-                        ...DEFAULT_TILE_ALERT,
-                        ...(chartName && { displayName: chartName }),
-                      })
-                    }
-                  >
-                    <IconBell size={14} className="me-2" />
-                    Add Alert
-                  </Button>
-                )}
+              {showAlertButton && (
+                <AlertPanelButton
+                  hasAlert={alert != null}
+                  disabledReason={alertsDisabledReason}
+                  warning={alertWarning}
+                  onAddAlert={() =>
+                    setValue('alert', {
+                      ...DEFAULT_TILE_ALERT,
+                      ...(chartName && { displayName: chartName }),
+                    })
+                  }
+                />
+              )}
             </Group>
             <Group>
               {displayType === DisplayType.Table && (
@@ -569,22 +597,16 @@ export function ChartEditorControls({
         </Flex>
       )}
       {alert && !isRawSqlInput && (
-        <Box mt="sm">
-          <TileAlertEditor
-            control={control}
-            setValue={setValue}
-            alert={alert}
-            dashboardId={dashboardId}
-            onRemove={
-              isAlertRequired ? undefined : () => setValue('alert', undefined)
-            }
-            warning={
-              additionalWarnings?.length
-                ? additionalWarnings.join(' ')
-                : undefined
-            }
-          />
-        </Box>
+        <TileAlertEditor
+          control={control}
+          setValue={setValue}
+          alert={alert}
+          dashboardId={dashboardId}
+          onRemove={
+            isAlertRequired ? undefined : () => setValue('alert', undefined)
+          }
+          warning={alertWarning}
+        />
       )}
     </>
   );

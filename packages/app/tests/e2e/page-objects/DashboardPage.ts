@@ -6,6 +6,7 @@ import { DisplayType } from '@hyperdx/common-utils/dist/types';
 import { expect, Locator, Page } from '@playwright/test';
 
 import { ChartEditorComponent } from '../components/ChartEditorComponent';
+import { HeatmapComponent } from '../components/HeatmapComponent';
 import { TimePickerComponent } from '../components/TimePickerComponent';
 import {
   dismissSqlAutocomplete,
@@ -13,6 +14,12 @@ import {
   replaceEditorText,
 } from '../utils/locators';
 import { switchWhereLanguage } from '../utils/lucene-autocomplete';
+
+const TILE_CELL_ACTION_NAMES = {
+  include: 'Toggle filter for this value',
+  exclude: 'Exclude this value',
+  copy: 'Copy field value',
+} as const;
 
 /** The "Dropdown values filter" on a dashboard filter, and its language. */
 export type FilterWhereOptions = {
@@ -31,7 +38,7 @@ export type FilterRequirementOptions = {
  * Used with verifyTileFormFromConfig
  */
 export type TileConfig = {
-  displayType: Exclude<DisplayType, 'heatmap'>;
+  displayType: DisplayType;
   sourceId?: string;
   select?:
     | {
@@ -55,7 +62,8 @@ type SeriesType =
   | 'markdown'
   | 'pie'
   | 'event_patterns'
-  | 'bar';
+  | 'bar'
+  | 'heatmap';
 
 /**
  * Series data structure for chart verification
@@ -70,7 +78,7 @@ export type SeriesData = {
   whereLanguage?: 'sql' | 'lucene';
   groupBy?: string[];
   alias?: string;
-  displayType?: 'line' | 'stacked_bar';
+  displayType?: 'line' | 'stacked_bar' | 'stacked_line';
   sortOrder?: 'desc' | 'asc';
   fields?: string[]; // For search type
   content?: string; // For markdown type
@@ -91,7 +99,6 @@ export class DashboardPage {
   private readonly addDropdownButton: Locator;
   private readonly addTileMenuItem: Locator;
   private readonly addGroupMenuItem: Locator;
-  private readonly dashboardNameHeading: Locator;
   private readonly searchSubmitButton: Locator;
   private readonly liveButton: Locator;
   private readonly tempDashboardBanner: Locator;
@@ -106,6 +113,8 @@ export class DashboardPage {
   readonly variableEnabledCheckbox: Locator;
   readonly requiredFilterCheckbox: Locator;
   readonly globalRequirementCheckbox: Locator;
+  readonly singleSelectCheckbox: Locator;
+  readonly allowAllCheckbox: Locator;
   readonly variableNameInput: Locator;
   private readonly saveButton: Locator;
   private readonly tileSourceSelector: Locator;
@@ -147,7 +156,6 @@ export class DashboardPage {
       '[data-testid="search-submit-button"]',
     );
     this.liveButton = page.locator('button:has-text("Live")');
-    this.dashboardNameHeading = page.getByRole('heading', { level: 3 });
     this.granularityPicker = page.getByTestId('granularity-picker');
     this.tempDashboardBanner = page.locator(
       '[data-testid="temporary-dashboard-banner"]',
@@ -173,6 +181,10 @@ export class DashboardPage {
     this.globalRequirementCheckbox = page.getByTestId(
       'filter-global-requirement-checkbox',
     );
+    this.singleSelectCheckbox = page.getByTestId(
+      'filter-single-select-checkbox',
+    );
+    this.allowAllCheckbox = page.getByTestId('filter-allow-all-checkbox');
     this.variableNameInput = page.getByTestId('filter-variable-name-input');
     this.saveButton = page.getByTestId('chart-save-button');
 
@@ -242,6 +254,10 @@ export class DashboardPage {
   async createNewDashboard() {
     await this.createDashboardButton.click();
     await this.page.waitForURL(/\/dashboards\/.+/);
+    // The URL changes before the temporary dashboard page is swapped for the
+    // saved one. A rename typed in between lands on the temporary dashboard
+    // and is lost. The save button only exists on the temporary page.
+    await expect(this.createDashboardButton).toBeHidden({ timeout: 15000 });
   }
 
   async changeGranularity(granularity: string) {
@@ -257,27 +273,14 @@ export class DashboardPage {
    * Edit dashboard name
    */
   async editDashboardName(newName: string) {
-    // Wait for initial dashboard name to load
-    const defaultNameHeading = this.page.getByRole('heading', {
-      name: 'My Dashboard',
-      level: 3,
-    });
-    await defaultNameHeading.waitFor({ state: 'visible', timeout: 5000 });
-
-    // Double-click to enter edit mode
-    await defaultNameHeading.dblclick();
-
-    // Fill in new name
-    const nameInput = this.page.locator('input[placeholder="Name"]');
-    await nameInput.fill(newName);
-    await this.page.keyboard.press('Enter');
-
-    // Wait for the name to be saved
-    const updatedHeading = this.page.getByRole('heading', {
-      name: newName,
-      level: 3,
-    });
-    await updatedHeading.waitFor({ state: 'visible', timeout: 10000 });
+    // The default name depends on how the dashboard was created: the list-page
+    // "Saved Dashboard" action names it "My Dashboard", while saving a
+    // temporary dashboard carries its name over ("My New Dashboard" by
+    // default). Read whatever is there rather than assuming one.
+    const nameInput = this.page.getByTestId('dashboard-name-input');
+    await expect(nameInput).not.toHaveValue('', { timeout: 10000 });
+    const currentName = await nameInput.inputValue();
+    await this.renameDashboard(currentName, newName);
   }
 
   /**
@@ -286,23 +289,18 @@ export class DashboardPage {
    * earlier in the same test).
    */
   async renameDashboard(currentName: string, newName: string) {
-    const currentHeading = this.page.getByRole('heading', {
-      name: currentName,
-      level: 3,
-    });
-    await currentHeading.waitFor({ state: 'visible', timeout: 10000 });
+    const nameInput = this.page.getByTestId('dashboard-name-input');
+    await expect(nameInput).toHaveValue(currentName, { timeout: 10000 });
 
-    await currentHeading.dblclick();
-
-    const nameInput = this.page.locator('input[placeholder="Name"]');
     await nameInput.fill(newName);
-    await this.page.keyboard.press('Enter');
+    await nameInput.press('Enter');
 
-    const updatedHeading = this.page.getByRole('heading', {
-      name: newName,
-      level: 3,
+    // The document title comes from the saved dashboard, so it only changes
+    // once the rename has persisted.
+    const escaped = newName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await expect(this.page).toHaveTitle(new RegExp(`^${escaped} - `), {
+      timeout: 10000,
     });
-    await updatedHeading.waitFor({ state: 'visible', timeout: 10000 });
   }
 
   /**
@@ -578,6 +576,10 @@ export class DashboardPage {
   async openNewTileEditor() {
     await this.createDashboardButton.click();
     await this.page.waitForURL(/\/dashboards\/.+/);
+    // The URL changes before the temporary dashboard page is swapped for the
+    // saved one. A rename typed in between lands on the temporary dashboard
+    // and is lost. The save button only exists on the temporary page.
+    await expect(this.createDashboardButton).toBeHidden({ timeout: 15000 });
     await this.addDropdownButton.click();
     await this.addTileMenuItem.click();
     await expect(this.chartEditor.nameInput).toBeVisible();
@@ -649,6 +651,16 @@ export class DashboardPage {
     return this.getTiles().nth(index);
   }
 
+  getTileHeatmap(tileIndex = 0) {
+    return new HeatmapComponent(this.page, this.getTile(tileIndex));
+  }
+
+  getTileTimeChart(tileIndex = 0): Locator {
+    return this.getTile(tileIndex)
+      .locator('.recharts-responsive-container')
+      .first();
+  }
+
   /**
    * Hover over a tile to reveal action buttons
    */
@@ -672,6 +684,33 @@ export class DashboardPage {
       .locator('[data-testid^="tile-actions-button-"]')
       .nth(tileIndex)
       .click();
+  }
+
+  /**
+   * Open the actions menu of the tile with this id. Narrow tiles swap the
+   * toolbar for a single collapsed menu button.
+   */
+  async openTileActionsMenuById(tileId: string, { narrow = false } = {}) {
+    const tile = this.getTileById(tileId);
+    await tile.scrollIntoViewIfNeeded();
+    await tile.hover();
+    const trigger = narrow
+      ? tile.locator('button').filter({ visible: true })
+      : this.page.getByTestId(`tile-actions-button-${tileId}`);
+    await trigger.click();
+  }
+
+  getTileMenuItem(name: string): Locator {
+    return this.page.getByRole('menuitem', { name, exact: true });
+  }
+
+  /**
+   * Open the "Move to group" submenu of an open tile menu.
+   */
+  async openMoveToGroupSubmenu(): Promise<Locator> {
+    const item = this.getTileMenuItem('Move to group');
+    await item.hover();
+    return this.page.locator(`#${await item.getAttribute('aria-controls')}`);
   }
 
   /**
@@ -829,6 +868,16 @@ export class DashboardPage {
     return this.page.locator('.recharts-responsive-container');
   }
 
+  /** A time-chart display-switcher option in a tile's toolbar. */
+  getTileDisplaySwitcherOption(
+    displayType: 'line' | 'stacked_bar' | 'stacked_line',
+    tileIndex = 0,
+  ) {
+    return this.getTile(tileIndex).getByTestId(
+      `display-switcher-${displayType}`,
+    );
+  }
+
   /**
    * Read the trimmed text of all th cells in the first thead tr of the
    * given tile's rendered table. Waits for the table to be visible first.
@@ -972,14 +1021,10 @@ export class DashboardPage {
     await this.setFilterRequirement(variableOptions);
 
     if (appliesToSourceNames && appliesToSourceNames.length > 0) {
-      for (const appliesName of appliesToSourceNames) {
-        await this.appliesToSourceSelector.click();
-        await this.page
-          .getByRole('option', { name: appliesName, exact: true })
-          .click();
-      }
-      // Close the dropdown so the save button is clickable.
-      await this.page.keyboard.press('Escape');
+      await this.selectSourcesInMultiSelect(
+        this.appliesToSourceSelector,
+        appliesToSourceNames,
+      );
     }
 
     const saveFilterButton = this.page.getByTestId('save-filter-button');
@@ -1042,8 +1087,9 @@ export class DashboardPage {
   }
 
   /**
-   * Fill the "Dropdown values filter" (the filter's `where`) in the open filter
-   * edit form, replacing whatever is there.
+   * Fill the "Dropdown values filter" (the filter's `where`, an ad hoc filter's
+   * "Keys and values filter") in the open filter edit form, replacing whatever
+   * is there.
    *
    * The language is always set explicitly: the form seeds it from the
    * `hdx-search-where-language` localStorage key, which other specs write, so
@@ -1155,6 +1201,48 @@ export class DashboardPage {
 
   getFilterItemByName(name: string) {
     return this.page.getByTestId(`dashboard-filter-item-${name}`);
+  }
+
+  /**
+   * The display names of the filters in the Edit Filters modal's list, in the
+   * order they are rendered. Used to assert reordering.
+   */
+  async getFilterListItemNames(): Promise<string[]> {
+    const items = this.page
+      .getByTestId('dashboard-filters-list')
+      .locator('[data-testid^="dashboard-filter-item-"]');
+    const count = await items.count();
+    const names: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const testId = await items.nth(i).getAttribute('data-testid');
+      names.push((testId ?? '').replace('dashboard-filter-item-', ''));
+    }
+    return names;
+  }
+
+  /** Move a filter up one position in the Edit Filters modal's list. */
+  async moveFilterUp(name: string) {
+    await this.page.getByTestId(`move-filter-up-button-${name}`).click();
+  }
+
+  /** Move a filter down one position in the Edit Filters modal's list. */
+  async moveFilterDown(name: string) {
+    await this.page.getByTestId(`move-filter-down-button-${name}`).click();
+  }
+
+  /** The up control for a filter row, for asserting its disabled state. */
+  getMoveFilterUpButton(name: string): Locator {
+    return this.page.getByTestId(`move-filter-up-button-${name}`);
+  }
+
+  /** The down control for a filter row, for asserting its disabled state. */
+  getMoveFilterDownButton(name: string): Locator {
+    return this.page.getByTestId(`move-filter-down-button-${name}`);
+  }
+
+  /** The filters list's summary of which sources a filter broadcasts to. */
+  getFilterBroadcastTarget(name: string) {
+    return this.page.getByTestId(`dashboard-filter-applies-to-${name}`);
   }
 
   getFilterSelectByName(name: string) {
@@ -1371,7 +1459,14 @@ export class DashboardPage {
 
   /** Switch the add-filter form between the available value types. */
   async selectFilterType(
-    label: 'Queried values' | 'Static values' | 'PromQL label values',
+    label:
+      | 'SQL expression values'
+      | 'SQL query values'
+      | 'Static values'
+      | 'PromQL label values'
+      | 'Ad hoc keys and values'
+      | 'Data source'
+      | 'Connection',
   ) {
     await this.getFilterTypePicker().click();
     await this.getFilterOption(label).click();
@@ -1427,7 +1522,11 @@ export class DashboardPage {
   async addStaticListFilterToDashboard(
     name: string,
     options: string[],
-    variableOptions?: { variableName?: string } & FilterRequirementOptions,
+    variableOptions?: {
+      variableName?: string;
+      singleSelect?: boolean;
+      allowAll?: boolean;
+    } & FilterRequirementOptions,
   ) {
     await this.addFiltersButton.click();
     await this.selectFilterType('Static values');
@@ -1438,12 +1537,81 @@ export class DashboardPage {
     if (variableOptions?.variableName !== undefined) {
       await this.variableNameInput.fill(variableOptions.variableName);
     }
+    if (variableOptions?.singleSelect !== undefined) {
+      await this.singleSelectCheckbox.setChecked(variableOptions.singleSelect);
+    }
+    if (variableOptions?.allowAll !== undefined) {
+      await this.allowAllCheckbox.setChecked(variableOptions.allowAll);
+    }
     await this.setFilterRequirement(variableOptions);
     await this.page.getByTestId('save-filter-button').click();
     await this.getFilterItemByName(name).waitFor({
       state: 'visible',
       timeout: 10000,
     });
+  }
+
+  /**
+   * Add a data source variable offering sources of the given kinds, by their
+   * labels in the form (e.g. 'Logs'), and wait for it in the filters list.
+   */
+  async addDataSourceFilterToDashboard(
+    name: string,
+    kindLabels: string[],
+    variableName: string,
+    options?: Pick<FilterRequirementOptions, 'globalRequirement'> & {
+      connectionLabel?: string;
+    },
+  ) {
+    await this.addFiltersButton.click();
+    await this.selectFilterType('Data source');
+    await this.getFilterNameInput().fill(name);
+    const kindsInput = this.page.getByTestId(
+      'filter-allowed-source-kinds-input',
+    );
+    for (const label of kindLabels) {
+      await kindsInput.click();
+      await this.getFilterOption(label).click();
+    }
+    if (options?.connectionLabel !== undefined) {
+      // Close the kinds dropdown, which covers this input; Escape would close
+      // the modal instead
+      await this.getFilterNameInput().click();
+      await this.page
+        .getByTestId('filter-data-source-connection-input')
+        .click();
+      await this.getFilterOption(options.connectionLabel).click();
+    }
+    await this.variableNameInput.fill(variableName);
+    if (options?.globalRequirement !== undefined) {
+      await this.globalRequirementCheckbox.setChecked(
+        options.globalRequirement,
+      );
+    }
+    await this.page.getByTestId('save-filter-button').click();
+    await this.getFilterItemByName(name).waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+  }
+
+  /** Add a connection variable and wait for it in the filters list. */
+  async addConnectionFilterToDashboard(name: string, variableName: string) {
+    await this.addFiltersButton.click();
+    await this.selectFilterType('Connection');
+    await this.getFilterNameInput().fill(name);
+    await this.variableNameInput.fill(variableName);
+    await this.page.getByTestId('save-filter-button').click();
+    await this.getFilterItemByName(name).waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+  }
+
+  /** Pick a value in a data source or connection variable's filter bar select. */
+  async selectReferenceFilterValue(filterName: string, optionLabel: string) {
+    await this.getFilterSelectByName(filterName).click();
+    await this.getFilterOption(optionLabel).click();
   }
 
   /** The PromQL filter form's label field. */
@@ -1530,6 +1698,365 @@ export class DashboardPage {
     });
   }
 
+  /** The SQL query filter form's preview of the values its query returns. */
+  getSqlQueryFilterPreview(): Locator {
+    return this.getFilterForm().getByTestId('filter-sql-preview');
+  }
+
+  /** The values listed in that preview, joined with ", ". */
+  getSqlQueryFilterPreviewValues(): Locator {
+    return this.getFilterForm().getByTestId('filter-sql-preview-values');
+  }
+
+  /** The SQL query filter form's generated SQL section. */
+  getSqlQueryFilterGeneratedSql(): Locator {
+    return this.getFilterForm().getByTestId('filter-sql-generated-sql');
+  }
+
+  /** Expand the generated SQL section, which starts collapsed. */
+  async openSqlQueryFilterGeneratedSql() {
+    await this.getSqlQueryFilterGeneratedSql()
+      .getByRole('button', { name: 'Generated SQL' })
+      .click();
+  }
+
+  /** Run the SQL query filter form's query and show its values. */
+  async previewSqlQueryFilter() {
+    await this.getFilterForm().getByTestId('filter-sql-preview-button').click();
+  }
+
+  /**
+   * Fill the open SQL query filter form. The selects carry their test ids on a
+   * wrapper, so their inputs are reached through it.
+   */
+  async fillSqlQueryFilterForm({
+    name,
+    connectionName,
+    sourceName,
+    sql,
+    variableName,
+    allowAll,
+  }: {
+    name: string;
+    connectionName: string;
+    sourceName?: string;
+    sql: string;
+    variableName?: string;
+    allowAll?: boolean;
+  }) {
+    const form = this.getFilterForm();
+    await this.selectFilterType('SQL query values');
+    await this.getFilterNameInput().fill(name);
+    await form
+      .getByTestId('filter-connection-select')
+      .locator('input:visible')
+      .first()
+      .click();
+    await this.getFilterOption(connectionName).click();
+    if (sourceName !== undefined) {
+      await form
+        .getByTestId('filter-sql-source-select')
+        .locator('input:visible')
+        .first()
+        .click();
+      await this.getFilterOption(sourceName).click();
+    }
+    await form
+      .getByTestId('filter-sql-template-input')
+      .locator('.cm-content')
+      .click();
+    await this.page.keyboard.press(
+      process.platform === 'darwin' ? 'Meta+A' : 'Control+A',
+    );
+    await this.page.keyboard.press('Backspace');
+    // insertText, not type: CodeMirror's bracket auto-closing would corrupt
+    // the macro calls.
+    await this.page.keyboard.insertText(sql);
+    await dismissSqlAutocomplete(this.page);
+    if (variableName !== undefined) {
+      await this.variableNameInput.fill(variableName);
+    }
+    if (allowAll !== undefined) {
+      await this.allowAllCheckbox.setChecked(allowAll);
+    }
+  }
+
+  /**
+   * Add a dashboard filter whose dropdown lists the first column of a SQL
+   * query. Assumes the Edit Filters modal is already open; leaves it open on
+   * the filters list, having waited for the new filter to land there.
+   */
+  async addSqlQueryFilterToDashboard(
+    options: Parameters<DashboardPage['fillSqlQueryFilterForm']>[0],
+  ) {
+    await this.addFiltersButton.click();
+    await this.fillSqlQueryFilterForm(options);
+    await this.page.getByTestId('save-filter-button').click();
+    await this.getFilterItemByName(options.name).waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+  }
+
+  /** The ad hoc filter form's ClickHouse / Prometheus source type control. */
+  getAdhocFilterSourceTypeControl(): Locator {
+    return this.getFilterForm().getByTestId('adhoc-filter-source-type');
+  }
+
+  /** The ad hoc filter form's data sources multi-select. */
+  getAdhocFilterSourcesInput(): Locator {
+    return this.getFilterForm().getByTestId('adhoc-filter-sources');
+  }
+
+  /** Switch the ad hoc filter form between ClickHouse and Prometheus sources. */
+  async selectAdhocFilterSourceType(label: 'ClickHouse' | 'Prometheus') {
+    await this.getAdhocFilterSourceTypeControl()
+      .getByText(label, { exact: true })
+      .click();
+  }
+
+  /** Add `sourceNames` to a source multi-select, then close its dropdown. */
+  async selectSourcesInMultiSelect(input: Locator, sourceNames: string[]) {
+    for (const sourceName of sourceNames) {
+      await input.click();
+      await this.getFilterOption(sourceName).click();
+    }
+    // Close the dropdown so the save button is clickable.
+    await this.page.keyboard.press('Escape');
+  }
+
+  /**
+   * Add an ad hoc filter over `sourceNames` and save it. Assumes the Edit
+   * Filters modal is already open; leaves it open on the filters list, having
+   * waited for the new filter to land there.
+   */
+  async addAdhocFilterToDashboard(
+    name: string,
+    sourceNames: string[],
+    options?: {
+      variableName?: string;
+      sourceType?: 'ClickHouse' | 'Prometheus';
+      where?: FilterWhereOptions;
+    },
+  ) {
+    await this.addFiltersButton.click();
+    await this.selectFilterType('Ad hoc keys and values');
+    await this.getFilterNameInput().fill(name);
+    // Before the sources, since switching the type clears them.
+    if (options?.sourceType) {
+      await this.selectAdhocFilterSourceType(options.sourceType);
+    }
+    await this.selectSourcesInMultiSelect(
+      this.getAdhocFilterSourcesInput(),
+      sourceNames,
+    );
+    if (options?.where) {
+      await this.fillFilterDropdownValuesWhere(options.where);
+    }
+    if (options?.variableName !== undefined) {
+      await this.variableNameInput.fill(options.variableName);
+    }
+    await this.page.getByTestId('save-filter-button').click();
+    await this.getFilterItemByName(name).waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+  }
+
+  /** The filter bar control of an ad hoc filter. */
+  getAdhocFilter(filterName: string): Locator {
+    return this.page.getByTestId(`adhoc-filter-${filterName}`);
+  }
+
+  /** The condition pills of an ad hoc filter in the filter bar. */
+  getAdhocConditionPills(filterName: string): Locator {
+    return this.getAdhocFilter(filterName).getByTestId('adhoc-condition-pill');
+  }
+
+  /** Add a Search tile and save it. */
+  async addSearchTile({
+    chartName,
+    sourceName,
+    select,
+  }: {
+    chartName: string;
+    sourceName: string;
+    select?: string;
+  }) {
+    await this.addTile();
+    await expect(this.chartEditor.nameInput).toBeVisible();
+    await this.chartEditor.waitForDataToLoad();
+    await this.chartEditor.setChartType(DisplayType.Search);
+    await this.chartEditor.setChartName(chartName);
+    await this.chartEditor.selectSource(sourceName);
+    if (select) await this.chartEditor.setSearchSelect(select);
+    await this.chartEditor.save();
+  }
+
+  /**
+   * A hover action of the tile cell under the mouse: `include` / `exclude`
+   * filter on its value, `copy` copies it.
+   */
+  getTileCellActionButton(
+    tile: Locator,
+    action: 'include' | 'exclude' | 'copy',
+  ): Locator {
+    // The previous cell's popover can still be closing
+    return tile
+      .getByRole('button', { name: TILE_CELL_ACTION_NAMES[action] })
+      .last();
+  }
+
+  /** Hover a tile cell showing `value` and return one of its actions. */
+  async getTileCellAction(
+    tile: Locator,
+    value: string | RegExp,
+    action: 'include' | 'exclude' | 'copy',
+    timeout?: number,
+  ): Promise<Locator> {
+    const cell = tile.getByText(value, { exact: true }).first();
+    await cell.hover({ timeout });
+    // The actions render in a popover portaled into the table, not inside the
+    // cell. When the rows re-render, another row can slide under the mouse and
+    // open its own popover, so take the buttons from the dropdown this cell's
+    // aria-controls points at (only set while open), not from the whole tile.
+    const target = cell.locator('xpath=ancestor-or-self::*[@aria-controls][1]');
+    await expect(target).toHaveAttribute('aria-controls', /.+/, { timeout });
+    const dropdownId = await target.getAttribute('aria-controls', { timeout });
+    return this.page
+      .locator(`[id="${dropdownId}"]`)
+      .getByRole('button', { name: TILE_CELL_ACTION_NAMES[action] });
+  }
+
+  /** Hover a tile cell showing `value` and click its include / exclude action. */
+  async filterTileCell(
+    tile: Locator,
+    value: string,
+    action: 'include' | 'exclude',
+  ) {
+    // A click that times out never fired, so retrying can't toggle twice.
+    await expect(async () => {
+      const button = await this.getTileCellAction(tile, value, action, 2000);
+      await button.click({ timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+  }
+
+  /**
+   * Click a time chart tile until its tooltip pins. Recharts only pins when the
+   * click lands on a bucket, so retry.
+   */
+  /** The rows of the pinned chart tooltip, one per series. */
+  getPinnedSeriesRows(): Locator {
+    return this.page.locator('[data-testid^="chart-copy-name-"]');
+  }
+
+  async pinTimeChart(tile: Locator) {
+    const chart = tile.locator('.recharts-responsive-container');
+    const pinnedRow = this.getPinnedSeriesRows();
+    await expect(async () => {
+      await chart.click();
+      await expect(pinnedRow.first()).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30000 });
+  }
+
+  /** Pin the tooltip of a pie slice or bar in a categorical chart tile. */
+  async pinCategoricalChart(tile: Locator) {
+    const entries = tile.locator(
+      '.recharts-pie-sector, .recharts-bar-rectangle',
+    );
+    const pinnedRow = this.getPinnedSeriesRows();
+    // A slice over half the pie covers its own bounding-box center with the
+    // pie's center, which other slices share, so try each until one pins.
+    await expect(async () => {
+      for (const entry of await entries.all()) {
+        try {
+          await entry.click({ timeout: 1000 });
+          await expect(pinnedRow.first()).toBeVisible({ timeout: 1000 });
+          return;
+        } catch {
+          continue;
+        }
+      }
+      throw new Error('No slice or bar pinned a tooltip');
+    }).toPass({ timeout: 30000 });
+  }
+
+  /** The pinned tooltip's filter (`include`) or exclude action per series. */
+  getPinnedSeriesFilterActions(action: 'include' | 'exclude'): Locator {
+    const prefix =
+      action === 'include' ? 'chart-filter-series-' : 'chart-exclude-series-';
+    return this.page.locator(`[data-testid^="${prefix}"]`);
+  }
+
+  /** The open condition editor of an ad hoc filter. */
+  getAdhocConditionEditor(filterName: string): Locator {
+    return this.page.getByTestId(`adhoc-condition-editor-${filterName}`);
+  }
+
+  /** The key, operator, or value input of an ad hoc filter's open editor. */
+  getAdhocConditionInput(
+    filterName: string,
+    input: 'key' | 'operator' | 'value',
+  ): Locator {
+    return this.page.getByTestId(
+      `adhoc-condition-editor-${filterName}-${input}`,
+    );
+  }
+
+  /** A suggestion, matched exactly, in an ad hoc filter's open editor. */
+  getAdhocConditionOption(filterName: string, name: string): Locator {
+    return this.getAdhocConditionEditor(filterName).getByRole('option', {
+      name,
+      exact: true,
+    });
+  }
+
+  /** Open the editor that adds a condition to an ad hoc filter. */
+  async openAddAdhocCondition(filterName: string) {
+    await this.page.getByTestId(`adhoc-filter-add-${filterName}`).click();
+    await this.getAdhocConditionEditor(filterName).waitFor({
+      state: 'visible',
+    });
+  }
+
+  /** Click a condition's pill and change any part of it in the editor. */
+  async editAdhocCondition(
+    filterName: string,
+    pillText: string,
+    changes: { key?: string; operatorLabel?: string; value?: string },
+  ) {
+    await this.getAdhocConditionPills(filterName)
+      .filter({ hasText: pillText })
+      .click();
+    await this.fillAdhocConditionEditor(filterName, changes);
+  }
+
+  /** Fill the open editor's inputs, then apply it. */
+  async fillAdhocConditionEditor(
+    filterName: string,
+    {
+      key,
+      operatorLabel,
+      value,
+    }: { key?: string; operatorLabel?: string; value?: string },
+  ) {
+    if (key !== undefined) {
+      await this.getAdhocConditionInput(filterName, 'key').fill(key);
+    }
+    if (operatorLabel !== undefined) {
+      await this.getAdhocConditionInput(filterName, 'operator').click();
+      await this.getAdhocConditionOption(filterName, operatorLabel).click();
+    }
+    const valueInput = this.getAdhocConditionInput(filterName, 'value');
+    if (value !== undefined) {
+      await valueInput.fill(value);
+    }
+    // Enter applies. Escape would close the whole popover, and the value
+    // suggestions can cover the Apply button.
+    await valueInput.press('Enter');
+    await this.getAdhocConditionEditor(filterName).waitFor({ state: 'hidden' });
+  }
+
   /**
    * The options offered by the dashboard filter dropdown that is currently
    * open, in render order. Scoped to visible nodes: a just-closed dropdown's
@@ -1602,7 +2129,9 @@ export class DashboardPage {
     }
 
     const type: SeriesData['type'] =
-      config.displayType === 'line' || config.displayType === 'stacked_bar'
+      config.displayType === 'line' ||
+      config.displayType === 'stacked_bar' ||
+      config.displayType === 'stacked_line'
         ? 'time'
         : config.displayType;
 
@@ -1713,6 +2242,30 @@ export class DashboardPage {
       .locator('table tbody tr')
       .first()
       .waitFor({ state: 'visible', timeout: 15000 });
+  }
+
+  /** The sort button in the header of column `name` in a table tile. */
+  getTileSortButton(tileIndex: number, name: string) {
+    return this.getTile(tileIndex)
+      .getByTestId('raw-log-table-sort-button')
+      .filter({ hasText: name });
+  }
+
+  /** Cell values of column `name` in a table tile, top to bottom. */
+  async getTileColumnValues(
+    tileIndex: number,
+    name: string,
+  ): Promise<string[]> {
+    const table = this.getTile(tileIndex).locator('table').first();
+    const headers = (await table.locator('thead th').allTextContents()).map(h =>
+      h.trim(),
+    );
+    const index = headers.findIndex(h => h === name);
+    if (index === -1) return [];
+    const cells = table.locator(
+      `tbody tr[data-index] td:nth-child(${index + 1})`,
+    );
+    return (await cells.allTextContents()).map(c => c.trim());
   }
 
   /**
@@ -1861,6 +2414,21 @@ export class DashboardPage {
       .click();
   }
 
+  /**
+   * The ignored-URL-filters banner's "Remove ignored values from URL" button, which
+   * strips the stale `filters=` state and clears the banner in one click.
+   */
+  get removeIgnoredUrlFiltersButton() {
+    return this.ignoredUrlFiltersBanner.getByTestId(
+      'remove-ignored-url-filters-button',
+    );
+  }
+
+  /** Click the banner's "Remove ignored values from URL" button. */
+  async removeIgnoredUrlFilters() {
+    await this.removeIgnoredUrlFiltersButton.click();
+  }
+
   // ---- Chart annotation helpers ----
 
   /**
@@ -1985,7 +2553,7 @@ export class DashboardPage {
   }
 
   get dashboardName() {
-    return this.dashboardNameHeading;
+    return this.page.getByTestId('dashboard-name-input');
   }
 
   get filterInput() {
@@ -2077,14 +2645,132 @@ export class DashboardPage {
     await intervalButton.click({ timeout: 10000 });
   }
 
+  /** Type into the fullscreen time picker without applying the range. */
+  async typeFullscreenTimeRange(text: string) {
+    await this.fullscreenTimePickerInput.fill(text);
+  }
+
   /**
-   * Close the fullscreen modal by pressing Escape and wait for it to disappear.
+   * Close the fullscreen modal with Escape and wait for it to disappear.
+   * Retries because with a picker popover open the first Escape only closes
+   * the popover.
    */
   async closeFullscreen() {
-    await this.page.keyboard.press('Escape');
+    await expect(async () => {
+      await this.page.keyboard.press('Escape');
+      await expect(this.fullscreenTimePickerInput).toBeHidden({
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 10000 });
+  }
+
+  get fullscreenGranularityPicker() {
+    return this.fullscreenModalBody.getByTestId('granularity-picker');
+  }
+
+  async changeFullscreenGranularity(granularity: string) {
+    await this.fullscreenGranularityPicker.click();
+    // The dashboard's own granularity dropdown keeps its options mounted.
+    await this.page
+      .locator('[role="option"]', { hasText: granularity })
+      .filter({ visible: true })
+      .click();
+  }
+
+  /** Open the dashboard with the given query params already in the URL. */
+  async gotoDashboardWithParams(
+    dashboardId: string,
+    params: Record<string, string>,
+  ) {
+    const query = new URLSearchParams(params).toString();
+    await this.page.goto(`/dashboards/${dashboardId}?${query}`);
+  }
+
+  getTileById(tileId: string): Locator {
+    return this.page.getByTestId(`dashboard-tile-${tileId}`);
+  }
+
+  /** Click the toolbar fullscreen button of the tile with this id. */
+  async openFullscreenForTileId(tileId: string) {
+    const tile = this.getTileById(tileId);
+    await tile.scrollIntoViewIfNeeded();
+    await tile.hover();
+    await this.page.getByTestId(`tile-fullscreen-button-${tileId}`).click();
     await this.fullscreenTimePickerInput.waitFor({
-      state: 'hidden',
-      timeout: 5000,
+      state: 'visible',
+      timeout: 10000,
     });
+  }
+
+  /**
+   * The dashboard's own time picker input. The fullscreen modal portals its
+   * picker after the page content, so the first match is the dashboard's.
+   */
+  get dashboardTimePickerInput() {
+    return this.page.getByTestId('time-picker-input').first();
+  }
+
+  /** Press the `f` shortcut while hovering the tile with this id. */
+  async pressFullscreenHotkeyOnTile(tileId: string) {
+    await this.getTileById(tileId).hover();
+    await this.pressFullscreenHotkey();
+  }
+
+  async pressFullscreenHotkey() {
+    await this.page.keyboard.press('f');
+  }
+
+  /**
+   * Fire `visibilitychange` as if the browser tab were hidden or shown again.
+   * Headless Chromium keeps every page visible, so override the property.
+   */
+  async setTabHidden(hidden: boolean) {
+    await this.page.evaluate(isHidden => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (isHidden ? 'hidden' : 'visible'),
+      });
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => isHidden,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  }
+
+  async goBack() {
+    await this.page.goBack();
+  }
+
+  async goForward() {
+    await this.page.goForward();
+  }
+
+  getFullscreenTileIdParam(): string | null {
+    return new URL(this.page.url()).searchParams.get('fullscreenTileId');
+  }
+
+  /** The range and granularity picked inside the fullscreen view. */
+  getFullscreenViewParams() {
+    const params = new URL(this.page.url()).searchParams;
+    return {
+      from: params.get('fullscreenFrom'),
+      to: params.get('fullscreenTo'),
+      granularity: params.get('fullscreenGranularity'),
+    };
+  }
+
+  /** All query params except the fullscreen ones, for comparing URL state. */
+  getUrlParamsExceptFullscreen(): Record<string, string> {
+    const params = new URL(this.page.url()).searchParams;
+    for (const key of [
+      'fullscreenTileId',
+      'fullscreenFrom',
+      'fullscreenTo',
+      'fullscreenGranularity',
+    ]) {
+      params.delete(key);
+    }
+    return Object.fromEntries(params.entries());
   }
 }

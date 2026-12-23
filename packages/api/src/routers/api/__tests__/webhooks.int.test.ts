@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import * as config from '@/config';
 import { getLoggedInAgent, getServer } from '@/fixtures';
 import Alert from '@/models/alert';
 import Webhook, { WebhookService } from '@/models/webhook';
@@ -119,6 +120,44 @@ describe('webhooks router', () => {
     const webhooks = await Webhook.find({});
     expect(webhooks).toHaveLength(1);
     expect(webhooks[0].url).toBe(MOCK_WEBHOOK.url);
+  });
+
+  it('POST / - stores titleEmoji false and GET / returns it', async () => {
+    const { agent } = await getLoggedInAgent(server);
+
+    const response = await agent
+      .post('/webhooks')
+      .send({ ...MOCK_WEBHOOK, titleEmoji: false })
+      .expect(200);
+
+    expect(response.body.data.titleEmoji).toBe(false);
+
+    const webhooks = await Webhook.find({});
+    expect(webhooks).toHaveLength(1);
+    expect(webhooks[0].titleEmoji).toBe(false);
+
+    const listResponse = await agent
+      .get('/webhooks')
+      .query({ service: WebhookService.Slack })
+      .expect(200);
+
+    expect(listResponse.body.data).toHaveLength(1);
+    expect(listResponse.body.data[0].titleEmoji).toBe(false);
+  });
+
+  it('POST / - leaves titleEmoji unset when not provided', async () => {
+    const { agent } = await getLoggedInAgent(server);
+
+    const response = await agent
+      .post('/webhooks')
+      .send(MOCK_WEBHOOK)
+      .expect(200);
+
+    expect(response.body.data).not.toHaveProperty('titleEmoji');
+
+    const webhooks = await Webhook.find({});
+    expect(webhooks).toHaveLength(1);
+    expect(webhooks[0].titleEmoji).toBeUndefined();
   });
 
   it('POST / - returns 400 when webhook with same URL already exists', async () => {
@@ -620,6 +659,127 @@ describe('webhooks router', () => {
     });
   });
 
+  describe('Body template validation', () => {
+    const GENERIC_WEBHOOK = {
+      name: 'Generic Webhook',
+      service: WebhookService.Generic,
+      url: 'https://example.com/webhook',
+    };
+    // Valid JSON, but `\"` inside {{ }} is not valid Handlebars.
+    const ESCAPED_QUOTES_BODY =
+      '{"status": "{{#if (eq state \\"ALERT\\")}}firing{{else}}resolved{{/if}}"}';
+    // Not JSON as written, but compiles.
+    const CONDITIONAL_BODY =
+      '{"status": "{{#if (eq state "ALERT")}}firing{{else}}resolved{{/if}}"}';
+
+    it('POST / - rejects a body that does not compile', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      const response = await agent
+        .post('/webhooks')
+        .send({ ...GENERIC_WEBHOOK, body: ESCAPED_QUOTES_BODY })
+        .expect(400);
+
+      expect(response.body.message).toMatch(
+        /^Invalid webhook body template \(line 1, column 29\): Parse error/,
+      );
+      expect(await Webhook.countDocuments({})).toBe(0);
+    });
+
+    it('POST / - rejects an incident.io body that does not compile', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      await agent
+        .post('/webhooks')
+        .send({
+          ...GENERIC_WEBHOOK,
+          service: WebhookService.IncidentIO,
+          body: '{"text": "{{#if title}}"}',
+        })
+        .expect(400);
+
+      expect(await Webhook.countDocuments({})).toBe(0);
+    });
+
+    it('POST / - rejects a call to a helper delivery does not register', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      const response = await agent
+        .post('/webhooks')
+        .send({
+          ...GENERIC_WEBHOOK,
+          body: '{"s": "{{#if (equals state "ALERT")}}x{{/if}}"}',
+        })
+        .expect(400);
+
+      expect(response.body.message).toBe(
+        'Invalid webhook body template (line 1, column 15): Unknown helper "equals"',
+      );
+      expect(await Webhook.countDocuments({})).toBe(0);
+    });
+
+    it('POST / - accepts a template that compiles but is not JSON as written', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      await agent
+        .post('/webhooks')
+        .send({ ...GENERIC_WEBHOOK, body: CONDITIONAL_BODY })
+        .expect(200);
+
+      expect((await Webhook.findOne({}))?.body).toBe(CONDITIONAL_BODY);
+    });
+
+    it('PUT /:id - rejects a body that does not compile', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({
+        ...GENERIC_WEBHOOK,
+        body: CONDITIONAL_BODY,
+        team: team._id,
+      });
+
+      const response = await agent
+        .put(`/webhooks/${webhook._id}`)
+        .send({ ...GENERIC_WEBHOOK, body: ESCAPED_QUOTES_BODY })
+        .expect(400);
+
+      expect(response.body.message).toContain('Invalid webhook body template');
+      expect((await Webhook.findById(webhook._id))?.body).toBe(
+        CONDITIONAL_BODY,
+      );
+    });
+
+    it('PUT /:id - accepts a body that compiles', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({
+        ...GENERIC_WEBHOOK,
+        team: team._id,
+      });
+
+      await agent
+        .put(`/webhooks/${webhook._id}`)
+        .send({ ...GENERIC_WEBHOOK, body: CONDITIONAL_BODY })
+        .expect(200);
+
+      expect((await Webhook.findById(webhook._id))?.body).toBe(
+        CONDITIONAL_BODY,
+      );
+    });
+
+    it('POST /test - rejects a broken body without sending', async () => {
+      const { agent } = await getLoggedInAgent(server);
+      const spy = jest.spyOn(transports, 'handleSendGenericWebhook');
+
+      const response = await agent
+        .post('/webhooks/test')
+        .send({ ...GENERIC_WEBHOOK, body: ESCAPED_QUOTES_BODY })
+        .expect(400);
+
+      expect(response.body.message).toContain('Invalid webhook body template');
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
   describe('PUT /:id - update webhook', () => {
     it('updates an existing webhook', async () => {
       const { agent, team } = await getLoggedInAgent(server);
@@ -664,6 +824,25 @@ describe('webhooks router', () => {
         url: updatedData.url,
         description: updatedData.description,
       });
+    });
+
+    it('sets titleEmoji on an existing webhook', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+
+      const webhook = await Webhook.create({
+        ...MOCK_WEBHOOK,
+        team: team._id,
+      });
+
+      const response = await agent
+        .put(`/webhooks/${webhook._id}`)
+        .send({ ...MOCK_WEBHOOK, titleEmoji: false })
+        .expect(200);
+
+      expect(response.body.data.titleEmoji).toBe(false);
+
+      const updatedWebhook = await Webhook.findById(webhook._id);
+      expect(updatedWebhook?.titleEmoji).toBe(false);
     });
 
     it('returns 404 when webhook does not exist', async () => {
@@ -838,6 +1017,109 @@ describe('webhooks router', () => {
       const stored = await Webhook.findById(webhook._id);
       expect(stored!.url).toBe(MOCK_WEBHOOK.url);
       expect(stored!.name).toBe('Renamed Only');
+    });
+
+    it('PUT - renaming keeps omitted settings, but an empty map clears query parameters', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({
+        ...MOCK_WEBHOOK,
+        team: team._id,
+        service: WebhookService.Generic,
+        titleEmoji: false,
+      });
+      const update = {
+        name: 'Renamed',
+        service: webhook.service,
+        url: 'https://hooks.slack.com/****',
+      };
+      const path = `/webhooks/${webhook._id}`;
+      const response = await agent.put(path).send(update).expect(200);
+      expect(response.body.data.queryParams).toEqual({ param1: '****' });
+      expect(await Webhook.findById(webhook._id).lean()).toMatchObject({
+        ...MOCK_WEBHOOK,
+        name: update.name,
+        service: webhook.service,
+        titleEmoji: false,
+      });
+      await agent
+        .put(path)
+        .send({ ...update, queryParams: {} })
+        .expect(200);
+      expect(
+        (await Webhook.findById(webhook._id))?.queryParams,
+      ).toBeUndefined();
+    });
+
+    it.each([
+      { url: 'https://hooks.slack.com/****' },
+      { url: MOCK_WEBHOOK.url, headers: { 'X-Custom-Header': '****' } },
+      { url: MOCK_WEBHOOK.url, queryParams: { param1: '****' } },
+    ])(
+      'PUT - rejects masked secrets when only the service changes: %j',
+      async fields => {
+        const { agent, team } = await getLoggedInAgent(server);
+        const webhook = await Webhook.create({
+          ...MOCK_WEBHOOK,
+          team: team._id,
+        });
+        await agent
+          .put(`/webhooks/${webhook._id}`)
+          .send({
+            name: webhook.name,
+            service: WebhookService.Generic,
+            ...fields,
+          })
+          .expect(400);
+        expect(await Webhook.findById(webhook._id).lean()).toMatchObject(
+          MOCK_WEBHOOK,
+        );
+      },
+    );
+
+    it('PUT - service changes drop omitted settings but accept fresh credentials', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({ ...MOCK_WEBHOOK, team: team._id });
+      const headers = { Authorization: 'replacement' };
+      await agent
+        .put(`/webhooks/${webhook._id}`)
+        .send({
+          name: webhook.name,
+          service: WebhookService.Generic,
+          url: webhook.url,
+          headers,
+        })
+        .expect(200);
+      const stored = await Webhook.findById(webhook._id).lean();
+      expect(stored?.headers).toEqual(headers);
+      expect(stored?.queryParams).toBeUndefined();
+      expect(stored?.body).toBeUndefined();
+    });
+
+    it('PUT - rejects a masked update after a concurrent service change', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const webhook = await Webhook.create({ ...MOCK_WEBHOOK, team: team._id });
+      await Webhook.updateOne(
+        { _id: webhook._id },
+        { service: WebhookService.Generic },
+      );
+      const spy = jest.spyOn(Webhook, 'findOne');
+      // @ts-expect-error simulate a stale read with the awaited document instead of a Mongoose query
+      spy.mockReturnValueOnce(Promise.resolve(webhook));
+      try {
+        await agent
+          .put(`/webhooks/${webhook._id}`)
+          .send({
+            name: 'Renamed',
+            service: webhook.service,
+            url: 'https://hooks.slack.com/****',
+          })
+          .expect(409);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await Webhook.findById(webhook._id))?.service).toBe(
+        WebhookService.Generic,
+      );
     });
 
     it('PUT - new URL replaces existing URL', async () => {
@@ -1254,6 +1536,7 @@ describe('webhooks router', () => {
       // Pinned to the literals in the route, not expect.any: a regression that
       // blanked sourceQuery back to '' is exactly what this guards.
       expect(genericSpy.mock.calls[0][1]).toMatchObject({
+        hdxLink: config.FRONTEND_URL,
         alertId: 'test-alert-id',
         status: 'firing',
         alertType: 'search',
@@ -1262,6 +1545,7 @@ describe('webhooks router', () => {
         thresholdMax: 10,
         value: 7,
         groupKey: 'test-group',
+        groupValues: { group: 'test-group' },
         sourceQuery: 'SeverityText: "error"',
         note: 'Test webhook — no runbook',
         teamId: expect.any(String),

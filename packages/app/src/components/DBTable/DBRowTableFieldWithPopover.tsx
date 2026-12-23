@@ -15,13 +15,28 @@ import { DBRowTableIconButton } from './DBRowTableIconButton';
 
 import styles from '@styles/LogTable.module.scss';
 
+/** Filter on (`include`) or out (`exclude`) a cell's value, by its column's filter key. */
+export type CellFilterHandler = (
+  key: string,
+  value: string,
+  action: 'include' | 'exclude',
+) => void;
+
 interface DBRowTableFieldWithPopoverProps {
   children: React.ReactNode;
   cellValue: unknown;
   wrapLinesEnabled: boolean;
   columnName?: string;
+  /** The value include / exclude filter on, when it differs from the cell's. */
+  filterValue?: string;
   tableContainerRef: HTMLDivElement | null;
   isChart?: boolean;
+  /** Leaves out the cell padding, for tables that pad their own cells. */
+  inline?: boolean;
+  /** Overrides the side panel context's filter handler. */
+  onPropertyAddClick?: CellFilterHandler;
+  /** Shown before the actions, for cells whose value isn't rendered as text. */
+  popoverLabel?: React.ReactNode;
 }
 
 const DBRowTableFieldWithPopover = ({
@@ -30,7 +45,11 @@ const DBRowTableFieldWithPopover = ({
   tableContainerRef,
   wrapLinesEnabled,
   columnName,
+  filterValue,
   isChart = false,
+  inline = false,
+  onPropertyAddClick: onPropertyAddClickProp,
+  popoverLabel,
 }: DBRowTableFieldWithPopoverProps) => {
   const [opened, { close, open }] = useDisclosure(false);
   const [isCopied, setIsCopied] = useState(false);
@@ -51,7 +70,10 @@ const DBRowTableFieldWithPopover = ({
   }, []);
 
   // Get filter functionality from context
-  const { onPropertyAddClick } = use(RowSidePanelContext);
+  const { onPropertyAddClick: onPropertyAddClickContext } =
+    use(RowSidePanelContext);
+  const onPropertyAddClick =
+    onPropertyAddClickProp ?? onPropertyAddClickContext;
 
   // Check if we have both the column name and filter function available
   const canFilter = columnName && onPropertyAddClick && cellValue != null;
@@ -102,20 +124,20 @@ const DBRowTableFieldWithPopover = ({
     setTimeout(() => setIsCopied(false), 2000);
   };
 
+  const getFilterValue = () =>
+    filterValue ??
+    (typeof cellValue === 'string' ? cellValue : String(cellValue ?? ''));
+
   const addFilter = () => {
     if (canFilter) {
-      const value =
-        typeof cellValue === 'string' ? cellValue : String(cellValue ?? '');
-      onPropertyAddClick(columnName, value, 'include');
+      onPropertyAddClick(columnName, getFilterValue(), 'include');
       handleClick(); // Close the popover
     }
   };
 
   const excludeFilter = () => {
     if (canFilter) {
-      const value =
-        typeof cellValue === 'string' ? cellValue : String(cellValue ?? '');
-      onPropertyAddClick(columnName, value, 'exclude');
+      onPropertyAddClick(columnName, getFilterValue(), 'exclude');
       handleClick(); // Close the popover
     }
   };
@@ -148,10 +170,15 @@ const DBRowTableFieldWithPopover = ({
         [styles.truncated]: !wrapLinesEnabled && !isChart,
         [styles.wrapped]: wrapLinesEnabled,
         [styles.chart]: isChart,
+        [styles.inline]: inline,
       })}
     >
       <Popover
-        width={buttonSize * numberOfButtons + gapSize * numberOfGaps}
+        width={
+          popoverLabel != null
+            ? 'max-content'
+            : buttonSize * numberOfButtons + gapSize * numberOfGaps
+        }
         position="top-start"
         offset={5}
         opened={opened}
@@ -165,7 +192,6 @@ const DBRowTableFieldWithPopover = ({
             onMouseLeave={handleMouseLeave}
             onClick={handleClick}
             tabIndex={-1}
-            aria-hidden="true"
             style={{ cursor: 'pointer' }}
           >
             {children}
@@ -184,6 +210,14 @@ const DBRowTableFieldWithPopover = ({
               alignItems: 'center',
             }}
           >
+            {popoverLabel != null && (
+              <div
+                className={styles.fieldTextPopoverLabel}
+                data-testid="field-popover-label"
+              >
+                {popoverLabel}
+              </div>
+            )}
             <DBRowTableIconButton
               onClick={copyFieldValue}
               variant="copy"

@@ -4,6 +4,7 @@ import {
   buildQueryGuidePrompt,
 } from '@/mcp/prompts/dashboards/content';
 import { buildSourceSummary } from '@/mcp/prompts/dashboards/helpers';
+import { OTEL_SEMCONV_GUIDE } from '@/mcp/prompts/otelSemconv';
 
 describe('MCP Dashboard Prompts', () => {
   describe('buildQueryGuidePrompt', () => {
@@ -142,26 +143,72 @@ describe('MCP Dashboard Prompts', () => {
       expect(section).toMatch(/number tiles too/);
     });
 
-    it('documents the Lucene map-attribute gotcha across all operators including simple equality', () => {
-      // The original rule covered only comparison/wildcard. Claude's
-      // second pass showed simple equality (db.system:mongodb) also
-      // fails to translate to SpanAttributes['db.system']. Broaden the
-      // gotcha to "ALL Lucene operations on map-attribute paths".
+    it('documents that Lucene map filters need the map column prefix', () => {
+      // A Lucene field resolves only as a column or <MapColumn>.<key>; a bare
+      // dotted key (db.system.name:mongodb) is emitted as an unknown
+      // identifier and the tile fails at render time.
       const prompt = buildQueryGuidePrompt();
       const luceneIdx = prompt.indexOf('== LUCENE FILTER SYNTAX ==');
       const luceneBody = prompt.slice(luceneIdx);
-      expect(luceneBody).toMatch(/NOT reliably translated to bracket access/);
-      expect(luceneBody).toMatch(/http\.status_code:>=500/); // operator
-      expect(luceneBody).toMatch(/http\.route:\*/); // wildcard
-      expect(luceneBody).toMatch(/db\.system:mongodb/); // simple equality
+      expect(luceneBody).toMatch(/NOT translated to bracket access/);
+      expect(luceneBody).toMatch(/http\.response\.status_code:>=500/); // operator
+      expect(luceneBody).toMatch(/http\.route:\*/); // exists
+      expect(luceneBody).toMatch(/db\.system\.name:mongodb/); // simple equality
+      expect(luceneBody).toMatch(
+        /SpanAttributes\.http\.response\.status_code:>=500/,
+      );
+      expect(luceneBody).toMatch(/SpanAttributes\.http\.route:\*/);
       expect(luceneBody).toMatch(/use SQL with bracket access/);
 
       // Also a top-level entry in COMMON MISTAKES for discoverability.
       const mistakesIdx = prompt.indexOf('== COMMON MISTAKES ==');
       const mistakesBody = prompt.slice(mistakesIdx);
       expect(mistakesBody).toMatch(
-        /Lucene on a map-attribute path \(any operation\)/,
+        /Lucene on a map-attribute key without its map column/,
       );
+    });
+
+    it('teaches OpenTelemetry semconv keys and drops broken examples', () => {
+      const prompt = buildQueryGuidePrompt();
+      const heading = '== OPENTELEMETRY ATTRIBUTE KEYS ==';
+      const idx = prompt.indexOf(heading);
+      expect(idx).toBeGreaterThan(-1);
+      expect(prompt).toContain(OTEL_SEMCONV_GUIDE);
+      const section = prompt.slice(idx);
+      for (const needle of [
+        "SpanAttributes['http.request.method']",
+        "SpanAttributes['http.response.status_code']",
+        'SeverityNumber >= 17',
+        'EventName',
+        'session.id',
+        'rum.sessionId',
+        "has(Events.Name, 'exception')",
+        "lower(StatusCode) IN ('error', 'status_code_error')",
+      ]) {
+        expect(section).toContain(needle);
+      }
+
+      // Legacy keys may appear only in the semconv section's legacy column.
+      const beforeSection = prompt.slice(0, idx);
+      expect(beforeSection).not.toContain("'http.method'");
+      expect(beforeSection).not.toContain("'http.status_code'");
+      expect(beforeSection).not.toContain("'db.system'");
+      expect(beforeSection).not.toContain("'deployment.environment'");
+
+      // These compile to a bare identifier, a missing operator, or a
+      // substring that never matches the current exporter's 'Error'.
+      const prompts = [
+        prompt,
+        buildCreateDashboardPrompt('<SOURCES>', 'trace-id', 'log-id'),
+        buildDashboardExamplesPrompt('trace-id', 'log-id', 'conn-id'),
+      ];
+      for (const text of prompts) {
+        expect(text).not.toMatch(/\blevel:(error|fatal|debug|warn|info)/);
+        expect(text).not.toContain('_exists_:');
+        expect(text).not.toContain('StatusCode:STATUS_CODE_ERROR');
+        expect(text).not.toContain("StatusCode = 'STATUS_CODE_ERROR'");
+        expect(text).not.toContain("'http.method'");
+      }
     });
 
     it('documents the Lucene fuzzy-substring behavior on top-level columns', () => {
@@ -175,8 +222,13 @@ describe('MCP Dashboard Prompts', () => {
       const luceneBody = prompt.slice(luceneIdx);
       expect(luceneBody).toMatch(/SUBSTRING MATCHING/);
       expect(luceneBody).toMatch(/ilike\(field, '%value%'\)/);
-      // The canonical fix is SQL with =.
+      // The canonical fix is SQL with =, or a quoted Lucene value.
       expect(luceneBody).toMatch(/SpanKind = 'Server'/);
+      expect(luceneBody).toMatch(
+        /SpanKind:"Server" compiles to SpanKind = 'Server'/,
+      );
+      // Body text goes through the token/text index as a bare term, not Body:term.
+      expect(luceneBody).toMatch(/bare Lucene term or phrase/);
       // Wildcard limitation is documented alongside substring matching.
       expect(luceneBody).toMatch(/prefix-within-substring/);
       expect(luceneBody).toMatch(/LIKE 'api%'/);
@@ -273,9 +325,26 @@ describe('MCP Dashboard Prompts', () => {
     });
 
     it('contains no em-dashes or en-dashes used as em-dashes', () => {
-      const prompt = buildQueryGuidePrompt();
+      const prompt = buildQueryGuidePrompt({ promql: true });
       expect(prompt).not.toMatch(/\u2014/); // [prose-lint: allow]
       expect(prompt).not.toMatch(/ \u2013 /); // [prose-lint: allow]
+    });
+
+    it('documents PromQL sources only while PromQL is enabled', () => {
+      const withPromql = buildQueryGuidePrompt({ promql: true });
+      expect(withPromql).toContain('== PROMQL SOURCES ==');
+      expect(withPromql).toMatch(/^Reference guide.*clickstack_promql/);
+      const idx = withPromql.indexOf('== PROMQL SOURCES ==');
+      const body = withPromql.slice(idx, withPromql.indexOf('\n== ', idx + 1));
+      expect(body).toContain('clickstack_promql(sourceId, expression');
+      expect(body).toContain('rate(http_requests_total[$__rate_interval])');
+      expect(body).toContain('histogram_quantile(0.95, sum by (le)');
+      expect(body).toContain('$__range');
+      expect(body).toContain('queryType "instant"');
+
+      const withoutPromql = buildQueryGuidePrompt();
+      expect(withoutPromql).not.toContain('PROMQL');
+      expect(withoutPromql).not.toContain('clickstack_promql');
     });
   });
 
@@ -312,6 +381,26 @@ describe('MCP Dashboard Prompts', () => {
   });
 
   describe('buildCreateDashboardPrompt', () => {
+    it('documents PromQL tiles only while PromQL is enabled', () => {
+      const args = [
+        'sources summary',
+        '000000000000000000000001',
+        '000000000000000000000002',
+        undefined,
+      ] as const;
+      const withPromql = buildCreateDashboardPrompt(...args, { promql: true });
+      const idx = withPromql.indexOf('== PROMQL TILES ==');
+      expect(idx).toBeGreaterThan(withPromql.indexOf('== TILE TYPE GUIDE =='));
+      expect(idx).toBeLessThan(withPromql.indexOf('== COLUMN NAMING =='));
+      const body = withPromql.slice(idx, withPromql.indexOf('\n== ', idx + 1));
+      expect(body).toContain('"configType": "promql"');
+      expect(body).toContain('"type": "PROMETHEUS_LABEL"');
+      expect(body).toContain('clickstack_promql');
+      expect(body).toContain('clickstack_query_tile');
+
+      expect(buildCreateDashboardPrompt(...args)).not.toContain('PROMQL');
+    });
+
     it('includes the design checklist and adapt-do-not-copy note', () => {
       const prompt = buildCreateDashboardPrompt(
         'sources summary',
@@ -447,7 +536,13 @@ describe('MCP Dashboard Prompts', () => {
     });
 
     it('contains no em-dashes or en-dashes used as em-dashes', () => {
-      const prompt = buildCreateDashboardPrompt('sources summary', '', '');
+      const prompt = buildCreateDashboardPrompt(
+        'sources summary',
+        '',
+        '',
+        undefined,
+        { promql: true },
+      );
       expect(prompt).not.toMatch(/\u2014/); // [prose-lint: allow]
       // En-dash flanked by spaces reads as an em-dash substitute and is
       // disallowed by the voice rules. Numeric ranges (e.g. "1-20") are

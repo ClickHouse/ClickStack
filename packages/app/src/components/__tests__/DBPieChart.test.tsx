@@ -1,14 +1,21 @@
-import { screen } from '@testing-library/react';
+import { isPromqlChartConfig } from '@hyperdx/common-utils/dist/guards';
+import { DisplayType, PromqlReducer } from '@hyperdx/common-utils/dist/types';
+import { screen, within } from '@testing-library/react';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 import DateRangeIndicator from '@/components/charts/DateRangeIndicator';
 import { DBPieChart } from '@/components/DBPieChart';
 import MVOptimizationIndicator from '@/components/MaterializedViews/MVOptimizationIndicator';
-import { useQueriedChartConfig } from '@/hooks/useChartConfig';
+import {
+  getMinGranularitySeconds,
+  useQueriedChartConfig,
+} from '@/hooks/useChartConfig';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useSource } from '@/source';
 
 jest.mock('@/hooks/useChartConfig', () => ({
   useQueriedChartConfig: jest.fn(),
+  getMinGranularitySeconds: jest.fn().mockReturnValue(undefined),
 }));
 
 jest.mock('@/hooks/useMVOptimizationExplanation', () => ({
@@ -17,6 +24,10 @@ jest.mock('@/hooks/useMVOptimizationExplanation', () => ({
     isLoading: false,
     isPlaceholderData: false,
   }),
+}));
+
+jest.mock('@/hooks/useResultColumnFilterKeys', () => ({
+  useResultColumnFilterKeys: jest.fn(() => new Map()),
 }));
 
 jest.mock('@/source', () => ({
@@ -31,7 +42,7 @@ jest.mock('../MaterializedViews/MVOptimizationIndicator', () =>
 jest.mock('../charts/DateRangeIndicator', () => jest.fn(() => null));
 
 describe('DBPieChart', () => {
-  const mockUseQueriedChartConfig = useQueriedChartConfig as jest.Mock;
+  const mockUseQueriedChartConfig = jest.mocked(useQueriedChartConfig);
 
   const baseTestConfig = {
     dateRange: [new Date(), new Date()] as [Date, Date],
@@ -45,25 +56,29 @@ describe('DBPieChart', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    mockUseQueriedChartConfig.mockReturnValue({
-      data: {
-        data: [{ test1: 1234, test2: 5678 }],
-        meta: [
-          { name: 'test1', type: 'UInt64' },
-          { name: 'test2', type: 'UInt64' },
-        ],
-      },
-      isLoading: false,
-      isError: false,
-    });
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({
+        data: {
+          data: [{ test1: 1234, test2: 5678 }],
+          meta: [
+            { name: 'test1', type: 'UInt64' },
+            { name: 'test2', type: 'UInt64' },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+      }),
+    );
   });
 
   it('handles loading state correctly', () => {
-    mockUseQueriedChartConfig.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-      isError: false,
-    });
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({
+        data: undefined,
+        isLoading: true,
+        isError: false,
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={baseTestConfig} />);
     expect(screen.getByText('Loading Chart Data...')).toBeInTheDocument();
@@ -82,12 +97,14 @@ describe('DBPieChart', () => {
     };
 
     it('pulses while a refetch is showing the previous result', () => {
-      mockUseQueriedChartConfig.mockReturnValue({
-        data: groupedData,
-        isLoading: false,
-        isPlaceholderData: true,
-        isError: false,
-      });
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: groupedData,
+          isLoading: false,
+          isPlaceholderData: true,
+          isError: false,
+        }),
+      );
 
       renderWithMantine(<DBPieChart config={baseTestConfig} />);
       expect(screen.getByTestId('pie-chart-container')).toHaveClass(
@@ -100,12 +117,14 @@ describe('DBPieChart', () => {
     });
 
     it('does not pulse once fresh data has loaded', () => {
-      mockUseQueriedChartConfig.mockReturnValue({
-        data: groupedData,
-        isLoading: false,
-        isPlaceholderData: false,
-        isError: false,
-      });
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: groupedData,
+          isLoading: false,
+          isPlaceholderData: false,
+          isError: false,
+        }),
+      );
 
       renderWithMantine(<DBPieChart config={baseTestConfig} />);
       expect(screen.getByTestId('pie-chart-container')).not.toHaveClass(
@@ -113,28 +132,31 @@ describe('DBPieChart', () => {
       );
     });
 
-    it('pulses the empty state while a refetch is running', () => {
-      mockUseQueriedChartConfig.mockReturnValue({
-        data: { data: [], meta: groupedData.meta },
-        isLoading: false,
-        isPlaceholderData: true,
-        isError: false,
-      });
+    it('shows loading instead of the stale empty result during a refetch', () => {
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: { data: [], meta: groupedData.meta },
+          isLoading: false,
+          isPlaceholderData: true,
+          isError: false,
+        }),
+      );
 
       renderWithMantine(<DBPieChart config={baseTestConfig} />);
-      expect(screen.getByText('No data found within time range.')).toHaveClass(
-        'effect-pulse',
-      );
+      expect(screen.getByText('Loading Chart Data...')).toBeInTheDocument();
+      expect(screen.queryByText('No data found within time range.')).toBeNull();
     });
   });
 
   it('handles error state correctly', () => {
-    mockUseQueriedChartConfig.mockReturnValue({
-      data: undefined,
-      isLoading: false,
-      isError: true,
-      error: new Error('Test error'),
-    });
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({
+        data: undefined,
+        isLoading: false,
+        isError: true,
+        error: new Error('Test error'),
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={baseTestConfig} />);
     expect(screen.getByText(/Error loading chart/)).toBeInTheDocument();
@@ -148,21 +170,23 @@ describe('DBPieChart', () => {
   });
 
   it('should render pie chart legend with labels', () => {
-    mockUseQueriedChartConfig.mockReturnValue({
-      data: {
-        data: [
-          { status: 'success', count: 100 },
-          { status: 'error', count: 50 },
-          { status: 'timeout', count: 25 },
-        ],
-        meta: [
-          { name: 'status', type: 'String' },
-          { name: 'count', type: 'UInt64' },
-        ],
-      },
-      isLoading: false,
-      isError: false,
-    });
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({
+        data: {
+          data: [
+            { status: 'success', count: 100 },
+            { status: 'error', count: 50 },
+            { status: 'timeout', count: 25 },
+          ],
+          meta: [
+            { name: 'status', type: 'String' },
+            { name: 'count', type: 'UInt64' },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={baseTestConfig} />);
     const legend = screen.getByTestId('pie-chart-legend');
@@ -178,17 +202,19 @@ describe('DBPieChart', () => {
       count: 100 - i,
     }));
 
-    mockUseQueriedChartConfig.mockReturnValue({
-      data: {
-        data: manyGroups,
-        meta: [
-          { name: 'status', type: 'String' },
-          { name: 'count', type: 'UInt64' },
-        ],
-      },
-      isLoading: false,
-      isError: false,
-    });
+    mockUseQueriedChartConfig.mockReturnValue(
+      fromPartial({
+        data: {
+          data: manyGroups,
+          meta: [
+            { name: 'status', type: 'String' },
+            { name: 'count', type: 'UInt64' },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={baseTestConfig} />);
     const legend = screen.getByTestId('pie-chart-legend');
@@ -200,9 +226,11 @@ describe('DBPieChart', () => {
 
   it('passes the same config to useMVOptimizationExplanation, useQueriedChartConfig, and MVOptimizationIndicator', () => {
     // Mock useSource to return a source so MVOptimizationIndicator is rendered
-    jest.mocked(useSource).mockReturnValue({
-      data: { id: 'test-source', name: 'Test Source' },
-    } as any);
+    jest.mocked(useSource).mockReturnValue(
+      fromPartial({
+        data: { id: 'test-source', name: 'Test Source' },
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={baseTestConfig} />);
 
@@ -239,25 +267,27 @@ describe('DBPieChart', () => {
     };
 
     // Mock useMVOptimizationExplanation to return an optimized config with aligned date range
-    jest.mocked(useMVOptimizationExplanation).mockReturnValue({
-      data: {
-        optimizedConfig: {
-          ...config,
-          dateRange: [alignedStartDate, alignedEndDate] as [Date, Date],
-        },
-        explanations: [
-          {
-            success: true,
-            mvConfig: {
-              minGranularity: '1 minute',
-              tableName: 'metrics_rollup_1m',
-            },
+    jest.mocked(useMVOptimizationExplanation).mockReturnValue(
+      fromPartial({
+        data: {
+          optimizedConfig: {
+            ...config,
+            dateRange: [alignedStartDate, alignedEndDate] as [Date, Date],
           },
-        ],
-      },
-      isLoading: false,
-      isPlaceholderData: false,
-    } as any);
+          explanations: [
+            {
+              success: true,
+              mvConfig: {
+                minGranularity: '1 minute',
+                tableName: 'metrics_rollup_1m',
+              },
+            },
+          ],
+        },
+        isLoading: false,
+        isPlaceholderData: false,
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={config} />);
 
@@ -280,18 +310,120 @@ describe('DBPieChart', () => {
 
   it('does not render DateRangeIndicator when MV optimization has no optimized date range', () => {
     // Mock useMVOptimizationExplanation to return data without an optimized config
-    jest.mocked(useMVOptimizationExplanation).mockReturnValue({
-      data: {
-        optimizedConfig: undefined,
-        explanations: [],
-      },
-      isLoading: false,
-      isPlaceholderData: false,
-    } as any);
+    jest.mocked(useMVOptimizationExplanation).mockReturnValue(
+      fromPartial({
+        data: {
+          optimizedConfig: undefined,
+          explanations: [],
+        },
+        isLoading: false,
+        isPlaceholderData: false,
+      }),
+    );
 
     renderWithMantine(<DBPieChart config={baseTestConfig} />);
 
     // Verify DateRangeIndicator was not called
     expect(jest.mocked(DateRangeIndicator)).not.toHaveBeenCalled();
+  });
+
+  describe('PromQL', () => {
+    const promqlConfig = {
+      configType: 'promql' as const,
+      displayType: DisplayType.Pie,
+      connection: 'test-connection',
+      source: 'source-promql',
+      promqlExpression: [{ expression: 'up' }, { expression: 'down' }],
+      dateRange: [
+        new Date('2025-11-26T00:00:14.076Z'),
+        new Date('2025-11-26T01:00:14.076Z'),
+      ] as [Date, Date],
+    };
+
+    it('queries the first expression, reduced to one value per series', () => {
+      renderWithMantine(<DBPieChart config={promqlConfig} />);
+
+      const queriedConfig = mockUseQueriedChartConfig.mock.calls[0][0];
+      expect(
+        isPromqlChartConfig(queriedConfig) && queriedConfig.promqlExpression,
+      ).toEqual([{ expression: 'up', reducer: PromqlReducer.LastNotNull }]);
+      expect(queriedConfig.granularity).toBe('1 minute');
+    });
+
+    it("floors an auto granularity at the source's minimum", () => {
+      jest.mocked(getMinGranularitySeconds).mockReturnValueOnce(300);
+
+      renderWithMantine(<DBPieChart config={promqlConfig} />);
+
+      const queriedConfig = mockUseQueriedChartConfig.mock.calls[0][0];
+      expect(queriedConfig.granularity).toBe('5 minute');
+      expect(queriedConfig.minGranularitySeconds).toBe(300);
+    });
+
+    it('keeps the same query key when only the reducer changes', () => {
+      renderWithMantine(<DBPieChart config={promqlConfig} />);
+      renderWithMantine(
+        <DBPieChart
+          config={{
+            ...promqlConfig,
+            promqlExpression: [
+              { expression: 'up', reducer: PromqlReducer.Max },
+            ],
+          }}
+        />,
+      );
+
+      const [first, second] = mockUseQueriedChartConfig.mock.calls.map(
+        ([, options]) => options?.queryKey,
+      );
+      expect(first).toBeDefined();
+      expect(second).toEqual(first);
+    });
+
+    const mockThreeSeries = () =>
+      mockUseQueriedChartConfig.mockReturnValue(
+        fromPartial({
+          data: {
+            data: [
+              { series_name: 'cart', value: 2 },
+              { series_name: 'checkout', value: 7 },
+              { series_name: 'ad', value: 4 },
+            ],
+            meta: [
+              { name: 'series_name', type: 'String' },
+              { name: 'value', type: 'Float64' },
+            ],
+          },
+          isLoading: false,
+          isError: false,
+        }),
+      );
+
+    const legendLabels = () =>
+      within(screen.getByTestId('pie-chart-legend'))
+        .getAllByTitle(/.+/)
+        .map(el => el.getAttribute('title'));
+
+    it('draws a slice per series, largest first', () => {
+      mockThreeSeries();
+      renderWithMantine(<DBPieChart config={promqlConfig} />);
+      expect(legendLabels()).toEqual(['checkout', 'ad', 'cart']);
+    });
+
+    it('keeps only the largest seriesLimit slices', () => {
+      mockThreeSeries();
+      renderWithMantine(
+        <DBPieChart config={{ ...promqlConfig, seriesLimit: 2 }} />,
+      );
+      expect(legendLabels()).toEqual(['checkout', 'ad']);
+    });
+
+    it('treats a seriesLimit of 0 as unlimited', () => {
+      mockThreeSeries();
+      renderWithMantine(
+        <DBPieChart config={{ ...promqlConfig, seriesLimit: 0 }} />,
+      );
+      expect(legendLabels()).toEqual(['checkout', 'ad', 'cart']);
+    });
   });
 });

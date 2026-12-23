@@ -1,34 +1,47 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Separator } from '@clickhouse/click-ui';
 import {
   UnknownTemplateHelperError,
   validateTemplate,
 } from '@hyperdx/common-utils/dist/core/handlebarsEnv';
+import { isTimeSeriesDisplayType } from '@hyperdx/common-utils/dist/core/utils';
 import {
   ChartConfigWithDateRange,
   DisplayType,
+  getDefaultLineInterpolation,
+  LineInterpolation,
+  LineInterpolationSchema,
   MAX_LEGEND_TEMPLATE_LENGTH,
   NumberFormat,
+  PromqlHeatmapMode,
   SeriesLimitRankingRange,
+  SourceKind,
 } from '@hyperdx/common-utils/dist/types';
 import {
   Alert,
   Box,
   Button,
   Checkbox,
-  Divider,
   Drawer,
   Group,
+  Input,
   NumberInput,
   SegmentedControl,
   Stack,
   Text,
+  Tooltip,
 } from '@mantine/core';
+import { IconHelpCircle } from '@tabler/icons-react';
 
 import { shouldFillNullsWithZero } from '@/ChartUtils';
-import { MAX_RENDERED_TIME_CHART_SERIES } from '@/defaults';
+import {
+  MAX_DEFAULT_STACKED_BARS,
+  MAX_RENDERED_TIME_CHART_SERIES,
+} from '@/defaults';
 import { FormatTime } from '@/useFormatTime';
 
+import { HeatmapScaleControl } from './DBHeatmapChart/HeatmapScaleControl';
 import { BackgroundChartInput } from './BackgroundChartInput';
 import {
   attachLocalIds,
@@ -37,8 +50,10 @@ import {
   stripLocalIds,
 } from './ColorRulesEditor';
 import { ColorSwatchInput } from './ColorSwatchInput';
+import type { HeatmapScaleType } from './DBHeatmapChart';
 import { CheckBoxControlled, TextInputControlled } from './InputControlled';
 import { DEFAULT_NUMBER_FORMAT, NumberFormatForm } from './NumberFormat';
+import { SourceSelectControlled } from './SourceSelect';
 
 export type ChartConfigDisplaySettings = Pick<
   ChartConfigWithDateRange,
@@ -47,9 +62,12 @@ export type ChartConfigDisplaySettings = Pick<
   | 'fillNulls'
   | 'compareToPreviousPeriod'
   | 'fitYAxisToData'
+  | 'lineInterpolation'
   | 'color'
   | 'colorRules'
   | 'backgroundChart'
+  | 'enableExemplars'
+  | 'exemplarTraceSourceId'
 > & {
   groupByColumnsOnLeft?: boolean;
   alternateRowBackground?: boolean;
@@ -67,6 +85,9 @@ export type ChartConfigDisplaySettings = Pick<
   // PromQL-only: Handlebars template over each series' Prometheus label set
   // that renders the legend/tooltip name.
   legendTemplate?: string;
+  // Distribution heatmaps only; stored on a builder heatmap's select[0] and
+  // on a PromQL heatmap's `heatmap.scaleType`.
+  heatmapScaleType?: HeatmapScaleType;
 };
 
 /**
@@ -88,15 +109,40 @@ interface ChartDisplaySettingsDrawerProps {
   configType?: 'sql' | 'builder' | 'promql';
   /** Whether a PromQL tile's queried expression runs over a range. */
   promqlUsesRange?: boolean;
+  /** A heatmap's mode; only distribution heatmaps have a numeric y axis to scale. */
+  heatmapMode?: PromqlHeatmapMode;
+  /** The heatmap scale used when the tile has none set. */
+  defaultHeatmapScaleType?: HeatmapScaleType;
   previousDateRange?: [Date, Date];
   onChange: (settings: ChartConfigDisplaySettings, isDirty: boolean) => void;
   onClose: () => void;
   isPerSeriesNumberFormatAllowed?: boolean;
+  /**
+   * Whether the exemplar overlay applies to this chart at all: the deployment
+   * flag is on and the source can carry exemplars (metric or PromQL).
+   */
+  showExemplars?: boolean;
+  /**
+   * Why the overlay can't be switched on for the chart as currently configured
+   * (e.g. more than one series). Set means the toggle renders disabled with this
+   * as its description, so the option stays discoverable.
+   */
+  exemplarIneligibleReason?: string;
 }
+
+const LINE_INTERPOLATION_OPTIONS: {
+  label: string;
+  value: LineInterpolation;
+}[] = [
+  { label: 'Smooth', value: 'smooth' },
+  { label: 'Linear', value: 'linear' },
+  { label: 'Step', value: 'step' },
+];
 
 function applyDefaultSettings(
   settings: ChartConfigDisplaySettings,
-  fallbackNumberFormat?: NumberFormat,
+  fallbackNumberFormat: NumberFormat | undefined,
+  defaultHeatmapScaleType: HeatmapScaleType,
 ): DrawerFormValues {
   return {
     numberFormat:
@@ -108,6 +154,9 @@ function applyDefaultSettings(
     fillNulls: settings.fillNulls ?? 0,
     compareToPreviousPeriod: settings.compareToPreviousPeriod ?? false,
     fitYAxisToData: settings.fitYAxisToData ?? false,
+    // No default: an unset value keeps following the display type's default
+    // if the tile later switches between line and stacked line.
+    lineInterpolation: settings.lineInterpolation,
     groupByColumnsOnLeft: settings.groupByColumnsOnLeft ?? false,
     alternateRowBackground: settings.alternateRowBackground ?? false,
     // Coerce to null so `reset` clears the input; undefined leaves the
@@ -115,11 +164,16 @@ function applyDefaultSettings(
     seriesLimit: settings.seriesLimit ?? null,
     seriesLimitRankingRange: settings.seriesLimitRankingRange ?? 'recent',
     legendTemplate: settings.legendTemplate ?? '',
+    enableExemplars: settings.enableExemplars ?? false,
+    // '' rather than undefined so `reset` clears the picker; normalized back to
+    // undefined on apply, since the config schema only accepts a string.
+    exemplarTraceSourceId: settings.exemplarTraceSourceId ?? '',
     color: settings.color,
     colorRules: settings.colorRules
       ? attachLocalIds(settings.colorRules)
       : undefined,
     backgroundChart: settings.backgroundChart,
+    heatmapScaleType: settings.heatmapScaleType ?? defaultHeatmapScaleType,
   };
 }
 
@@ -129,15 +183,24 @@ export default function ChartDisplaySettingsDrawer({
   displayType,
   configType,
   promqlUsesRange = false,
+  heatmapMode,
+  defaultHeatmapScaleType = 'log',
   defaultNumberFormat,
   onChange,
   onClose,
   previousDateRange,
   isPerSeriesNumberFormatAllowed = false,
+  showExemplars = false,
+  exemplarIneligibleReason,
 }: ChartDisplaySettingsDrawerProps) {
   const appliedDefaults = useMemo(
-    () => applyDefaultSettings(settings, defaultNumberFormat),
-    [settings, defaultNumberFormat],
+    () =>
+      applyDefaultSettings(
+        settings,
+        defaultNumberFormat,
+        defaultHeatmapScaleType,
+      ),
+    [settings, defaultNumberFormat, defaultHeatmapScaleType],
   );
 
   const {
@@ -157,6 +220,7 @@ export default function ChartDisplaySettingsDrawer({
   const fillNulls = useWatch({ control, name: 'fillNulls' });
   const seriesLimit = useWatch({ control, name: 'seriesLimit' });
   const isFillNullsEnabled = shouldFillNullsWithZero(fillNulls);
+  const enableExemplars = useWatch({ control, name: 'enableExemplars' });
 
   const handleClose = useCallback(() => {
     reset(appliedDefaults);
@@ -185,6 +249,9 @@ export default function ChartDisplaySettingsDrawer({
           numberFormat: numberFormatExplicit
             ? formValues.numberFormat
             : undefined,
+          // Empty picker means "fall back to the chart source's linked trace
+          // source"; the config schema takes a string or nothing, not ''.
+          exemplarTraceSourceId: rest.exemplarTraceSourceId || undefined,
           colorRules: colorRules ? stripLocalIds(colorRules) : undefined,
         },
         hasDirtyFields,
@@ -199,41 +266,58 @@ export default function ChartDisplaySettingsDrawer({
       applyDefaultSettings(
         {} as ChartConfigDisplaySettings,
         defaultNumberFormat,
+        defaultHeatmapScaleType,
       ),
     );
-  }, [reset, defaultNumberFormat]);
+  }, [reset, defaultNumberFormat, defaultHeatmapScaleType]);
 
-  const isTimeChart =
-    displayType === DisplayType.Line || displayType === DisplayType.StackedBar;
+  const isTimeChart = isTimeSeriesDisplayType(displayType);
+
+  const showLineInterpolation =
+    displayType === DisplayType.Line || displayType === DisplayType.StackedLine;
+  const defaultLineInterpolation = getDefaultLineInterpolation(displayType);
 
   // Series Limit applies to every time chart. On builder group-by charts a
   // positive value drives the __hdx_series_limit SQL CTE (trimming what's
-  // fetched); on raw SQL it drives the client-side render cap in
-  // `formatResponseForTimeChart` (raw SQL can't inject the CTE). PromQL is
-  // excluded — its series come from Prometheus, not this pipeline.
-  const showSeriesLimit = isTimeChart && configType !== 'promql';
-  const isRawSqlTimeChart = showSeriesLimit && configType === 'sql';
-  // The ranking range only matters where the __hdx_series_limit CTE runs:
-  // builder time charts with a positive Series Limit.
+  // fetched); on raw SQL and PromQL it drives the client-side render cap in
+  // `formatResponseForTimeChart` (neither can take the CTE, and a Prometheus
+  // `limit` would keep an arbitrary label-sorted subset, not the top N).
+  const showSeriesLimit = isTimeChart;
+  const isClientSideSeriesLimit =
+    showSeriesLimit && (configType === 'sql' || configType === 'promql');
+  // The ranking range only matters where the chunked fetch runs the
+  // __hdx_series_limit CTE: builder time charts with a positive Series Limit.
   const showSeriesLimitRankingRange =
     showSeriesLimit &&
-    !isRawSqlTimeChart &&
+    !isClientSideSeriesLimit &&
     seriesLimit != null &&
     seriesLimit > 0;
+  // Stacked bars default to a bar budget rather than a fixed series count (see
+  // getStackedBarSeriesCap).
+  const isStackedBar = displayType === DisplayType.StackedBar;
+  const seriesLimitDefault = isStackedBar
+    ? `as many as fit in ${MAX_DEFAULT_STACKED_BARS.toLocaleString()} bars`
+    : `${MAX_RENDERED_TIME_CHART_SERIES}`;
+
+  const isDistributionHeatmap =
+    displayType === DisplayType.Heatmap && heatmapMode === 'distribution';
 
   // Every PromQL display that surfaces a series name. A number tile shows one
-  // value and a table gives each label its own column, so neither has a legend.
+  // value, a table gives each label its own column, a distribution heatmap
+  // merges every series into one, and a histogram heatmap labels rows by
+  // bucket, so none has a legend.
   const showLegendTemplate =
     configType === 'promql' &&
     displayType !== DisplayType.Number &&
-    displayType !== DisplayType.Table;
+    displayType !== DisplayType.Table &&
+    !(displayType === DisplayType.Heatmap && heatmapMode !== 'series');
 
   // On pie/bar builder charts, seriesLimit becomes a plain SQL LIMIT on the
-  // number of slices/bars; raw SQL configs author their own LIMIT directly.
+  // number of slices/bars; on PromQL it trims the reduced series client-side
+  // in `useCategoricalChart`. Raw SQL configs author their own LIMIT directly.
   const isCategoricalChart =
     displayType === DisplayType.Pie || displayType === DisplayType.Bar;
-  const showCategoricalLimit =
-    isCategoricalChart && configType !== 'sql' && configType !== 'promql';
+  const showCategoricalLimit = isCategoricalChart && configType !== 'sql';
 
   // Table display options. Alternate Row Background is purely presentational
   // (it stripes rendered rows), so it applies to any table tile. Group By
@@ -261,6 +345,9 @@ export default function ChartDisplaySettingsDrawer({
     configType === 'promql'
       ? 'Available on PromQL range queries.'
       : 'Available on query-builder number tiles.';
+
+  // Log scale only means something on a numeric (distribution mode) y axis
+  const showHeatmapScale = isDistributionHeatmap;
 
   return (
     <Drawer
@@ -311,6 +398,70 @@ export default function ChartDisplaySettingsDrawer({
               label="Fit Y-Axis to Data"
               description="Start the y-axis at the minimum of the displayed data instead of zero. Only applicable to line charts."
             />
+            {showExemplars && (
+              <>
+                <CheckBoxControlled
+                  control={control}
+                  name="enableExemplars"
+                  size="xs"
+                  label="Show exemplars"
+                  // Still switchable off once a chart has become ineligible;
+                  // otherwise the setting is one-way and the chart keeps
+                  // reporting a suppressed overlay the user can't withdraw.
+                  disabled={
+                    exemplarIneligibleReason != null && !enableExemplars
+                  }
+                  description={
+                    exemplarIneligibleReason ??
+                    'Overlay markers for individual traces at their own measured value, with a link to the trace.'
+                  }
+                />
+                {enableExemplars && !exemplarIneligibleReason && (
+                  <Box>
+                    <SourceSelectControlled
+                      size="xs"
+                      control={control}
+                      name="exemplarTraceSourceId"
+                      allowedSourceKinds={[SourceKind.Trace]}
+                      label="Exemplar trace source"
+                      description="Where a marker's trace id is looked up. Leave empty to use the chart source's linked trace source."
+                      clearable
+                    />
+                  </Box>
+                )}
+              </>
+            )}
+            {showLineInterpolation && (
+              <Input.Wrapper
+                size="xs"
+                label={
+                  <Group gap={4} align="center">
+                    Line interpolation
+                    <Tooltip label="Determines the shape of the line between data points in the same series">
+                      <IconHelpCircle size={14} className="cursor-pointer" />
+                    </Tooltip>
+                  </Group>
+                }
+              >
+                <Controller
+                  control={control}
+                  name="lineInterpolation"
+                  render={({ field: { onChange, value } }) => (
+                    <SegmentedControl
+                      size="xs"
+                      fullWidth
+                      value={value ?? defaultLineInterpolation}
+                      onChange={v => {
+                        const parsed = LineInterpolationSchema.safeParse(v);
+                        if (parsed.success) onChange(parsed.data);
+                      }}
+                      data={LINE_INTERPOLATION_OPTIONS}
+                      data-testid="line-interpolation-control"
+                    />
+                  )}
+                />
+              </Input.Wrapper>
+            )}
             {showSeriesLimit && (
               <Box>
                 <Controller
@@ -321,11 +472,15 @@ export default function ChartDisplaySettingsDrawer({
                       size="xs"
                       label="Series Limit"
                       description={
-                        isRawSqlTimeChart
-                          ? `Maximum number of series rendered, keeping those with the largest values. Leave empty for the default (${MAX_RENDERED_TIME_CHART_SERIES}); set 0 for unlimited.`
-                          : `Maximum number of series fetched for a group-by chart, keeping those with the largest values in the ranking range below. Leave empty for the default (${MAX_RENDERED_TIME_CHART_SERIES}); set 0 for unlimited.`
+                        isClientSideSeriesLimit
+                          ? `Maximum number of series rendered, keeping those with the largest values. Leave empty for the default (${seriesLimitDefault}); set 0 for unlimited.`
+                          : `Maximum number of series fetched for a group-by chart, keeping those with the largest values${showSeriesLimitRankingRange ? ' in the ranking range below' : ''}. Leave empty for the default (${seriesLimitDefault}); set 0 for unlimited.`
                       }
-                      placeholder={`Default (${MAX_RENDERED_TIME_CHART_SERIES})`}
+                      placeholder={
+                        isStackedBar
+                          ? 'Default (auto)'
+                          : `Default (${MAX_RENDERED_TIME_CHART_SERIES})`
+                      }
                       min={0}
                       allowDecimal={false}
                       value={value ?? ''}
@@ -367,7 +522,23 @@ export default function ChartDisplaySettingsDrawer({
                 />
               </Box>
             )}
-            <Divider />
+            <Separator size="xs" />
+          </>
+        )}
+
+        {showHeatmapScale && (
+          <>
+            <Controller
+              control={control}
+              name="heatmapScaleType"
+              render={({ field: { onChange, value } }) => (
+                <HeatmapScaleControl
+                  value={value ?? defaultHeatmapScaleType}
+                  onChange={onChange}
+                />
+              )}
+            />
+            <Separator size="xs" />
           </>
         )}
 
@@ -401,7 +572,7 @@ export default function ChartDisplaySettingsDrawer({
                 }}
               />
             </Box>
-            <Divider />
+            <Separator size="xs" />
           </>
         )}
 
@@ -427,7 +598,7 @@ export default function ChartDisplaySettingsDrawer({
                 )}
               />
             </Box>
-            <Divider />
+            <Separator size="xs" />
           </>
         )}
 
@@ -447,7 +618,7 @@ export default function ChartDisplaySettingsDrawer({
               size="xs"
               label="Alternate Row Background"
             />
-            <Divider />
+            <Separator size="xs" />
           </>
         )}
 
@@ -478,7 +649,7 @@ export default function ChartDisplaySettingsDrawer({
                 )}
               />
             </Box>
-            <Divider />
+            <Separator size="xs" />
           </>
         )}
 
@@ -496,7 +667,7 @@ export default function ChartDisplaySettingsDrawer({
                 />
               )}
             />
-            <Divider />
+            <Separator size="xs" />
           </>
         )}
 
@@ -513,7 +684,7 @@ export default function ChartDisplaySettingsDrawer({
             ) : undefined
           }
         />
-        <Divider />
+        <Separator size="xs" />
         <Group gap="xs" mt="xs" justify="space-between">
           <Button type="submit" variant="secondary" onClick={resetToDefaults}>
             Reset to Defaults

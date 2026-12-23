@@ -2,7 +2,9 @@ import {
   AlertChartConfig,
   AlertChartConfigSchema,
   DisplayType,
+  MetricsDataType,
 } from '@hyperdx/common-utils/dist/types';
+import { fromAny } from '@total-typescript/shoehorn';
 
 import {
   convertAlertChartConfigToExternal,
@@ -142,13 +144,13 @@ describe('convertExternalAlertChartConfigToInternal', () => {
           where: 'level:error',
           whereLanguage: 'lucene',
           alias: 'CPU',
-          metricType: 'gauge',
+          metricType: MetricsDataType.Gauge,
           metricName: 'system.cpu.utilization',
           periodAggFn: 'delta',
         },
         countItem(),
       ],
-    } as ExternalAlertChartConfig);
+    });
 
     expect(internal).toMatchObject({
       displayType: DisplayType.Line,
@@ -189,7 +191,7 @@ describe('convertExternalAlertChartConfigToInternal', () => {
 
 describe('external <-> internal round-trip', () => {
   it('round-trips a builder line config, including alert-only and metric fields', () => {
-    const external = {
+    const external: ExternalAlertChartConfig = {
       displayType: DisplayType.Line,
       sourceId: SOURCE_ID,
       name: 'Error Rate Query',
@@ -207,13 +209,13 @@ describe('external <-> internal round-trip', () => {
           where: 'level:error',
           whereLanguage: 'lucene' as const,
           alias: 'CPU',
-          metricType: 'gauge' as const,
+          metricType: MetricsDataType.Gauge,
           metricName: 'system.cpu.utilization',
           periodAggFn: 'delta' as const,
         },
         countItem(),
       ],
-    } as ExternalAlertChartConfig;
+    };
 
     const roundTripped = convertAlertChartConfigToExternal(
       convertExternalAlertChartConfigToInternal(external),
@@ -245,6 +247,24 @@ describe('external <-> internal round-trip', () => {
       displayType: DisplayType.StackedBar,
       select: [{ aggFn: 'quantile', level: 0.95, valueExpression: 'Duration' }],
     });
+  });
+
+  it('round-trips a stacked_line alert chart config', () => {
+    const external: ExternalAlertChartConfig = {
+      displayType: DisplayType.StackedLine,
+      sourceId: SOURCE_ID,
+      groupBy: 'ServiceName',
+      seriesLimit: 5,
+      asRatio: false,
+      fillNulls: true,
+      select: [countItem()],
+    };
+
+    const roundTripped = convertAlertChartConfigToExternal(
+      convertExternalAlertChartConfigToInternal(external),
+    );
+
+    expect(roundTripped).toEqual(external);
   });
 
   it('round-trips a raw SQL config', () => {
@@ -326,6 +346,33 @@ describe('convertAlertChartConfigToExternal', () => {
       expect(external).toMatchObject({ displayType: DisplayType.Line });
       expect(external).not.toHaveProperty('granularity');
     }
+  });
+
+  it('still emits a number config carrying exemplar settings', () => {
+    // The chart explorer can author an inline alert off a chart with the
+    // exemplar overlay switched on. Markers are drawn client-side and the
+    // alert task never reads either field, so dropping them beats blanking
+    // chartConfig. Asserted on the number variant because its schema has no
+    // spelling for either field however the line/bar dialect evolves.
+    const external = convertAlertChartConfigToExternal(
+      baseInternal({
+        displayType: DisplayType.Number,
+        enableExemplars: true,
+        exemplarTraceSourceId: '65f5e4a3b9e77c001a222222',
+        select: [
+          {
+            aggFn: 'count',
+            aggCondition: '',
+            aggConditionLanguage: 'lucene',
+            valueExpression: '',
+          },
+        ],
+      }),
+    );
+
+    expect(external).toMatchObject({ displayType: DisplayType.Number });
+    expect(external).not.toHaveProperty('enableExemplars');
+    expect(external).not.toHaveProperty('exemplarTraceSourceId');
   });
 
   it.each([
@@ -573,11 +620,13 @@ describe('convertAlertChartConfigToExternal', () => {
       ),
     ).toBeUndefined();
     expect(
-      convertAlertChartConfigToExternal({
-        configType: 'promql',
-        promqlQuery: 'up',
-        source: SOURCE_ID,
-      } as unknown as AlertChartConfig),
+      convertAlertChartConfigToExternal(
+        fromAny({
+          configType: 'promql',
+          promqlQuery: 'up',
+          source: SOURCE_ID,
+        }),
+      ),
     ).toBeUndefined();
   });
 });

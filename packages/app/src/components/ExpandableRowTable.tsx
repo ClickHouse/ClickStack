@@ -30,12 +30,15 @@ export const ExpandedLogRow = memo(
     virtualKey,
     source,
     rowId,
+    canOpenSidePanel,
   }: {
     children: React.ReactNode;
     columnsLength: number;
     virtualKey: string;
     source?: TSource;
     rowId: string;
+    /** False on tables that render no side panel, so the URL params go nowhere. */
+    canOpenSidePanel?: boolean;
   }) => {
     const openSidebar = useSidebarOpener();
 
@@ -51,7 +54,7 @@ export const ExpandedLogRow = memo(
           <div className={cx('mx-2 mb-2 rounded', styles.expandedRowContent)}>
             <div className="position-relative">
               <div className="px-3 pt-2 position-relative">
-                {openSidebar && (
+                {canOpenSidePanel && (
                   <button
                     type="button"
                     className={cx(
@@ -59,8 +62,8 @@ export const ExpandedLogRow = memo(
                       styles.expandButton,
                     )}
                     onClick={() => openSidebar(rowId, source?.id)}
-                    title="Open in sidebar"
-                    aria-label="Open in sidebar"
+                    title="Open in side panel"
+                    aria-label="Open in side panel"
                     style={{
                       zIndex: 1,
                       fontSize: '12px',
@@ -123,11 +126,13 @@ const ExpandButton = memo(
     isExpanded,
     highlightedLineId,
     toggleRowExpansion,
+    showSeparator,
   }: {
     rowId: string;
     isExpanded: boolean;
     highlightedLineId?: string;
     toggleRowExpansion: (rowId: string) => void;
+    showSeparator: boolean;
   }) => {
     return (
       <span className="d-flex align-items-center justify-content-center">
@@ -147,7 +152,7 @@ const ExpandButton = memo(
         >
           <IconChevronRight size={16} />
         </button>
-        <span className={styles.expandButtonSeparator} />
+        {showSeparator && <span className={styles.expandButtonSeparator} />}
       </span>
     );
   },
@@ -160,6 +165,8 @@ export const createExpandButtonColumn = (
   expandedRows: Record<string, boolean>,
   toggleRowExpansion: (rowId: string) => void,
   highlightedLineId?: string,
+  /** Off when the next column draws its own edge, like the severity bar. */
+  showSeparator = true,
 ) => ({
   id: 'expand-btn',
   accessorKey: INTERNAL_ROW_FIELDS.ID,
@@ -174,6 +181,7 @@ export const createExpandButtonColumn = (
         isExpanded={isExpanded}
         highlightedLineId={highlightedLineId}
         toggleRowExpansion={toggleRowExpansion}
+        showSeparator={showSeparator}
       />
     );
   },

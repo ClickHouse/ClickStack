@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { escapeRegExp } from 'lodash';
 import { useForm, useWatch } from 'react-hook-form';
+import { escapeLucenePhrase } from '@hyperdx/common-utils/dist/core/utils';
 import { FilterState } from '@hyperdx/common-utils/dist/filters';
 import {
   BuilderChartConfigWithDateRange,
@@ -32,6 +33,16 @@ const K8S_FILTER_FIELDS = [
     dataTestId: 'deployment-filter-select',
   },
   {
+    field: 'k8s.daemonset.name',
+    placeholder: 'DaemonSet',
+    dataTestId: 'daemonset-filter-select',
+  },
+  {
+    field: 'k8s.statefulset.name',
+    placeholder: 'StatefulSet',
+    dataTestId: 'statefulset-filter-select',
+  },
+  {
     field: 'k8s.node.name',
     placeholder: 'Node',
     dataTestId: 'node-filter-select',
@@ -57,6 +68,9 @@ type FilterSelectProps = {
   dataTestId?: string;
 };
 
+// A double-quoted Lucene phrase; values are written with escapeLucenePhrase.
+const LUCENE_PHRASE = '"((?:[^"\\\\]|\\\\.)*)"';
+
 // Removes a single field's `resourceAttr.field:"..."` clause from a Lucene
 // query string, leaving every other clause (and free-text search) intact. Used
 // both to rewrite the query when a dropdown changes and to build the faceted
@@ -67,10 +81,25 @@ export const stripFieldClause = (
   field: string,
 ): string => {
   const fullAttribute = `${resourceAttr}.${field}`;
-  const regex = new RegExp(`${escapeRegExp(fullAttribute)}:"[^"]*"`, 'g');
+  const regex = new RegExp(
+    `${escapeRegExp(fullAttribute)}:${LUCENE_PHRASE}`,
+    'g',
+  );
   // Replace with a space and collapse runs of whitespace so removing a clause
   // from the middle of the query doesn't leave a double space.
   return query.replace(regex, ' ').replace(/\s+/g, ' ').trim();
+};
+
+export const extractFieldClauseValue = (
+  query: string,
+  resourceAttr: string,
+  field: string,
+): string | null => {
+  const fullAttribute = `${resourceAttr}.${field}`;
+  const match = query.match(
+    new RegExp(`${escapeRegExp(fullAttribute)}:${LUCENE_PHRASE}`, 'i'),
+  );
+  return match?.[1] ? match[1].replace(/\\(.)/g, '$1') : null;
 };
 
 const FilterSelect: React.FC<FilterSelectProps> = ({
@@ -121,6 +150,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   // State for each filter
   const [podName, setPodName] = useState<string | null>(null);
   const [deploymentName, setDeploymentName] = useState<string | null>(null);
+  const [daemonSetName, setDaemonSetName] = useState<string | null>(null);
+  const [statefulSetName, setStatefulSetName] = useState<string | null>(null);
   const [nodeName, setNodeName] = useState<string | null>(null);
   const [namespaceName, setNamespaceName] = useState<string | null>(null);
   const [clusterName, setClusterName] = useState<string | null>(null);
@@ -134,6 +165,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   const valueByField: Record<string, string | null> = {
     'k8s.pod.name': podName,
     'k8s.deployment.name': deploymentName,
+    'k8s.daemonset.name': daemonSetName,
+    'k8s.statefulset.name': statefulSetName,
     'k8s.node.name': nodeName,
     'k8s.namespace.name': namespaceName,
     'k8s.cluster.name': clusterName,
@@ -141,6 +174,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   const setterByField: Record<string, (value: string | null) => void> = {
     'k8s.pod.name': setPodName,
     'k8s.deployment.name': setDeploymentName,
+    'k8s.daemonset.name': setDaemonSetName,
+    'k8s.statefulset.name': setStatefulSetName,
     'k8s.node.name': setNodeName,
     'k8s.namespace.name': setNamespaceName,
     'k8s.cluster.name': setClusterName,
@@ -171,25 +206,12 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
     }
   }, [searchQuery, setValue]);
 
-  // Helper function to extract value from search query
-  const extractValueFromSearchQuery = (
-    searchQuery: string,
-    resourceAttr: string = '',
-    attribute: string,
-  ) => {
-    const fullAttribute = `${resourceAttr}.${attribute}`;
-    const match = searchQuery.match(
-      new RegExp(`${escapeRegExp(fullAttribute)}:"([^"]+)"`, 'i'),
-    );
-    return match ? match[1] : null;
-  };
-
   // Initialize filter values from search query
   useEffect(() => {
     if (searchQuery) {
       for (const { field } of K8S_FILTER_FIELDS) {
         setterByField[field](
-          extractValueFromSearchQuery(searchQuery, resourceAttr, field),
+          extractFieldClauseValue(searchQuery, resourceAttr ?? '', field),
         );
       }
     }
@@ -202,7 +224,7 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
   );
 
   // Faceted (linked) lookups: build a per-field constraint from the OTHER
-  // selected fields (exclude-self) so all five value lists are computed in a
+  // selected fields (exclude-self) so every value list is computed in a
   // single `groupUniqArrayIf` scan. The free-text search is applied as a shared
   // WHERE. When unlinked there are no constraints and every dropdown lists all
   // values (still a single batched query).
@@ -232,6 +254,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
     resourceAttr,
     podName,
     deploymentName,
+    daemonSetName,
+    statefulSetName,
     nodeName,
     namespaceName,
     clusterName,
@@ -261,6 +285,7 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
       select: '',
       timestampValueExpression: metricSource.timestampValueExpression || '',
       connection: metricSource.connection,
+      source: metricSource.id,
       dateRange,
     }),
     [metricSource, facetWhere, dateRange],
@@ -309,7 +334,8 @@ export const KubernetesFilters: React.FC<KubernetesFiltersProps> = ({
 
     // Add new filter if value is not null
     if (value) {
-      newQuery = `${fullAttribute}:"${value}" ${newQuery}`.trim();
+      newQuery =
+        `${fullAttribute}:"${escapeLucenePhrase(value)}" ${newQuery}`.trim();
     }
 
     setSearchQuery(newQuery);
