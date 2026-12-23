@@ -107,6 +107,8 @@ interface ChartDisplaySettingsDrawerProps {
   displayType: DisplayType;
   /** 'sql' for raw SQL chart configs; anything else is treated as a builder config. */
   configType?: 'sql' | 'builder' | 'promql';
+  /** Metric queries are not chunked, so the ranking range has no effect. */
+  isMetricSource?: boolean;
   /** Whether a PromQL tile's queried expression runs over a range. */
   promqlUsesRange?: boolean;
   /** A heatmap's mode; only distribution heatmaps have a numeric y axis to scale. */
@@ -182,6 +184,7 @@ export default function ChartDisplaySettingsDrawer({
   opened,
   displayType,
   configType,
+  isMetricSource = false,
   promqlUsesRange = false,
   heatmapMode,
   defaultHeatmapScaleType = 'log',
@@ -286,10 +289,12 @@ export default function ChartDisplaySettingsDrawer({
   const isClientSideSeriesLimit =
     showSeriesLimit && (configType === 'sql' || configType === 'promql');
   // The ranking range only matters where the chunked fetch runs the
-  // __hdx_series_limit CTE: builder time charts with a positive Series Limit.
+  // __hdx_series_limit CTE: builder time charts on non-metric sources with a
+  // positive Series Limit.
   const showSeriesLimitRankingRange =
     showSeriesLimit &&
     !isClientSideSeriesLimit &&
+    !isMetricSource &&
     seriesLimit != null &&
     seriesLimit > 0;
   // Stacked bars default to a bar budget rather than a fixed series count (see

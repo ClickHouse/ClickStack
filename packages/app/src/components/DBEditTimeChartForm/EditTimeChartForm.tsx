@@ -1746,6 +1746,7 @@ export default function EditTimeChartForm({
           previousDateRange={!dashboardId ? previousDateRange : undefined}
           displayType={displayType}
           configType={configType}
+          isMetricSource={tableSource?.kind === SourceKind.Metric}
           promqlUsesRange={isReducibleRangeQuery({
             promqlExpression: promqlExpressions,
             displayType,

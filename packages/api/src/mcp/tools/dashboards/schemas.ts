@@ -168,7 +168,8 @@ const seriesLimitRankingRangeSchema =
       'chunk of the queried range only, so a group with no recent events is ' +
       'dropped even if it is the largest overall. "full" ranks over the ' +
       'whole queried range, which is accurate but scans more data. Ignored ' +
-      'without a positive `seriesLimit` and a `groupBy`.',
+      'without a positive `seriesLimit` and a `groupBy`, and on metric ' +
+      'sources.',
   );
 
 const numberTileColorDescription =

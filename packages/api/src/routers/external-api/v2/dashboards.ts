@@ -779,7 +779,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             only, so a series with no events in that window is dropped.
  *             "full" ranks over the whole time range, which is accurate but
  *             scans more data. Ignored without a positive seriesLimit and a
- *             groupBy.
+ *             groupBy, and on metric sources.
  *           default: recent
  *           example: full
  *         formulas:
@@ -879,7 +879,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             only, so a series with no events in that window is dropped.
  *             "full" ranks over the whole time range, which is accurate but
  *             scans more data. Ignored without a positive seriesLimit and a
- *             groupBy.
+ *             groupBy, and on metric sources.
  *           default: recent
  *           example: full
  *         formulas:
@@ -985,7 +985,7 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             only, so a series with no events in that window is dropped.
  *             "full" ranks over the whole time range, which is accurate but
  *             scans more data. Ignored without a positive seriesLimit and a
- *             groupBy.
+ *             groupBy, and on metric sources.
  *           default: recent
  *           example: full
  *         formulas:

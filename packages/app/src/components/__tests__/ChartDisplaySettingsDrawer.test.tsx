@@ -720,6 +720,24 @@ describe('ChartDisplaySettingsDrawer', () => {
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(onChange.mock.calls[0][0].seriesLimitRankingRange).toBeNull();
     });
+
+    it.each([
+      ['metric sources', { isMetricSource: true }],
+      ['PromQL charts', { configType: 'promql' as const }],
+    ])('is hidden for %s', (_, props) => {
+      renderWithMantine(
+        <ChartDisplaySettingsDrawer
+          {...builderProps}
+          {...props}
+          displayType={DisplayType.Line}
+          settings={{ seriesLimit: 5 } as ChartConfigDisplaySettings}
+        />,
+      );
+
+      expect(
+        screen.queryByTestId('series-limit-ranking-range'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   describe('categorical series limit setting (pie/bar)', () => {
