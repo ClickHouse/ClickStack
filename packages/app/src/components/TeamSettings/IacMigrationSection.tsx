@@ -140,6 +140,15 @@ export default function IacMigrationSection({
     'saved_search',
   ]);
 
+  // Clear empty types once counts are known so a later refresh can't
+  // silently check them again on the next download.
+  if (manifest) {
+    const available = selected.filter(
+      type => (manifest[RESOURCE_TYPE_OPTIONS[type].key]?.length ?? 0) > 0,
+    );
+    if (available.length < selected.length) setSelected(available);
+  }
+
   // Banner copy, from the cached manifest. The downloaded file gets its own
   // check off the refetched payload — see onDownload.
   const truncatedSelected = truncatedLabels(
@@ -240,16 +249,17 @@ export default function IacMigrationSection({
         <Stack gap="xs" mb="md">
           {RESOURCE_TYPE_ORDER.map(type => {
             const opt = RESOURCE_TYPE_OPTIONS[type];
+            const count = manifest?.[opt.key]?.length ?? 0;
             return (
               <Checkbox
                 key={type}
-                label={`${opt.label} (${manifest?.[opt.key]?.length ?? 0})`}
+                label={`${opt.label} (${count})`}
                 description={
                   type === 'connection'
                     ? 'Exported as reference-only locals — connections are platform-managed on ClickHouse Cloud'
                     : undefined
                 }
-                disabled={isDownloading}
+                disabled={isDownloading || (manifest != null && count === 0)}
                 checked={selected.includes(type)}
                 onChange={e => {
                   const checked = e.currentTarget.checked;
