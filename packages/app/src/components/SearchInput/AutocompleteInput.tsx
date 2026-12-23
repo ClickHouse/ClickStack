@@ -88,6 +88,10 @@ export default function AutocompleteInput({
 
   const [selectedAutocompleteIndex, setSelectedAutocompleteIndex] =
     useState(-1);
+  // Enter accepts only a suggestion picked with the arrow keys: a row under a
+  // resting pointer gets hovered without the user choosing it, and Enter
+  // would then search for it instead of what was typed.
+  const [pickedWithKeyboard, setPickedWithKeyboard] = useState(false);
 
   const [selectedQueryHistoryIndex, setSelectedQueryHistoryIndex] =
     useState(-1);
@@ -337,6 +341,7 @@ export default function AutocompleteInput({
                 e.target instanceof HTMLTextAreaElement
               ) {
                 if (
+                  pickedWithKeyboard &&
                   suggestions.length > 0 &&
                   selectedAutocompleteIndex < suggestions.length &&
                   selectedAutocompleteIndex >= 0
@@ -360,6 +365,7 @@ export default function AutocompleteInput({
               ) {
                 if (suggestions.length > 0) {
                   e.preventDefault();
+                  setPickedWithKeyboard(true);
                   setSelectedAutocompleteIndex(
                     Math.min(
                       selectedAutocompleteIndex + 1,
@@ -375,6 +381,7 @@ export default function AutocompleteInput({
               ) {
                 if (suggestions.length > 0) {
                   e.preventDefault();
+                  setPickedWithKeyboard(true);
                   setSelectedAutocompleteIndex(
                     Math.max(selectedAutocompleteIndex - 1, 0),
                   );
@@ -425,6 +432,7 @@ export default function AutocompleteInput({
                       data-testid="autocomplete-suggestion"
                       key={value}
                       onMouseOver={() => {
+                        setPickedWithKeyboard(false);
                         setSelectedAutocompleteIndex(i);
                       }}
                       onClick={() => {

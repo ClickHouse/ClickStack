@@ -69,22 +69,31 @@ export function createIdentifierCompletionSource(
   getValues?: () => ColumnValues | null,
 ) {
   let valuesFor: ColumnValues | null = null;
-  let valueOptions: { lower: string; completion: Completion }[] = [];
+  let valueOptions: { value: string; lower: string; completion: Completion }[] =
+    [];
   // Ranked as the Lucene input ranks values: by how the typed text matches,
   // then in the order fetched, rather than by CodeMirror's fuzzy score.
   const rankValues = (values: ColumnValues, typed: string): Completion[] => {
     if (values !== valuesFor) {
       valuesFor = values;
       valueOptions = values.values.map(v => ({
+        value: v,
         lower: v.toLowerCase(),
         completion: { label: `'${escapeSqlSingleQuoted(v)}'`, type: 'text' },
       }));
     }
-    const query = unescapeSqlString(typed.replace(/^'/, '')).toLowerCase();
+    const query = unescapeSqlString(typed.replace(/^'|'$/g, ''));
+    const lower = query.toLowerCase();
+    // Within a tier, the case typed first (`'INFO'` over `'info'`).
     return valueOptions
-      .map((o, i) => ({ o, i, tier: matchTier(o.lower, query) }))
+      .map((o, i) => ({
+        o,
+        i,
+        tier: matchTier(o.lower, lower),
+        caseMiss: o.value.includes(query) ? 0 : 1,
+      }))
       .filter(r => r.tier >= 0)
-      .sort((a, b) => a.tier - b.tier || a.i - b.i)
+      .sort((a, b) => a.tier - b.tier || a.caseMiss - b.caseMiss || a.i - b.i)
       .map(r => r.o.completion);
   };
 
@@ -161,7 +170,9 @@ export function createIdentifierCompletionSource(
         return {
           from: value.from,
           to: value.to,
-          options: rankValues(values, doc.sliceString(value.from, context.pos)),
+          // Matched on the whole value, not only the part before the
+          // cursor: editing inside `'checkout'` should still rank it first.
+          options: rankValues(values, doc.sliceString(value.from, value.to)),
           filter: false,
         };
       }
@@ -303,6 +314,19 @@ export function createIdentifierCompletionSource(
           )
         : completions;
 
+    // In front of an existing `(` (`lower|(x)`), a function is inserted
+    // without another one.
+    if (doc.sliceString(to, to + 1) === '(') {
+      return {
+        from,
+        to,
+        options: options.map(c =>
+          typeof c.apply === 'string' && c.apply.endsWith('(')
+            ? { ...c, apply: c.apply.slice(0, -1) }
+            : c,
+        ),
+      };
+    }
     return { from, to, options };
   };
 }

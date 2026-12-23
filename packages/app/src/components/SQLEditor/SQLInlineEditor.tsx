@@ -8,6 +8,8 @@ import {
   closeCompletion,
   Completion,
   completionStatus,
+  selectedCompletionIndex,
+  setSelectedCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
 import {
@@ -88,6 +90,17 @@ type SQLInlineEditorProps = {
 };
 
 const MAX_EDITOR_HEIGHT = '150px';
+
+/** Accepts the picked suggestion, or the top one when none is picked. */
+function acceptTopCompletion(view: EditorView) {
+  if (
+    completionStatus(view.state) === 'active' &&
+    selectedCompletionIndex(view.state) == null
+  ) {
+    view.dispatch({ effects: setSelectedCompletion(0) });
+  }
+  return acceptCompletion(view);
+}
 
 export default function SQLInlineEditor({
   tableConnection,
@@ -264,6 +277,9 @@ export default function SQLInlineEditor({
         includeRegularFunctions: !disableKeywordAutocomplete,
         additionalCompletions: variableCompletions,
         values: getColumnValues,
+        // Enter runs the query unless a suggestion was picked with the arrow
+        // keys, as in the Lucene input; Tab takes the top one.
+        selectOnOpen: false,
       });
 
       const queryHistoryList = autocompletion({
@@ -399,7 +415,7 @@ export default function SQLInlineEditor({
       keymap.of([
         {
           key: 'Tab',
-          run: acceptCompletion,
+          run: acceptTopCompletion,
         },
       ]),
     ],

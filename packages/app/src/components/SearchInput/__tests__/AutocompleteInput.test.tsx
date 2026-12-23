@@ -212,6 +212,28 @@ describe('AutocompleteInput', () => {
     expect(highlighted()).toEqual([]);
   });
 
+  it('submits what was typed on Enter when a row is only hovered', async () => {
+    const onSubmit = jest.fn();
+    const user = userEvent.setup();
+    render(<Harness onSubmit={onSubmit} />);
+    await user.click(input());
+    await user.type(input(), 'ServiceName:');
+    await expectSuggestions([
+      'ServiceName:"frontend"',
+      'ServiceName:"checkout"',
+    ]);
+    fireEvent.mouseOver(screen.getAllByTestId('autocomplete-suggestion')[1]);
+    expect(highlighted()).toEqual(['ServiceName:"checkout"']);
+    await user.keyboard('{Enter}');
+    expect(input().value).toBe('ServiceName:');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // Picked with the keyboard (moving on from the hovered row), Enter
+    // accepts it.
+    await user.keyboard('{ArrowUp}{Enter}');
+    expect(input().value).toBe('ServiceName:"frontend"');
+  });
+
   it('completes a variable without replacing the field it is scoped to', async () => {
     const user = userEvent.setup();
     render(<Harness />);

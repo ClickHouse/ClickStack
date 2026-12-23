@@ -53,6 +53,7 @@ export const createCodeMirrorSqlDialect = ({
   includeRegularFunctions = false,
   includeAggregateFunctions = false,
   values,
+  selectOnOpen = true,
 }: {
   identifiers: string[];
   keywords?: string[];
@@ -61,6 +62,8 @@ export const createCodeMirrorSqlDialect = ({
   includeAggregateFunctions?: boolean;
   /** Values for the column at the cursor, offered when one is compared. */
   values?: () => ColumnValues | null;
+  /** Off where Enter should run the query unless a suggestion was picked. */
+  selectOnOpen?: boolean;
 }) => {
   const completions: Completion[] = [
     ...identifiers.map(id => ({ label: id, type: 'variable' as const })),
@@ -91,6 +94,7 @@ export const createCodeMirrorSqlDialect = ({
     // Override built-in SQL completions with our custom source
     autocompletion({
       override: [createIdentifierCompletionSource(completions, values)],
+      selectOnOpen,
     }),
   ];
 };
