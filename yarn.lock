@@ -4159,7 +4159,7 @@ __metadata:
     lodash: "npm:^4.18.1"
     migrate-mongo: "npm:^12.1.3"
     minimist: "npm:^1.2.7"
-    mongodb: "npm:^7.9.1"
+    mongodb: "npm:^7.10.1"
     mongoose: "npm:^6.13.13"
     ms: "npm:^2.1.3"
     nodemon: "npm:^2.0.20"
@@ -4277,7 +4277,7 @@ __metadata:
     ky: "npm:^0.30.0"
     ky-universal: "npm:^0.10.1"
     lodash: "npm:^4.18.1"
-    mongodb: "npm:^7.9.1"
+    mongodb: "npm:^7.10.1"
     ms: "npm:^2.1.3"
     msw: "npm:^2.3.0"
     msw-storybook-addon: "npm:^2.0.2"
@@ -22063,9 +22063,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mongodb@npm:^7.9.1":
-  version: 7.10.0
-  resolution: "mongodb@npm:7.10.0"
+"mongodb@npm:^7.10.1":
+  version: 7.10.1
+  resolution: "mongodb@npm:7.10.1"
   dependencies:
     "@mongodb-js/saslprep": "npm:^1.5.0"
     bson: "npm:^7.3.4"
@@ -22093,7 +22093,7 @@ __metadata:
       optional: true
     socks:
       optional: true
-  checksum: 10c0/8095acb7ffa15c3a1046544d9f224c97a0e62cad3ae54e0f7ea563e428b7b0d21a04e40554b76a1e3b36388d9f94b0085be946faef62feab6d61db0cf876661b
+  checksum: 10c0/c337adea41e3d83913d3d2093bfb731bc7e03fb11f6ab12c8e2b1afa753e3be09aad1c1d178cf5c092f231ce20b91c19dfa07a3bdaf55d20e12f7d3fe2fd8eb4
   languageName: node
   linkType: hard
 
