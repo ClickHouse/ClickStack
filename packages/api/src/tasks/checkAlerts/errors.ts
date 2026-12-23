@@ -1,4 +1,4 @@
-import { ClickHouseError } from '@clickhouse/client-common';
+import { ClickHouseError } from '@clickhouse/client';
 
 export const WEBHOOK_REDIRECT_ERROR_MESSAGE =
   'Webhook destination responded with a redirect. Redirects are not supported.';
@@ -66,7 +66,7 @@ const CH_TIMEOUT_CODE = '159';
 /**
  * Check whether an error is a ClickHouseError, using both `instanceof` and a
  * constructor-name fallback. The fallback handles the case where multiple
- * copies of `@clickhouse/client-common` are installed (e.g. the api package
+ * copies of `@clickhouse/client` are installed (e.g. the api package
  * uses one version while `common-utils` bundles another) — `instanceof` fails
  * across the two class identities even though the shapes are identical.
  */

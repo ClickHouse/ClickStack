@@ -1,9 +1,10 @@
-import type { Logger, WarnLogParams } from '@clickhouse/client-common';
 import type {
   BaseResultSet,
   ClickHouseClient as WebClickHouseClient,
   ClickHouseSettings,
   DataFormat,
+  Logger,
+  WarnLogParams,
 } from '@clickhouse/client-web';
 import { createClient } from '@clickhouse/client-web';
 
@@ -184,10 +185,8 @@ export class ClickhouseClient extends BaseClickhouseClient {
         connectionId,
         externalClickhouseSettings,
       });
-      // processClickhouseSettings produces @clickhouse/client-common's
-      // ClickHouseSettings. It is structurally identical to the web client's
-      // own (self-bundled, since 1.23) ClickHouseSettings, but the two packages'
-      // copies are distinct nominal types, so bridge explicitly.
+      // The base class uses @clickhouse/client's ClickHouseSettings, which is a
+      // distinct nominal type from the web client's identical copy.
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- client library type mismatch
       clickhouseSettings = neutralSettings as ClickHouseSettings;
     }

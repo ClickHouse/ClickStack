@@ -414,16 +414,10 @@ export class ProxyClickhouseClient extends BaseClickhouseClient {
   }: QueryInputs<Format>): Promise<BaseResultSet<ReadableStream, Format>> {
     let clickhouseSettings: ClickHouseSettings | undefined;
     if (!shouldSkipApplySettings) {
-      const neutralSettings = await this.processClickhouseSettings({
+      clickhouseSettings = await this.processClickhouseSettings({
         connectionId,
         externalClickhouseSettings,
       });
-      // processClickhouseSettings returns the shared base class's settings type
-      // (from @clickhouse/client-common). It is structurally identical to the
-      // node client's own self-bundled ClickHouseSettings, but the two packages'
-      // copies are distinct nominal types since 1.23, so bridge explicitly.
-
-      clickhouseSettings = neutralSettings as ClickHouseSettings;
     }
 
     // Pass connection ID as HTTP header — the proxy uses this to
