@@ -21,7 +21,7 @@
     "@ai-sdk/otel": "^1.0.116",
     "@braintree/sanitize-url": "^7.1.1",
     "@clickhouse/clickstack-node": "^1.0.2",
-    "@clickhouse/client-common": "1.23.0-head.fae5998.1",
+    "@clickhouse/client": "1.23.0-head.fae5998.1",
     "@esm2cjs/p-queue": "^7.3.0",
     "@hyperdx/common-utils": "^0.38.0",
     "@hyperdx/passport-local-mongoose": "^9.0.1",
@@ -70,7 +70,7 @@
     "zod-express-middleware": "patch:zod-express-middleware@npm%3A1.4.0#~/.yarn/patches/zod-express-middleware-npm-1.4.0-951b3b605a.patch"
   },
   "devDependencies": {
-    "@opentelemetry/sdk-trace-base": "^2.8.0",
+    "@opentelemetry/sdk-trace-base": "^2.12.1",
     "@stoplight/spectral-cli": "^6.15.0",
     "@total-typescript/shoehorn": "^0.1.2",
     "@types/compression": "^1.7.3",

@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@clickhouse/client": "1.23.0-head.fae5998.1",
-    "@clickhouse/client-common": "1.23.0-head.fae5998.1",
     "@clickhouse/client-web": "1.23.0-head.fae5998.1",
     "@hyperdx/lucene": "^3.1.1",
     "@lezer/highlight": "^1.1.2",

@@ -40,7 +40,7 @@ jest.mock('@/utils/trimToolResponse', () => ({
   }),
 }));
 
-import { ClickHouseError } from '@clickhouse/client-common';
+import { ClickHouseError } from '@clickhouse/client';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';

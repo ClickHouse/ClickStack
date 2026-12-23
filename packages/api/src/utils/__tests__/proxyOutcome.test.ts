@@ -95,6 +95,17 @@ describe('findTrailingException', () => {
     expect(findTrailingException(body, tag)?.code).toBe(159);
   });
 
+  it.each(['', 'abc ', '0 ', '99999 '])(
+    'reports a tagged exception without details when its length is "%s"',
+    length => {
+      const tag = 'abcdefghijklmnop';
+      const body = Buffer.from(
+        `${timeout}\n${length}${tag}\r\n__exception__\r\n`,
+      );
+      expect(findTrailingException(body, tag)).toEqual({});
+    },
+  );
+
   it('ignores row data that quotes a ClickHouse error', () => {
     const body = Buffer.from(`{"Body":${JSON.stringify(timeout)}}\n`);
     expect(findTrailingException(body)).toBeUndefined();
