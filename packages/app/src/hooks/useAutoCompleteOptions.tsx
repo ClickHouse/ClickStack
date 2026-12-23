@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { JSDataType } from '@hyperdx/common-utils/dist/clickhouse';
 import {
   Field,
@@ -11,8 +11,11 @@ import {
   resolveTableConnection,
   useFetchFacets,
 } from '@/components/DBSearchPageFilters/hooks';
+import { fieldMatchRank } from '@/components/SearchInput/luceneSuggest';
+import type { FieldAtCursor } from '@/components/SearchInput/luceneTerm';
 import { NOW } from '@/config';
-import { deduplicate2dArray } from '@/hooks/useMetadata';
+import { deduplicate2dArray, type Facet } from '@/hooks/useMetadata';
+import { useStableCallback } from '@/hooks/useStableCallback';
 import { useSource } from '@/source';
 import { mergePath, useDebounce } from '@/utils';
 
@@ -53,149 +56,40 @@ export function deriveMapColumnsFromFields(
     .map(f => f.path[0]);
 }
 
-export type TokenInfo = {
-  /** The full token at the cursor position */
-  token: string;
-  /** Index of the token in the tokens array */
-  index: number;
-  /** All tokens from splitting the input on whitespace */
-  tokens: string[];
-};
-
-const IDENT_RE = /[A-Za-z0-9_.]/;
-
-function findMatchingQuote(value: string, startIdx: number): number {
-  let i = startIdx + 1;
-  while (i < value.length) {
-    const ch = value[i];
-    if (ch === '\\' && i + 1 < value.length) {
-      i += 2;
-      continue;
-    }
-    if (ch === '"') return i;
-    if (ch === ' ' || ch === '\t' || ch === '\n') {
-      let k = i;
-      while (
-        k < value.length &&
-        (value[k] === ' ' || value[k] === '\t' || value[k] === '\n')
-      )
-        k++;
-      const identStart = k;
-      while (k < value.length && IDENT_RE.test(value[k])) k++;
-      if (k > identStart && k < value.length && value[k] === ':') {
-        return -1;
-      }
-    }
-    i++;
-  }
-  return -1;
-}
-
-export function tokenizeAtCursor(value: string, cursorPos: number): TokenInfo {
-  const tokens: string[] = [];
-  // Start offsets of each token in the original string
-  const starts: number[] = [];
-
-  let current = '';
-  let currentStart = -1;
-  let inQuotes = false;
-  let escaped = false;
-
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i];
-
-    if (escaped) {
-      // Always include the escaped character verbatim (along with its backslash)
-      current += ch;
-      escaped = false;
-      continue;
-    }
-
-    if (ch === '\\' && inQuotes) {
-      current += ch;
-      escaped = true;
-      continue;
-    }
-
-    if (ch === '"') {
-      if (inQuotes) {
-        // Closing an already-opened quoted region.
-        if (currentStart === -1) currentStart = i;
-        current += ch;
-        inQuotes = false;
-        continue;
-      }
-      // Only enter a quoted region if there's a matching close ahead.
-      if (findMatchingQuote(value, i) !== -1) {
-        if (currentStart === -1) currentStart = i;
-        current += ch;
-        inQuotes = true;
-        continue;
-      }
-      // Stray/unclosed quote — treat as a literal character.
-      if (currentStart === -1) currentStart = i;
-      current += ch;
-      continue;
-    }
-
-    if (!inQuotes && ch === ' ') {
-      // Boundary: flush current token (even if empty, to mirror prior `split(' ')`
-      // semantics where consecutive spaces produce empty tokens).
-      tokens.push(current);
-      starts.push(currentStart === -1 ? i : currentStart);
-      current = '';
-      currentStart = -1;
-      continue;
-    }
-
-    if (currentStart === -1) currentStart = i;
-    current += ch;
-  }
-  // Flush trailing token
-  tokens.push(current);
-  starts.push(currentStart === -1 ? value.length : currentStart);
-
-  // Locate token containing the cursor. The cursor sits *between* characters,
-  // so a token covers [start, start+len]; we pick the last token whose range
-  // contains cursorPos.
-  let idx = tokens.length - 1;
-  for (let i = 0; i < tokens.length; i++) {
-    const start = starts[i];
-    const end = start + tokens[i].length;
-    if (cursorPos <= end) {
-      idx = i;
-      break;
-    }
-  }
-
-  return { token: tokens[idx] ?? '', index: idx, tokens };
-}
-
 export interface ILanguageFormatter {
   formatFieldValue: (f: Field) => string;
   formatFieldLabel: (f: Field) => string;
   formatKeyValPair: (key: string, value: string) => string;
 }
 
+const NO_FIELD: FieldAtCursor = { name: '', typedColon: false };
+
+// Map columns can return objects as values, so compare by content.
+const sameValues = (a: Facet['value'], b: Facet['value']) =>
+  a.length === b.length &&
+  a.every((v, i) => v === b[i] || JSON.stringify(v) === JSON.stringify(b[i]));
+
 export function useAutoCompleteOptions(
   formatter: ILanguageFormatter,
-  _value: string,
   {
     tableConnection: _tableConnection,
     additionalSuggestions,
     sourceId,
     dateRange,
-    inputRef,
+    fieldAtCursor = NO_FIELD,
   }: {
     tableConnection?: TableConnection | TableConnection[];
     additionalSuggestions?: string[];
     sourceId?: string;
     dateRange?: [Date, Date];
-    inputRef?: React.RefObject<HTMLTextAreaElement | null>;
+    /** The field at the input's cursor, whose values to fetch */
+    fieldAtCursor?: FieldAtCursor;
   },
 ) {
   const { data: source } = useSource({ id: sourceId });
-  const value = useDebounce(_value, 300);
+  // Values are fetched once the cursor settles, not for every field typed
+  // through on the way.
+  const field = useDebounce(fieldAtCursor, 300);
 
   const effectiveDateRange: [Date, Date] = useMemo(
     () => dateRange ?? [new Date(NOW - 24 * 60 * 60 * 1000), new Date(NOW)],
@@ -222,6 +116,8 @@ export function useAutoCompleteOptions(
     data: fetchFacetsData,
     isLoading: isFacetsLoading,
     loadMoreFacetsForKey,
+    extraFacetKeys,
+    loadMoreLoadingKeys,
   } = useFetchFacets({
     chartConfig,
     sourceId: sourceId ?? null,
@@ -230,7 +126,34 @@ export function useAutoCompleteOptions(
     mode: 'all',
     disableValues: true,
   });
-  const fields = fetchFacetsData.keys;
+  const scope = [
+    sourceId,
+    tableConnection?.connectionId,
+    tableConnection?.databaseName,
+    tableConnection?.tableName,
+  ].join('|');
+
+  // Live Tail moves the time range every few seconds and the fields are
+  // refetched for each new range, emptying the list until they arrive. Keep
+  // the last list meanwhile, so the dropdown and its highlight don't blink;
+  // another table starts afresh.
+  const [lastFields, setLastFields] = useState({
+    scope,
+    fields: fetchFacetsData.keys,
+  });
+  useEffect(() => {
+    if (isFacetsLoading) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLastFields(prev =>
+      prev.scope === scope && prev.fields === fetchFacetsData.keys
+        ? prev
+        : { scope, fields: fetchFacetsData.keys },
+    );
+  }, [isFacetsLoading, fetchFacetsData.keys, scope]);
+  const fields =
+    isFacetsLoading && lastFields.scope === scope
+      ? lastFields.fields
+      : fetchFacetsData.keys;
 
   const { fieldCompleteOptions, fieldCompleteMap } = useMemo(() => {
     const _columns = (fields ?? []).filter(c => c.jsType !== null);
@@ -256,25 +179,29 @@ export function useAutoCompleteOptions(
     return { fieldCompleteOptions, fieldCompleteMap };
   }, [formatter, fields, additionalSuggestions]);
 
-  // Tokenize input at cursor position
-  const tokenInfo = useMemo(() => {
-    // eslint-disable-next-line react-hooks/refs
-    const cursorPos = inputRef?.current?.selectionStart ?? value.length;
-    // eslint-disable-next-line react-hooks/refs
-    return tokenizeAtCursor(value, cursorPos);
-  }, [value, inputRef]);
-
-  // Extract the field name portion of the token (strip colon and value)
-  const fieldNameAtCursor = useMemo(() => {
-    const colonIdx = tokenInfo.token.indexOf(':');
-    return colonIdx >= 0 ? tokenInfo.token.slice(0, colonIdx) : tokenInfo.token;
-  }, [tokenInfo.token]);
-
-  // Derive the active search field from the token at cursor
-  const searchField = useMemo(
-    () => fieldCompleteMap.get(fieldNameAtCursor) ?? null,
-    [fieldCompleteMap, fieldNameAtCursor],
-  );
+  // The field whose values to fetch: the one named at the cursor, or, once a
+  // `:` is typed, the one field matching it as suggestions do, ignoring case
+  // or by its ending (`service.name:` for `ResourceAttributes.service.name`):
+  // the best tier with any match decides, and only an unambiguous one fetches.
+  const searchField = useMemo(() => {
+    const exact = fieldCompleteMap.get(field.name);
+    if (exact != null || !field.typedColon || field.name === '') {
+      return exact ?? null;
+    }
+    const typed = field.name.toLowerCase();
+    let best = Infinity;
+    let matches: Field[] = [];
+    for (const [key, candidate] of fieldCompleteMap) {
+      const rank = fieldMatchRank(key.toLowerCase(), typed);
+      if (rank < 0 || rank > best) continue;
+      if (rank < best) {
+        best = rank;
+        matches = [];
+      }
+      matches.push(candidate);
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }, [fieldCompleteMap, field]);
 
   // Map columns from the field list, so a path like `['LogAttributes', '1']`
   // on a Map(String, ...) renders as `LogAttributes['1']` instead of the
@@ -284,42 +211,102 @@ export function useAutoCompleteOptions(
     [fields],
   );
 
+  // Moving back to a field already looked up needs no second query. Stable,
+  // and the effect below follows the loaded keys rather than the loading
+  // ones: it runs when the field changes or a scope change (time range,
+  // source) clears what was loaded, but not when a fetch fails, so a failure
+  // isn't retried in a loop.
+  const fetchValues = useStableCallback((key: string) => {
+    if (extraFacetKeys.has(key) || loadMoreLoadingKeys.has(key)) return;
+    loadMoreFacetsForKey(key);
+  });
+  const valuesKey = useMemo(
+    () =>
+      searchField == null || searchField.type.startsWith('Map')
+        ? null
+        : mergePath(searchField.path, [], mapColumns),
+    [searchField, mapColumns],
+  );
   useEffect(() => {
-    if (searchField && !searchField.type.startsWith('Map')) {
-      loadMoreFacetsForKey(mergePath(searchField.path, [], mapColumns));
-    }
-  }, [searchField, loadMoreFacetsForKey, mapColumns]);
+    if (valuesKey != null) fetchValues(valuesKey);
+  }, [valuesKey, fetchValues, extraFacetKeys]);
+
+  // Values already looked up this session, per table. `useFetchFacets` drops
+  // them whenever the time range moves (every Live Tail tick), which would
+  // leave a bare word (`front`) nothing to match; values seen a moment ago
+  // are still good suggestions, and keeping them costs no query.
+  const keyValues = fetchFacetsData.keyValues;
+  const [seenValues, setSeenValues] = useState(() => ({
+    scope,
+    byKey: new Map<string, Facet['value']>(),
+  }));
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSeenValues(prev => {
+      // On a new table, this render's values still belong to the old one
+      // (they are cleared upstream right after), so start empty.
+      if (prev.scope !== scope) return { scope, byKey: new Map() };
+      const byKey = new Map(prev.byKey);
+      let changed = false;
+      for (const kv of keyValues ?? []) {
+        const known = byKey.get(kv.key);
+        if (kv.value.length === 0) continue;
+        if (known != null && sameValues(known, kv.value)) continue;
+        byKey.set(kv.key, kv.value);
+        changed = true;
+      }
+      // Unchanged: return the same state so React skips the render.
+      return changed ? { scope, byKey } : prev;
+    });
+  }, [keyValues, scope]);
 
   // Build key-value pair suggestions
   const keyValCompleteOptions = useMemo<
     { value: string; label: string }[]
   >(() => {
-    if (!fetchFacetsData.keyValues || fetchFacetsData.keyValues.length === 0)
-      return [];
-
-    return fetchFacetsData.keyValues.flatMap(kv => {
-      const fieldName = parseKeyPath(kv.key).join('.');
-      return kv.value.flatMap((v: string | Record<string, string>) => {
-        if (typeof v === 'object' && v !== null) {
-          // Map columns can return objects like { 'service.name': 'frontend' }
-          return Object.entries(v).map(([subKey, subVal]) => {
-            const formatted = formatter.formatKeyValPair(
-              `${fieldName}.${subKey}`,
-              subVal,
-            );
-            return { value: formatted, label: formatted };
-          });
-        }
-        const formatted = formatter.formatKeyValPair(fieldName, v);
-        return { value: formatted, label: formatted };
+    return [...seenValues.byKey]
+      .map(([key, value]) => ({ key, value }))
+      .flatMap(kv => {
+        const fieldName = parseKeyPath(kv.key).join('.');
+        return kv.value.flatMap((v: string | Record<string, string>) => {
+          if (typeof v === 'object' && v !== null) {
+            // Map columns can return objects like { 'service.name': 'frontend' }
+            return Object.entries(v).map(([subKey, subVal]) => {
+              const formatted = formatter.formatKeyValPair(
+                `${fieldName}.${subKey}`,
+                subVal,
+              );
+              return { value: formatted, label: formatted };
+            });
+          }
+          const formatted = formatter.formatKeyValPair(fieldName, v);
+          return { value: formatted, label: formatted };
+        });
       });
-    });
-  }, [fetchFacetsData.keyValues, formatter]);
+  }, [seenValues, formatter]);
 
   // Combine all autocomplete options
   const options = useMemo(() => {
     return deduplicate2dArray([fieldCompleteOptions, keyValCompleteOptions]);
   }, [fieldCompleteOptions, keyValCompleteOptions]);
 
-  return { options, isLoadingValues: isFacetsLoading, tokenInfo };
+  // The values seen for the field at the cursor, for editors that complete a
+  // value on its own (SQL) rather than as a `field:value` pair.
+  // Keyed on the name, not the field, which is rebuilt with each field list.
+  const searchFieldName =
+    searchField != null ? formatter.formatFieldValue(searchField) : null;
+  const searchFieldValues =
+    valuesKey != null ? seenValues.byKey.get(valuesKey) : undefined;
+  const fieldValues = useMemo(
+    () =>
+      searchFieldName != null && searchFieldValues != null
+        ? {
+            name: searchFieldName,
+            values: searchFieldValues.filter(v => typeof v === 'string'),
+          }
+        : null,
+    [searchFieldName, searchFieldValues],
+  );
+
+  return { options, fieldValues, isLoadingValues: isFacetsLoading };
 }

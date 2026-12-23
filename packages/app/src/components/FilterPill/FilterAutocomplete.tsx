@@ -6,6 +6,8 @@ import {
   OptionsFilter,
 } from '@mantine/core';
 
+import { matchTier } from '@/utils/autocompleteMatch';
+
 /**
  * While the user is keyboard-navigating suggestions, Enter must pick the
  * highlighted option rather than submit the typed text. Scoped to the input's
@@ -15,24 +17,6 @@ const isSuggestionHighlighted = (input: HTMLInputElement) => {
   const listId = input.getAttribute('aria-controls');
   const list = listId ? document.getElementById(listId) : null;
   return !!list?.querySelector('[data-combobox-selected]');
-};
-
-/**
- * 0 when `label` starts with `query`, 1 when one of its parts does, 2 when it
- * only contains it, and Infinity when it doesn't.
- */
-const matchRank = (label: string, query: string) => {
-  let rank = Infinity;
-  for (
-    let i = label.indexOf(query);
-    i !== -1;
-    i = label.indexOf(query, i + 1)
-  ) {
-    if (i === 0) return 0;
-    // A part starts after a separator, e.g. the map key in `Map['key']`.
-    rank = Math.min(rank, /[a-z0-9]/.test(label[i - 1]) ? 2 : 1);
-  }
-  return rank;
 };
 
 /**
@@ -46,8 +30,8 @@ const rankedFilter: OptionsFilter = ({ options, search, limit }) => {
   return options
     .flatMap(option => {
       if ('group' in option) return [];
-      const rank = matchRank(option.label.toLowerCase(), query);
-      return rank === Infinity ? [] : [{ option, rank }];
+      const rank = matchTier(option.label.toLowerCase(), query);
+      return rank < 0 ? [] : [{ option, rank }];
     })
     .sort(
       (a, b) =>

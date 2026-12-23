@@ -7,13 +7,13 @@ import {
   autocompletion,
   closeCompletion,
   Completion,
+  completionStatus,
   startCompletion,
 } from '@codemirror/autocomplete';
 import {
   Field,
   TableConnectionChoice,
 } from '@hyperdx/common-utils/dist/core/metadata';
-import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import {
   Flex,
   Paper,
@@ -39,10 +39,14 @@ import { useQueryHistory } from '@/utils';
 import { clickhouseSql } from '@/utils/codeMirror';
 
 import { KEYWORDS_FOR_WHERE_OR_ORDER_BY } from './constants';
+import type { ColumnValues } from './sqlCompletionSource';
+import { valueAtCursor } from './sqlCursor';
+import SqlValueCompletions from './SqlValueCompletions';
 import {
   createCodeMirrorSqlDialect,
   createCodeMirrorStyleTheme,
   DEFAULT_CODE_MIRROR_BASIC_SETUP,
+  fieldsToSqlIdentifiers,
 } from './utils';
 import { useSqlVariableCompletions } from './variableCompletions';
 import {
@@ -78,6 +82,9 @@ type SQLInlineEditorProps = {
   // Whether the dashboard variables in scope apply to this expression: offer
   // them as completions, and warn about the references that won't work.
   enableVariables?: boolean;
+  // Suggest a column's values when it is compared (`ServiceName = '`), as the
+  // Lucene search input does. Looks the values up, so only for filters.
+  enableValueCompletion?: boolean;
 };
 
 const MAX_EDITOR_HEIGHT = '150px';
@@ -104,20 +111,46 @@ export default function SQLInlineEditor({
   sourceId,
   intersectFields,
   enableVariables = false,
+  enableValueCompletion = false,
 }: SQLInlineEditorProps & TableConnectionChoice) {
   const { colorScheme } = useMantineColorScheme();
   const _tableConnections = tableConnection
     ? [tableConnection]
     : tableConnections;
   const { data: source } = useSource({ id: sourceId });
-  const { data: fields } = useMultipleAllFields(_tableConnections ?? [], {
-    dateRange,
-    timestampValueExpression: source?.timestampValueExpression,
-    intersect: intersectFields,
-  });
+  const { data: fields, columnsByTableConnection } = useMultipleAllFields(
+    _tableConnections ?? [],
+    {
+      dateRange,
+      timestampValueExpression: source?.timestampValueExpression,
+      intersect: intersectFields,
+    },
+  );
   const filteredFields = useMemo(() => {
     return filterField ? fields?.filter(filterField) : fields;
   }, [fields, filterField]);
+  // Live Tail moves the time range every few seconds, refetching the fields
+  // and emptying them until they arrive. Keep the last identifiers meanwhile,
+  // and the same array while they're unchanged, so the editor isn't
+  // reconfigured (closing or blanking an open list) on every tick.
+  const loadedIdentifiers = useMemo(
+    () =>
+      filteredFields == null
+        ? null
+        : fieldsToSqlIdentifiers(filteredFields, columnsByTableConnection),
+    [filteredFields, columnsByTableConnection],
+  );
+  const [fieldIdentifiers, setFieldIdentifiers] = useState<string[]>([]);
+  if (
+    loadedIdentifiers != null &&
+    loadedIdentifiers !== fieldIdentifiers &&
+    !(
+      loadedIdentifiers.length === fieldIdentifiers.length &&
+      loadedIdentifiers.every((id, i) => id === fieldIdentifiers[i])
+    )
+  ) {
+    setFieldIdentifiers(loadedIdentifiers);
+  }
 
   // query search history
   const [queryHistory, setQueryHistory] = useQueryHistory(queryHistoryType);
@@ -179,15 +212,49 @@ export default function SQLInlineEditor({
 
   const hasNonEmptyValue = value.trim().length > 0;
 
+  // The column compared at the cursor, and the values looked up for it.
+  const [valueColumn, setValueColumn] = useState<string>();
+  // Read by the completion source on each query, so a refetch doesn't
+  // reconfigure the editor (which would leave an open list unacceptable).
+  const columnValuesRef = useRef<ColumnValues | null>(null);
+  const getColumnValues = useCallback(() => columnValuesRef.current, []);
+  const onColumnValues = useCallback((values: ColumnValues | null) => {
+    const previous = columnValuesRef.current;
+    columnValuesRef.current = values;
+    // Values arrive after the list opened without them. Opened once per
+    // column: a refetch (every Live Tail tick) shouldn't reopen a list the
+    // user closed, or move its selection.
+    const view = ref.current?.view;
+    if (
+      values != null &&
+      values.name !== previous?.name &&
+      view?.hasFocus &&
+      valueAtCursor(view.state, view.state.selection.main.head)?.name ===
+        values.name
+    ) {
+      startCompletion(view);
+    }
+  }, []);
+  const valueColumnTracker = useMemo(
+    () =>
+      enableValueCompletion
+        ? [
+            EditorView.updateListener.of(update => {
+              if (!update.docChanged && !update.selectionSet) return;
+              const { state } = update;
+              setValueColumn(
+                valueAtCursor(state, state.selection.main.head)?.name,
+              );
+            }),
+          ]
+        : [],
+    [enableValueCompletion],
+  );
+
   const updateAutocompleteColumns = useCallback(
     (viewRef: EditorView) => {
       const identifiers = [
-        ...(filteredFields?.map(column => {
-          if (column.path.length > 1) {
-            return `${column.path[0]}['${escapeSqlString(column.path[1])}']`;
-          }
-          return column.path[0];
-        }) ?? []),
+        ...fieldIdentifiers,
         ...(additionalSuggestions ?? []),
       ];
 
@@ -196,6 +263,7 @@ export default function SQLInlineEditor({
         keywords: KEYWORDS_FOR_WHERE_OR_ORDER_BY,
         includeRegularFunctions: !disableKeywordAutocomplete,
         additionalCompletions: variableCompletions,
+        values: getColumnValues,
       });
 
       const queryHistoryList = autocompletion({
@@ -204,19 +272,24 @@ export default function SQLInlineEditor({
         }, // don't sort the history search
         override: [createHistoryList],
       });
+      const wasOpen = completionStatus(viewRef.state) === 'active';
       viewRef.dispatch({
         effects: compartmentRef.current.reconfigure(
           hasNonEmptyValue ? auto : queryHistoryList,
         ),
       });
+      // An open list can't be accepted from once its source is replaced, so
+      // ask the new one.
+      if (wasOpen && hasNonEmptyValue) startCompletion(viewRef);
     },
     [
-      filteredFields,
+      fieldIdentifiers,
       additionalSuggestions,
       variableCompletions,
       disableKeywordAutocomplete,
       createHistoryList,
       hasNonEmptyValue,
+      getColumnValues,
     ],
   );
 
@@ -290,6 +363,7 @@ export default function SQLInlineEditor({
   const cmExtensions = useMemo(
     () => [
       ...tooltipExt,
+      ...valueColumnTracker,
       createCodeMirrorStyleTheme(MAX_EDITOR_HEIGHT),
 
       // Enable line wrapping when multiline is allowed (regardless of focus)
@@ -329,7 +403,7 @@ export default function SQLInlineEditor({
         },
       ]),
     ],
-    [allowMultiline, submitFromEditor, tooltipExt],
+    [allowMultiline, submitFromEditor, tooltipExt, valueColumnTracker],
   );
 
   const onClickCodeMirror = useCallback(() => {
@@ -405,6 +479,15 @@ export default function SQLInlineEditor({
           />
         </div>
         <VariableIssueIndicator issues={variableIssues} />
+        {enableValueCompletion && (
+          <SqlValueCompletions
+            column={valueColumn}
+            tableConnection={_tableConnections}
+            sourceId={sourceId}
+            dateRange={dateRange}
+            onValues={onColumnValues}
+          />
+        )}
       </Paper>
     </div>
   );

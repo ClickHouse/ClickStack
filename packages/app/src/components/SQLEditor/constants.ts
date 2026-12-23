@@ -1236,6 +1236,8 @@ export const KEYWORDS_FOR_WHERE_OR_ORDER_BY = [
   'LIKE',
   'ILIKE',
   'BETWEEN',
+  'IS',
+  'NULL',
   'ASC',
   'DESC',
 ];

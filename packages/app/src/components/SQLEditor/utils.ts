@@ -1,10 +1,13 @@
+import { autocompletion, Completion } from '@codemirror/autocomplete';
 import {
-  autocompletion,
-  Completion,
-  CompletionContext,
-} from '@codemirror/autocomplete';
+  ColumnMeta,
+  filterColumnMetaByType,
+  JSDataType,
+} from '@hyperdx/common-utils/dist/clickhouse';
+import { Field } from '@hyperdx/common-utils/dist/core/metadata';
 import { EditorView, Extension } from '@uiw/react-codemirror';
 
+import { mergePath } from '@/utils';
 import { clickhouseSql } from '@/utils/codeMirror';
 
 import {
@@ -12,6 +15,10 @@ import {
   ALL_KEYWORDS,
   REGULAR_FUNCTIONS,
 } from './constants';
+import {
+  type ColumnValues,
+  createIdentifierCompletionSource,
+} from './sqlCompletionSource';
 
 export type SQLCompletion = {
   label: string;
@@ -21,43 +28,22 @@ export type SQLCompletion = {
   type?: string;
 };
 
-// Characters that form SQL identifiers in our editor: word chars, dots,
-// single quotes, brackets, $, {, }, and : — to support expressions like
-// `ResourceAttributes['service.name']`, `$__dateFilter`, `{name:Type}`.
-const IDENTIFIER_CHAR = "[\\w.'[\\]${}:]";
-const IDENTIFIER_BEFORE = new RegExp(`${IDENTIFIER_CHAR}+`);
-const IDENTIFIER_AFTER = new RegExp(`^${IDENTIFIER_CHAR}+`);
-const IDENTIFIER_VALID_FOR = new RegExp(`^${IDENTIFIER_CHAR}*$`);
+export { createIdentifierCompletionSource };
 
 /**
- * Creates a custom CodeMirror completion source for SQL identifiers (column names, table
- * names, functions, etc.) that inserts them verbatim, without quoting.
+ * How each field is written in SQL, as elsewhere in the app (`mergePath`): a
+ * JSON sub-column as a dotted path, a Map key as a subscript.
  */
-export function createIdentifierCompletionSource(completions: Completion[]) {
-  return (context: CompletionContext) => {
-    const prefix = context.matchBefore(IDENTIFIER_BEFORE);
-    if (!prefix && !context.explicit) return null;
-
-    // Suppress suggestions after AS keyword since the user is typing a custom alias
-    const textBefore = context.state.doc
-      .sliceString(0, prefix?.from ?? context.pos)
-      .trimEnd();
-    if (/\bAS$/i.test(textBefore)) return null;
-
-    // Look forward from cursor to include trailing identifier characters
-    // (e.g. the `']` in `ResourceAttributes['host.']`) so accepting a
-    // suggestion replaces the entire identifier, not just up to the cursor.
-    const docText = context.state.doc.sliceString(context.pos);
-    const suffix = docText.match(IDENTIFIER_AFTER);
-    const to = suffix ? context.pos + suffix[0].length : context.pos;
-
-    return {
-      from: prefix?.from ?? context.pos,
-      to,
-      options: completions,
-      validFor: IDENTIFIER_VALID_FOR,
-    };
-  };
+export function fieldsToSqlIdentifiers(
+  fields: readonly Field[],
+  columnsByTableConnection: ReadonlyMap<number, ColumnMeta[]>,
+): string[] {
+  const columns = [...columnsByTableConnection.values()].flat();
+  const names = (type: JSDataType) =>
+    filterColumnMetaByType(columns, [type])?.map(c => c.name) ?? [];
+  const jsonColumns = names(JSDataType.JSON);
+  const mapColumns = names(JSDataType.Map);
+  return fields.map(field => mergePath(field.path, jsonColumns, mapColumns));
 }
 
 export const createCodeMirrorSqlDialect = ({
@@ -66,12 +52,15 @@ export const createCodeMirrorSqlDialect = ({
   additionalCompletions = [],
   includeRegularFunctions = false,
   includeAggregateFunctions = false,
+  values,
 }: {
   identifiers: string[];
   keywords?: string[];
   additionalCompletions?: SQLCompletion[];
   includeRegularFunctions?: boolean;
   includeAggregateFunctions?: boolean;
+  /** Values for the column at the cursor, offered when one is compared. */
+  values?: () => ColumnValues | null;
 }) => {
   const completions: Completion[] = [
     ...identifiers.map(id => ({ label: id, type: 'variable' as const })),
@@ -101,7 +90,7 @@ export const createCodeMirrorSqlDialect = ({
     clickhouseSql({ upperCaseKeywords: true }),
     // Override built-in SQL completions with our custom source
     autocompletion({
-      override: [createIdentifierCompletionSource(completions)],
+      override: [createIdentifierCompletionSource(completions, values)],
     }),
   ];
 };

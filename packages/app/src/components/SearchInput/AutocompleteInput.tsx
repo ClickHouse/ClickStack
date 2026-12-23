@@ -1,12 +1,25 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import cx from 'classnames';
-import Fuse from 'fuse.js';
 import { Loader, Popover, Textarea, UnstyledButton } from '@mantine/core';
 
 import { EDITOR_INPUT_HEIGHTS } from '@/components/editorInputHeights';
 import type { VariableValidationState } from '@/components/SQLEditor/variableValidation';
-import type { TokenInfo } from '@/hooks/useAutoCompleteOptions';
+import { useStableCallback } from '@/hooks/useStableCallback';
 import { useQueryHistory } from '@/utils';
+
+import { parseSuggestions, suggestAtCursor } from './luceneSuggest';
+import {
+  applySuggestion,
+  type FieldAtCursor,
+  splitFieldValue,
+} from './luceneTerm';
 
 import styles from './AutocompleteInput.module.scss';
 
@@ -18,7 +31,6 @@ export default function AutocompleteInput({
   autocompleteOptions,
   variableOptions,
   isLoadingValues,
-  tokenInfo,
   size = 'sm',
   aboveSuggestions,
   belowSuggestions,
@@ -30,6 +42,7 @@ export default function AutocompleteInput({
   onSubmit,
   queryHistoryType,
   allowMultiline = true,
+  onFieldAtCursorChange,
   'data-testid': dataTestId,
 }: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -41,7 +54,6 @@ export default function AutocompleteInput({
   autocompleteOptions?: { value: string; label: string }[];
   variableOptions?: { value: string; label: string; description: string }[];
   isLoadingValues?: boolean;
-  tokenInfo?: TokenInfo;
   aboveSuggestions?: React.ReactNode;
   belowSuggestions?: React.ReactNode;
   /** Rendered at the right edge of the input. */
@@ -52,6 +64,8 @@ export default function AutocompleteInput({
   zIndex?: number;
   queryHistoryType?: string;
   allowMultiline?: boolean;
+  /** The field at the cursor, so the caller can fetch its values. */
+  onFieldAtCursorChange?: (field: FieldAtCursor) => void;
   'data-testid'?: string;
 }) {
   const suggestionsLimit = 10;
@@ -95,25 +109,70 @@ export default function AutocompleteInput({
     queryHistoryList.length > 0 &&
     queryHistoryType;
 
-  const fuse = useMemo(
-    () =>
-      new Fuse(autocompleteOptions ?? [], {
-        keys: ['value'],
-        threshold: 0,
-        ignoreLocation: true,
-      }),
+  // Tracked in state, not read from the ref, so moving the cursor without
+  // typing re-renders with the term under it. Kept with the value it was read
+  // from: when the query is set from outside (an example, the history), the
+  // browser puts the cursor at the end.
+  const [cursor, setCursor] = useState<{ pos: number; value: string } | null>(
+    null,
+  );
+  const updateCursor = (next: { pos: number; value: string }) => {
+    if (next.pos === cursor?.pos && next.value === cursor?.value) return;
+    // A highlighted suggestion belongs to the term it was picked in.
+    setSelectedAutocompleteIndex(-1);
+    setCursor(next);
+  };
+  const syncCursor = (el: HTMLTextAreaElement) =>
+    updateCursor({ pos: el.selectionStart, value: el.value });
+
+  const text = value ?? '';
+  const cursorPos = cursor?.value === text ? cursor.pos : text.length;
+
+  const parsedOptions = useMemo(
+    () => parseSuggestions(autocompleteOptions ?? []),
     [autocompleteOptions],
   );
 
-  /**
-   * The `$var` fragment being typed at the end of the token, if any. A
-   * variable reference is completed within its token rather than replacing it,
-   * so `ServiceName:$sv` can become `ServiceName:$svc` instead of just `$svc`.
-   */
-  const variableFragment = useMemo(
-    () => tokenInfo?.token.match(/\$[A-Za-z0-9_]*$/)?.[0],
-    [tokenInfo],
+  // One more than shown, to tell whether there are more.
+  const {
+    term,
+    suggestions: suggestedProperties,
+    field,
+  } = useMemo(
+    () =>
+      suggestAtCursor(text, cursorPos, parsedOptions, {
+        showAllOnEmpty: showSuggestionsOnEmpty,
+        limit: suggestionsLimit + 1,
+      }),
+    [text, cursorPos, parsedOptions, showSuggestionsOnEmpty],
   );
+
+  // Reported when the field changes, not on every keystroke.
+  const { name: fieldName, typedColon } = field;
+  const reportField = useStableCallback((f: FieldAtCursor) =>
+    onFieldAtCursorChange?.(f),
+  );
+  useEffect(() => {
+    reportField({ name: fieldName, typedColon });
+  }, [fieldName, typedColon, reportField]);
+
+  /**
+   * The `$var` fragment just before the cursor, if any (not an escaped `\$`).
+   * A variable reference is completed within its term rather than replacing
+   * it, so `ServiceName:$sv` can become `ServiceName:$svc` instead of `$svc`.
+   */
+  const variableRange = useMemo(() => {
+    const before = text.slice(term.from, Math.max(term.from, cursorPos));
+    const match = before.match(/(\\*)(\$[A-Za-z0-9_]*)$/);
+    if (match == null || match[1].length % 2 === 1) return null;
+    const rest = text.slice(cursorPos).match(/^[A-Za-z0-9_]*/)?.[0] ?? '';
+    return {
+      fragment: match[2],
+      from: cursorPos - match[2].length,
+      to: cursorPos + rest.length,
+    };
+  }, [text, term, cursorPos]);
+  const variableFragment = variableRange?.fragment;
 
   const suggestedVariables = useMemo(() => {
     if (variableFragment == null || !variableOptions?.length) return [];
@@ -121,15 +180,6 @@ export default function AutocompleteInput({
       option.value.startsWith(variableFragment),
     );
   }, [variableFragment, variableOptions]);
-
-  const suggestedProperties = useMemo(() => {
-    const token = tokenInfo?.token ?? '';
-
-    if (token.length === 0 && showSuggestionsOnEmpty) {
-      return autocompleteOptions ?? [];
-    }
-    return fuse.search(token).map(result => result.item);
-  }, [tokenInfo, fuse, autocompleteOptions, showSuggestionsOnEmpty]);
 
   // While a `$var` fragment is being typed, variables are the only useful
   // suggestions, since no property name can match a token ending in `$…`.
@@ -143,6 +193,23 @@ export default function AutocompleteInput({
       ? suggestedVariables.map(option => ({ ...option, isVariable: true }))
       : suggestedProperties;
 
+  // A highlight follows its suggestion when the list changes under it (values
+  // arriving, Live Tail refetching them in a new order), and is dropped when
+  // that suggestion is gone, rather than left on another row.
+  const shownValues = suggestions.slice(0, suggestionsLimit).map(s => s.value);
+  const suggestionsKey = shownValues.join('\n');
+  const [highlightedList, setHighlightedList] = useState(suggestionsKey);
+  if (highlightedList !== suggestionsKey) {
+    const highlighted =
+      selectedAutocompleteIndex >= 0
+        ? highlightedList.split('\n')[selectedAutocompleteIndex]
+        : undefined;
+    setHighlightedList(suggestionsKey);
+    setSelectedAutocompleteIndex(
+      highlighted == null ? -1 : shownValues.indexOf(highlighted),
+    );
+  }
+
   const onSelectSearchHistory = (query: string) => {
     setSelectedQueryHistoryIndex(-1);
     onChange(query); // update inputText bar
@@ -152,33 +219,25 @@ export default function AutocompleteInput({
   };
 
   const onAcceptSuggestion = (suggestion: string, isVariable = false) => {
-    setSelectedAutocompleteIndex(-1);
-
-    if (value == null || !tokenInfo) {
-      onChange(suggestion);
-      inputRef.current?.focus();
-      return;
-    }
-
-    // Replace the token at cursor with the suggestion — except for a variable,
-    // which replaces only the `$var` fragment so anything the reference is
-    // scoped to (`ServiceName:`) survives.
-    const tokens = [...tokenInfo.tokens];
-    const currentToken = tokens[tokenInfo.index] ?? '';
-    tokens[tokenInfo.index] =
-      isVariable && variableFragment != null
-        ? currentToken.slice(0, -variableFragment.length) + suggestion
-        : suggestion;
-    const newValue = tokens.join(' ');
-
-    // Place cursor right after the inserted suggestion
-    let newCursorPos = 0;
-    for (let i = 0; i <= tokenInfo.index; i++) {
-      newCursorPos += tokens[i].length;
-      if (i < tokenInfo.index) newCursorPos++; // space
-    }
+    // Replace the term at the cursor — except for a variable, which replaces
+    // only the `$var` fragment so anything the reference is scoped to
+    // (`ServiceName:`) survives.
+    const range = isVariable && variableRange != null ? variableRange : term;
+    // A field is accepted with its `:`, so its values are suggested next
+    // rather than the field again; one already there (renaming a field in
+    // front of its value) isn't doubled.
+    const isField =
+      !isVariable &&
+      splitFieldValue(suggestion) == null &&
+      (value ?? '')[range.to] !== ':';
+    const { value: newValue, cursor: newCursorPos } = applySuggestion(
+      value ?? '',
+      range,
+      isField ? `${suggestion}:` : suggestion,
+    );
 
     onChange(newValue);
+    updateCursor({ pos: newCursorPos, value: newValue });
 
     requestAnimationFrame(() => {
       inputRef.current?.setSelectionRange(newCursorPos, newCursorPos);
@@ -236,7 +295,11 @@ export default function AutocompleteInput({
             minRows={1}
             maxRows={allowMultiline ? maxVisibleRows : 1}
             data-testid={dataTestId}
-            onChange={e => onChange(e.target.value)}
+            onChange={e => {
+              syncCursor(e.target);
+              onChange(e.target.value);
+            }}
+            onSelect={e => syncCursor(e.currentTarget)}
             onFocus={() => {
               setSelectedAutocompleteIndex(-1);
               setSelectedQueryHistoryIndex(-1);

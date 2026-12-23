@@ -46,7 +46,9 @@ jest.mock('@/hooks/useFetchMetricMetadata', () => ({
 jest.mock('@/hooks/useMetadata', () => ({
   useMetadataWithSettings: jest.fn().mockReturnValue({}),
   // The raw SQL editor's completions
-  useMultipleAllFields: jest.fn().mockReturnValue({ data: [] }),
+  useMultipleAllFields: jest
+    .fn()
+    .mockReturnValue({ data: [], columnsByTableConnection: new Map() }),
   useGetKeyValues: jest.fn().mockReturnValue({
     data: [
       {
