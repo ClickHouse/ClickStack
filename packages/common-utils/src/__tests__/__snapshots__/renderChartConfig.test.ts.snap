@@ -110,9 +110,9 @@ exports[`renderChartConfig histogram metric queries ORDER BY on a grouped histog
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -308,9 +308,9 @@ group,
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -398,9 +398,9 @@ exports[`renderChartConfig histogram metric queries quantile should generate a q
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -488,9 +488,9 @@ exports[`renderChartConfig histogram metric queries quantile should generate a w
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -578,9 +578,9 @@ exports[`renderChartConfig k8s semantic convention migrations should generate SQ
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -670,9 +670,9 @@ group,
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -1120,9 +1120,9 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -1206,9 +1206,9 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
@@ -1451,9 +1451,9 @@ group,
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2
