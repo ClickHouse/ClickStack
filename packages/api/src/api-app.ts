@@ -52,6 +52,7 @@ const sess: session.SessionOptions & { cookie: session.CookieOptions } = {
       if (config.MONGO_URI == null) throw new Error('MONGO_URI is not set');
       return MongoClient.connect(config.MONGO_URI);
     }),
+    touchAfter: config.SESSION_TOUCH_AFTER_SEC,
   }),
 };
 
