@@ -4200,6 +4200,7 @@ __metadata:
     "@codemirror/autocomplete": "npm:^6.0.0"
     "@codemirror/lang-json": "npm:^6.0.1"
     "@codemirror/lang-sql": "npm:^6.7.0"
+    "@codemirror/language": "npm:^6.0.0"
     "@codemirror/lint": "npm:^6.0.0"
     "@codemirror/state": "npm:^6.0.0"
     "@dagrejs/dagre": "npm:^1.1.5"
@@ -4267,7 +4268,6 @@ __metadata:
     eslint-plugin-react-x: "npm:3.0.0"
     eslint-plugin-storybook: "npm:10.1.4"
     flat: "npm:^5.0.2"
-    fuse.js: "npm:^6.6.2"
     http-proxy-middleware: "npm:^4.2.2"
     identity-obj-proxy: "npm:^3.0.0"
     immer: "npm:^9.0.21"
@@ -17536,13 +17536,6 @@ __metadata:
   version: 1.2.3
   resolution: "functions-have-names@npm:1.2.3"
   checksum: 10c0/33e77fd29bddc2d9bb78ab3eb854c165909201f88c75faa8272e35899e2d35a8a642a15e7420ef945e1f64a9670d6aa3ec744106b2aa42be68ca5114025954ca
-  languageName: node
-  linkType: hard
-
-"fuse.js@npm:^6.6.2":
-  version: 6.6.2
-  resolution: "fuse.js@npm:6.6.2"
-  checksum: 10c0/c2fe4f234f516e9ea83b06f06f8f3c8b7117f51aa75bbccd052eed0c0423364bf1e360ffbf29cadae8ef6aa39476b7961eaf9d07bed779cea5c83d62b34e2df9
   languageName: node
   linkType: hard
 

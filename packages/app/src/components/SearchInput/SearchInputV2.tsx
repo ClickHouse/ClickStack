@@ -30,6 +30,7 @@ import {
 import { useMetadataWithSettings } from '@/hooks/useMetadata';
 
 import AutocompleteInput from './AutocompleteInput';
+import type { FieldAtCursor } from './luceneTerm';
 
 import styles from './SearchInputV2.module.scss';
 
@@ -83,6 +84,7 @@ export default function SearchInputV2({
 
   const metadata = useMetadataWithSettings();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [fieldAtCursor, setFieldAtCursor] = useState<FieldAtCursor>();
   const [parsedEnglishQuery, setParsedEnglishQuery] = useState<string>('');
 
   // Bare `$name` references only, no macros
@@ -101,21 +103,14 @@ export default function SearchInputV2({
   );
   const validationState = variableValidationState(variableIssues);
 
-  const {
-    options: autoCompleteOptions,
-    isLoadingValues,
-    tokenInfo,
-  } = useAutoCompleteOptions(
-    luceneLanguageFormatter,
-    value != null ? `${value}` : '',
-    {
+  const { options: autoCompleteOptions, isLoadingValues } =
+    useAutoCompleteOptions(luceneLanguageFormatter, {
       tableConnection: tableConnection ? tableConnection : tableConnections,
       additionalSuggestions,
       dateRange,
       sourceId,
-      inputRef: ref,
-    },
-  );
+      fieldAtCursor,
+    });
 
   useEffect(() => {
     if (tableConnection) {
@@ -153,12 +148,12 @@ export default function SearchInputV2({
       autocompleteOptions={autoCompleteOptions}
       variableOptions={variableOptions}
       isLoadingValues={isLoadingValues}
-      tokenInfo={tokenInfo}
       size={size}
       zIndex={zIndex}
       onSubmit={onSubmit}
       queryHistoryType={queryHistoryType}
       allowMultiline={allowMultiline}
+      onFieldAtCursorChange={setFieldAtCursor}
       data-testid={dataTestId}
       validationState={validationState}
       rightAdornment={

@@ -868,7 +868,7 @@ export const formatUptime = (seconds: number) => {
 // into a single-quoted SQL string. Keys can contain user-controlled
 // characters (Map sub-keys, JSON field names from the row data) and an
 // unescaped quote produces malformed SQL.
-const escapeSqlSingleQuoted = (v: string): string =>
+export const escapeSqlSingleQuoted = (v: string): string =>
   v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 // `arrayIndexes` (optional) holds the positions in `path` that index into an

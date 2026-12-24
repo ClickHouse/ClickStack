@@ -21,6 +21,8 @@ const clickhouseDialect = SQLDialect.define({
   doubleDollarQuotedStrings: true,
   operatorChars: '*+-%<>!=&|~^/?:',
   identifierQuotes: '`"',
+  // ClickHouse also takes `#` line comments.
+  hashComments: true,
 });
 
 export const clickhouseSql = (config?: SQLConfig) =>

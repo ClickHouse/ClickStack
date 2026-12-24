@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useController, UseControllerProps } from 'react-hook-form';
 import { acceptCompletion } from '@codemirror/autocomplete';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
-import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import { Paper, useMantineColorScheme } from '@mantine/core';
 import CodeMirror, {
   Compartment,
@@ -20,6 +19,7 @@ import {
   createCodeMirrorSqlDialect,
   createCodeMirrorStyleTheme,
   DEFAULT_CODE_MIRROR_BASIC_SETUP,
+  fieldsToSqlIdentifiers,
   type SQLCompletion,
 } from './utils';
 
@@ -76,10 +76,18 @@ export default function SQLEditor({
     [parentRef],
   );
 
-  const { data: fields } = useMultipleAllFields(tableConnections ?? [], {
-    dateRange,
-    timestampValueExpression,
-  });
+  const { data: fields, columnsByTableConnection } = useMultipleAllFields(
+    tableConnections ?? [],
+    {
+      dateRange,
+      timestampValueExpression,
+    },
+  );
+
+  const fieldIdentifiers = useMemo(
+    () => fieldsToSqlIdentifiers(fields ?? [], columnsByTableConnection),
+    [fields, columnsByTableConnection],
+  );
 
   const updateAutocompleteColumns = useCallback(
     (viewRef: EditorView) => {
@@ -93,12 +101,7 @@ export default function SQLEditor({
         ),
 
         // Suggest column names for autocompletion, including Map keys
-        ...(fields?.map(column => {
-          if (column.path.length > 1) {
-            return `${column.path[0]}['${escapeSqlString(column.path[1])}']`;
-          }
-          return column.path[0];
-        }) ?? []),
+        ...fieldIdentifiers,
       ];
 
       viewRef.dispatch({
@@ -112,7 +115,7 @@ export default function SQLEditor({
         ),
       });
     },
-    [additionalCompletions, fields, tableConnections],
+    [additionalCompletions, fieldIdentifiers, tableConnections],
   );
 
   useEffect(() => {
