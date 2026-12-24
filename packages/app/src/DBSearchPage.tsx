@@ -87,6 +87,7 @@ import { SearchNumRows } from './components/Search/SearchNumRows';
 import { SearchPatternView } from './components/Search/SearchPatternView';
 import { SearchResultsView } from './components/Search/SearchResultsView';
 import { TRACE_CHART_MODES } from './components/Search/TraceRedMetricsChart';
+import { useChartUrlGenerator } from './components/Search/useChartUrlGenerator';
 import { useDefaultOrderBy } from './components/Search/useDefaultOrderBy';
 import { useDirectTraceSearch } from './components/Search/useDirectTraceSearch';
 import { useHeatmapLiveTailGuard } from './components/Search/useHeatmapLiveTailGuard';
@@ -834,6 +835,13 @@ function DBSearchPageContent() {
     ],
   );
 
+  const generateChartUrl = useChartUrlGenerator({
+    searchConfig: chartSearchConfig,
+    luceneRenderContext: chartConfig ?? undefined,
+    searchedSourceId: searchedSource?.id,
+    searchedTimeRange,
+  });
+
   const handleTableError = useCallback(
     (error: Error | ClickHouseQueryError) => {
       setIsLive(false);
@@ -981,6 +989,7 @@ function DBSearchPageContent() {
       displayedColumns,
       toggleColumn,
       generateSearchUrl,
+      generateChartUrl,
       dbSqlRowTableConfig,
       isChildModalOpen: isDrawerChildModalOpen,
       setChildModalOpen: setIsDrawerChildModalOpen,
@@ -993,6 +1002,7 @@ function DBSearchPageContent() {
       displayedColumns,
       toggleColumn,
       generateSearchUrl,
+      generateChartUrl,
       isDrawerChildModalOpen,
     ],
   );
