@@ -167,6 +167,8 @@ export default function IacMigrationSection({
     [manifest, selected],
   );
   const [downloadError, setDownloadError] = useState(false);
+  // A download can still be waiting for connectivity when isRefetching is false.
+  const [isDownloading, setIsDownloading] = useState(false);
   const downloadingRef = useRef(false);
 
   const skipNotices = skippedRules(
@@ -178,6 +180,7 @@ export default function IacMigrationSection({
     // A second click can arrive before isRefetching disables the button.
     if (downloadingRef.current) return;
     downloadingRef.current = true;
+    setIsDownloading(true);
     // The whole body is guarded: this is an async click handler, so anything
     // that throws past it becomes an unhandled rejection the user never sees —
     // they click Download and nothing happens. buildImportFile in particular
@@ -219,6 +222,7 @@ export default function IacMigrationSection({
       setDownloadError(true);
     } finally {
       downloadingRef.current = false;
+      setIsDownloading(false);
     }
   };
 
@@ -245,6 +249,7 @@ export default function IacMigrationSection({
                     ? 'Exported as reference-only locals — connections are platform-managed on ClickHouse Cloud'
                     : undefined
                 }
+                disabled={isDownloading}
                 checked={selected.includes(type)}
                 onChange={e => {
                   const checked = e.currentTarget.checked;
@@ -299,7 +304,7 @@ export default function IacMigrationSection({
           variant="primary"
           leftSection={<IconDownload size={16} />}
           onClick={onDownload}
-          loading={isRefetching}
+          loading={isRefetching || isDownloading}
           disabled={
             isLoading ||
             isError ||
