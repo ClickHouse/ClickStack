@@ -168,7 +168,9 @@ export default function SQLInlineEditor({
   // query search history
   const [queryHistory, setQueryHistory] = useQueryHistory(queryHistoryType);
 
-  const onSelectSearchHistory = useCallback(
+  // Stable: onSubmit changes on every Live Tail tick, and a new handler would
+  // rebuild the completion config, dropping a suggestion picked meanwhile.
+  const onSelectSearchHistory = useStableCallback(
     (view: EditorView, from: number, to: number, q: string) => {
       // update history into search bar
       view.dispatch({
@@ -181,7 +183,6 @@ export default function SQLInlineEditor({
       // execute search
       if (onSubmit) onSubmit();
     },
-    [onSubmit, setQueryHistory],
   );
 
   const createHistoryList = useMemo(() => {

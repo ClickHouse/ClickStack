@@ -93,6 +93,16 @@ describe('AutocompleteInput', () => {
     ]);
   });
 
+  it('accepts the top suggestion with Tab when none is picked', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(input());
+    await user.type(input(), 'serv');
+    await user.keyboard('{Tab}');
+    expect(input().value).toBe('ServiceName:');
+    expect(input()).toHaveFocus();
+  });
+
   it('follows the cursor into an earlier term without typing', async () => {
     const user = userEvent.setup();
     render(<Harness initialValue={'ServiceName:"fro" SeverityText:"err"'} />);

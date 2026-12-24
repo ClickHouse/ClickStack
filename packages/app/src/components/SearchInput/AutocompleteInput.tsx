@@ -325,14 +325,18 @@ export default function AutocompleteInput({
               }
 
               // Autocomplete Navigation/Acceptance Keys
+              // Tab takes the picked suggestion, or the top one, as in the SQL
+              // input.
               if (e.key === 'Tab' && e.target instanceof HTMLTextAreaElement) {
-                if (
-                  suggestions.length > 0 &&
-                  selectedAutocompleteIndex < suggestions.length &&
-                  selectedAutocompleteIndex >= 0
-                ) {
+                if (suggestions.length > 0 && isInputDropdownOpen) {
                   e.preventDefault();
-                  const selected = suggestions[selectedAutocompleteIndex];
+                  const selected =
+                    suggestions[
+                      selectedAutocompleteIndex >= 0 &&
+                      selectedAutocompleteIndex < suggestions.length
+                        ? selectedAutocompleteIndex
+                        : 0
+                    ];
                   onAcceptSuggestion(selected.value, selected.isVariable);
                 }
               }

@@ -46,11 +46,17 @@ describe('SQLInlineEditor', () => {
     });
     const rulesAfterMount = countCssRules();
 
+    const builds = jest.mocked(createCodeMirrorSqlDialect).mock.calls.length;
+
     rerender(editor(second));
     rerender(editor(first));
     rerender(editor(second));
 
     expect(countCssRules()).toBe(rulesAfterMount);
+    // A rebuilt completion config would drop a suggestion picked meanwhile.
+    expect(jest.mocked(createCodeMirrorSqlDialect).mock.calls.length).toBe(
+      builds,
+    );
 
     const content = container.querySelector('.cm-content');
     if (content == null) throw new Error('editor did not mount');

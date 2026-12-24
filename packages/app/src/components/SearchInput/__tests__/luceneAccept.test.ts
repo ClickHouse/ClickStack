@@ -274,6 +274,19 @@ describe('Lucene: accepting a suggestion', () => {
     });
   });
 
+  describe('a multi-word phrase being typed', () => {
+    // Its last word alone matches another value; completing that would split
+    // the phrase into two terms.
+    it.each(['ServiceName:"front prox|', 'ServiceName:"pay serv|'])(
+      '%j offers no value pair for its last word',
+      input => {
+        expect(run(input).suggestions.filter(s => s.includes(':"'))).toEqual(
+          [],
+        );
+      },
+    );
+  });
+
   describe('typing and backspacing through a quoted value', () => {
     const typed = 'ServiceName:"api gateway"';
     const prefixes = Array.from(

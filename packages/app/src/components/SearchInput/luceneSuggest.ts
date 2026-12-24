@@ -222,7 +222,18 @@ export function suggestAtCursor<T extends Suggestion>(
   const typed = term.text.slice(0, Math.max(0, cursor - term.from));
   const candidates: [LuceneTerm, string][] = [[term, term.text]];
   if (typed !== '' && typed !== term.text) candidates.push([term, typed]);
-  if (word != null && word.text !== '') candidates.push([word, word.text]);
+  // A word in an unclosed phrase is completed on its own when it is clearly a
+  // new term: `field:value`, or after an operator (`Body:"oops AND err`).
+  // Otherwise it may just be the phrase's next word (`ServiceName:"api serv`):
+  // only field names are offered, never a value pair, which would read as
+  // completing the phrase but split it in two.
+  if (word != null && word.text !== '') {
+    const newTerm =
+      splitFieldValue(word.text) != null ||
+      /(?:^|\s)(?:AND|OR|NOT|[-+!(])\s*$/.test(value.slice(0, word.from)) ||
+      /^[-+!(]/.test(value.slice(word.from - 1, word.from));
+    candidates.push([newTerm ? word : { ...word, fieldOnly: true }, word.text]);
+  }
 
   for (const [range, query] of candidates) {
     const suggestions = rankQuery(query, !!range.fieldOnly, options, limit);
