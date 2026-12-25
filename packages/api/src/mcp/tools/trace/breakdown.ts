@@ -169,6 +169,7 @@ SELECT
   ${serviceNameExpr} AS service,
   ${spanNameExpr} AS operation,
   sum(${durationExpr}) / {divisor:Float64} AS total_time_ms,
+  sum(sum(${durationExpr})) OVER () / {divisor:Float64} AS grand_total_time_ms,
   count() AS calls,
   uniqExact(${traceIdExpr}) AS in_parents,
   quantile(0.5)(${durationExpr}) / {divisor:Float64} AS p50_ms,
@@ -198,6 +199,7 @@ LIMIT {topN:UInt32}
         service: string;
         operation: string;
         total_time_ms: number | string;
+        grand_total_time_ms?: number | string;
         calls: number | string;
         in_parents: number | string;
         p50_ms: number | string;
@@ -240,10 +242,10 @@ LIMIT {topN:UInt32}
         p50Ms: Number(r.p50_ms),
         p99Ms: Number(r.p99_ms),
       }));
-      const grandTotalMs = operations.reduce(
-        (acc, r) => acc + r.totalTimeMs,
-        0,
-      );
+      const grandTotalMs =
+        rows.length > 0 && rows[0].grand_total_time_ms != null
+          ? Number(rows[0].grand_total_time_ms)
+          : operations.reduce((acc, r) => acc + r.totalTimeMs, 0);
       const operationsWithShare = operations.map(r => ({
         ...r,
         shareOfTotalTime: grandTotalMs > 0 ? r.totalTimeMs / grandTotalMs : 0,
