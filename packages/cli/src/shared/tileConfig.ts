@@ -19,6 +19,7 @@ import {
   convertToNumberChartConfig as convertToNumberChartConfigShared,
   convertToTableChartConfig as convertToTableChartConfigShared,
   getAlignedDateRange,
+  hasPositiveSeriesLimit,
 } from '@hyperdx/common-utils/dist/core/utils';
 import {
   displayTypeRequiresSource,
@@ -281,13 +282,13 @@ export function convertToTimeChartConfig(
   config: ChartConfigWithDateRange,
   maxBuckets = 80,
 ): ChartConfigWithDateRange {
-  // Series capping is opt-in per tile via the chart's Display Settings; when
-  // unset, no __hdx_series_limit CTE is emitted and every series is fetched.
-  const seriesLimit = isBuilderChartConfig(config)
-    ? config.seriesLimit != null
-      ? Math.max(1, config.seriesLimit)
-      : undefined
-    : undefined;
+  // Series capping is opt-in per tile via the chart's Display Settings. Only a
+  // positive seriesLimit caps the query; unset and 0 (unlimited) fetch every
+  // series, as in the web app.
+  const seriesLimit =
+    isBuilderChartConfig(config) && hasPositiveSeriesLimit(config.seriesLimit)
+      ? config.seriesLimit
+      : undefined;
 
   const granularity = getTimeChartGranularity(
     config.granularity,

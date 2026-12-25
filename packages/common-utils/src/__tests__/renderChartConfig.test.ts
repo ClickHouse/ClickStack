@@ -1015,21 +1015,231 @@ describe('renderChartConfig', () => {
       );
     });
 
-    it('does not emit a series-limit CTE for a metric source', async () => {
-      // Metric configs are rewritten to query a Bucketed CTE (no real source
-      // table to re-scan), so the cap is gated off even with seriesLimit set.
-      const sql = parameterizedQueryToSql(
-        await renderChartConfig(
-          {
-            ...gaugeConfiguration,
-            groupBy: [{ aggCondition: '', valueExpression: 'ServiceName' }],
-            seriesLimit: 60,
-          },
-          mockMetadata,
-          querySettings,
-        ),
+    describe('on metric charts', () => {
+      const renderMetricSql = async (
+        metricType: MetricsDataType,
+        overrides: Partial<ChartConfigWithOptDateRange> = {},
+      ) =>
+        parameterizedQueryToSql(
+          await renderChartConfig(
+            {
+              ...gaugeConfiguration,
+              select: [
+                {
+                  aggFn:
+                    metricType === MetricsDataType.Gauge
+                      ? 'avg'
+                      : metricType === MetricsDataType.Sum
+                        ? 'sum'
+                        : 'count',
+                  aggCondition: '',
+                  aggConditionLanguage: 'sql',
+                  valueExpression: 'Value',
+                  metricName: 'repro.many',
+                  metricType,
+                },
+              ],
+              dateRange: [new Date('2025-02-12'), new Date('2025-02-13')],
+              granularity: '5 minute',
+              groupBy: "ResourceAttributes['host']",
+              limit: { limit: 100000 },
+              ...overrides,
+            } as ChartConfigWithOptDateRange,
+            mockMetadata,
+            querySettings,
+          ),
+        ).replace(/\s+/g, ' ');
+
+      // The metric CTEs end where the outer statement starts.
+      const withClauseOf = (sql: string) =>
+        sql.slice(0, sql.indexOf(') SELECT ') + 1);
+
+      const RANKING =
+        'SELECT * EXCEPT (`__hdx_series_group`, `__hdx_series_peak`, `__hdx_series_position`) FROM (SELECT *, dense_rank() OVER (ORDER BY `__hdx_series_peak` DESC, `__hdx_series_group`) AS `__hdx_series_position` FROM (SELECT ';
+
+      it.each([
+        [
+          MetricsDataType.Gauge,
+          'Bucketed',
+          "tuple(ResourceAttributes['host']) AS `__hdx_series_group`,max(avg( toFloat64OrDefault(toString(LastValue)) )) OVER (PARTITION BY ResourceAttributes['host']) AS `__hdx_series_peak` FROM Bucketed WHERE",
+          "AND ResourceAttributes['host'] IS NOT NULL GROUP BY",
+          'WHERE `__hdx_series_position` <= 2 ORDER BY `__hdx_time_bucket` LIMIT 100000 SETTINGS',
+        ],
+        [
+          MetricsDataType.Sum,
+          'Bucketed',
+          "tuple(ResourceAttributes['host']) AS `__hdx_series_group`,max(sum( toFloat64OrDefault(toString(Rate)) )) OVER (PARTITION BY ResourceAttributes['host']) AS `__hdx_series_peak` FROM Bucketed WHERE",
+          "AND ResourceAttributes['host'] IS NOT NULL GROUP BY",
+          'WHERE `__hdx_series_position` <= 2 ORDER BY `__hdx_time_bucket` LIMIT 100000 SETTINGS',
+        ],
+        [
+          MetricsDataType.Histogram,
+          'metrics',
+          '`group` AS `__hdx_series_group`,max("Value") OVER (PARTITION BY `group`) AS `__hdx_series_peak` FROM metrics WHERE',
+          'AND NOT arrayExists(x -> x IS NULL, `group`))',
+          'WHERE `__hdx_series_position` <= 2 LIMIT 100000 SETTINGS',
+        ],
+        [
+          MetricsDataType.ExponentialHistogram,
+          'metrics',
+          '`group` AS `__hdx_series_group`,max("Value") OVER (PARTITION BY `group`) AS `__hdx_series_peak` FROM metrics WHERE',
+          'AND NOT arrayExists(x -> x IS NULL, `group`))',
+          'WHERE `__hdx_series_position` <= 2 LIMIT 100000 SETTINGS',
+        ],
+      ] as const)(
+        'keeps the top N %s groups in the same query',
+        async (metricType, lastCte, peak, notNull, outer) => {
+          const unlimited = await renderMetricSql(metricType);
+          const limited = await renderMetricSql(metricType, {
+            seriesLimit: 2,
+          });
+
+          expect(limited).toContain(RANKING);
+          expect(limited).toContain(peak);
+          expect(limited).toContain(notNull);
+          expect(limited).toContain(outer);
+          // The metric pipeline is rendered and read once, as without a
+          // limit; the table re-scan CTE of log charts is not used.
+          expect(withClauseOf(limited)).toBe(withClauseOf(unlimited));
+          expect(limited.split(`FROM ${lastCte} `)).toHaveLength(2);
+          expect(limited).not.toContain('__hdx_series_limit');
+        },
       );
-      expect(sql).not.toContain('__hdx_series_limit');
+
+      it.each([
+        MetricsDataType.Gauge,
+        MetricsDataType.Sum,
+        MetricsDataType.Histogram,
+        MetricsDataType.ExponentialHistogram,
+      ])(
+        'renders the %s query as before without a positive seriesLimit or a group-by',
+        async metricType => {
+          const unlimited = await renderMetricSql(metricType);
+          expect(unlimited).not.toContain('__hdx_series_');
+          for (const overrides of [
+            { seriesLimit: 0 },
+            { seriesLimit: null },
+            { seriesLimit: 2, groupBy: undefined },
+            { seriesLimit: 2, granularity: undefined },
+          ]) {
+            expect(await renderMetricSql(metricType, overrides)).toBe(
+              await renderMetricSql(metricType, {
+                ...overrides,
+                seriesLimit: undefined,
+              }),
+            );
+          }
+        },
+      );
+
+      // The capped query only sees its output columns, where these orderBys
+      // don't resolve.
+      it.each([
+        [MetricsDataType.Gauge, "ResourceAttributes['host'] DESC"],
+        [MetricsDataType.Gauge, 'max(LastValue) DESC'],
+        [MetricsDataType.Sum, "ResourceAttributes['host'] DESC"],
+        [MetricsDataType.Histogram, "ResourceAttributes['host'] DESC"],
+        [
+          MetricsDataType.ExponentialHistogram,
+          "ResourceAttributes['host'] DESC",
+        ],
+      ] as const)(
+        'leaves %s charts with orderBy %p uncapped',
+        async (metricType, orderBy) => {
+          const sql = await renderMetricSql(metricType, {
+            orderBy,
+            seriesLimit: 2,
+          });
+          expect(sql).not.toContain('__hdx_series_position');
+          expect(sql).toBe(await renderMetricSql(metricType, { orderBy }));
+        },
+      );
+
+      it('caps a chart whose orderBy is only whitespace', async () => {
+        const sql = await renderMetricSql(MetricsDataType.Gauge, {
+          orderBy: '  ',
+          seriesLimit: 2,
+        });
+        expect(sql).toContain('__hdx_series_position');
+      });
+
+      // Each period would keep its own top N, so a kept group could lose its
+      // previous-period line.
+      it.each([
+        MetricsDataType.Gauge,
+        MetricsDataType.Sum,
+        MetricsDataType.Histogram,
+        MetricsDataType.ExponentialHistogram,
+      ])(
+        'leaves %s charts that compare to the previous period uncapped',
+        async metricType => {
+          const sql = await renderMetricSql(metricType, {
+            compareToPreviousPeriod: true,
+            seriesLimit: 2,
+          });
+          expect(sql).not.toContain('__hdx_series_position');
+          expect(sql).toBe(
+            await renderMetricSql(metricType, {
+              compareToPreviousPeriod: true,
+            }),
+          );
+        },
+      );
+
+      it('packs a multi-column group-by without aliases', async () => {
+        const sql = await renderMetricSql(MetricsDataType.Gauge, {
+          groupBy: [
+            {
+              aggCondition: '',
+              valueExpression: "ResourceAttributes['host']",
+              alias: 'host',
+            },
+            { aggCondition: '', valueExpression: 'ServiceName' },
+          ],
+          seriesLimit: 2,
+        });
+        expect(sql).toContain(
+          "tuple(ResourceAttributes['host'],ServiceName) AS `__hdx_series_group`",
+        );
+        expect(sql).toContain(
+          "OVER (PARTITION BY ResourceAttributes['host'],ServiceName) AS `__hdx_series_peak`",
+        );
+        expect(sql).toContain(
+          "AND ResourceAttributes['host'] IS NOT NULL AND ServiceName IS NOT NULL GROUP BY",
+        );
+        // The alias stays on the projected group column only.
+        expect(sql.match(/AS "host"/g)).toHaveLength(2);
+      });
+
+      it('does not cap the series of a multi-series metric chart', async () => {
+        const multiSeries = {
+          select: [
+            {
+              aggFn: 'avg',
+              aggCondition: '',
+              valueExpression: 'Value',
+              metricName: 'metric.alpha',
+              metricType: MetricsDataType.Gauge,
+            },
+            {
+              aggFn: 'avg',
+              aggCondition: '',
+              valueExpression: 'Value',
+              metricName: 'metric.beta',
+              metricType: MetricsDataType.Gauge,
+            },
+          ],
+          seriesReturnType: 'ratio',
+        } as Partial<ChartConfigWithOptDateRange>;
+        const sql = await renderMetricSql(MetricsDataType.Gauge, {
+          ...multiSeries,
+          seriesLimit: 2,
+        });
+        expect(sql).not.toContain('__hdx_series_position');
+        expect(sql).toBe(
+          await renderMetricSql(MetricsDataType.Gauge, multiSeries),
+        );
+      });
     });
   });
 
