@@ -1,3 +1,5 @@
+import { ColumnSizingState, Updater } from '@tanstack/react-table';
+
 import { MIN_COLUMN_WIDTH } from '@/tableUtils';
 
 /** The widest a column gets when it is fitted to its content. */
@@ -29,12 +31,13 @@ export function measureColumnContentWidth(
         return [];
       }
       // A hidden copy at max-content width reports the width the content
-      // needs, whatever width the column has now.
+      // needs, whatever width the column has now. The styles are important
+      // so a class like `w-100`, which is `!important` itself, can't win.
       const probe = content.cloneNode(true);
       if (!(probe instanceof HTMLElement)) return [];
-      probe.style.position = 'absolute';
-      probe.style.visibility = 'hidden';
-      probe.style.width = 'max-content';
+      probe.style.setProperty('position', 'absolute', 'important');
+      probe.style.setProperty('visibility', 'hidden', 'important');
+      probe.style.setProperty('width', 'max-content', 'important');
       cell.append(probe);
       probes.push(probe);
       return [{ cell, content, probe }];
@@ -73,4 +76,22 @@ export function getFittedColumnWidth(
     maxWidth,
     Math.max(MIN_COLUMN_WIDTH, Math.ceil(contentWidth)),
   );
+}
+
+/**
+ * Fits a column of a rendered TanStack table to its content, setting the width
+ * the same way dragging its resize handle does. `visibleTableWidth` is the
+ * width of the area the table scrolls in, read when the fit happens.
+ */
+export function fitColumn(
+  table: { setColumnSizing: (updater: Updater<ColumnSizingState>) => void },
+  tableElement: HTMLTableElement,
+  visibleTableWidth: number,
+  columnId: string,
+): void {
+  const width = getFittedColumnWidth(
+    measureColumnContentWidth(tableElement, columnId),
+    visibleTableWidth,
+  );
+  table.setColumnSizing(sizes => ({ ...sizes, [columnId]: width }));
 }
