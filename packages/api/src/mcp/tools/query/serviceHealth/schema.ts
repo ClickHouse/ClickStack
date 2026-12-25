@@ -94,8 +94,8 @@ export const serviceHealthSchema = z.object({
     .optional()
     .default(50)
     .describe(
-      'Services with fewer requests than this in both windows are never flagged; ' +
-        'their ratios are too noisy.',
+      'Services with fewer requests than this are not flagged on ratios, which ' +
+        'are too noisy, except for an error-rate jump too large to be chance.',
     ),
 });
 
