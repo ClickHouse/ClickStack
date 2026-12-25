@@ -576,10 +576,8 @@ describe('DBRowDataPanel', () => {
       });
     }
 
-    function renderLookup(dateRange?: [Date, Date]) {
-      return renderHook(() =>
-        useRowData({ source, rowId: "id='abc123'", dateRange }),
-      );
+    function renderLookup(dateRange?: [Date, Date], rowId = "id='abc123'") {
+      return renderHook(() => useRowData({ source, rowId, dateRange }));
     }
 
     function enabledFlags() {
@@ -683,6 +681,139 @@ describe('DBRowDataPanel', () => {
       renderLookup(DATE_RANGE);
 
       expect(enabledFlags()).toEqual({ bounded: true, fallback: false });
+    });
+
+    // A row id that pins `_block_number` can only be in the parts whose block
+    // range holds it, so the lookup reads those instead of every part.
+    describe('block parts subquery', () => {
+      const BLOCK_ROW_ID =
+        "ServiceName='api' AND _block_number='42' AND _block_offset='7'";
+      const PARTS_FILTER = {
+        type: 'sql',
+        condition:
+          "_part IN (SELECT name FROM system.parts WHERE database = 'default' AND table = 'logs' AND active AND min_block_number <= 42 AND max_block_number >= 42)",
+      };
+
+      it('narrows the first lookup to those parts and skips the fallback once it finds the row', () => {
+        mockLookups({
+          bounded: lookupResult({ data: [ROW], isComplete: true }),
+          fallback: lookupResult(),
+        });
+
+        const { result } = renderLookup(undefined, BLOCK_ROW_ID);
+
+        expect(queriedConfig(0).filters).toEqual([PARTS_FILTER]);
+        expect(queriedConfig(1).filters).toBeUndefined();
+        expect(enabledFlags()).toEqual({ bounded: true, fallback: false });
+        expect(result.current.data?.data).toEqual([ROW]);
+      });
+
+      it('adds no subquery for a row id that pins no block', () => {
+        renderLookup();
+
+        expect(queriedConfig(0).filters).toBeUndefined();
+        expect(enabledFlags()).toEqual({ bounded: false, fallback: true });
+      });
+
+      it('keeps the time window alongside the subquery', () => {
+        renderLookup(DATE_RANGE, BLOCK_ROW_ID);
+
+        const config = queriedConfig(0);
+        expect(config.dateRange).toBe(DATE_RANGE);
+        expect(config.filters).toEqual([PARTS_FILTER]);
+      });
+
+      // Without a window the restricted lookup would otherwise share the
+      // unrestricted one's cache entry, and its empty result would stand in
+      // for the retry's.
+      it('keys the restricted lookup apart from the unrestricted one', () => {
+        renderLookup(undefined, BLOCK_ROW_ID);
+
+        expect(queriedOptions(0).queryKey).not.toEqual(
+          queriedOptions(1).queryKey,
+        );
+      });
+
+      it('does not retry the restricted lookup, by itself or on mount', () => {
+        renderLookup(undefined, BLOCK_ROW_ID);
+
+        expect(queriedOptions(0)).toMatchObject({
+          retry: false,
+          retryOnMount: false,
+        });
+        expect(queriedOptions(1).retry).toBeUndefined();
+        expect(queriedOptions(1).retryOnMount).toBeUndefined();
+      });
+
+      it('retries without the subquery when it names no part of the table', () => {
+        mockLookups({
+          bounded: lookupResult(),
+          fallback: lookupResult({ data: [ROW], isComplete: true }),
+        });
+
+        const { result } = renderLookup(undefined, BLOCK_ROW_ID);
+
+        expect(enabledFlags()).toEqual({ bounded: true, fallback: true });
+        expect(queriedConfig(1).filters).toBeUndefined();
+        expect(result.current.data?.data).toEqual([ROW]);
+      });
+
+      // No grant on system.parts, or a table that has no `_part`.
+      describe('when the subquery fails', () => {
+        function errorResult(error: Error): QueryResult {
+          return fromPartial({
+            data: undefined,
+            isLoading: false,
+            isPending: false,
+            isSuccess: false,
+            isError: true,
+            error,
+          });
+        }
+
+        it('retries without the subquery and serves the row', () => {
+          mockLookups({
+            bounded: errorResult(new Error('Not enough privileges')),
+            fallback: lookupResult({ data: [ROW], isComplete: true }),
+          });
+
+          const { result } = renderLookup(undefined, BLOCK_ROW_ID);
+
+          expect(enabledFlags()).toEqual({ bounded: true, fallback: true });
+          expect(result.current.isError).toBe(false);
+          expect(result.current.data?.data).toEqual([ROW]);
+        });
+
+        it('reports loading while the retry is in flight', () => {
+          mockLookups({
+            bounded: errorResult(new Error('Not enough privileges')),
+            fallback: fromPartial({
+              data: undefined,
+              isError: false,
+              isSuccess: false,
+              isLoading: false,
+              isPending: true,
+            }),
+          });
+
+          const { result } = renderLookup(undefined, BLOCK_ROW_ID);
+
+          expect(result.current.isLoading).toBe(true);
+        });
+
+        it("reports the retry's error when it fails too", () => {
+          const retryError = new Error('boom');
+          mockLookups({
+            bounded: errorResult(new Error('Not enough privileges')),
+            fallback: errorResult(retryError),
+          });
+
+          const { result } = renderLookup(undefined, BLOCK_ROW_ID);
+
+          expect(result.current.isError).toBe(true);
+          expect(result.current.error).toBe(retryError);
+        });
+      });
     });
   });
 

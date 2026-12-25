@@ -36,6 +36,7 @@ import {
   resolvePercentileAggFn,
   splitAndTrimCSV,
   splitAndTrimWithBracket,
+  splitTopLevelAnd,
   toWallClock,
   UTC_TIME_ZONE,
 } from '@/core/utils';
@@ -247,6 +248,52 @@ describe('utils', () => {
 
     it('should handle a string with only commas and whitespace', () => {
       expect(splitAndTrimCSV(',,  ,,')).toEqual([]);
+    });
+  });
+
+  describe('splitTopLevelAnd', () => {
+    it.each([
+      [
+        'splits on each top-level AND',
+        "a=1 AND b='x' AND c=3",
+        ['a=1', "b='x'", 'c=3'],
+      ],
+      ['has one conjunct when there is no AND', 'a=1', ['a=1']],
+      ['matches AND in any case', 'a=1 and b=2 And c=3', ['a=1', 'b=2', 'c=3']],
+      [
+        'leaves an AND inside parentheses alone',
+        'a=1 AND f(b AND c) AND (d OR (e AND g))',
+        ['a=1', 'f(b AND c)', '(d OR (e AND g))'],
+      ],
+      [
+        'leaves an AND inside a string alone',
+        "a='x AND y' AND b=2",
+        ["a='x AND y'", 'b=2'],
+      ],
+      [
+        'leaves an AND after a backslash-escaped quote inside a string alone',
+        "a='it\\'s AND that' AND b=2",
+        ["a='it\\'s AND that'", 'b=2'],
+      ],
+      [
+        'leaves an AND after a doubled quote inside a string alone',
+        "a='it''s AND that' AND b=2",
+        ["a='it''s AND that'", 'b=2'],
+      ],
+      [
+        'ends a string that closes on an escaped backslash',
+        "a='x\\\\' AND b=2",
+        ["a='x\\\\'", 'b=2'],
+      ],
+      [
+        'needs a space before the AND',
+        'BRAND = 1 AND b = 2',
+        ['BRAND = 1', 'b = 2'],
+      ],
+      ['trims the conjuncts', ' a=1  AND  b=2 ', ['a=1', 'b=2']],
+      ['gives one empty conjunct for an empty condition', '', ['']],
+    ])('%s', (_, condition, expected) => {
+      expect(splitTopLevelAnd(condition)).toEqual(expected);
     });
   });
 

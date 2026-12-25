@@ -12,6 +12,7 @@ import {
   aliasMapToWithClauses,
   LEFT_UTF8_HASH_CODE_POINTS,
   leftUtf8Prefix,
+  splitTopLevelAnd,
 } from '@hyperdx/common-utils/dist/core/utils';
 import { WithClauseSchema } from '@hyperdx/common-utils/dist/types';
 
@@ -136,6 +137,24 @@ export function processRowToWhereClause(
     .join(' AND ');
 
   return res;
+}
+
+const BLOCK_NUMBER_PREFIX = '_block_number=';
+
+/** The `_block_number` a row's WHERE clause pins, if it pins one. */
+export function getRowBlockNumber(
+  where: string | null | undefined,
+): number | undefined {
+  // `processRowToWhereClause` writes it as one `AND`-joined conjunct.
+  const conjunct = splitTopLevelAnd(where ?? '').find(c =>
+    c.startsWith(BLOCK_NUMBER_PREFIX),
+  );
+  const value = conjunct?.slice(BLOCK_NUMBER_PREFIX.length);
+  // ClickHouse returns a UInt64 as a string, which the where clause quotes.
+  const digits =
+    value?.startsWith("'") && value.endsWith("'") ? value.slice(1, -1) : value;
+  const blockNumber = Number(digits);
+  return digits && Number.isSafeInteger(blockNumber) ? blockNumber : undefined;
 }
 
 export default function useRowWhere({

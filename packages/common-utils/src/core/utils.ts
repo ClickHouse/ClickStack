@@ -281,6 +281,42 @@ export function splitAndTrimWithBracket(input: string): string[] {
   return res;
 }
 
+/**
+ * Splits a SQL condition on its top-level ` AND ` separators: those outside
+ * quoted strings and outside any parentheses. An ` AND ` inside parentheses
+ * belongs to a sub-expression, so `a AND f(b AND c)` has two conjuncts. The
+ * conjuncts are trimmed.
+ */
+export function splitTopLevelAnd(condition: string): string[] {
+  const conjuncts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < condition.length; i++) {
+    const c = condition.charAt(i);
+    // A doubled quote ('') closes the string and reopens it at once, so
+    // toggling on every unescaped quote tracks it without special-casing.
+    if (c === "'" && !isQuoteEscapedByBackslash(condition, i)) {
+      inString = !inString;
+    } else if (inString) {
+      continue;
+    } else if (c === '(') {
+      depth++;
+    } else if (c === ')') {
+      depth = Math.max(0, depth - 1);
+    } else if (
+      depth === 0 &&
+      condition.slice(i, i + 5).toUpperCase() === ' AND '
+    ) {
+      conjuncts.push(condition.slice(start, i).trim());
+      i += 4;
+      start = i + 1;
+    }
+  }
+  conjuncts.push(condition.slice(start).trim());
+  return conjuncts;
+}
+
 // If a user specifies a timestampValueExpression with multiple columns,
 // this will return the first one. We'll want to refine this over time
 export function getFirstTimestampValueExpression(valueExpression: string) {
