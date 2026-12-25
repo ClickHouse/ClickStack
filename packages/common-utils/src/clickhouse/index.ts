@@ -996,11 +996,7 @@ function selectColumnsToAliasMap(
 
   // Replace the JSON replacement tokens with the original JSON expressions
   for (const [alias, aliasExpression] of Object.entries(aliasMap)) {
-    for (const [replacement, original] of jsonReplacements) {
-      if (aliasExpression.includes(replacement)) {
-        aliasMap[alias] = aliasExpression.replaceAll(replacement, original);
-      }
-    }
+    aliasMap[alias] = restoreReplacements(aliasExpression, jsonReplacements);
   }
 
   // Replace the backticked identifier replacements with the original quoted identifiers
