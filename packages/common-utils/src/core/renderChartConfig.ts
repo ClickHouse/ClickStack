@@ -207,8 +207,9 @@ export const quotedColumnName = (name: string) =>
 
 // Histogram translations bake the group-by dimensions into a single Array
 // column named GROUP_ALIAS instead of projecting them as individual columns
-// (see translateHistogram), so grouped histogram rows never share a merge key
-// with grouped gauge/sum rows.
+// (see translateHistogram). When mixed with gauge/sum branches, the
+// multi-series wrapper unpacks GROUP_ALIAS elements into individual columns so
+// grouped histogram rows share grouping keys with grouped gauge/sum rows.
 export const isHistogramClassSelect = (select: {
   metricType?: MetricsDataType;
 }): boolean =>
@@ -3100,8 +3101,13 @@ function renderMultiSeriesOrderBy(
   sortSpecificationList: SortSpecificationList,
   groupEntries: { expr: string; alias?: string }[],
   { groupsArePacked }: { groupsArePacked: boolean },
-): { orderBy: ChSql[]; sortCompanionExprs: string[] } | null {
+): {
+  orderBy: ChSql[];
+  sortCompanionExprs: string[];
+  sortCompanionGroupIndices: number[];
+} | null {
   const sortCompanionExprs: string[] = [];
+  const sortCompanionGroupIndices: number[] = [];
   let rewroteAny = false;
   const orderBy = parseSortSpecificationItems(sortSpecificationList).map(
     item => {
@@ -3149,13 +3155,16 @@ function renderMultiSeriesOrderBy(
       if (companionIdx === -1) {
         companionIdx = sortCompanionExprs.length;
         sortCompanionExprs.push(matched.expr);
+        sortCompanionGroupIndices.push(groupEntries.indexOf(matched));
       }
       return chSql`${{
         UNSAFE_RAW_SQL: `any(\`${MULTI_SERIES_SORT_ALIAS_PREFIX}${companionIdx}\`)${direction}`,
       }}`;
     },
   );
-  return rewroteAny ? { orderBy, sortCompanionExprs } : null;
+  return rewroteAny
+    ? { orderBy, sortCompanionExprs, sortCompanionGroupIndices }
+    : null;
 }
 
 /**
@@ -3209,10 +3218,11 @@ function renderMultiSeriesOrderBy(
  *   ahead of the group/bucket passthrough columns). When formulas are
  *   present they take precedence over `seriesReturnType: 'ratio'` (the two
  *   are mutually exclusive in the editor);
- * - gauge/sum series project group-by dimensions as individual columns while
- *   histogram series keep their single Array GROUP_ALIAS column, so grouped
- *   histogram rows never join with grouped gauge/sum rows (each branch class
- *   pads the other's group columns with NULL / []);
+ * - gauge/sum series project group-by dimensions as individual columns; when
+ *   histogram series are mixed with gauge/sum series, the histogram wrapper
+ *   unpacks elements from its packed GROUP_ALIAS Array into those same column
+ *   slots (without emitting GROUP_ALIAS) so grouped rows share grouping keys;
+ *   when every series is histogram-class, GROUP_ALIAS is kept packed;
  * - an ORDER BY item that repeats a group-by *expression* verbatim (the
  *   table default is orderBy = groupBy text) sorts via an internal
  *   `__hdx_sort_<n>` companion column so it resolves in the outer scope
@@ -3343,6 +3353,8 @@ async function renderMultiSeriesMetricChartConfig(
         )
       : null;
   const sortCompanionExprs = rewrittenSort?.sortCompanionExprs ?? [];
+  const sortCompanionGroupIndices =
+    rewrittenSort?.sortCompanionGroupIndices ?? [];
 
   // Scalar branches project each companion sort expression once more, under
   // its internal alias, by appending it to the branch's group-by list (the
@@ -3440,31 +3452,29 @@ async function renderMultiSeriesMetricChartConfig(
       columns.push(normalizedValueColumn);
       if (hasScalarGroups) {
         for (let j = 0; j < scalarGroupCount; j++) {
-          columns.push(`NULL AS \`__hdx_group_pad_${j}\``);
+          columns.push(
+            `\`${GROUP_ALIAS}\`[${j + 1}] AS \`__hdx_group_pad_${j}\``,
+          );
         }
-        // Companion sort slots (see renderMultiSeriesOrderBy). Histogram
-        // rows sort with NULL keys — consistent with their NULL group pads,
-        // since scalar and histogram rows never share a grouping key.
-        for (let j = 0; j < sortCompanionExprs.length; j++) {
-          columns.push(`NULL AS \`__hdx_sort_pad_${j}\``);
-        }
+        // Companion sort slots (see renderMultiSeriesOrderBy). Unpack the
+        // matching element from the packed `group` array so histogram rows
+        // sort alongside scalar rows.
+        sortCompanionGroupIndices.forEach((groupIdx, j) => {
+          columns.push(
+            `\`${GROUP_ALIAS}\`[${groupIdx + 1}] AS \`__hdx_sort_pad_${j}\``,
+          );
+        });
       }
       if (hasGranularity) {
         columns.push(`\`${FIXED_TIME_BUCKET_EXPR_ALIAS}\``);
       }
       columns.push(idxColumn);
-      if (hasHistogramGroup) {
+      if (allGroupsPacked) {
         columns.push(`\`${GROUP_ALIAS}\``);
       }
     } else {
       columns.push(`* REPLACE (${normalizedValueColumn})`);
       columns.push(idxColumn);
-      if (hasHistogramGroup) {
-        // Empty-array pad ([] is Array(Nothing), the supertype-compatible
-        // empty array) so scalar rows never share a grouping key with
-        // histogram rows.
-        columns.push(`[] AS \`${GROUP_ALIAS}\``);
-      }
     }
     return chSql`SELECT ${{ UNSAFE_RAW_SQL: columns.join(', ') }} FROM (${{
       sql: branch.sql,
