@@ -432,7 +432,7 @@ export const Table = ({
       dataKey: col.dataKey,
       displayName: col.displayName,
     })),
-    { groupColumnName },
+    { groupColumnName, maxRows: MAX_TABLE_ROWS },
   );
 
   return (
