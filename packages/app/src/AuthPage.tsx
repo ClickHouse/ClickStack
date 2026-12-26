@@ -28,10 +28,16 @@ type FormData = {
 
 export default function AuthPage({ action }: { action: 'register' | 'login' }) {
   const brandName = useBrandDisplayName();
-  const { data: team, isLoading: teamIsLoading } = api.useTeam();
+  const {
+    data: team,
+    isLoading: teamIsLoading,
+    error: teamError,
+  } = api.useTeam();
   const router = useRouter();
 
-  const isLoggedIn = Boolean(!teamIsLoading && team);
+  // React Query keeps the last successful team data when a refetch fails, so an
+  // expired session still looks logged in here and bounces back to /search.
+  const isLoggedIn = Boolean(!teamIsLoading && team && !teamError);
 
   useEffect(() => {
     if (isLoggedIn) {
