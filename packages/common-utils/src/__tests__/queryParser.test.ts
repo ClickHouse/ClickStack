@@ -933,6 +933,23 @@ describe('CustomSchemaSQLSerializerV2 - numeric range bounds on String values', 
 
   it.each([
     {
+      lucene: 'ServiceName:[007 TO api]',
+      sql: "((ServiceName BETWEEN '007' AND 'api'))",
+    },
+    {
+      lucene: 'ServiceName:{0x10 TO 0x20}',
+      sql: "((ServiceName > '0x10' AND ServiceName < '0x20'))",
+    },
+    {
+      lucene: 'ServiceName:[* TO 0x20]',
+      sql: "((ServiceName <= '0x20'))",
+    },
+  ])('keeps bounds lexical for "$lucene"', async ({ lucene, sql }) => {
+    expect(await new SearchQueryBuilder(lucene, serializer).build()).toBe(sql);
+  });
+
+  it.each([
+    {
       // Comparisons stay lexical: fixed-width values such as dates rely on it.
       lucene: 'LogAttributes.gc_pause_ms:>100',
       sql: `((\`LogAttributes\`['gc_pause_ms'] > '100' AND ${hint}))`,

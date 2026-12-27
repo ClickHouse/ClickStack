@@ -148,23 +148,14 @@ const isNumericLiteral = (term: string) =>
   /^[-+.\deE]+$/.test(term) && parseToNumber(term) !== undefined;
 
 /**
- * Map attributes (and other String columns) hold numbers as text, and a range
- * with numeric bounds on them fails with "no supertype for types String,
- * UInt8". Enum, UUID and IP columns also map to JSDataType.String but
- * toFloat64OrNull rejects them, so check the type.
+ * Enum, UUID and IP columns also map to JSDataType.String but
+ * toFloat64OrNull rejects them, so check the ClickHouse type.
  */
-function isStringComparedToNumbers(
-  columnType: string | undefined,
-  terms: string[],
-) {
-  if (!columnType) {
-    return false;
-  }
+function isStringColumn(columnType: string | undefined) {
   return (
+    columnType != null &&
     (stripTypeWrappers(columnType) === 'String' ||
-      isCHFixedStringType(columnType)) &&
-    terms.length > 0 &&
-    terms.every(isNumericLiteral)
+      isCHFixedStringType(columnType))
   );
 }
 
@@ -928,26 +919,29 @@ export abstract class SQLSerializer implements Serializer {
     if (isStartUnbounded && isEndUnbounded) {
       return this.isNotNull(field, isNegatedField, context);
     }
-    const compareAsNumbers = isStringComparedToNumbers(
-      columnType,
-      [start, end].filter(bound => bound !== RANGE_UNBOUNDED),
-    );
+    // ClickHouse can't compare a String to a number. Keep both bounds as
+    // text unless every supplied bound is a decimal number.
+    const isString = isStringColumn(columnType);
+    const compareAsNumbers =
+      isString &&
+      (isStartUnbounded || isNumericLiteral(start)) &&
+      (isEndUnbounded || isNumericLiteral(end));
+    const parseBound = (bound: string) =>
+      isString ? bound : this.attemptToParseNumber(bound);
     if (!isStartUnbounded && !isEndUnbounded && inclusive === 'both') {
       if (compareAsNumbers) {
         return `(${isNegatedField ? 'NOT ' : ''}${numericComparison(column, 'BETWEEN ? AND ?', [Number(start), Number(end)])}${expressionPostfix})`;
       }
       return SqlString.format(
         `(${column} ${isNegatedField ? 'NOT ' : ''}BETWEEN ? AND ?${expressionPostfix})`,
-        [this.attemptToParseNumber(start), this.attemptToParseNumber(end)],
+        [parseBound(start), parseBound(end)],
       );
     }
 
     const compareBound = (operator: string, bound: string) =>
       compareAsNumbers
         ? numericComparison(column, `${operator} ?`, [Number(bound)])
-        : SqlString.format(`${column} ${operator} ?`, [
-            this.attemptToParseNumber(bound),
-          ]);
+        : SqlString.format(`${column} ${operator} ?`, [parseBound(bound)]);
     const bounds: string[] = [];
     if (!isStartUnbounded) {
       const operator =
