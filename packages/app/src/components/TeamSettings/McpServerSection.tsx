@@ -6,7 +6,7 @@ import { type DeploymentShape } from '@/components/ClickStackOnboarding/installS
 import McpInstallPanel from '@/components/ClickStackOnboarding/McpInstallPanel';
 
 /**
- * MCP install snippet for the AI agents settings page. Self-managed deployments
+ * MCP install snippet for the MCP settings page. Self-managed deployments
  * mount the server at `<origin>/api/mcp` with the user's access key as bearer,
  * and the server resolves the team from that token.
  */

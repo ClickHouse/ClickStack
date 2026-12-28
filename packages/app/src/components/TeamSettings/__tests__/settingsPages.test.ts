@@ -74,7 +74,7 @@ describe('matchSettingsPage', () => {
   it('matches page label, keywords, and group case-insensitively', () => {
     expect(matchSettingsPage(page('mcp'), 'AI').visible).toBe(true);
     expect(matchSettingsPage(page('mcp'), 'claude').visible).toBe(true);
-    expect(matchSettingsPage(page('mcp'), 'developer').visible).toBe(true);
+    expect(matchSettingsPage(page('api-keys'), 'developer').visible).toBe(true);
     expect(matchSettingsPage(page('mcp'), 'webhook').visible).toBe(false);
   });
 
