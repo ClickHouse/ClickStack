@@ -43,8 +43,25 @@ describe('telemetry preload', () => {
 
     expect(mockInit).toHaveBeenCalledWith({
       apiKey: 'ingest-key',
-      instrumentations: undefined,
+      instrumentations: {
+        '@opentelemetry/instrumentation-http': expect.any(Object),
+        '@opentelemetry/instrumentation-undici': expect.any(Object),
+      },
     });
+  });
+
+  it('hooks URL redaction into incoming and outgoing request spans', () => {
+    runPreload({ HYPERDX_API_KEY: 'ingest-key', NODE_ENV: 'production' });
+
+    const { instrumentations } = mockInit.mock.calls[0][0];
+    const http = instrumentations['@opentelemetry/instrumentation-http'];
+    const undici = instrumentations['@opentelemetry/instrumentation-undici'];
+    const outgoing = 'scrubbedOutgoingSpanAttributes';
+    expect(http.startIncomingSpanHook.name).toBe(
+      'scrubbedIncomingSpanAttributes',
+    );
+    expect(http.startOutgoingSpanHook.name).toBe(outgoing);
+    expect(undici.startSpanHook.name).toBe(outgoing);
   });
 
   it('appends the key to OTLP headers that have no authorization entry', () => {
@@ -67,6 +84,8 @@ describe('telemetry preload', () => {
     expect(mockInit).toHaveBeenCalledWith({
       apiKey: 'ingest-key',
       instrumentations: {
+        '@opentelemetry/instrumentation-http': expect.any(Object),
+        '@opentelemetry/instrumentation-undici': expect.any(Object),
         '@opentelemetry/instrumentation-host-metrics': { enabled: true },
       },
     });
