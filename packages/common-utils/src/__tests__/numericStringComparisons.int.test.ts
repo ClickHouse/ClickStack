@@ -131,6 +131,7 @@ describe('numeric range bounds on String attributes', () => {
     // With a non-decimal bound, '5' sorts after '150' and '10' before '100'.
     ['LogAttributes.gc_pause_ms:[150 TO abc]', [1, 3, 5, 6]],
     ['Code:[0x10 TO 100}', [2]],
+    ['Code:[0x10 TO 150]', [2, 4, 5]],
     // Comparisons stay lexical: '5', '17.25' and 'abc' sort after '100'.
     ['LogAttributes.gc_pause_ms:>100', [1, 3, 5, 6]],
     // A materialized String column and a FixedString compare the same way.

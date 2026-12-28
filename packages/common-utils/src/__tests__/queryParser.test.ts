@@ -883,6 +883,8 @@ describe('CustomSchemaSQLSerializerV2 - numeric range bounds on String values', 
       return { name: 'ServiceName', type: 'LowCardinality(String)' };
     } else if (column === 'Severity') {
       return { name: 'Severity', type: "Enum8('debug' = 1, 'info' = 5)" };
+    } else if (column === 'Code') {
+      return { name: 'Code', type: 'FixedString(8)' };
     }
     return undefined;
   });
@@ -933,6 +935,14 @@ describe('CustomSchemaSQLSerializerV2 - numeric range bounds on String values', 
 
   it.each([
     {
+      lucene: '-ServiceName:[007 TO api]',
+      sql: "((ServiceName NOT BETWEEN '007' AND 'api'))",
+    },
+    {
+      lucene: '-ServiceName:[0x10 TO api}',
+      sql: "((NOT (ServiceName >= '0x10' AND ServiceName < 'api')))",
+    },
+    {
       lucene: 'ServiceName:[007 TO api]',
       sql: "((ServiceName BETWEEN '007' AND 'api'))",
     },
@@ -943,6 +953,10 @@ describe('CustomSchemaSQLSerializerV2 - numeric range bounds on String values', 
     {
       lucene: 'ServiceName:[* TO 0x20]',
       sql: "((ServiceName <= '0x20'))",
+    },
+    {
+      lucene: 'Code:[0x10 TO 150]',
+      sql: "((Code BETWEEN '0x10' AND '150'))",
     },
   ])('keeps bounds lexical for "$lucene"', async ({ lucene, sql }) => {
     expect(await new SearchQueryBuilder(lucene, serializer).build()).toBe(sql);
