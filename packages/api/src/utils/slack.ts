@@ -1,6 +1,7 @@
 import { IncomingWebhook, IncomingWebhookSendArguments } from '@slack/webhook';
 
 import { withRetry } from './retry';
+import { withSecretUrl } from './urlCredentials';
 
 // Bound the attempt so a hung Slack endpoint releases its socket rather than
 // being abandoned in flight by the alert dispatcher's deadline. Mirrors the
@@ -19,10 +20,12 @@ export function postMessageToWebhook(
   // Retrying ambiguous 5xx/timeouts causes duplicate alerts due to lack of idempotency keys.
   return withRetry(
     () =>
-      webhook.send({
-        text: message.text,
-        blocks: message.blocks,
-      }),
+      withSecretUrl(() =>
+        webhook.send({
+          text: message.text,
+          blocks: message.blocks,
+        }),
+      ),
     { retryOnlyOnStatus: [429] },
   );
 }

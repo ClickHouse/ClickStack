@@ -96,6 +96,19 @@ export function isStaticAssetRequest(
   );
 }
 
+/**
+ * Requests for an invite link and the form it submits, whose URLs carry the
+ * invite token. They are not traced at all: Next records the raw URL on spans
+ * of its own, which no instrumentation hook can change. The API still traces
+ * the submit, with the token redacted.
+ */
+function isInviteRequest(url: string | undefined): boolean {
+  const path = (url ?? '').split('?')[0].toLowerCase();
+  return (
+    /\/join-team(?:\.json)?\/?$/.test(path) || path.includes('/team/setup/')
+  );
+}
+
 /** Called from register() in instrumentation.ts in the Node.js runtime. */
 export async function startNextServerTelemetry(): Promise<void> {
   // Operators who set HDX_EXPORTER_ENABLED=false to turn off the app's own
@@ -133,7 +146,8 @@ export async function startNextServerTelemetry(): Promise<void> {
       // they keep working.
       '@opentelemetry/instrumentation-http': {
         ignoreIncomingRequestHook: request =>
-          isStaticAssetRequest(request.url, BASE_PATH),
+          isStaticAssetRequest(request.url, BASE_PATH) ||
+          isInviteRequest(request.url),
       },
     },
   });
