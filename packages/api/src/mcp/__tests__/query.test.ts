@@ -726,22 +726,35 @@ describe('resolveOrderBy', () => {
     ).toBe('Total DESC');
   });
 
-  it('should synthesize count()', () => {
-    expect(resolveOrderBy('count', [{ aggFn: 'count' }])).toBe('count()');
-  });
-
-  it('should synthesize avg(Duration)', () => {
+  it('should order an unaliased item by its position', () => {
+    expect(resolveOrderBy('count', [{ aggFn: 'count' }])).toBe('1');
     expect(
-      resolveOrderBy('avg', [{ aggFn: 'avg', valueExpression: 'Duration' }]),
-    ).toBe('avg(Duration)');
-  });
-
-  it('should synthesize quantile with level', () => {
+      resolveOrderBy('avg', [
+        { aggFn: 'count', alias: 'n' },
+        { aggFn: 'avg', valueExpression: 'Duration' },
+      ]),
+    ).toBe('2');
     expect(
       resolveOrderBy('quantile', [
         { aggFn: 'quantile', valueExpression: 'Duration', level: 0.99 },
       ]),
-    ).toBe('quantile(0.99)(Duration)');
+    ).toBe('1');
+  });
+
+  it('should synthesize the expression for an unaliased metric item', () => {
+    expect(
+      resolveOrderBy('count', [{ aggFn: 'count', metricType: 'histogram' }]),
+    ).toBe('count()');
+    expect(
+      resolveOrderBy('quantile DESC', [
+        {
+          aggFn: 'quantile',
+          valueExpression: 'Value',
+          level: 0.99,
+          metricType: 'histogram',
+        },
+      ]),
+    ).toBe('quantile(0.99)(Value) DESC');
   });
 
   it('should prefer alias over synthesized expression', () => {
@@ -811,26 +824,26 @@ describe('resolveOrderBy', () => {
   });
 
   it('should be case-insensitive for aggFn matching', () => {
-    expect(resolveOrderBy('Count', [{ aggFn: 'count' }])).toBe('count()');
+    expect(resolveOrderBy('Count', [{ aggFn: 'count' }])).toBe('1');
     expect(
       resolveOrderBy('AVG', [{ aggFn: 'avg', valueExpression: 'Duration' }]),
-    ).toBe('avg(Duration)');
+    ).toBe('1');
   });
 
-  it('should synthesize count(DISTINCT ...) for count_distinct', () => {
+  it('should order an unaliased count_distinct by its position', () => {
     expect(
       resolveOrderBy('count_distinct', [
         { aggFn: 'count_distinct', valueExpression: 'UserId' },
       ]),
-    ).toBe('count(DISTINCT UserId)');
+    ).toBe('1');
   });
 
-  it('should synthesize count(DISTINCT ...) with direction', () => {
+  it('should order an unaliased count_distinct by position with direction', () => {
     expect(
       resolveOrderBy('count_distinct DESC', [
         { aggFn: 'count_distinct', valueExpression: 'UserId' },
       ]),
-    ).toBe('count(DISTINCT UserId) DESC');
+    ).toBe('1 DESC');
   });
 
   it('should NOT synthesize for "none" aggFn', () => {
@@ -842,22 +855,20 @@ describe('resolveOrderBy', () => {
   });
 
   it('should handle trailing ASC/DESC', () => {
-    expect(resolveOrderBy('count DESC', [{ aggFn: 'count' }])).toBe(
-      'count() DESC',
-    );
+    expect(resolveOrderBy('count DESC', [{ aggFn: 'count' }])).toBe('1 DESC');
     expect(
       resolveOrderBy('avg ASC', [
         { aggFn: 'avg', valueExpression: 'Duration' },
       ]),
-    ).toBe('avg(Duration) ASC');
+    ).toBe('1 ASC');
   });
 
-  it('should pass through quantile without level unchanged', () => {
+  it('should order an unaliased quantile without level by its position', () => {
     expect(
       resolveOrderBy('quantile', [
         { aggFn: 'quantile', valueExpression: 'Duration' },
       ]),
-    ).toBe('quantile');
+    ).toBe('1');
   });
 
   it('should NOT synthesize for "increase" aggFn (metric-only marker)', () => {

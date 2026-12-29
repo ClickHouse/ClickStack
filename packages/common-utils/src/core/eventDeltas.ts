@@ -52,24 +52,36 @@ export interface PropertyStatistics {
   percentageOccurences: Map<string, Map<string, number>>;
   /** Property key → number of rows where the key was present */
   propertyOccurences: Map<string, number>;
-  /** Property key → (value → count) */
+  /** Property key → summed row weight where the key was present (propertyOccurences when unweighted) */
+  propertyWeights: Map<string, number>;
+  /** Property key → (value → summed row weight; a row count when unweighted) */
   valueOccurences: Map<string, Map<string, number>>;
 }
 
 /** Minimum row count for a property to qualify as "common" enough to score. */
 export const MIN_PROPERTY_OCCURENCES = 5;
 
+/**
+ * `weights[i]` is the number of events row i stands for, for sources sampled
+ * upstream (1-in-N); default 1. It shifts value shares; the
+ * MIN_PROPERTY_OCCURENCES and cardinality checks still count rows, since they
+ * gauge sample support.
+ */
 export function getPropertyStatistics(
   data: Record<string, any>[],
+  weights?: number[],
 ): PropertyStatistics {
   const flattened = data.map(flattenData);
+  const weightOf = (i: number) => weights?.at(i) ?? 1;
   const propertyOccurences = new Map<string, number>();
+  const propertyWeights = new Map<string, number>();
   const commonProperties = new Set<string>();
 
-  flattened.forEach(item => {
+  flattened.forEach((item, i) => {
     Object.entries(item).forEach(([key]) => {
       const count = propertyOccurences.get(key) || 0;
       propertyOccurences.set(key, count + 1);
+      propertyWeights.set(key, (propertyWeights.get(key) || 0) + weightOf(i));
       if (count + 1 >= MIN_PROPERTY_OCCURENCES) {
         commonProperties.add(key);
       }
@@ -77,7 +89,7 @@ export function getPropertyStatistics(
   });
 
   const valueOccurences = new Map<string, Map<string, number>>();
-  flattened.forEach(item => {
+  flattened.forEach((item, i) => {
     Object.entries(item).forEach(([key, value]) => {
       if (commonProperties.has(key)) {
         let valuesMap = valueOccurences.get(key);
@@ -88,7 +100,7 @@ export function getPropertyStatistics(
         const valueStr =
           value === null || value === undefined ? '' : String(value);
         const valueCount = valuesMap.get(valueStr) || 0;
-        valuesMap.set(valueStr, valueCount + 1);
+        valuesMap.set(valueStr, valueCount + weightOf(i));
       }
     });
   });
@@ -99,13 +111,18 @@ export function getPropertyStatistics(
     valuesMap.forEach((valueCount, value) => {
       percentageMap.set(
         value,
-        (valueCount / (propertyOccurences.get(property) ?? 1)) * 100,
+        (valueCount / (propertyWeights.get(property) ?? 1)) * 100,
       );
     });
     percentageOccurences.set(property, percentageMap);
   });
 
-  return { percentageOccurences, propertyOccurences, valueOccurences };
+  return {
+    percentageOccurences,
+    propertyOccurences,
+    propertyWeights,
+    valueOccurences,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +354,10 @@ export interface RankPropertiesOptions {
   baselineRows: Record<string, any>[];
   /** Column metadata (name + ClickHouse type) for denylist + cardinality checks. */
   columnMeta: { name: string; type: string }[];
+  /** Events each target row stands for, for sources sampled upstream. Default: 1 each. */
+  targetWeights?: number[];
+  /** Events each baseline row stands for. Default: 1 each. */
+  baselineWeights?: number[];
 }
 
 export interface RankPropertiesResult {
@@ -354,8 +375,14 @@ export interface RankPropertiesResult {
 export function rankProperties(
   opts: RankPropertiesOptions,
 ): RankPropertiesResult {
-  const targetStats = getPropertyStatistics(opts.targetRows);
-  const baselineStats = getPropertyStatistics(opts.baselineRows);
+  const targetStats = getPropertyStatistics(
+    opts.targetRows,
+    opts.targetWeights,
+  );
+  const baselineStats = getPropertyStatistics(
+    opts.baselineRows,
+    opts.baselineWeights,
+  );
 
   const uniqueKeys = new Set<string>([
     ...targetStats.valueOccurences.keys(),
