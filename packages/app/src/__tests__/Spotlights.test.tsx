@@ -141,7 +141,7 @@ describe('useSpotlightActions', () => {
   });
 
   it('opens the team settings page', async () => {
-    await selectSpotlightAction('mcp', /AI agents/);
+    await selectSpotlightAction('mcp', /^MCP/);
 
     expect(mockPush).toHaveBeenCalledWith('/team?tab=mcp');
   });
