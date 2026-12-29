@@ -4,9 +4,8 @@ import {
   type OrgApiKeySurface,
   OrgApiKeySurfaceSchema,
 } from '@hyperdx/common-utils/dist/types';
-// @ts-expect-error don't install the @types for this package, as it conflicts with mongoose
-import passportLocalMongoose from '@hyperdx/passport-local-mongoose';
 import mongoose, { Schema } from 'mongoose';
+import passportLocalMongoose from 'passport-local-mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
 type ObjectId = mongoose.Types.ObjectId;
@@ -35,6 +34,16 @@ export interface IUser {
 }
 
 export type UserDocument = mongoose.HydratedDocument<IUser>;
+
+// Added by the passport-local-mongoose plugin.
+interface UserModel extends mongoose.Model<IUser> {
+  authenticate(): (
+    username: string,
+    password: string,
+  ) => Promise<{ user: UserDocument | false; error?: Error }>;
+  findByUsername(username: string): mongoose.Query<UserDocument | null, IUser>;
+  register(user: UserDocument, password: string): Promise<UserDocument>;
+}
 
 const UserSchema = new Schema(
   {
@@ -99,4 +108,4 @@ UserSchema.plugin(passportLocalMongoose, {
 UserSchema.index({ email: 1 }, { unique: true });
 UserSchema.index({ accessKey: 1 }, { unique: true });
 
-export default mongoose.model<IUser>('User', UserSchema);
+export default mongoose.model<IUser, UserModel>('User', UserSchema);
