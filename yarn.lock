@@ -4106,7 +4106,6 @@ __metadata:
     "@clickhouse/client": "npm:1.23.0-head.fae5998.1"
     "@esm2cjs/p-queue": "npm:^7.3.0"
     "@hyperdx/common-utils": "npm:^0.38.0"
-    "@hyperdx/passport-local-mongoose": "npm:^9.0.1"
     "@modelcontextprotocol/sdk": "npm:^1.32.0"
     "@opentelemetry/api": "npm:~1.9.1"
     "@opentelemetry/api-logs": "npm:^0.223.0"
@@ -4159,6 +4158,7 @@ __metadata:
     on-headers: "npm:^1.1.0"
     passport: "npm:^0.6.0"
     passport-local: "npm:^1.0.0"
+    passport-local-mongoose: "npm:9.2.2"
     pino: "npm:^10.0.0"
     pino-http: "npm:^11.0.0"
     pino-pretty: "npm:^13.1.1"
@@ -4425,16 +4425,6 @@ __metadata:
   resolution: "@hyperdx/otel-collector@workspace:packages/otel-collector"
   languageName: unknown
   linkType: soft
-
-"@hyperdx/passport-local-mongoose@npm:^9.0.1":
-  version: 9.0.1
-  resolution: "@hyperdx/passport-local-mongoose@npm:9.0.1"
-  dependencies:
-    passport-local: "npm:^1.0.0"
-    scmp: "npm:^2.1.0"
-  checksum: 10c0/beba3eae1c827609ad2318f5660e6e91d9195430ed00d807570a63eca82cc1bf123d19ad5526d9855ecdf2c376348f28f0bda411f1dc33eb1b56316e3699c3d3
-  languageName: node
-  linkType: hard
 
 "@img/colour@npm:^1.1.0":
   version: 1.1.0
@@ -18209,9 +18199,9 @@ __metadata:
   linkType: hard
 
 "hono@npm:^4.11.4":
-  version: 4.13.16
-  resolution: "hono@npm:4.13.16"
-  checksum: 10c0/8a06f1d49bb98fd38a2bc4d5c1f5410b4c5a9fbe2dff85fbad2191a1b55fde93b64b63b2deba97d3e241630aedd800c57d1f4dc539e5f93ece81809fa63cbed9
+  version: 4.13.27
+  resolution: "hono@npm:4.13.27"
+  checksum: 10c0/280b7ad701362840608c1fc0a705d36d1a73c844dfc429ffed133780ea8e5dc98db77cce004ba8ec11c491d0d490183aae67c574b9234cefebc77fffbe02de25
   languageName: node
   linkType: hard
 
@@ -23740,6 +23730,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"passport-local-mongoose@npm:9.2.2":
+  version: 9.2.2
+  resolution: "passport-local-mongoose@npm:9.2.2"
+  dependencies:
+    passport-local: "npm:^1.0.0"
+  peerDependencies:
+    mongoose: ^9.0.0
+  checksum: 10c0/efcabbcf4d2b15cd07af52ba6c15960676da8b013906bc6ff7b7fcafc2ca3af0705d9e0df3b17e1b54daaa151cea9e3fd166cb54a74ba58b7e0f6e2e3d464bf7
+  languageName: node
+  linkType: hard
+
 "passport-local@npm:^1.0.0":
   version: 1.0.0
   resolution: "passport-local@npm:1.0.0"
@@ -26253,13 +26254,6 @@ __metadata:
     ajv-formats: "npm:^2.1.1"
     ajv-keywords: "npm:^5.1.0"
   checksum: 10c0/1c8d2c480a026d7c02ab2ecbe5919133a096d6a721a3f201fa50663e4f30f6d6ba020dfddd93cb828b66b922e76b342e103edd19a62c95c8f60e9079cc403202
-  languageName: node
-  linkType: hard
-
-"scmp@npm:^2.1.0":
-  version: 2.1.0
-  resolution: "scmp@npm:2.1.0"
-  checksum: 10c0/2128efa993cd2e3e10e3ab6d574cc9993ac7aa30430527e5da830ab509ba15eae49d8ca918d6aa934915bbd5b863778b04178227be005b49d801c0ca6063d2e4
   languageName: node
   linkType: hard
 

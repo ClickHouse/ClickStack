@@ -7,10 +7,12 @@ export function FavoriteButton({
   resourceType,
   resourceId,
   size = 'sm',
+  variant = 'subtle',
 }: {
   resourceType: Favorite['resourceType'];
   resourceId: string;
-  size?: 'sm' | 'xs';
+  size?: 'sm' | 'xs' | 'input-xs';
+  variant?: 'subtle' | 'secondary';
 }) {
   const { isFavorited, toggleFavorite } = useToggleFavorite(
     resourceType,
@@ -22,7 +24,7 @@ export function FavoriteButton({
   return (
     <Tooltip label={isFavorited ? 'Remove from favorites' : 'Add to favorites'}>
       <ActionIcon
-        variant="subtle"
+        variant={variant}
         size={size}
         onClick={e => {
           e.preventDefault();

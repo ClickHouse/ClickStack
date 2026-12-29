@@ -132,8 +132,8 @@ export class TeamPage {
     await this.openPage('API keys', this.apiKeysSection);
   }
 
-  async openAiAgentsPage() {
-    await this.openPage('AI agents', this.mcpServerSection);
+  async openMcpPage() {
+    await this.openPage('MCP', this.mcpServerSection);
   }
 
   async openWebhooksPage() {

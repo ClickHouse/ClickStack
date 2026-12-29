@@ -197,4 +197,21 @@ describe('startNextServerTelemetry', () => {
     expect(hook({ url: '/hdx/_next/static/a.js' })).toBe(true);
     expect(hook({ url: '/hdx/api/me' })).toBe(false);
   });
+
+  it.each([
+    ['/join-team?token=secret', true],
+    ['/hdx/join-team/?err=500&token=secret', true],
+    ['/_next/data/build/join-team.json?token=secret', true],
+    ['/api/team/setup/secret', true],
+    ['/hdx/api/Team/Setup/secret', true],
+    ['/api/team', false],
+    ['/search?q=/join-team', false],
+  ])(
+    'does not trace requests that carry an invite token: %s',
+    async (url, ignored) => {
+      await start({ HYPERDX_API_KEY: 'ingest-key' });
+
+      expect(ignoreHook()({ url })).toBe(ignored);
+    },
+  );
 });

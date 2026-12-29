@@ -16,6 +16,19 @@ export const config = {
 // we proxy `/api/*` to a separately-deployed API service as before.
 const isInlineApi = process.env.HDX_PREVIEW_INLINE_API === 'true';
 
+// Created once: each instance adds a `close` listener to the HTTP server that
+// keeps it in memory for the life of the process.
+const proxy = createProxyMiddleware({
+  changeOrigin: true,
+  // logger: console, // DEBUG
+  pathRewrite: { '^/api': '' },
+  target: process.env.SERVER_URL || DEFAULT_SERVER_URL,
+  autoRewrite: true,
+  // ...(IS_DEV && {
+  //   logger: console,
+  // }),
+});
+
 export default async (req: NextApiRequest, res: NextApiResponse) => {
   if (isInlineApi) {
     // Lazy require so non-preview production builds
@@ -28,16 +41,6 @@ export default async (req: NextApiRequest, res: NextApiResponse) => {
     return handler(req, res);
   }
 
-  const proxy = createProxyMiddleware({
-    changeOrigin: true,
-    // logger: console, // DEBUG
-    pathRewrite: { '^/api': '' },
-    target: process.env.SERVER_URL || DEFAULT_SERVER_URL,
-    autoRewrite: true,
-    // ...(IS_DEV && {
-    //   logger: console,
-    // }),
-  });
   return proxy(req, res, error => {
     if (error) {
       console.error(error);

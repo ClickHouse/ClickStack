@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { NextSeo } from 'next-seo';
 import {
@@ -32,6 +33,10 @@ export default function JoinTeam() {
   return (
     <div className="AuthPage">
       <NextSeo title={title} />
+      <Head>
+        {/* This page's URL carries the invite token; send only the origin on */}
+        <meta name="referrer" content="strict-origin" />
+      </Head>
       <div className="d-flex align-items-center justify-content-center vh-100 p-2">
         <div style={{ width: '26rem', maxWidth: '100%' }}>
           <div className="text-center mb-4">
@@ -40,7 +45,8 @@ export default function JoinTeam() {
           <Paper p="xl" withBorder>
             <div className="text-center">
               <form
-                className="text-start"
+                // rr-block keeps the token in `action` out of session replay
+                className="text-start rr-block"
                 action={`/api/team/setup/${token}`}
                 method="POST"
               >

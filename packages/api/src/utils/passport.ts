@@ -29,7 +29,7 @@ passport.deserializeUser(function (id: string, done) {
 });
 
 // Use local passport strategy via passport-local-mongoose plugin
-const passportLocalMongooseAuthenticate = (User as any).authenticate();
+const passportLocalMongooseAuthenticate = User.authenticate();
 
 passport.use(
   new LocalStrategy(
@@ -42,7 +42,7 @@ passport.use(
           username,
           password,
         );
-        if (user?.isVirtual) {
+        if (user && user.isVirtual) {
           logger.info({
             message: `Login for "${username}" rejected, service account`,
             type: 'user_login',
