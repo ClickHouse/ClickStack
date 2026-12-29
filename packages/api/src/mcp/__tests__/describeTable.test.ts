@@ -10,7 +10,7 @@ jest.mock('@/clickhouse', () => ({
   ClickhouseClient: jest.fn(() => ({ query: mockQuery })),
 }));
 
-import { ClickHouseError } from '@clickhouse/client-common';
+import { ClickHouseError } from '@clickhouse/client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { registerDescribeTable } from '@/mcp/tools/sources/describeTable';

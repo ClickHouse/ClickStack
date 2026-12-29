@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
 import { act, screen } from '@testing-library/react';
 import { fromAny, fromPartial } from '@total-typescript/shoehorn';
@@ -14,7 +15,7 @@ import {
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useSource } from '@/source';
 import { NumberFormat } from '@/types';
-import { ChartPaletteToken, formatNumber, getColorFromCSSToken } from '@/utils';
+import { ChartPaletteToken, getColorFromCSSToken } from '@/utils';
 
 // Mock dependencies
 jest.mock('@/hooks/useChartConfig', () => ({
@@ -37,8 +38,11 @@ jest.mock('@/source', () => ({
     .mockImplementation((config: any) => config.numberFormat),
 }));
 
-jest.mock('@/utils', () => ({
+jest.mock('@hyperdx/common-utils/dist/core/numberFormat', () => ({
   formatNumber: jest.fn(),
+}));
+
+jest.mock('@/utils', () => ({
   omit: jest.fn((obj: Record<string, unknown>, keys: string[]) => {
     const result = { ...obj };
     keys.forEach((key: string) => delete result[key]);

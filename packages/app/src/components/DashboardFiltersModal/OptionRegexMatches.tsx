@@ -6,6 +6,7 @@ import {
   OptionRegexUnavailableVariable,
   ResolvedOptionRegex,
   resolveOptionRegex,
+  substituteOptionRegex,
 } from '@hyperdx/common-utils/dist/referenceVariableRegex';
 import {
   isSourceOfferedByVariable,
@@ -13,7 +14,7 @@ import {
   toVariableReference,
 } from '@hyperdx/common-utils/dist/referenceVariables';
 import { ChartVariable } from '@hyperdx/common-utils/dist/types';
-import { Stack, Text } from '@mantine/core';
+import { Code, Stack, Text } from '@mantine/core';
 
 import { useConnections } from '@/connection';
 import { useSources } from '@/source';
@@ -44,31 +45,31 @@ function describeVariableValue(variable: ChartVariable): string {
       ? `${reference} = "${name.text}"`
       : `${reference} has no selection`;
   }
-  if (variable.values.length === 0) {
-    return `${reference} has no value, so it matches any name`;
-  }
+  if (variable.values.length === 0) return `${reference} empty`;
   const values = formatValues(variable.values);
   return variable.all
     ? `${reference} = All (${values})`
     : `${reference} = ${values}`;
 }
 
+/** The dashboard's current values a regex reads, and the regex they make. */
+type Substitution = { values: string[]; regex: string };
+
 /**
- * The current values of the variables a regex reads, which the preview
- * matches with. Undefined when it reads none.
+ * How the preview filled in the variables a regex reads, from the dashboard's
+ * current values. Undefined when it reads none.
  */
-function describeVariableValues(
+function describeSubstitution(
   pattern: string,
   variables: ChartVariable[] | undefined,
-): string | undefined {
+): Substitution | undefined {
   const byName = new Map(variables?.map(variable => [variable.name, variable]));
-  const described = getOptionRegexVariables(pattern).flatMap(name => {
+  const values = getOptionRegexVariables(pattern).flatMap(name => {
     const variable = byName.get(name);
     return variable ? [describeVariableValue(variable)] : [];
   });
-  return described.length > 0
-    ? `Using the dashboard's current values: ${described.join('; ')}.`
-    : undefined;
+  const regex = substituteOptionRegex(pattern, variables ?? []);
+  return values.length > 0 && regex != null ? { values, regex } : undefined;
 }
 
 /** The ID a data source or connection variable currently selects. */
@@ -122,12 +123,12 @@ function formatNames(names: string[]): string {
 function PreviewText({
   preview,
   target,
-  valuesUsed,
+  substitution,
 }: {
   preview: Preview;
   target: string;
-  /** The variable values the preview matched with, if the regex reads any. */
-  valuesUsed?: string;
+  /** How the preview filled in variables, if the regex reads any. */
+  substitution?: Substitution;
 }) {
   const testId = 'filter-option-regex-preview';
   if (preview.kind === 'pending') {
@@ -180,13 +181,14 @@ function PreviewText({
           {formatNames(preview.matched)}
         </Text>
       )}
-      {valuesUsed && (
+      {substitution && (
         <Text
           size="xs"
           c="dimmed"
           data-testid="filter-option-regex-values-used"
         >
-          {valuesUsed}
+          With {substitution.values.join('; ')}, the regex is{' '}
+          <Code>{substitution.regex}</Code>
         </Text>
       )}
     </Stack>
@@ -261,13 +263,16 @@ export function OptionRegexMatches({
     );
   }, [regex, offered, variables, unavailableVariables]);
 
-  const valuesUsed = useMemo(
-    () =>
-      regex?.trim() ? describeVariableValues(regex, variables) : undefined,
+  const substitution = useMemo(
+    () => (regex?.trim() ? describeSubstitution(regex, variables) : undefined),
     [regex, variables],
   );
 
   return preview ? (
-    <PreviewText preview={preview} target={target} valuesUsed={valuesUsed} />
+    <PreviewText
+      preview={preview}
+      target={target}
+      substitution={substitution}
+    />
   ) : null;
 }

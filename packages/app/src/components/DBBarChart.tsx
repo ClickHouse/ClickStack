@@ -7,12 +7,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { Flex } from '@mantine/core';
 
 import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
 import type { NumberFormat } from '@/types';
 import { useContentFontSize } from '@/useUserPreferences';
-import { formatNumber } from '@/utils';
 
 import {
   CategoricalChartProps,

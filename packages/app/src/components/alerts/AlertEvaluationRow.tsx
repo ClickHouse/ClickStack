@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import {
   ALERT_EVALUATION_GROUPS_LIMIT,
   ALERT_INTERVAL_TO_MINUTES,
@@ -17,7 +18,6 @@ import {
 import { AlertStateBadge } from '@/components/alerts/AlertStateBadge';
 import { NotificationDurationCell } from '@/components/alerts/NotificationDurationCell';
 import { FormatTime } from '@/useFormatTime';
-import { formatDurationMs } from '@/utils';
 
 import styles from '@styles/AlertsPage.module.scss';
 

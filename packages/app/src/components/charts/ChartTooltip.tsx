@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import cx from 'classnames';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { ActionIcon, getDefaultZIndex, Group } from '@mantine/core';
 import {
   IconCaretDownFilled,
@@ -9,7 +10,7 @@ import {
 
 import type { NumberFormat } from '@/types';
 import { FormatTime } from '@/useFormatTime';
-import { formatNumber, truncateMiddle } from '@/utils';
+import { truncateMiddle } from '@/utils';
 import { useZIndex } from '@/zIndex';
 
 import styles from '@styles/HDXLineChart.module.scss';

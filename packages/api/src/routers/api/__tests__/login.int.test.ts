@@ -1,8 +1,13 @@
+import crypto from 'crypto';
+import mongoose from 'mongoose';
+
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
 import {
   LOGIN_MAX_FAILED_ATTEMPTS,
   loginRateLimiter,
 } from '@/middleware/loginRateLimiter';
+import Team from '@/models/team';
+import TeamInvite from '@/models/teamInvite';
 import User from '@/models/user';
 
 const MOCK_USER = {
@@ -53,6 +58,22 @@ describe('POST /login/password rate limit', () => {
       expect(res.status).toBe(303);
       expect(res.headers.location).not.toContain('err=');
     }
+  });
+
+  it('accepts a password hash that is already stored', async () => {
+    const salt = 'ab'.repeat(32);
+    const hash = crypto
+      .pbkdf2Sync(MOCK_USER.password, salt, 25000, 512, 'sha256')
+      .toString('hex');
+    await User.updateOne(
+      { email: MOCK_USER.email },
+      { $set: { hash, salt } },
+      { strict: false },
+    );
+
+    const res = await login(MOCK_USER.email, MOCK_USER.password);
+    expect(res.status).toBe(303);
+    expect(res.headers.location).not.toContain('err=');
   });
 
   it('blocks an email after too many failed attempts, even with the right password', async () => {
@@ -136,5 +157,89 @@ describe('POST /login/password rate limit', () => {
     expect(res.status).toBe(429);
     expect(res.body.error).toBe('tooManyAttempts');
     expect(res.body.message).toMatch(/too many failed login attempts/i);
+  });
+});
+
+describe('session store', () => {
+  const server = getServer();
+
+  beforeAll(() => server.start());
+
+  afterAll(async () => {
+    await server.clearDBs();
+    await server.stop();
+  });
+
+  it('saves a session with a TTL index and removes it on logout', async () => {
+    const { agent } = await getLoggedInAgent(server, MOCK_USER);
+    await agent.get('/me').expect(200);
+
+    const sessions = mongoose.connection.collection('sessions');
+    const [saved] = await sessions
+      .find({ session: /passport/ })
+      .sort({ expires: -1 })
+      .toArray();
+    expect(saved.expires.getTime()).toBeGreaterThan(Date.now());
+    expect(await sessions.indexes()).toContainEqual(
+      expect.objectContaining({ key: { expires: 1 }, expireAfterSeconds: 0 }),
+    );
+
+    await agent.get('/logout');
+    await agent.get('/me').expect(401);
+  });
+});
+
+describe('failed registration', () => {
+  const server = getServer();
+
+  beforeAll(() => server.start());
+
+  afterEach(() => server.clearDBs());
+
+  afterAll(() => server.stop());
+
+  const register = () =>
+    getAgent(server)
+      .post('/register/password')
+      .send({ ...MOCK_USER, confirmPassword: MOCK_USER.password })
+      .timeout(5000);
+
+  it('answers 400 when the email already has an account', async () => {
+    await User.create({ email: MOCK_USER.email });
+
+    const res = await register();
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'invalid' });
+  });
+
+  it('answers 400 when the team cannot be created', async () => {
+    const save = jest
+      .spyOn(Team.prototype, 'save')
+      .mockRejectedValueOnce(new Error('database unavailable'));
+    try {
+      const res = await register();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid' });
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it('sends an invited person back to the join page when the email already has an account', async () => {
+    await User.create({ email: MOCK_USER.email });
+    await TeamInvite.create({
+      email: MOCK_USER.email,
+      teamId: new mongoose.Types.ObjectId(),
+      token: 'invite-token',
+    });
+
+    const res = await getAgent(server)
+      .post('/team/setup/invite-token')
+      .send({ password: MOCK_USER.password })
+      .timeout(5000);
+    expect(res.headers.location).toContain(
+      '/join-team?token=invite-token&err=500',
+    );
+    expect(await TeamInvite.countDocuments()).toBe(1);
   });
 });

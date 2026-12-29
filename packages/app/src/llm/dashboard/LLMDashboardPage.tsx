@@ -9,18 +9,20 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useForm, useWatch } from 'react-hook-form';
-import { Badge, HoverCard } from '@clickhouse/click-ui';
+import { Badge } from '@clickhouse/click-ui';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
+  ActionIcon,
   Anchor,
   Box,
   Breadcrumbs,
   Button,
-  getDefaultZIndex,
   Grid,
   Group,
   List,
+  Popover,
+  Stack,
   Tabs,
   Text,
 } from '@mantine/core';
@@ -28,6 +30,8 @@ import { IconInfoCircle } from '@tabler/icons-react';
 
 import { usePageTitle } from '@/brand';
 import OnboardingModal from '@/components/OnboardingModal';
+import { PageHeader } from '@/components/PageHeader';
+import { PageLayout } from '@/components/PageLayout';
 import SearchWhereInput, {
   getStoredLanguage,
 } from '@/components/SearchInput/SearchWhereInput';
@@ -209,120 +213,119 @@ function LLMDashboardPage() {
         }
       : null;
 
-  return (
-    <Box p="sm" data-testid="llm-dashboard-page">
-      <Head>
-        <title>{title}</title>
-      </Head>
-      <Breadcrumbs mb="sm" mt="xs" fz="sm">
-        <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
-          Dashboards
-        </Anchor>
+  const llmBreadcrumb = (
+    <Breadcrumbs fz="sm">
+      <Anchor component={Link} href="/dashboards/list" fz="sm" c="dimmed">
+        Dashboards
+      </Anchor>
+      <Group gap="xs" wrap="nowrap">
+        <Text fz="sm" c="dimmed">
+          LLM
+        </Text>
+        <Badge size="sm" text="Beta" state="info" />
+      </Group>
+    </Breadcrumbs>
+  );
+
+  const llmActions = (
+    <Popover width={420} shadow="md" position="bottom-end" withinPortal>
+      <Popover.Target>
+        <ActionIcon
+          variant="secondary"
+          size="input-xs"
+          aria-label="About this dashboard"
+          data-testid="llm-dashboard-info-button"
+        >
+          <IconInfoCircle size={14} />
+        </ActionIcon>
+      </Popover.Target>
+      <Popover.Dropdown>
+        <Text size="sm" fw={500} mb="xs">
+          About this dashboard
+        </Text>
+        <List size="xs" c="dimmed" spacing="xs">
+          <List.Item>
+            This dashboard is experimental — charts and metrics may change
+            between releases.
+          </List.Item>
+          <List.Item>
+            Works with traces from the OpenTelemetry GenAI semantic conventions,
+            OpenLLMetry, OpenInference, and the Vercel AI SDK. No ingestion
+            changes needed — spans are interpreted at query time.
+          </List.Item>
+          <List.Item>
+            Costs are estimates from a bundled model price catalog and can lag
+            provider pricing. A cost reported by the instrumentation itself
+            always takes precedence.
+          </List.Item>
+          <List.Item>
+            When an app emits several instrumentations for the same calls, spans
+            reporting their own cost are counted once as the source of truth.
+          </List.Item>
+        </List>
+      </Popover.Dropdown>
+    </Popover>
+  );
+
+  const queryToolbar = (
+    <Stack
+      gap="xs"
+      component="form"
+      onSubmit={e => {
+        e.preventDefault();
+        onSubmit();
+        return false;
+      }}
+    >
+      <Group gap="xs" wrap="wrap" align="flex-start">
+        <SourceSelectControlled
+          control={control}
+          name="source"
+          allowedSourceKinds={[SourceKind.Trace]}
+          size="sm"
+          data-testid="llm-dashboard-source-select"
+        />
+        <SourceSelectControlled
+          control={control}
+          name="logSource"
+          allowedSourceKinds={[SourceKind.Log]}
+          size="sm"
+          data-testid="llm-dashboard-log-source-select"
+        />
+        <SessionSelect
+          value={appliedConfig.sessionId}
+          onChange={sessionId => setAppliedConfig({ sessionId })}
+          source={source}
+          expressions={expressions}
+          dateRange={searchedTimeRange}
+          size="sm"
+          data-testid="llm-dashboard-session-select"
+        />
+        <UserSelect
+          value={appliedConfig.userId}
+          onChange={userId => setAppliedConfig({ userId })}
+          source={source}
+          expressions={expressions}
+          dateRange={searchedTimeRange}
+          size="sm"
+          data-testid="llm-dashboard-user-select"
+        />
+      </Group>
+      <Group gap="xs" wrap="wrap" align="flex-start">
+        <Box style={{ flexGrow: 1 }}>
+          <SearchWhereInput
+            tableConnection={tcFromSource(source)}
+            sourceId={sourceId}
+            dateRange={searchedTimeRange}
+            control={control}
+            name="where"
+            onSubmit={onSubmit}
+            enableHotkey
+            data-testid="llm-dashboard-search-input"
+            minWidth={300}
+          />
+        </Box>
         <Group gap="xs" wrap="nowrap">
-          <Text fz="sm" c="dimmed">
-            LLM
-          </Text>
-          <Badge size="sm" text="Beta" state="info" />
-          <HoverCard openDelay={150} closeDelay={150}>
-            <HoverCard.Trigger asChild>
-              <Text
-                c="dimmed"
-                lh={0}
-                style={{ cursor: 'help' }}
-                data-testid="llm-dashboard-beta-info"
-              >
-                <IconInfoCircle size={14} />
-              </Text>
-            </HoverCard.Trigger>
-            <HoverCard.Content
-              side="bottom"
-              align="start"
-              sideOffset={8}
-              style={{ width: 420, zIndex: getDefaultZIndex('popover') }}
-            >
-              <Text size="sm" fw={500} mb="xs">
-                About this dashboard
-              </Text>
-              <List size="xs" c="dimmed" spacing="xs">
-                <List.Item>
-                  This dashboard is experimental — charts and metrics may change
-                  between releases.
-                </List.Item>
-                <List.Item>
-                  Works with traces from the OpenTelemetry GenAI semantic
-                  conventions, OpenLLMetry, OpenInference, and the Vercel AI
-                  SDK. No ingestion changes needed — spans are interpreted at
-                  query time.
-                </List.Item>
-                <List.Item>
-                  Costs are estimates from a bundled model price catalog and can
-                  lag provider pricing. A cost reported by the instrumentation
-                  itself always takes precedence.
-                </List.Item>
-                <List.Item>
-                  When an app emits several instrumentations for the same calls,
-                  spans reporting their own cost are counted once as the source
-                  of truth.
-                </List.Item>
-              </List>
-            </HoverCard.Content>
-          </HoverCard>
-        </Group>
-      </Breadcrumbs>
-      <OnboardingModal requireSource={false} />
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          onSubmit();
-          return false;
-        }}
-      >
-        <Group gap="xs" mb="sm" wrap="nowrap" align="flex-start">
-          <SourceSelectControlled
-            control={control}
-            name="source"
-            allowedSourceKinds={[SourceKind.Trace]}
-            size="sm"
-            data-testid="llm-dashboard-source-select"
-          />
-          <SourceSelectControlled
-            control={control}
-            name="logSource"
-            allowedSourceKinds={[SourceKind.Log]}
-            size="sm"
-            data-testid="llm-dashboard-log-source-select"
-          />
-          <SessionSelect
-            value={appliedConfig.sessionId}
-            onChange={sessionId => setAppliedConfig({ sessionId })}
-            source={source}
-            expressions={expressions}
-            dateRange={searchedTimeRange}
-            size="sm"
-            data-testid="llm-dashboard-session-select"
-          />
-          <UserSelect
-            value={appliedConfig.userId}
-            onChange={userId => setAppliedConfig({ userId })}
-            source={source}
-            expressions={expressions}
-            dateRange={searchedTimeRange}
-            size="sm"
-            data-testid="llm-dashboard-user-select"
-          />
-          <Box style={{ flexGrow: 1 }}>
-            <SearchWhereInput
-              tableConnection={tcFromSource(source)}
-              sourceId={sourceId}
-              dateRange={searchedTimeRange}
-              control={control}
-              name="where"
-              onSubmit={onSubmit}
-              enableHotkey
-              data-testid="llm-dashboard-search-input"
-              minWidth="200px"
-            />
-          </Box>
           <TimePicker
             inputValue={displayedTimeInputValue}
             setInputValue={setDisplayedTimeInputValue}
@@ -332,41 +335,66 @@ function LLMDashboardPage() {
             Search
           </Button>
         </Group>
-      </form>
-      {chartProps != null && (
+      </Group>
+    </Stack>
+  );
+
+  return (
+    <PageLayout
+      data-testid="llm-dashboard-page"
+      header={
+        <PageHeader
+          leading={llmBreadcrumb}
+          actions={llmActions}
+          stickyRow={queryToolbar}
+        />
+      }
+      padded
+      content={
         <>
-          <LLMEmptyStateBanner {...chartProps} />
-          <LLMSessionPanel {...chartProps} />
-          <Tabs keepMounted={false} onChange={setTab} value={tab}>
-            <Tabs.List mb="sm">
-              <Tabs.Tab value="overview">Overview</Tabs.Tab>
-              <Tabs.Tab value="latency">Latency</Tabs.Tab>
-              <Tabs.Tab value="sessions">Sessions</Tabs.Tab>
-              <Tabs.Tab value="errors">Errors</Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="overview">
-              <Grid grow={false} w="100%" maw="100%">
-                <OverviewCharts {...chartProps} />
-                <TokenCostCharts {...chartProps} />
-                <EfficiencyCharts {...chartProps} />
-                <AttributionCharts {...chartProps} />
-                <LatencyCharts {...chartProps} />
-                <AgentToolCharts {...chartProps} />
-              </Grid>
-            </Tabs.Panel>
-            <Tabs.Panel value="latency">
-              <LatencyTab {...chartProps} onWhereChange={handleWhereChange} />
-            </Tabs.Panel>
-            <Tabs.Panel value="sessions">
-              <SessionsTab {...chartProps} />
-            </Tabs.Panel>
-            <Tabs.Panel value="errors">
-              <ErrorsTab {...chartProps} />
-            </Tabs.Panel>
-          </Tabs>
+          <Head>
+            <title>{title}</title>
+          </Head>
+          <OnboardingModal requireSource={false} />
+          {chartProps != null && (
+            <>
+              <LLMEmptyStateBanner {...chartProps} />
+              <LLMSessionPanel {...chartProps} />
+              <Tabs keepMounted={false} onChange={setTab} value={tab}>
+                <Tabs.List mb="sm">
+                  <Tabs.Tab value="overview">Overview</Tabs.Tab>
+                  <Tabs.Tab value="latency">Latency</Tabs.Tab>
+                  <Tabs.Tab value="sessions">Sessions</Tabs.Tab>
+                  <Tabs.Tab value="errors">Errors</Tabs.Tab>
+                </Tabs.List>
+                <Tabs.Panel value="overview">
+                  <Grid grow={false} w="100%" maw="100%">
+                    <OverviewCharts {...chartProps} />
+                    <TokenCostCharts {...chartProps} />
+                    <EfficiencyCharts {...chartProps} />
+                    <AttributionCharts {...chartProps} />
+                    <LatencyCharts {...chartProps} />
+                    <AgentToolCharts {...chartProps} />
+                  </Grid>
+                </Tabs.Panel>
+                <Tabs.Panel value="latency">
+                  <LatencyTab
+                    {...chartProps}
+                    onWhereChange={handleWhereChange}
+                  />
+                </Tabs.Panel>
+                <Tabs.Panel value="sessions">
+                  <SessionsTab {...chartProps} />
+                </Tabs.Panel>
+                <Tabs.Panel value="errors">
+                  <ErrorsTab {...chartProps} />
+                </Tabs.Panel>
+              </Tabs>
+            </>
+          )}
         </>
-      )}
-    </Box>
+      }
+    />
   );
 }
 

@@ -1,7 +1,13 @@
 import React from 'react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 
 import IacMigrationSection, {
   RESOURCE_TYPE_OPTIONS,
@@ -157,8 +163,11 @@ describe('IacMigrationSection', () => {
   it('downloads only once while the selection is refreshing', async () => {
     renderSection();
     const button = screen.getByTestId('iac-download-button');
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Both clicks must reach the handler before React disables the button.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(refetch).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
     fireEvent.click(button);
@@ -277,14 +286,19 @@ describe('IacMigrationSection', () => {
 
     renderSection();
 
-    fireEvent.click(screen.getByTestId('iac-download-button'));
+    const download = screen.getByTestId('iac-download-button');
+    fireEvent.click(download);
 
     await waitFor(() =>
       expect(screen.getByText("Couldn't build the file")).toBeInTheDocument(),
     );
     expect(downloadTextFile).not.toHaveBeenCalled();
+    for (const checkbox of screen.getAllByRole('checkbox')) {
+      expect(checkbox).toBeEnabled();
+    }
+    expect(download).toBeEnabled();
 
-    fireEvent.click(screen.getByTestId('iac-download-button'));
+    fireEvent.click(download);
     await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
   });
 
@@ -346,6 +360,36 @@ describe('IacMigrationSection', () => {
       screen.queryByText('Not everything is listed'),
     ).not.toBeInTheDocument();
   });
+
+  it.each([true, false])(
+    'preserves the selection until the download finishes (refresh succeeded: %s)',
+    async isSuccess => {
+      // An offline refresh stays pending without setting isRefetching.
+      const refresh = Promise.withResolvers();
+      refetch.mockReturnValueOnce(refresh.promise);
+      renderSection();
+      const connections = screen.getByLabelText(/Connections/);
+      const download = screen.getByTestId('iac-download-button');
+      fireEvent.click(connections);
+      fireEvent.click(download);
+
+      for (const checkbox of screen.getAllByRole('checkbox')) {
+        expect(checkbox).toBeDisabled();
+      }
+      expect(download).toBeDisabled();
+      connections.click();
+      expect(connections).toBeChecked();
+
+      refresh.resolve({ data: MANIFEST, isSuccess });
+      await waitFor(() => expect(connections).toBeEnabled());
+      expect(connections).toBeChecked();
+      expect(downloadTextFile).toHaveBeenCalledTimes(isSuccess ? 1 : 0);
+      if (isSuccess) {
+        const [content] = downloadTextFile.mock.calls[0];
+        expect(content).toContain(MANIFEST.connections[0].id);
+      }
+    },
+  );
 
   it('disables the download button when nothing is selected', () => {
     renderSection();

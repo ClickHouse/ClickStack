@@ -17,3 +17,25 @@ export const hasMaskedPath = (url: string): boolean =>
 
 export const isMaskedUrl = (url: string, existingUrl?: string): boolean =>
   !!existingUrl && url === maskUrl(existingUrl);
+
+export const mapHasRedactedValues = (map?: Record<string, string>) =>
+  map != null && Object.values(map).includes(REDACTED_VALUE);
+
+/** The settings form submits the keys to keep, with **** for unchanged values. */
+export function mergeRedactedMap(
+  existing: ReadonlyMap<string, string> | undefined,
+  incoming: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (incoming == null) return existing && Object.fromEntries(existing);
+  if (!mapHasRedactedValues(incoming)) return incoming;
+
+  const resolved = new Map<string, string>();
+  for (const [key, value] of Object.entries(incoming)) {
+    const resolvedValue = value === REDACTED_VALUE ? existing?.get(key) : value;
+    if (resolvedValue !== undefined) resolved.set(key, resolvedValue);
+  }
+  // If every mask refers to a missing key, don't treat it as an explicit {} clear.
+  return resolved.size
+    ? Object.fromEntries(resolved)
+    : existing && Object.fromEntries(existing);
+}

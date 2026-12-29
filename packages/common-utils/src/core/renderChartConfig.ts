@@ -814,7 +814,7 @@ const aggFnExpr = ({
  */
 export function isRatioChartConfig(
   selectList: SelectList,
-  chartConfig: BuilderChartConfigWithOptDateRangeEx,
+  chartConfig: Pick<BuilderChartConfigWithOptDateRangeEx, 'seriesReturnType'>,
 ): boolean {
   return chartConfig.seriesReturnType === 'ratio' && selectList.length === 2;
 }

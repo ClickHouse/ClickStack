@@ -33,6 +33,7 @@ andrewdunndev
 archat-hash
 arj22
 aryainguz
+asheesh7298
 bahltushar
 bcanvural
 bferreirq
@@ -77,6 +78,7 @@ peter-leonov-ch
 pttydou wants to improve FE type safety
 pulpdrew
 ralaruri
+raminoodle733 thanks, leak reproduced and fixed
 rawatprince
 rip21
 sanjams2

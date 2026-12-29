@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import SqlString from 'sqlstring';
 import { Separator } from '@clickhouse/click-ui';
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { TTraceSource } from '@hyperdx/common-utils/dist/types';
 import { Button, Group, Stack, Text } from '@mantine/core';
 import {
@@ -10,8 +11,6 @@ import {
   IconTarget,
   IconTargetOff,
 } from '@tabler/icons-react';
-
-import { formatDurationMs } from '@/utils';
 
 import {
   buildServiceMapDimensionsWhere,

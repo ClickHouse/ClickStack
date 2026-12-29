@@ -4,6 +4,7 @@ import {
   filterColumnMetaByType,
   JSDataType,
 } from '@hyperdx/common-utils/dist/clickhouse';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import {
   isBuilderChartConfig,
   isPromqlChartConfig,
@@ -26,11 +27,7 @@ import {
 } from '@/hooks/useChartConfig';
 import { useMVOptimizationExplanation } from '@/hooks/useMVOptimizationExplanation';
 import { useSingleSeriesNumberFormat, useSource } from '@/source';
-import {
-  formatNumber,
-  getColorFromCSSToken,
-  resolveConditionalColor,
-} from '@/utils';
+import { getColorFromCSSToken, resolveConditionalColor } from '@/utils';
 
 import ChartContainer from './charts/ChartContainer';
 import ChartEmptyState from './charts/ChartEmptyState';

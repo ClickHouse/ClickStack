@@ -1,5 +1,6 @@
 import { countBy, get } from 'lodash';
 import SqlString from 'sqlstring';
+import { formatDurationMs } from '@hyperdx/common-utils/dist/core/numberFormat';
 import type {
   BuilderChartConfigWithDateRange,
   Filter,
@@ -7,7 +8,6 @@ import type {
 
 import type { TTimelineSpanEventMarker } from '@/components/TimelineChart/TimelineSpanEventMarker';
 import { getDisplayedTimestampValueExpression } from '@/source';
-import { formatDurationMs } from '@/utils';
 import { BROWSER_EVENT_NAMES } from '@/utils/browserEvents';
 import {
   BrowserEventLogSource,

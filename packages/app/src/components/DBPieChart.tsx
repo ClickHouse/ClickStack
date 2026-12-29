@@ -1,10 +1,11 @@
 import { memo } from 'react';
 import { Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { formatNumber } from '@hyperdx/common-utils/dist/core/numberFormat';
 import { Box, Flex, ScrollArea, Text } from '@mantine/core';
 
 import { ChartTooltipOverlay } from '@/components/DBTimeChart/ChartTooltipOverlay';
 import type { NumberFormat } from '@/types';
-import { formatNumber, truncateMiddle } from '@/utils';
+import { truncateMiddle } from '@/utils';
 
 import {
   CategoricalChartProps,

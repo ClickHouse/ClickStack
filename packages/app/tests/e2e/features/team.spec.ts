@@ -22,10 +22,10 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
         'Sources',
         'Connections',
         'Query settings',
+        'MCP',
         'Members',
         'Webhooks',
         'API keys',
-        'AI agents',
       ]) {
         await expect(teamPage.navLink(label)).toBeVisible();
       }
@@ -45,7 +45,7 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
       await expect(teamPage.title).toHaveText('Members');
       await teamPage.openApiKeysPage();
       await expect(teamPage.title).toHaveText('API keys');
-      await teamPage.openAiAgentsPage();
+      await teamPage.openMcpPage();
       await teamPage.openWebhooksPage();
       await teamPage.openQuerySettingsPage();
       await expect(teamPage.page).toHaveURL(/tab=query-settings/);
@@ -54,7 +54,7 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
 
   test('should filter settings with search', async () => {
     await teamPage.searchSettings('mcp');
-    await expect(teamPage.navLink('AI agents')).toBeVisible();
+    await expect(teamPage.navLink('MCP')).toBeVisible();
     await expect(teamPage.navLink('Sources')).toBeHidden();
 
     await teamPage.search.press('Enter');
@@ -259,6 +259,7 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
           service: 'generic',
           url: webhookUrl,
           description: 'E2E test webhook with secrets',
+          queryParams: { token: 'e2e-query-token' },
           headers: {
             Authorization: 'Bearer e2e-secret-token',
             'X-Api-Key': 'e2e-api-key-value',
@@ -323,6 +324,7 @@ test.describe('Team Settings Page', { tag: ['@team', '@full-stack'] }, () => {
       expect(Object.keys(webhook.headers)).toContain('X-Api-Key');
       expect(webhook.headers.Authorization).toBe('****');
       expect(webhook.headers['X-Api-Key']).toBe('****');
+      expect(webhook.queryParams).toEqual({ token: '****' });
     });
 
     await test.step('Clean up — delete webhook', async () => {

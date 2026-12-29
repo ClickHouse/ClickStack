@@ -34,6 +34,7 @@ import {
   buildMcpFiltersParam,
   buildMcpTilesParam,
   mcpContainersParam,
+  mcpSavedDateRangeParam,
   mcpSavedFilterValuesParam,
 } from './schemas';
 import {
@@ -60,6 +61,7 @@ export function registerSaveDashboard({
       annotations: UPSERT_TOOL,
       description:
         'Create a new dashboard (omit id) or update an existing one (provide id). ' +
+        'Use savedDateRange to set or clear the default time range. ' +
         'Call clickstack_list_sources first to obtain sourceId and connectionId values. ' +
         'IMPORTANT: After saving a dashboard, always run clickstack_query_tiles to validate ' +
         'every tile in one call (or clickstack_query_tile for a single tile) and confirm the ' +
@@ -80,6 +82,7 @@ export function registerSaveDashboard({
         containers: mcpContainersParam.optional(),
         filters: buildMcpFiltersParam(promqlEnabled).optional(),
         savedFilterValues: mcpSavedFilterValuesParam.optional(),
+        savedDateRange: mcpSavedDateRangeParam,
       }),
     },
     async ({
@@ -90,6 +93,7 @@ export function registerSaveDashboard({
       containers,
       filters: inputFilters,
       savedFilterValues,
+      savedDateRange,
     }) => {
       if (!dashboardId) {
         return createDashboard({
@@ -103,6 +107,7 @@ export function registerSaveDashboard({
           containers,
           inputFilters,
           savedFilterValues,
+          savedDateRange,
         });
       }
       return updateDashboard({
@@ -117,6 +122,7 @@ export function registerSaveDashboard({
         containers,
         inputFilters,
         savedFilterValues,
+        savedDateRange,
       });
     },
   );
@@ -164,6 +170,7 @@ async function createDashboard({
   containers,
   inputFilters,
   savedFilterValues,
+  savedDateRange,
 }: {
   teamId: string;
   userId: string | undefined;
@@ -175,6 +182,7 @@ async function createDashboard({
   containers: DashboardContainer[] | undefined;
   inputFilters: McpDashboardFilter[] | undefined;
   savedFilterValues: McpSavedFilterValues | undefined;
+  savedDateRange: IDashboard['savedDateRange'];
 }) {
   const parsed = createDashboardBodySchema.safeParse({
     name,
@@ -183,6 +191,7 @@ async function createDashboard({
     containers,
     filters: stripFilterIds(inputFilters),
     savedFilterValues,
+    savedDateRange,
   });
   if (!parsed.success) {
     return mcpUserError(`Validation error:\n${formatZodIssues(parsed.error)}`);
@@ -228,6 +237,7 @@ async function createDashboard({
     filters: filtersWithIds,
     savedQueryLanguage: normalizedSavedQueryLanguage,
     savedFilterValues: parsed.data.savedFilterValues,
+    savedDateRange: parsed.data.savedDateRange,
     team: teamId,
     ...(parsedContainers !== undefined ? { containers: parsedContainers } : {}),
   }).save();
@@ -273,6 +283,7 @@ async function updateDashboard({
   containers,
   inputFilters,
   savedFilterValues,
+  savedDateRange,
 }: {
   teamId: string;
   userId: string | undefined;
@@ -285,6 +296,7 @@ async function updateDashboard({
   containers: DashboardContainer[] | undefined;
   inputFilters: McpDashboardFilter[] | undefined;
   savedFilterValues: McpSavedFilterValues | undefined;
+  savedDateRange: IDashboard['savedDateRange'];
 }) {
   const parsed = updateDashboardBodySchema.safeParse({
     name,
@@ -293,6 +305,7 @@ async function updateDashboard({
     containers,
     filters: assignFilterIds(inputFilters),
     savedFilterValues,
+    savedDateRange,
   });
   if (!parsed.success) {
     return mcpUserError(`Validation error:\n${formatZodIssues(parsed.error)}`);
@@ -423,6 +436,9 @@ async function updateDashboard({
 
   if (parsed.data.savedFilterValues !== undefined) {
     setPayload.savedFilterValues = parsed.data.savedFilterValues;
+  }
+  if (parsed.data.savedDateRange !== undefined) {
+    setPayload.savedDateRange = parsed.data.savedDateRange;
   }
 
   if (parsedContainers !== undefined) {

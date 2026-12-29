@@ -98,50 +98,43 @@ router.post(
         return res.status(409).json({ error: 'teamAlreadyExists' });
       }
 
-      (User as any).register(
-        new User({ email }),
-        password,
-        async (err: Error, user: any) => {
-          if (err) {
-            logger.error(
-              { err: serializeError(err) },
-              'User registration error',
-            );
-            return res.status(400).json({ error: 'invalid' });
+      try {
+        const user = await User.register(new User({ email }), password);
+
+        const team = await createTeam({
+          name: `${email}'s Team`,
+          collectorAuthenticationEnforced: true,
+        });
+        user.team = team._id;
+        user.name = email;
+        await user.save();
+
+        // Set up default connections and sources for this new team
+        try {
+          await setupTeamDefaults(team._id.toString());
+        } catch (error) {
+          logger.error(
+            { err: serializeError(error) },
+            'Failed to setup team defaults',
+          );
+          // Continue with registration even if setup defaults fails
+        }
+
+        return passport.authenticate('local')(req, res, () => {
+          if (req?.user?.team) {
+            return res.status(200).json({ status: 'success' });
           }
 
-          const team = await createTeam({
-            name: `${email}'s Team`,
-            collectorAuthenticationEnforced: true,
-          });
-          user.team = team._id;
-          user.name = email;
-          await user.save();
-
-          // Set up default connections and sources for this new team
-          try {
-            await setupTeamDefaults(team._id.toString());
-          } catch (error) {
-            logger.error(
-              { err: serializeError(error) },
-              'Failed to setup team defaults',
-            );
-            // Continue with registration even if setup defaults fails
-          }
-
-          return passport.authenticate('local')(req, res, () => {
-            if (req?.user?.team) {
-              return res.status(200).json({ status: 'success' });
-            }
-
-            logger.error(
-              { userId: req?.user?._id },
-              'Password login for user failed, user or team not found',
-            );
-            return res.status(400).json({ error: 'invalid' });
-          });
-        },
-      );
+          logger.error(
+            { userId: req?.user?._id },
+            'Password login for user failed, user or team not found',
+          );
+          return res.status(400).json({ error: 'invalid' });
+        });
+      } catch (err) {
+        logger.error({ err: serializeError(err) }, 'User registration error');
+        return res.status(400).json({ error: 'invalid' });
+      }
     } catch (e) {
       next(e);
     }
@@ -182,31 +175,30 @@ router.post('/team/setup/:token', parsePublicBody, async (req, res, next) => {
       return res.status(401).send('Invalid token');
     }
 
-    (User as any).register(
-      new User({
-        email: teamInvite.email,
-        name: teamInvite.email,
-        team: teamInvite.teamId,
-      }),
-      password,
-      async (err: Error, user: any) => {
+    try {
+      const user = await User.register(
+        new User({
+          email: teamInvite.email,
+          name: teamInvite.email,
+          team: teamInvite.teamId,
+        }),
+        password,
+      );
+
+      await TeamInvite.findByIdAndRemove(teamInvite._id);
+
+      req.login(user, err => {
         if (err) {
-          logger.error({ err: serializeError(err) }, 'Team setup error');
-          return res.redirect(
-            `${config.FRONTEND_REDIRECT_BASE}/join-team?token=${token}&err=500`,
-          );
+          return next(err);
         }
-
-        await TeamInvite.findByIdAndRemove(teamInvite._id);
-
-        req.login(user, err => {
-          if (err) {
-            return next(err);
-          }
-          redirectToDashboard(req, res);
-        });
-      },
-    );
+        redirectToDashboard(req, res);
+      });
+    } catch (err) {
+      logger.error({ err: serializeError(err) }, 'Team setup error');
+      return res.redirect(
+        `${config.FRONTEND_REDIRECT_BASE}/join-team?token=${token}&err=500`,
+      );
+    }
   } catch (e) {
     next(e);
   }
