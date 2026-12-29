@@ -14,17 +14,17 @@ import {
 
 import { IS_EXEMPLARS_ENABLED, IS_IAC_EXPORT_ENABLED } from '@/config';
 
-export type SettingsGroup = 'Data' | 'Team' | 'Alerting' | 'Developer';
+export type SettingsGroup = 'Data' | 'AI' | 'Team' | 'Alerting' | 'Developer';
 
 export type SettingsPageId =
   | 'sources'
   | 'connections'
   | 'query-settings'
+  | 'mcp'
   | 'members'
   | 'security-policies'
   | 'webhooks'
   | 'api-keys'
-  | 'mcp'
   | 'terraform';
 
 /** A single setting inside a page, so search can find it. `anchor` is its element id. */
@@ -101,6 +101,7 @@ const TERRAFORM_DOCS = {
 
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   'Data',
+  'AI',
   'Team',
   'Alerting',
   'Developer',
@@ -136,6 +137,14 @@ export const SETTINGS_PAGES: SettingsPage[] = [
         anchor: querySettingAnchor(key),
         ...setting,
       })),
+  },
+  {
+    id: 'mcp',
+    group: 'AI',
+    label: 'MCP',
+    description: 'Connect AI agents through the MCP server.',
+    icon: <IconRobot size={16} />,
+    keywords: ['mcp', 'ai', 'agents', 'llm', 'claude', 'cursor', 'codex'],
   },
   {
     id: 'members',
@@ -187,14 +196,6 @@ export const SETTINGS_PAGES: SettingsPage[] = [
         keywords: ['org', 'service account', 'ci', 'automation'],
       },
     ],
-  },
-  {
-    id: 'mcp',
-    group: 'Developer',
-    label: 'AI agents',
-    description: 'Connect AI agents through the MCP server.',
-    icon: <IconRobot size={16} />,
-    keywords: ['mcp', 'ai', 'agents', 'llm', 'claude', 'cursor', 'codex'],
   },
   ...(IS_IAC_EXPORT_ENABLED
     ? [
