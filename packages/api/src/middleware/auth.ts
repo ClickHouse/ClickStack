@@ -181,6 +181,7 @@ export function isUserAuthenticated(
 
     return nextWithQueryAttribution(req, next);
   }
+  // The app matches this exact body: see packages/app/src/utils/sessionExpiry.ts
   res.sendStatus(401);
 }
 
