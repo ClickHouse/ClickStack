@@ -37,6 +37,10 @@ export type UserDocument = mongoose.HydratedDocument<IUser>;
 
 // Added by the passport-local-mongoose plugin.
 interface UserModel extends mongoose.Model<IUser> {
+  authenticate(): (
+    username: string,
+    password: string,
+  ) => Promise<{ user: UserDocument | false; error?: Error }>;
   findByUsername(username: string): mongoose.Query<UserDocument | null, IUser>;
   register(user: UserDocument, password: string): Promise<UserDocument>;
 }
