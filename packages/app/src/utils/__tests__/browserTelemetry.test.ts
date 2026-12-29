@@ -54,7 +54,23 @@ describe('getBrowserInitOptions', () => {
       console: 'debug',
       maskAllText: true,
       maskAllInputs: true,
+      sanitizeUrl: expect.any(Function),
     });
+  });
+
+  it('redacts the invite token from recorded URLs', () => {
+    const { sanitizeUrl } = getBrowserInitOptions({
+      config: { serviceName: 'hdx-app', collectorUrl: 'http://localhost:4318' },
+      resourceAttributes: '',
+      serviceVersion: undefined,
+    });
+
+    expect(sanitizeUrl?.('https://app/join-team?err=500&token=secret#a')).toBe(
+      'https://app/join-team?err=500&token=[REDACTED]#a',
+    );
+    expect(sanitizeUrl?.('https://app/search?q=token')).toBe(
+      'https://app/search?q=token',
+    );
   });
 
   it('leaves unset per-signal URLs and resource attributes empty', () => {
