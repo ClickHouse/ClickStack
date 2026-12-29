@@ -87,9 +87,7 @@ export function PageHeader({
   // Detect when the sticky row reaches `top: 0` of the scroll container.
   // `IntersectionObserver` with `rootMargin: -1px` at the top fires the
   // moment the row's top edge is clipped by the viewport (i.e. it has
-  // become stuck). We use this to swap the row's `padding-top` between
-  // "attached to chrome" (no top padding, tight at rest) and "stuck"
-  // (standard top padding so the toolbar isn't flush with the edge).
+  // become stuck). Exposed as `data-stuck` on the row.
   const stickyRowRef = useRef<HTMLDivElement>(null);
   const [isStuck, setIsStuck] = useState(false);
   useEffect(() => {
@@ -164,15 +162,7 @@ export function PageHeader({
       {chrome}
       <div
         ref={stickyRowRef}
-        className={classNames(
-          styles.stickyRow,
-          // While the row is in its at-rest position directly under
-          // chrome, drop its `padding-top` so the chrome's bottom edge
-          // and the toolbar read as one continuous block. Once stuck,
-          // the standard padding kicks back in so the toolbar isn't
-          // flush against the viewport edge.
-          chrome != null && !isStuck && styles.stickyRowAttached,
-        )}
+        className={styles.stickyRow}
         data-stuck={isStuck ? 'true' : undefined}
         data-testid="page-header-sticky-row"
       >
