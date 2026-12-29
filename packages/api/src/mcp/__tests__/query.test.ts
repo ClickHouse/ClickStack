@@ -6,7 +6,7 @@ jest.mock('@/utils/trimToolResponse', () => ({
   trimToolResponse: (data: unknown) => ({ data, isTrimmed: false }),
 }));
 
-import { ClickHouseError } from '@clickhouse/client-common';
+import { ClickHouseError } from '@clickhouse/client';
 import {
   MacroExpansionError,
   UnknownVariableError,
@@ -446,7 +446,7 @@ describe('getClickHouseErrorType', () => {
 
   it('detects a cross-package ClickHouseError via constructor-name fallback', () => {
     // Simulate a ClickHouseError from a different copy of
-    // @clickhouse/client-common where instanceof would fail.
+    // @clickhouse/client where instanceof would fail.
     class ClickHouseError extends Error {
       type: string;
       code: string;
