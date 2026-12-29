@@ -23,6 +23,7 @@ import { escapeJsonString, WEBHOOK_USER_AGENT } from '@/tasks/util';
 import { getCounter, getHistogram } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 import { withRetry } from '@/utils/retry';
+import { withSecretUrl } from '@/utils/urlCredentials';
 import {
   validateWebhookUrl,
   webhookLookup,
@@ -266,14 +267,16 @@ const sendGenericWebhook = async (
           ])
         : AbortSignal.timeout(getWebhookFetchTimeoutMs());
 
-      const res = await fetch(url, {
-        method: 'POST',
-        redirect: 'manual',
-        headers,
-        body,
-        signal: attemptSignal,
-        dispatcher: webhookDispatcher,
-      }).catch(e => {
+      const res = await withSecretUrl(() =>
+        fetch(url, {
+          method: 'POST',
+          redirect: 'manual',
+          headers,
+          body,
+          signal: attemptSignal,
+          dispatcher: webhookDispatcher,
+        }),
+      ).catch(e => {
         // Surface a connect-time block as the validation error (a 400), not "fetch failed".
         for (let c = e; c; c = c.cause) {
           if (c instanceof WebhookUrlValidationError) throw c;
