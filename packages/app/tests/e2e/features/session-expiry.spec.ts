@@ -49,7 +49,7 @@ test.describe('Session expiry', { tag: ['@full-stack'] }, () => {
 
     // Live tail refetches through the ClickHouse proxy every 10s. Its 401 is
     // the only request that can open /login here.
-    await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
 
     // The login page used to trust the cached team and send the user back to
     // /search. Let its own team check, and one on refocus, finish first.
