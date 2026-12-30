@@ -2,7 +2,9 @@ import { useRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Box, Group, Text, Textarea } from '@mantine/core';
-import { IconGripVertical, IconPencil, IconX } from '@tabler/icons-react';
+import { IconGripVertical, IconPencil, IconTrash } from '@tabler/icons-react';
+
+import styles from './ColumnsPopover.module.scss';
 
 export function SortableColumn({
   id,
@@ -62,18 +64,14 @@ export function SortableColumn({
         wrap="nowrap"
         align="flex-start"
         w="100%"
-        px={4}
-        py={2}
-        style={{
-          borderRadius: 'var(--mantine-radius-sm)',
-          background: 'var(--color-bg-muted)',
-        }}
+        py={4}
+        className={styles.row}
       >
         <ActionIcon
           variant="subtle"
           size="xs"
           aria-label={`Reorder ${label}`}
-          style={{ cursor: 'grab', touchAction: 'none', flexShrink: 0 }}
+          className={styles.handle}
           {...attributes}
           {...listeners}
         >
@@ -140,25 +138,27 @@ export function SortableColumn({
           </Text>
         )}
         {!editing && (
-          <ActionIcon
-            variant="subtle"
-            size="xs"
-            onClick={startEdit}
-            aria-label={`Edit ${label}`}
-            style={{ flexShrink: 0 }}
-          >
-            <IconPencil size={14} />
-          </ActionIcon>
+          <>
+            <ActionIcon
+              variant="subtle"
+              size="xs"
+              onClick={startEdit}
+              aria-label={`Edit ${label}`}
+              className={styles.action}
+            >
+              <IconPencil size={14} />
+            </ActionIcon>
+            <ActionIcon
+              variant="subtle"
+              size="xs"
+              onClick={onRemove}
+              aria-label={`Remove ${label}`}
+              className={styles.action}
+            >
+              <IconTrash size={14} />
+            </ActionIcon>
+          </>
         )}
-        <ActionIcon
-          variant="subtle"
-          size="xs"
-          onClick={onRemove}
-          aria-label={`Remove ${label}`}
-          style={{ flexShrink: 0 }}
-        >
-          <IconX size={14} />
-        </ActionIcon>
       </Group>
     </Box>
   );

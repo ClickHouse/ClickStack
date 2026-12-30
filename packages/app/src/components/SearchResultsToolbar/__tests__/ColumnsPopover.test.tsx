@@ -81,7 +81,7 @@ describe('ColumnsPopover', () => {
     });
     openPopover();
     fireEvent.click(await screen.findByLabelText('Remove Timestamp'));
-    expect(screen.getByText('No columns selected.')).toBeInTheDocument();
+    expect(screen.getByText(/No columns selected/)).toBeInTheDocument();
     expect(
       screen.queryByLabelText('Remove ServiceName'),
     ).not.toBeInTheDocument();
@@ -96,6 +96,41 @@ describe('ColumnsPopover', () => {
     expect(
       screen.queryByLabelText('Remove ServiceName'),
     ).not.toBeInTheDocument();
+  });
+
+  it('clears every column, then applies only the ones picked after', async () => {
+    const { onApply } = renderPopover();
+    openPopover();
+    expect(await screen.findByTestId('search-columns-count')).toHaveTextContent(
+      '2 selected',
+    );
+    fireEvent.click(screen.getByTestId('search-columns-clear-all'));
+
+    expect(screen.getByText(/No columns selected/)).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('search-columns-clear-all'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('search-columns-button-apply')).toBeDisabled();
+    expect(onApply).not.toHaveBeenCalled();
+
+    const input = screen.getByPlaceholderText('Search columns');
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'Severity' } });
+    fireEvent.click(await screen.findByText('SeverityText'));
+    fireEvent.click(screen.getByTestId('search-columns-button-apply'));
+    expect(onApply).toHaveBeenCalledWith('SeverityText');
+  });
+
+  it('restores the default columns after clearing', async () => {
+    renderPopover();
+    openPopover();
+    fireEvent.click(await screen.findByTestId('search-columns-clear-all'));
+    fireEvent.click(screen.getByTestId('search-columns-button-reset'));
+    expect(screen.getByLabelText('Remove ServiceName')).toBeInTheDocument();
+    expect(screen.getByTestId('search-columns-count')).toHaveTextContent(
+      '3 selected',
+    );
   });
 
   it('keeps a backtick-quoted name when another column is removed', async () => {
@@ -229,6 +264,7 @@ describe('ColumnsPopover', () => {
     it('renames an alias on Enter', async () => {
       const { onApply, input } = await openWithTz();
       expect(input).toHaveValue(tz);
+      expect(screen.queryByLabelText(`Remove ${tz}`)).not.toBeInTheDocument();
       fireEvent.change(input, {
         target: { value: `LogAttributes['tz'] AS "timezone"` },
       });

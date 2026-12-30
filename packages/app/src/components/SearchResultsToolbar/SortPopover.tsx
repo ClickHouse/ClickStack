@@ -215,7 +215,7 @@ export function SortPopover({
               setDraft(sql);
               setKeys(toRows(parseSortKeys(sql)));
             }}
-            placeholder="ORDER BY"
+            placeholder="Timestamp DESC"
             onSubmit={apply}
             label="ORDER BY"
             size="xs"

@@ -23,7 +23,9 @@ import {
   Stack,
   Text,
 } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
 
+import EmptyState from '@/components/EmptyState';
 import { fieldListSummary } from '@/components/SplitValueButton/SplitValueButton';
 import SQLInlineEditor from '@/components/SQLEditor/SQLInlineEditor';
 import { isColumnInSelect, withMapKeyAlias } from '@/utils';
@@ -35,6 +37,8 @@ import {
   clauseResetDisabled,
 } from './ClausePopover';
 import { SortableColumn } from './SortableColumn';
+
+import styles from './ColumnsPopover.module.scss';
 
 const columnId = (item: string, index: number) => `${index}:${item}`;
 
@@ -73,6 +77,7 @@ export function ColumnsPopover({
   // Autocomplete writes the chosen option back into the input after
   // onOptionSubmit. Ignore that write so the field clears.
   const ignoreNextChangeRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const shown = useMemo(() => splitAndTrimWithBracket(value), [value]);
   const items = useMemo(() => splitAndTrimWithBracket(draft), [draft]);
@@ -94,6 +99,15 @@ export function ColumnsPopover({
 
   const removeColumn = (index: number) => {
     setDraft(items.filter((_, i) => i !== index).join(', '));
+  };
+
+  const clearColumns = () => {
+    setEdit(null);
+    setDraft('');
+    setSearch('');
+    // Clearing is the first step of picking a few columns, and the button that
+    // had focus is about to unmount.
+    searchInputRef.current?.focus();
   };
 
   const finishEdit = (index: number, next: string | null) => {
@@ -156,38 +170,11 @@ export function ColumnsPopover({
       data-testid="search-columns-button"
       renderPick={() => (
         <Stack gap="xs">
-          <Box mah={220} style={{ overflowX: 'hidden', overflowY: 'auto' }}>
-            {items.length === 0 ? (
-              <Text size="xs" c="dimmed">
-                No columns selected.
-              </Text>
-            ) : (
-              <DndContext sensors={sensors} onDragEnd={reorderColumns}>
-                <SortableContext
-                  items={columnIds}
-                  strategy={verticalListSortingStrategy}
-                >
-                  <Stack gap={2} data-testid="search-columns-list">
-                    {items.map((item, index) => (
-                      <SortableColumn
-                        key={columnId(item, index)}
-                        id={columnId(item, index)}
-                        label={item}
-                        onRemove={() => removeColumn(index)}
-                        editText={edit?.index === index ? edit.text : null}
-                        onStartEdit={() => setEdit({ index, text: item })}
-                        onChangeEdit={text => setEdit({ index, text })}
-                        onFinishEdit={next => finishEdit(index, next)}
-                      />
-                    ))}
-                  </Stack>
-                </SortableContext>
-              </DndContext>
-            )}
-          </Box>
           <Group gap="xs" wrap="nowrap" align="center">
             <Autocomplete
+              ref={searchInputRef}
               size="xs"
+              leftSection={<IconSearch size={14} />}
               placeholder="Search columns"
               value={search}
               onChange={next => {
@@ -203,7 +190,11 @@ export function ColumnsPopover({
               }}
               data={options}
               limit={50}
+              // Clear all focuses this field. An opened list would cover the
+              // empty state with the columns that were just cleared.
+              openOnFocus={false}
               comboboxProps={{
+                position: 'bottom-start',
                 withinPortal: false,
                 // Wider than the input so long names fit, but inside the popover.
                 width: 'min(400px, calc(100vw - 48px))',
@@ -231,10 +222,51 @@ export function ColumnsPopover({
             </Button>
           </Group>
           <Text size="xs" c="dimmed">
-            Select a column to add it, or type an expression such as{' '}
-            <Code>upper(Body) as message</Code> and click Add. Click a column to
-            edit it. Then click Apply.
+            Pick a column, or add an expression like{' '}
+            <Code>upper(Body) as message</Code>. Then click Apply.
           </Text>
+          {items.length === 0 ? (
+            <EmptyState description="No columns selected. Add at least one to apply." />
+          ) : (
+            <>
+              <Group justify="space-between" gap="xs" wrap="nowrap" mt={4}>
+                <Text size="xs" c="dimmed" data-testid="search-columns-count">
+                  {items.length} selected
+                </Text>
+                <Button
+                  variant="link"
+                  size="compact-xs"
+                  onClick={clearColumns}
+                  data-testid="search-columns-clear-all"
+                >
+                  Clear all
+                </Button>
+              </Group>
+              <Box className={styles.list}>
+                <DndContext sensors={sensors} onDragEnd={reorderColumns}>
+                  <SortableContext
+                    items={columnIds}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <Stack gap={0} data-testid="search-columns-list">
+                      {items.map((item, index) => (
+                        <SortableColumn
+                          key={columnId(item, index)}
+                          id={columnId(item, index)}
+                          label={item}
+                          onRemove={() => removeColumn(index)}
+                          editText={edit?.index === index ? edit.text : null}
+                          onStartEdit={() => setEdit({ index, text: item })}
+                          onChangeEdit={text => setEdit({ index, text })}
+                          onFinishEdit={next => finishEdit(index, next)}
+                        />
+                      ))}
+                    </Stack>
+                  </SortableContext>
+                </DndContext>
+              </Box>
+            </>
+          )}
         </Stack>
       )}
       renderSql={apply => (
@@ -243,7 +275,7 @@ export function ColumnsPopover({
             tableConnection={tableConnection}
             value={draft}
             onChange={setDraft}
-            placeholder="SELECT"
+            placeholder="Timestamp, ServiceName, Body"
             onSubmit={apply}
             label="SELECT"
             size="xs"
