@@ -19,6 +19,13 @@ import {
 } from '@/core/histogram';
 import { Metadata, unquoteIdentifier } from '@/core/metadata';
 import {
+  sampleWeightSql,
+  weightedAvgSql,
+  weightedCountSql,
+  weightedQuantileSql,
+  weightedSumSql,
+} from '@/core/sampleWeight';
+import {
   classifyTimestampType,
   convertDateRangeToGranularityString,
   convertGranularityToSeconds,
@@ -685,20 +692,16 @@ const aggFnExpr = ({
   // Sample-weighted aggregations: when sampleWeightExpression is set,
   // each row carries a weight (defaults to 1 for unsampled spans).
   // Corrected formulas account for upstream sampling (1-in-N).
-  // The greatest(..., 1) ensures unsampled rows (missing/empty/zero)
-  // are counted at weight 1 rather than dropped.
   if (
     sampleWeightExpression &&
     !fn.endsWith('Merge') &&
     !fn.endsWith('State')
   ) {
-    const sampleWeightExpr = `greatest(toUInt64OrZero(toString(${sampleWeightExpression})), 1)`;
-    const w = { UNSAFE_RAW_SQL: sampleWeightExpr };
+    const weight = sampleWeightSql(sampleWeightExpression);
+    const raw = (sql: string) => chSql`${{ UNSAFE_RAW_SQL: sql }}`;
 
     if (fn === 'count') {
-      return isWhereUsed
-        ? chSql`sumIf(${w}, ${{ UNSAFE_RAW_SQL: where }})`
-        : chSql`sum(${w})`;
+      return raw(weightedCountSql(weight, isWhereUsed ? where : undefined));
     }
 
     if (fn === 'none') {
@@ -718,37 +721,38 @@ const aggFnExpr = ({
         )`;
       }
 
+      const value = unsafeExpr.UNSAFE_RAW_SQL;
+
       if (fn === 'avg') {
-        const weightedVal = {
-          UNSAFE_RAW_SQL: `${unsafeExpr.UNSAFE_RAW_SQL} * ${sampleWeightExpr}`,
-        };
-        const nullCheck = `${unsafeExpr.UNSAFE_RAW_SQL} IS NOT NULL`;
-        if (isWhereUsed) {
-          const cond = { UNSAFE_RAW_SQL: `${where} AND ${nullCheck}` };
-          return chSql`sumIf(${weightedVal}, ${cond}) / nullIf(sumIf(${w}, ${cond}), 0)`;
-        }
-        return chSql`sumIf(${weightedVal}, ${{ UNSAFE_RAW_SQL: nullCheck }}) / nullIf(sumIf(${w}, ${{ UNSAFE_RAW_SQL: nullCheck }}), 0)`;
+        const nullCheck = `${value} IS NOT NULL`;
+        return raw(
+          weightedAvgSql(
+            value,
+            weight,
+            isWhereUsed ? `${where} AND ${nullCheck}` : nullCheck,
+          ),
+        );
       }
 
       if (fn === 'sum') {
-        const weightedVal = {
-          UNSAFE_RAW_SQL: `${unsafeExpr.UNSAFE_RAW_SQL} * ${sampleWeightExpr}`,
-        };
-        if (isWhereUsed) {
-          return chSql`sumIf(${weightedVal}, ${{ UNSAFE_RAW_SQL: whereWithExtraNullCheck }})`;
-        }
-        return chSql`sum(${weightedVal})`;
+        return raw(
+          weightedSumSql(
+            value,
+            weight,
+            isWhereUsed ? whereWithExtraNullCheck : undefined,
+          ),
+        );
       }
 
       if (level != null && fn.startsWith('quantile')) {
-        const levelStr = Number.isFinite(level) ? `${level}` : '0';
-        const weightArg = {
-          UNSAFE_RAW_SQL: `toUInt32(${sampleWeightExpr})`,
-        };
-        if (isWhereUsed) {
-          return chSql`quantileTDigestWeightedIf(${{ UNSAFE_RAW_SQL: levelStr }})(${unsafeExpr}, ${weightArg}, ${{ UNSAFE_RAW_SQL: whereWithExtraNullCheck }})`;
-        }
-        return chSql`quantileTDigestWeighted(${{ UNSAFE_RAW_SQL: levelStr }})(${unsafeExpr}, ${weightArg})`;
+        return raw(
+          weightedQuantileSql(
+            Number.isFinite(level) ? level : 0,
+            value,
+            weight,
+            isWhereUsed ? whereWithExtraNullCheck : undefined,
+          ),
+        );
       }
 
       // For any other fn (last_value, any, etc.), fall through to default

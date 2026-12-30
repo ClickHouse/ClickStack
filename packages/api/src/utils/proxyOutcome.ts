@@ -1,8 +1,4 @@
-import {
-  EXCEPTION_TAG_HEADER_NAME,
-  extractErrorAtTheEndOfChunk,
-  parseError,
-} from '@clickhouse/client-common';
+import { parseError } from '@clickhouse/client';
 import { errorMonitor } from 'events';
 import type { RequestHandler } from 'express';
 import type { ClientRequest, IncomingMessage, ServerResponse } from 'http';
@@ -110,7 +106,12 @@ export function findTrailingException(
   if (exceptionTag) {
     const trailer = `${exceptionTag}\r\n${EXCEPTION_MARKER}\r\n`;
     if (!tail.toString('latin1').endsWith(trailer)) return undefined;
-    return toException(extractErrorAtTheEndOfChunk(tail, exceptionTag));
+    // The trailer follows "<message>\n<byte length, newline included> ".
+    const lengthEnd = tail.length - trailer.length;
+    const end = tail.lastIndexOf('\n', lengthEnd - 1);
+    const start = end + 1 - Number(tail.toString('latin1', end + 1, lengthEnd));
+    if (!(start >= 0 && start < end)) return {};
+    return toException(parseError(tail.toString('utf8', start, end)));
   }
   const lastLine = tail.toString('utf8').trimEnd().split('\n').pop() ?? '';
   if (!/^Code: \d+\. DB::Exception/.test(lastLine)) return undefined;
@@ -193,7 +194,7 @@ export function observeUpstreamResponse(
   state.upstreamStatus = proxyRes.statusCode;
   const headerCode = Number(proxyRes.headers['x-clickhouse-exception-code']);
   state.headerErrorCode = Number.isFinite(headerCode) ? headerCode : undefined;
-  const tag = proxyRes.headers[EXCEPTION_TAG_HEADER_NAME];
+  const tag = proxyRes.headers['x-clickhouse-exception-tag'];
   state.exceptionTag = typeof tag === 'string' ? tag : undefined;
 
   // These run before the proxy's own listeners, which destroy the response.

@@ -1,4 +1,5 @@
 import { getQueryCost } from '@hyperdx/common-utils/dist/clickhouse/node';
+import { sampleRowWeight } from '@hyperdx/common-utils/dist/core/sampleWeight';
 import {
   flattenBody,
   TemplateMiner,
@@ -22,10 +23,14 @@ import { sourceIdSchema, whereLanguageSchema, whereSchema } from './schemas';
  * windows makes it emerging, disappeared, or neither. Pure so the exact
  * threshold behavior is unit-testable.
  *
- * - emerging: absent from baseline and clears `newPatternShareFloor`, OR
- *   `curShare / baseShare >= ratio`.
+ * - emerging: absent from baseline, OR `curShare / baseShare >= ratio`; either
+ *   way backed by at least `minRows` current sampled rows.
  * - disappeared: absent from the current window, OR
- *   `baseShare / curShare >= ratio`.
+ *   `baseShare / curShare >= ratio` backed by at least `minRows` baseline
+ *   sampled rows.
+ *
+ * Shares are weighted on sampled sources, where one heavily weighted row can
+ * carry a large share, so the row floors keep a single row from deciding.
  *
  * Comparisons are inclusive (`>=`) and cross-multiplied rather than divided:
  * `curShare >= ratio * baseShare` instead of `curShare / baseShare >= ratio`
@@ -42,25 +47,37 @@ import { sourceIdSchema, whereLanguageSchema, whereSchema } from './schemas';
 const RATIO_REL_TOLERANCE = 1e-9;
 
 export function classifyShift(
-  shares: { curShare: number; baseShare: number },
+  shares: {
+    curShare: number;
+    baseShare: number;
+    curRows: number;
+    baseRows: number;
+  },
   ratio: number,
-  newPatternShareFloor: number,
+  minRows: number,
 ): 'emerging' | 'disappeared' | null {
   const { curShare, baseShare } = shares;
+  const curSupported = shares.curRows >= minRows;
   if (baseShare === 0) {
-    return curShare >= newPatternShareFloor ? 'emerging' : null;
+    return curShare > 0 && curSupported ? 'emerging' : null;
   }
   const tol = 1 - RATIO_REL_TOLERANCE;
   // Require a real directional change in addition to meeting the ratio. Without
   // the `curShare > baseShare` / `baseShare > curShare` guards, a caller-allowed
   // `minShareRatio: 1` would classify every stable (equal-share) pattern as
   // emerging, flooding the novelty report with steady-state templates.
-  if (curShare > baseShare && curShare >= ratio * baseShare * tol) {
+  if (
+    curSupported &&
+    curShare > baseShare &&
+    curShare >= ratio * baseShare * tol
+  ) {
     return 'emerging';
   }
   if (
     curShare === 0 ||
-    (baseShare > curShare && baseShare >= ratio * curShare * tol)
+    (shares.baseRows >= minRows &&
+      baseShare > curShare &&
+      baseShare >= ratio * curShare * tol)
   ) {
     return 'disappeared';
   }
@@ -281,6 +298,9 @@ export function registerEmergingSignals({
         baseShare: number;
         curCount: number;
         baseCount: number;
+        // Sampled rows behind curShare and baseShare (see classifyShift).
+        curRows: number;
+        baseRows: number;
         sample: string;
         // Set on a new message that Drain merged into a baseline pattern.
         variant?: { baselinePattern: string; share: number };
@@ -290,7 +310,7 @@ export function registerEmergingSignals({
       const byKey = new Map<string, Agg>();
 
       const ingest = (res: typeof curRes, which: 'cur' | 'base') => {
-        const sampled = res.sampledCount || 1;
+        const sampled = res.sampledWeight || 1;
         for (const p of res.patterns) {
           const key = p.id;
           let a = byKey.get(key);
@@ -301,20 +321,24 @@ export function registerEmergingSignals({
               baseShare: 0,
               curCount: 0,
               baseCount: 0,
+              curRows: 0,
+              baseRows: 0,
               sample: p.samples?.[0]
                 ? String(p.samples[0].__hdx_pattern_body ?? '')
                 : p.pattern,
             };
             byKey.set(key, a);
           }
-          const share = p.sampleCount / sampled;
+          const share = p.sampleWeight / sampled;
           // Each window is ingested once and the fields start at 0.
           if (which === 'cur') {
             a.curShare += share;
             a.curCount += p.estimatedCount;
+            a.curRows += p.sampleCount;
           } else {
             a.baseShare += share;
             a.baseCount += p.estimatedCount;
+            a.baseRows += p.sampleCount;
           }
         }
       };
@@ -340,9 +364,10 @@ export function registerEmergingSignals({
         if (b.rows >= 3 && now !== undefined && now !== b.tokens.join(' '))
           changed.set(key, b.tokens);
       }
+      // rows gates on sample support; weight is the events those rows stand for.
       const variants = new Map<
         string,
-        { rows: number; tokens: string[]; sample: string }
+        { rows: number; weight: number; tokens: string[]; sample: string }
       >();
       curSample.sampleRows.forEach((row, i) => {
         const key = String(curRes.rowClusterIds.at(i));
@@ -356,9 +381,11 @@ export function registerEmergingSignals({
         )
           return;
         const v = variants.get(key);
-        if (!v) variants.set(key, { rows: 1, tokens, sample: raw });
+        const weight = sampleRowWeight(row);
+        if (!v) variants.set(key, { rows: 1, weight, tokens, sample: raw });
         else {
           v.rows++;
+          v.weight += weight;
           if (v.tokens.length === tokens.length)
             v.tokens = miner.drain.createTemplate(tokens, v.tokens);
         }
@@ -395,7 +422,9 @@ export function registerEmergingSignals({
         string,
         {
           rows: number;
+          weight: number;
           fit: number;
+          fitWeight: number;
           fitSample: string;
           tokens: string[];
           sample: string;
@@ -415,7 +444,9 @@ export function registerEmergingSignals({
         if (!g) {
           g = {
             rows: 0,
+            weight: 0,
             fit: 0,
+            fitWeight: 0,
             fitSample: '',
             tokens: [],
             sample: '',
@@ -423,9 +454,14 @@ export function registerEmergingSignals({
           };
           goneVariants.set(key, g);
         }
+        const weight = sampleRowWeight(row);
         if (fits) {
+          g.fitWeight += weight;
           if (g.fit++ === 0) g.fitSample = raw;
-        } else if (g.rows++ === 0) {
+          return;
+        }
+        g.weight += weight;
+        if (g.rows++ === 0) {
           g.tokens = tokens;
           g.sample = raw;
         } else if (g.tokens.length === tokens.length) {
@@ -434,34 +470,26 @@ export function registerEmergingSignals({
       });
 
       const ratio = input.minShareRatio;
-      // Minimum share for a BRAND-NEW pattern (absent from baseline) to count
-      // as emerging. A single sampled row that Drain happened to cluster on its
-      // own is not a signal — require roughly two sampled rows' worth of share
-      // so one-off log lines don't get reported as novel "new" patterns. Uses
-      // the current window's sample size; falls back to 0 (no floor) when the
-      // window sampled nothing so we never divide by zero.
-      const newPatternShareFloor =
-        curRes.sampledCount > 0 ? 2 / curRes.sampledCount : 0;
+      // Sampled rows a shift needs behind it, so one-off lines Drain clustered
+      // on their own (or one heavily weighted row) are not reported.
+      const minSupportRows = 2;
       const emerging: Agg[] = [];
       const disappeared: Agg[] = [];
-      const sampled = curRes.sampledCount || 1;
-      const baseSampled = baseRes.sampledCount || 1;
+      const sampledWeight = curRes.sampledWeight || 1;
+      const baseSampledWeight = baseRes.sampledWeight || 1;
       for (const [key, a] of byKey) {
         // Below the floor (e.g. one sampled row) a variant is noise, like a
         // one-row new pattern: classify the cluster as a whole. A gone variant
         // gets the same floor of 2 rows, in the baseline window.
         const found = variants.get(key);
-        const v =
-          found && found.rows / sampled >= newPatternShareFloor
-            ? found
-            : undefined;
+        const v = found && found.rows >= minSupportRows ? found : undefined;
         const foundGone = goneVariants.get(key);
         const gone =
-          foundGone && foundGone.rows >= 2 && foundGone.fit > 0
+          foundGone && foundGone.rows >= minSupportRows && foundGone.fit > 0
             ? foundGone
             : undefined;
         if (!v && !gone) {
-          const verdict = classifyShift(a, ratio, newPatternShareFloor);
+          const verdict = classifyShift(a, ratio, minSupportRows);
           if (verdict === 'emerging') emerging.push(a);
           else if (verdict === 'disappeared') disappeared.push(a);
           continue;
@@ -474,50 +502,59 @@ export function registerEmergingSignals({
         let rest: Agg = a;
         if (v) {
           const baselinePattern = (b?.tokens ?? []).join(' ');
-          const variantCount = Math.round(v.rows * curRes.sampleMultiplier);
+          const variantCount = Math.round(v.weight * curRes.sampleMultiplier);
           emerging.push({
             pattern: v.tokens.join(' '),
-            curShare: v.rows / sampled,
+            curShare: v.weight / sampledWeight,
             baseShare: 0,
             curCount: variantCount,
             baseCount: 0,
+            curRows: v.rows,
+            baseRows: 0,
             sample: v.sample,
-            variant: { baselinePattern, share: v.rows / sampled },
+            variant: { baselinePattern, share: v.weight / sampledWeight },
           });
           rest = {
             pattern: baselinePattern,
             curShare:
-              Math.max(Math.round(a.curShare * sampled) - v.rows, 0) / sampled,
+              Math.max(Math.round(a.curShare * sampledWeight) - v.weight, 0) /
+              sampledWeight,
             baseShare: a.baseShare,
             curCount: Math.max(a.curCount - variantCount, 0),
             baseCount: a.baseCount,
+            curRows: Math.max(a.curRows - v.rows, 0),
+            baseRows: a.baseRows,
             sample: b?.sample ?? baselinePattern,
           };
         }
         if (gone) {
-          const goneCount = Math.round(gone.rows * baseRes.sampleMultiplier);
+          const goneCount = Math.round(gone.weight * baseRes.sampleMultiplier);
           disappeared.push({
             pattern: gone.tokens.join(' '),
             curShare: 0,
-            baseShare: gone.rows / baseSampled,
+            baseShare: gone.weight / baseSampledWeight,
             curCount: 0,
             baseCount: goneCount,
+            curRows: 0,
+            baseRows: gone.rows,
             sample: gone.sample,
             goneVariant: {
               currentPattern: gone.currentPattern,
-              share: gone.rows / baseSampled,
+              share: gone.weight / baseSampledWeight,
             },
           });
           rest = {
             pattern: v ? rest.pattern : gone.currentPattern,
             curShare: rest.curShare,
-            baseShare: gone.fit / baseSampled,
+            baseShare: gone.fitWeight / baseSampledWeight,
             curCount: rest.curCount,
             baseCount: Math.max(rest.baseCount - goneCount, 0),
+            curRows: rest.curRows,
+            baseRows: gone.fit,
             sample: gone.fitSample,
           };
         }
-        const restVerdict = classifyShift(rest, ratio, newPatternShareFloor);
+        const restVerdict = classifyShift(rest, ratio, minSupportRows);
         if (restVerdict === 'emerging') emerging.push(rest);
         else if (restVerdict === 'disappeared') disappeared.push(rest);
       }
@@ -574,6 +611,7 @@ export function registerEmergingSignals({
             total: baseRes.totalCount,
           },
           minShareRatio: ratio,
+          ...(curRes.sampleRateCorrected ? { sampleRateCorrected: true } : {}),
           emergingCount: emerging.length,
           disappearedCount: disappeared.length,
           bodyColumn: curRes.bodyColumn,
@@ -603,7 +641,11 @@ export function registerEmergingSignals({
           'template of the current rows, sample an old line, variantShare ' +
           'their share of the baseline). Shares are fractions of ' +
           "each window's sampled rows, so they are comparable across windows of " +
-          'different volume. An empty emerging list means nothing novel crossed ' +
+          'different volume. ' +
+          (curRes.sampleRateCorrected
+            ? 'This source is sampled upstream: each row counts as its sample rate in shares and estimated counts, and total is the sample-corrected event count. '
+            : '') +
+          'An empty emerging list means nothing novel crossed ' +
           'the threshold — a valid finding.',
       };
 

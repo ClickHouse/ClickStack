@@ -1,9 +1,9 @@
-import { ClickHouseError } from '@clickhouse/client-common';
+import { ClickHouseError } from '@clickhouse/client';
 
 /**
  * Check whether an error is a ClickHouseError, using both `instanceof`
  * and a constructor-name fallback. The fallback handles the case where
- * multiple copies of `@clickhouse/client-common` are installed (e.g.
+ * multiple copies of `@clickhouse/client` are installed (e.g.
  * the root workspace uses one version while `common-utils` bundles
  * another). In that scenario, `instanceof` fails because the class
  * identities are different even though the shapes are identical.
@@ -26,7 +26,7 @@ export function isClickHouseError(
 /**
  * Extract the ClickHouse error `type` (e.g. `UNKNOWN_TABLE`) from an error,
  * walking `.cause` to find the original `ClickHouseError` from
- * `@clickhouse/client-common`.
+ * `@clickhouse/client`.
  *
  * Uses `instanceof` with a constructor-name fallback to handle duplicate
  * package installations across the monorepo (see `isClickHouseError`).
