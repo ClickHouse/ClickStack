@@ -142,6 +142,16 @@ describe('ColumnsPopover', () => {
     expect(isOpen()).toBe(true);
   });
 
+  it('moves focus to the search field when the last column is removed', async () => {
+    renderPopover({ value: 'Body', defaultValue: 'Timestamp' });
+    openPopover();
+    fireEvent.click(await screen.findByLabelText('Remove Body'));
+    expect(screen.getByPlaceholderText('Search columns')).toHaveFocus();
+    expect(screen.getByPlaceholderText('Search columns')).not.toHaveAttribute(
+      'data-expanded',
+    );
+  });
+
   it('restores the default columns after clearing', async () => {
     renderPopover();
     openPopover();

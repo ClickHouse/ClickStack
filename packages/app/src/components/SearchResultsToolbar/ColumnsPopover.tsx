@@ -99,20 +99,27 @@ export function ColumnsPopover({
     setSearch('');
   };
 
+  // Focus normally opens the suggestions, which would cover the empty state
+  // with the columns that were just removed.
+  const focusSearchWithoutSuggestions = () => {
+    keepSuggestionsClosedRef.current = true;
+    searchInputRef.current?.focus();
+    keepSuggestionsClosedRef.current = false;
+  };
+
   const removeColumn = (index: number) => {
-    setDraft(items.filter((_, i) => i !== index).join(', '));
+    const next = items.filter((_, i) => i !== index);
+    setDraft(next.join(', '));
+    // The button that had focus is about to unmount, so the focus would
+    // otherwise fall to the page.
+    if (next.length === 0) focusSearchWithoutSuggestions();
   };
 
   const clearColumns = () => {
     setEdit(null);
     setDraft('');
     setSearch('');
-    // Clearing is the first step of picking a few columns, and the button that
-    // had focus is about to unmount. Focus normally opens the suggestions, which
-    // here would cover the empty state with the columns that were just cleared.
-    keepSuggestionsClosedRef.current = true;
-    searchInputRef.current?.focus();
-    keepSuggestionsClosedRef.current = false;
+    focusSearchWithoutSuggestions();
   };
 
   const finishEdit = (index: number, next: string | null) => {
