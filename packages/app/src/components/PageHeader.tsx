@@ -12,8 +12,8 @@ import styles from './PageHeader.module.scss';
  *    into a leading group (source picker, edit control) and a trailing
  *    group (Run, Save, time picker, refresh). Examples:
  *    - title-only:    `AlertsPage`, `DashboardsListPage`, `SavedSearchesListPage`
- *    - leading+actions: `DBServiceMapPage`
- *    - breadcrumbs+leading+actions: `KubernetesDashboardPage`
+ *    - breadcrumbs+leading+actions: `DBServiceMapPage`
+ *    - leading+stickyRow: `KubernetesDashboardPage`, `ClickhousePage`
  *
  * 2. **Custom `children`** — the escape hatch for pages whose toolbar
  *    can't be expressed as leading + actions (e.g. a single full-width
@@ -64,7 +64,7 @@ export type PageHeaderProps = {
   /**
    * Add block padding that only shows once the toolbar outgrows `min-height`.
    * Use for a header that can grow (Sessions' multi-line search); omit on
-   * title-only pages so they keep a flush 60px bar.
+   * title-only pages so they keep a flush 48px bar.
    */
   growing?: boolean;
 };

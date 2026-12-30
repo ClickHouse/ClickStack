@@ -34,6 +34,7 @@ import ReactCodeMirror from '@uiw/react-codemirror';
 
 import { ConnectionSelectControlled } from '@/components/ConnectionSelect';
 import { DBTimeChart } from '@/components/DBTimeChart';
+import { PageHeader } from '@/components/PageHeader';
 import { PageLayout } from '@/components/PageLayout';
 import { TimePicker } from '@/components/TimePicker';
 import { withAppNavForSurface } from '@/layout';
@@ -586,34 +587,41 @@ function ClickhousePage() {
     }
   }, [latencyFilter, onSearch, setLatencyFilter]);
 
-  const headerActions = (
-    <Group gap="xs">
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          onSearch(displayedTimeInputValue);
-          return false;
-        }}
-      >
-        <TimePicker
-          inputValue={displayedTimeInputValue}
-          setInputValue={setDisplayedTimeInputValue}
-          onSearch={onSearch}
-        />
-      </form>
-      <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
-        <ActionIcon
-          onClick={refresh}
-          loading={manualRefreshCooloff}
-          disabled={manualRefreshCooloff}
-          variant="secondary"
-          title="Refresh dashboard"
-          aria-label="Refresh dashboard"
-          size="lg"
+  const toolbar = (
+    <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+      <ConnectionSelectControlled
+        control={control}
+        name="connection"
+        size="xs"
+      />
+      <Group gap="xs" wrap="nowrap">
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            onSearch(displayedTimeInputValue);
+            return false;
+          }}
         >
-          <IconRefresh size={18} />
-        </ActionIcon>
-      </Tooltip>
+          <TimePicker
+            inputValue={displayedTimeInputValue}
+            setInputValue={setDisplayedTimeInputValue}
+            onSearch={onSearch}
+          />
+        </form>
+        <Tooltip withArrow label="Refresh dashboard" fz="xs" color="gray">
+          <ActionIcon
+            onClick={refresh}
+            loading={manualRefreshCooloff}
+            disabled={manualRefreshCooloff}
+            variant="secondary"
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+            size="lg"
+          >
+            <IconRefresh size={18} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
     </Group>
   );
 
@@ -631,15 +639,7 @@ function ClickhousePage() {
   return (
     <PageLayout
       data-testid="clickhouse-dashboard-page"
-      breadcrumbs={pageBreadcrumbs}
-      leading={
-        <ConnectionSelectControlled
-          control={control}
-          name="connection"
-          size="xs"
-        />
-      }
-      actions={headerActions}
+      header={<PageHeader leading={pageBreadcrumbs} stickyRow={toolbar} />}
       padded
       content={
         <>

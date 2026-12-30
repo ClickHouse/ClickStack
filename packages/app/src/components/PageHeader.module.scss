@@ -6,7 +6,7 @@
   display: flex;
   font-weight: 500;
   gap: 16px;
-  min-height: 60px;
+  min-height: 48px;
   justify-content: space-between;
   line-height: 1;
 
@@ -61,8 +61,7 @@
   align-items: stretch;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
-  justify-content: flex-start;
-  min-height: auto;
+  justify-content: center;
   padding-block: var(--mantine-spacing-xs);
 }
 

@@ -38,7 +38,7 @@ Both live next to `withAppNav` in `packages/app/src/layout.tsx`, which wraps pag
 | `stickyRow` | Optional second row pinned below the chrome for query/data controls (e.g. Dashboard query toolbar, time picker + refresh). Pass via `PageLayout`'s `header={<PageHeader ... stickyRow={...} />}` prop (not directly on `PageLayout`). `.stickyRow` is a block container, so wrap multiple controls in `<Group gap="xs" wrap="nowrap">` (add `justify="flex-end"` when the row only has right-aligned controls like a time picker and refresh). |
 | `growing` | Opt in to block padding that only shows once the toolbar outgrows `min-height`. Sessions uses this for its multi-line search; title-only pages omit it. |
 
-Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border, horizontal padding `var(--mantine-spacing-sm)` (same as Search `px="sm"`). Single-row headers keep `min-height: 60px`; stacked header (breadcrumbs + toolbar) grows with content. Pass `growing` when the toolbar can outgrow that min-height (Sessions' multi-line search) so block padding appears only once the row is taller than the bar.
+Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border, horizontal padding `var(--mantine-spacing-sm)` (same as Search `px="sm"`). Every header has `min-height: 48px`, set once on `.header`; do not override it per page. A stacked header (breadcrumbs + toolbar) grows with content. Pass `growing` when the toolbar can outgrow that min-height (Sessions' multi-line search) so block padding appears only once the row is taller than the bar.
 
 ## PageLayout API
 
@@ -190,10 +190,9 @@ Target patterns (being rolled out across existing pages):
 
 - **List pages** (Alerts, Dashboards, Saved Searches) — `PageHeader` with `title` (and Beta badge in `leading` when beta).
 - **Editable detail pages** (`DBDashboardPage.tsx`) — `PageLayout` with `header={<PageHeader leading={breadcrumb} actions={headerActions} stickyRow={queryToolbar} />}`: `Parent / <InlineNameInput size="sm" />` breadcrumb in `leading`, resource actions in `actions`, no Beta badge, and data/query controls (time picker, refresh, search, granularity, Run) in `stickyRow`. Provenance metadata (`Created by`, `Updated … ago`) belongs behind an `(i)` info popover rather than inline header prose. Auto-saving headers only show transient save status while saving (`Saving…`) or on error (`Error saving … Retry?`), and stay silent when idle.
-- **Template dashboards** (Services, Kubernetes, LLM) — `PageLayout` with `header={<PageHeader leading={breadcrumb} stickyRow={queryToolbar} />}`: `Dashboards / <Page>` trail in `leading` (no `title`; LLM keeps its Beta badge beside the trail and its info button in `actions`, see `beta_features.md`). Services and LLM split `stickyRow` into two rows: pickers in the first (Services adds Edit filters on the right), then the SQL/search input on the left of the second with time, refresh, and Run (LLM uses Search) on the right. Kubernetes keeps a single `stickyRow`.
+- **Template dashboards** (Services, Kubernetes, ClickHouse, LLM) — `PageLayout` with `header={<PageHeader leading={breadcrumb} stickyRow={queryToolbar} />}`: `Dashboards / <Page>` trail in `leading` (no `title`; LLM keeps its Beta badge beside the trail and its info button in `actions`, see `beta_features.md`). Services and LLM split `stickyRow` into two rows: pickers in the first (Services adds Edit filters on the right), then the SQL/search input on the left of the second with time, refresh, and Run (LLM uses Search) on the right. Kubernetes and ClickHouse each keep a single `stickyRow`.
 - **Team** — custom `PageHeader` `children` (editable name).
 - **Service Map** — `PageLayout` with `fillViewport`, `breadcrumbs` (page name + Beta badge), `leading` / `actions` (no `title`; top-level tool).
-- **Clickhouse Dashboard** — `PageLayout` with `breadcrumbs`, `leading`, `actions`, `padded` (no `title`).
 - **Client Sessions** — `PageLayout` with custom `PageHeader` containing the full single-row query toolbar.
 
 ## Compact viewports
