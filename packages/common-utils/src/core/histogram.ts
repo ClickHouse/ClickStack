@@ -234,9 +234,9 @@ const translateHistogramQuantile = ({
               ELSE inf
             END AS lower_bound,
             if (
-              lower_bound = 0,
-              0,
-              point[upper_idx - 1].1
+              upper_idx > 1,${'' /* not lower_bound = 0, which also matches a real boundary at 0 */}
+              point[upper_idx - 1].1,
+              0
             ) AS lower_count,
             CASE
                 WHEN upper_bound = inf THEN point[upper_idx - 1].2

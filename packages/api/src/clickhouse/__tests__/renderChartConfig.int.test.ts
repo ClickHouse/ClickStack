@@ -2069,6 +2069,32 @@ describe('renderChartConfig', () => {
       );
     });
 
+    it('interpolates from the count of the previous bucket when its boundary is 0', async () => {
+      const metricName = 'test.non.timeseries.histogram.zero.boundary';
+      await bulkInsertMetricsHistogram([
+        {
+          MetricName: metricName,
+          ResourceAttributes: {},
+          Attributes: { route: '/zero' },
+          AggregationTemporality: 1,
+          ExplicitBounds: [0, 5, 10],
+          BucketCounts: [80, 20, 0, 0],
+          Count: 100,
+          TimeUnix: new Date(now),
+        },
+      ]);
+
+      // 80 observations are 0 and 20 are in (0, 5]. The p90 is observation 90,
+      // halfway through the 20: 0 + 5 * (90 - 80) / 20 = 2.5.
+      expectNonTimeseriesResults(
+        await queryNonTimeseriesHistogram(metricName, {
+          aggFn: 'quantile',
+          level: 0.9,
+        }),
+        [{ group: ['/zero'], Value: 2.5 }],
+      );
+    });
+
     it('uses the first visible cumulative histogram point as the baseline', async () => {
       const metricName = 'test.non.timeseries.histogram.boundaries';
       await bulkInsertMetricsHistogram([
