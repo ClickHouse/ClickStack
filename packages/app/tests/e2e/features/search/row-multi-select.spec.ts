@@ -10,58 +10,34 @@ test.describe('Search row multi-select', { tag: '@search' }, () => {
   });
 
   test(
-    'reveals a row checkbox only while the row is hovered',
+    'shows row checkboxes without hovering',
     { tag: ['@local-mode'] },
     async () => {
-      const checkbox = searchPage.table.getRowCheckboxCell(0);
-      await expect(checkbox).toHaveCSS('opacity', '0');
-
-      await searchPage.table.hoverRow(0);
-      await expect(checkbox).toHaveCSS('opacity', '1');
-
-      await searchPage.table.hoverRow(3);
-      await expect(checkbox).toHaveCSS('opacity', '0');
+      await expect(searchPage.table.getRowCheckbox(0)).toBeVisible();
+      await expect(searchPage.table.getRowCheckbox(3)).toBeVisible();
     },
   );
 
   test(
-    'hides the checkbox again once the row is unchecked',
+    'hides row checkboxes from the options menu and persists across reload',
     { tag: ['@local-mode'] },
     async ({ page }) => {
-      const checkbox = searchPage.table.getRowCheckboxCell(0);
-
       await searchPage.table.selectRows([0]);
       await expect(searchPage.selectionCount).toBeVisible();
-      // Clicking again unchecks it, and leaves focus on the checkbox.
-      await searchPage.table.selectRows([0]);
+
+      await page.getByTestId('table-options-button').click();
+      await page.getByTestId('row-selection-toggle').click();
+
+      await expect(searchPage.table.getRowCheckbox(0)).toBeHidden();
       await expect(searchPage.selectionCount).toBeHidden();
 
-      await searchPage.table.hoverRow(5);
-      await expect(checkbox).toHaveCSS('opacity', '0');
+      await page.reload();
+      await searchPage.table.waitForRowsToLoad();
+      await expect(searchPage.table.getRowCheckbox(0)).toBeHidden();
 
-      // That focus must still reveal the checkbox once it is keyboard focus:
-      // shift-tab walks back from the row's expand button to its checkbox.
-      await searchPage.table.expandRow(0);
-      await searchPage.table.hoverRow(5);
-      await page.keyboard.press('Shift+Tab');
-      await expect(checkbox).toHaveCSS('opacity', '1');
-    },
-  );
-
-  test(
-    'shows every checkbox while a selection exists',
-    { tag: ['@local-mode'] },
-    async () => {
-      // Row 3 is never hovered here, so it can only be visible because the
-      // table is in selection mode — which is what keeps shift-click aimable.
-      const unhovered = searchPage.table.getRowCheckboxCell(3);
-      await expect(unhovered).toHaveCSS('opacity', '0');
-
-      await searchPage.table.selectRows([0]);
-      await expect(unhovered).toHaveCSS('opacity', '1');
-
-      await searchPage.clearRowSelection();
-      await expect(unhovered).toHaveCSS('opacity', '0');
+      await page.getByTestId('table-options-button').click();
+      await page.getByTestId('row-selection-toggle').click();
+      await expect(searchPage.table.getRowCheckbox(0)).toBeVisible();
     },
   );
 

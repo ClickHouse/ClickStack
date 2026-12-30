@@ -136,6 +136,40 @@ describe('RawLogTable', () => {
         screen.queryByTestId('row-selection-count'),
       ).not.toBeInTheDocument();
     });
+
+    it('hides the leading column when Show row checkboxes is toggled off', async () => {
+      window.localStorage.removeItem('row-select-toggle-show-row-selection');
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="row-select-toggle"
+          enableRowSelection
+        />,
+      );
+
+      expect(container.querySelectorAll('th')).toHaveLength(3);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      const toggle = await screen.findByTestId('row-selection-toggle');
+      expect(toggle).toBeChecked();
+
+      await userEvent.click(toggle);
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+
+      await userEvent.click(toggle);
+      expect(container.querySelectorAll('th')).toHaveLength(3);
+    });
+
+    it('omits the Show row checkboxes toggle when selection is disabled', async () => {
+      renderWithMantine(<RawLogTable {...baseProps} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      await screen.findByTestId('table-options-menu');
+
+      expect(
+        screen.queryByTestId('row-selection-toggle'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   describe('Toolbar', () => {
