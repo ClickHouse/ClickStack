@@ -42,7 +42,7 @@ import { PageLayout } from '@/components/PageLayout';
 | Page | File | Pattern |
 |------|------|---------|
 | List page | `AlertsPage.tsx` | `PageHeader` + `title` + `Container` (no inputs in header) |
-| Tool page with inputs + hierarchy | `KubernetesDashboardPage.tsx`, `ClickhousePage.tsx` | `PageLayout` **without** `title`; **`breadcrumbs`** + `leading` + `actions` in one sticky header |
+| Template dashboard (inputs + hierarchy) | `KubernetesDashboardPage.tsx`, `ClickhousePage.tsx` | `PageLayout` + `header={<PageHeader leading={breadcrumbs} stickyRow={toolbar} />}` (breadcrumbs scroll away; controls stay sticky) |
 | Tool page (top-level) | `DBServiceMapPage.tsx` | `PageLayout` **without** `title`; `breadcrumbs` holds the page name and Beta badge; `leading` / `actions` for inputs |
 | Custom toolbar | `SessionsPage.tsx` | `PageLayout` + `header` = custom `PageHeader` `children` with `growing` (single-row inputs, no `title`) |
 | Custom title | `TeamPage.tsx` | `PageHeader` with `children` only |

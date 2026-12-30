@@ -356,7 +356,7 @@ exports[`renderBuilderConfigAsSqlTemplate metric charts generates a macro-based 
     SELECT
       $__timeInterval(TimeUnix) AS \`__hdx_time_bucket2\`,
       AttributesHash,
-      last_value(Value) AS LastValue,
+      argMax(Value, TimeUnix) AS LastValue,
       any(ScopeAttributes) AS ScopeAttributes,
       any(ResourceAttributes) AS ResourceAttributes,
       any(Attributes) AS Attributes,
@@ -686,7 +686,7 @@ FROM
             SELECT
               $__timeInterval(TimeUnix) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -749,7 +749,7 @@ FROM
             SELECT
               $__timeInterval(TimeUnix) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -827,7 +827,7 @@ FROM
             SELECT
               $__timeInterval(TimeUnix) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -890,7 +890,7 @@ FROM
             SELECT
               $__timeInterval(TimeUnix) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
