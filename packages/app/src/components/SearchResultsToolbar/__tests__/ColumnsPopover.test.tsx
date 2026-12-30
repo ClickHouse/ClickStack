@@ -115,11 +115,31 @@ describe('ColumnsPopover', () => {
 
     const input = screen.getByPlaceholderText('Search columns');
     expect(input).toHaveFocus();
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: 'Severity' } });
     fireEvent.click(await screen.findByText('SeverityText'));
     fireEvent.click(screen.getByTestId('search-columns-button-apply'));
     expect(onApply).toHaveBeenCalledWith('SeverityText');
+  });
+
+  it('opens the suggestions on focus, except when Clear all moves it', async () => {
+    renderPopover();
+    openPopover();
+    const input = await screen.findByPlaceholderText('Search columns');
+    // Read the state from the input: a listbox query misses the open list in
+    // jsdom, so asserting that it is absent would always pass.
+    const isOpen = () => input.hasAttribute('data-expanded');
+
+    fireEvent.focus(input);
+    expect(isOpen()).toBe(true);
+    fireEvent.blur(input);
+    expect(isOpen()).toBe(false);
+
+    fireEvent.click(screen.getByTestId('search-columns-clear-all'));
+    expect(input).toHaveFocus();
+    expect(isOpen()).toBe(false);
+
+    fireEvent.click(input);
+    expect(isOpen()).toBe(true);
   });
 
   it('restores the default columns after clearing', async () => {

@@ -78,6 +78,8 @@ export function ColumnsPopover({
   // onOptionSubmit. Ignore that write so the field clears.
   const ignoreNextChangeRef = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const keepSuggestionsClosedRef = useRef(false);
 
   const shown = useMemo(() => splitAndTrimWithBracket(value), [value]);
   const items = useMemo(() => splitAndTrimWithBracket(draft), [draft]);
@@ -106,8 +108,11 @@ export function ColumnsPopover({
     setDraft('');
     setSearch('');
     // Clearing is the first step of picking a few columns, and the button that
-    // had focus is about to unmount.
+    // had focus is about to unmount. Focus normally opens the suggestions, which
+    // here would cover the empty state with the columns that were just cleared.
+    keepSuggestionsClosedRef.current = true;
     searchInputRef.current?.focus();
+    keepSuggestionsClosedRef.current = false;
   };
 
   const finishEdit = (index: number, next: string | null) => {
@@ -155,6 +160,7 @@ export function ColumnsPopover({
         setEdit(null);
         setDraft(value);
         setSearch('');
+        setSuggestionsOpen(false);
       }}
       onReset={() => {
         setEdit(null);
@@ -190,9 +196,11 @@ export function ColumnsPopover({
               }}
               data={options}
               limit={50}
-              // Clear all focuses this field. An opened list would cover the
-              // empty state with the columns that were just cleared.
-              openOnFocus={false}
+              dropdownOpened={suggestionsOpen}
+              onDropdownOpen={() => {
+                if (!keepSuggestionsClosedRef.current) setSuggestionsOpen(true);
+              }}
+              onDropdownClose={() => setSuggestionsOpen(false)}
               comboboxProps={{
                 position: 'bottom-start',
                 withinPortal: false,
