@@ -1,5 +1,102 @@
 # @hyperdx/app
 
+## 2.50.0
+
+### Minor Changes
+
+- 955abaec8: feat: store all-in-one metadata in DocumentDB instead of MongoDB 4.0.5
+
+  DocumentDB is MIT licensed and runs on Postgres 18, which removes the SSPL
+  licence and the critical OpenSSL 1.1.1k CVEs that came with the bundled MongoDB.
+  Metadata still lives on the `/data/db` mount, now under `/data/db/pgdata`. The
+  image cannot read the MongoDB files already there, so it refuses to start on a
+  `/data/db` volume that holds them. Users, sources, dashboards and alerts saved by
+  an older image need to be moved across once, or set
+  `HYPERDX_ACCEPT_EMPTY_METADATA=true` to start with an empty database instead:
+
+  1. Stop the old container, then start its MongoDB on its own:
+     `docker run -d --name old-mongod -v <volume>:/data/db --entrypoint mongod <old-image> --dbpath /data/db --bind_ip_all`
+  2. Dump it with the 4.0 tools, since newer `mongodump` refuses MongoDB 4.0:
+     `docker run --rm --network container:old-mongod mongo:4.0.5 mongodump --db hyperdx --archive > hyperdx.archive`
+  3. Remove `old-mongod`, start the new image with the same `/data/db` volume and
+     `-e HYPERDX_ACCEPT_EMPTY_METADATA=true`, and wait for the UI to load.
+  4. Restore into it, then restart the container:
+     `docker run --rm -i --network container:<new-container> mongo:7.0 mongorestore --uri "mongodb://hyperdx:hyperdx@localhost:10260/?authMechanism=SCRAM-SHA-256" --ssl --tlsInsecure --drop --archive < hyperdx.archive`
+
+  The old MongoDB files stay in `/data/db` until you delete them.
+
+- 2934166f2: feat: add a Clear all action to the search Columns editor and tidy its layout
+- 73ef9c60b: feat: show log severity as a colored bar in the first column of log tables by default; switch back to text from the table controls or the "Severity" preference
+- 70822105a: feat: Reference a log or trace source's default select as `${src.select}` on data source variables
+- d19b19aee: feat: replace the results table's toolbar icons with one "Options" menu for display toggles (severity color bar, wrap lines) and actions (generated SQL, CSV download, reset column widths)
+- f143b57de: feat: add a name regex to data source and connection dashboard variables. The dropdown offers only the sources or connections whose name matches, and the regex can reference other variables (`^$env-`), so one variable's options can follow another's selection. Matching ignores case unless the regex is written as `/regex/`, and the editor previews which options the regex matches as you type.
+- db33ffbf7: feat: suggest dashboard variables as you type `# @hyperdx/app in a data source or connection variable's dropdown values filter, and show the regex with the current values filled in under it.
+
+### Patch Changes
+
+- 034fc1246: Align the dashboard detail header with the shared page layout: the editable name sits in the breadcrumb, and created/updated details move into an info popover. Dashboard and saved search header actions now share one compact style.
+- f1e079fe0: fix: update Next.js to 16.5.3 and bowser to 2.15.1 for published security advisories
+- 77e99a18c: Replace Mantine `Avatar` with `@clickhouse/click-ui` `Avatar` across the app
+- cacd4bb40: Replace remaining Mantine Badge and unlabelled Divider instances with click-ui Badge and Separator, and restrict re-importing migrated Mantine primitives via oxlint.
+- e8e76d1ea: Replace Mantine HoverCard with click-ui HoverCard across DOMPlayer, DBListBarChart, and LLMDashboardPage, and restrict re-importing HoverCard from @mantine/core.
+- e2875a759: Replace Mantine `InputLabel` and `Input.Label` with `@clickhouse/click-ui` `Label` across the app
+- f3c2bd414: Replace Mantine Radio and Radio.Group with click-ui RadioGroup across webhook, source, and dashboard filter forms, and restrict re-importing Radio from @mantine/core.
+- 15224c687: Replace Mantine `Title` with `@clickhouse/click-ui` `Title` across the app
+- d20abb5a8: Compact the dashboard granularity picker labels (`Auto`, `30s`, `1m`, `1h`, `1d`, and so on) and show a "Granularity" tooltip on hover, so the picker fits in the toolbar.
+- 42504bfe5: Make the shared page header 48px tall instead of 60px, and keep the ClickHouse dashboard's controls row pinned while the page scrolls, matching the other dashboard pages.
+- a1fb51ba9: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- b9d83ca7f: Fix opening a row when one alias expression reads more than one JSON path. The alias map now restores every JSON replacement in the expression instead of only the last one.
+- c5634a1c0: fix: gauge metric charts, alerts, and MCP queries now use the latest point in each time bucket by timestamp. Before, the bucket value was whichever row ClickHouse read last, so it could change with insert order until background merges ran.
+- 23fe86113: feat: the Kubernetes dashboard has DaemonSet and StatefulSet filter dropdowns next to Deployment
+- b83a9bbd4: fix: use the Map KV items index for `NOT IN` on a Map key.
+  `Map['k'] NOT IN (...)` now renders as `NOT has(<items>, ...)` in the search
+  sidebar's excluded values, dashboard filters, `$__filters`, and a typed
+  `where`. The text index answers that without reading the Map's data, which
+  `NOT IN` can't use it for.
+- 4d6d329ec: Keep the Terraform resource selection locked until the download finishes or fails, even if ClickStack goes offline.
+- beb0beaff: MCP setup is easier to find in Team settings: the "AI agents" page is now called "MCP" and sits in a new "AI" section near the top.
+- a1a4eebe1: fix: update the MongoDB driver to 7.x (CVE-2026-126837). The session store now
+  needs a server compatible with MongoDB 4.4 or later. `MONGO_URI` can no longer
+  contain `useNewUrlParser`, `useUnifiedTopology`, `authMechanism=MONGODB-CR`, or
+  AWS keys and session tokens; with `MONGODB-AWS`, supply credentials through the
+  environment or an IAM role.
+- 288647fda: Preserve webhook query parameters when editing settings. Changing the webhook service now requires a full URL and no longer carries over stored credentials.
+- 7a52b3bd1: Prevent repeated clicks from downloading multiple Terraform import files while ClickStack refreshes the resource list.
+- bb81504b1: fix: HyperDX's own traces, browser logs and session replays no longer record team invite tokens, and its traces no longer record the URLs of Slack and generic webhooks
+- 0a6d5c844: fix: reuse one `/api/*` proxy instead of creating one per request, which leaked
+  memory in the app server
+- cb769db43: Sort the data source and connection options in the dashboard import "Map data" step the same way as the search source picker
+- 2cee978ef: Fix table chart CSV downloads that omitted rows after the first 4,000. Exports now include all loaded rows up to the table's 10,000-row limit.
+- cabf1e5fe: fix: update Node dependencies with published advisories (undici, axios, semver,
+  cross-spawn, mongodb and others) to patched releases.
+- cac4448ef: fix: creating a webhook from an alert's "Add New Incoming Webhook" button now closes the dialog only after the new webhook is selected. Before, the dialog closed first, and picking the webhook by hand while the automatic selection was still pending cleared it, so saving failed with an empty webhook.
+- Updated dependencies [955abaec8]
+- Updated dependencies [1cd2e994c]
+- Updated dependencies [f1e079fe0]
+- Updated dependencies [a1fb51ba9]
+- Updated dependencies [75a992286]
+- Updated dependencies [dd5e65a81]
+- Updated dependencies [278fa9574]
+- Updated dependencies [b9d83ca7f]
+- Updated dependencies [c5634a1c0]
+- Updated dependencies [b83a9bbd4]
+- Updated dependencies [31fea62fa]
+- Updated dependencies [c1bc487e1]
+- Updated dependencies [7f5bb70a2]
+- Updated dependencies [a1a4eebe1]
+- Updated dependencies [288647fda]
+- Updated dependencies [bb81504b1]
+- Updated dependencies [85364c84e]
+- Updated dependencies [0df935477]
+- Updated dependencies [70822105a]
+- Updated dependencies [342eab125]
+- Updated dependencies [5e74b231a]
+- Updated dependencies [f143b57de]
+- Updated dependencies [db33ffbf7]
+- Updated dependencies [cabf1e5fe]
+  - @hyperdx/api@2.50.0
+  - @hyperdx/common-utils@0.39.0
+
 ## 2.49.0
 
 ### Minor Changes

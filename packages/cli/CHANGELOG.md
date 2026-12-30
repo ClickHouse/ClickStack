@@ -1,5 +1,11 @@
 # @hyperdx/cli
 
+## 0.9.4
+
+### Patch Changes
+
+- 278fa9574: Stop shipping the deprecated `@clickhouse/client-common` and `@opentelemetry/sdk-trace-base` 2.12.0 packages
+
 ## 0.9.3
 
 ### Patch Changes
