@@ -152,7 +152,9 @@ const USAGE =
   `traffic_drop: requests <= ${HEALTH_THRESHOLDS.trafficDropRatio * 100}% of the comparison. ` +
   'missing_service: served requests in the comparison window but none now. ' +
   'Context flags: traffic_spike, new_service, low_volume (under ' +
-  'minRequests in both windows, never threshold-flagged) and new_errors. ' +
+  'minRequests in both windows) and new_errors. Below minRequests, ' +
+  'error rules can still apply with at least minRequests/2 prior requests, ' +
+  `>= ${HEALTH_THRESHOLDS.smallSampleMinErrors} current errors and z >= ${HEALTH_THRESHOLDS.smallSampleMinZ}. ` +
   'Moves below the thresholds are usually normal variance. The tool sees ' +
   'service-wide totals only: a regression confined to one endpoint, pod, ' +
   'version or attribute segment can stay under every threshold, so break ' +
@@ -169,9 +171,16 @@ const USAGE =
   'least 2x its comparison count and beyond random variation, "existing" = ' +
   'otherwise.';
 
-/** Without real prior traffic every error group looks new; skip novelty. */
-export const hasBaseline = (r: RankedService) =>
-  !r.assessment.flags.some(f => f === 'new_service' || f === 'low_volume');
+/**
+ * Without real prior traffic every error group looks new; skip novelty. A
+ * low-volume service whose error jump crossed a threshold has a baseline that
+ * was large enough to tell the jump from chance.
+ */
+export const hasBaseline = (r: RankedService) => {
+  const { flags } = r.assessment;
+  if (flags.includes('new_service')) return false;
+  return !flags.includes('low_volume') || crossedThreshold(flags);
+};
 
 export function buildReport(args: {
   ranked: RankedService[];

@@ -103,15 +103,71 @@ describe('assessService', () => {
     expect(crossedThreshold(a.flags)).toBe(false);
   });
 
-  it('never flags services under minRequests in both windows', () => {
+  it('keeps a significant comparison when current traffic exceeds the minimum', () => {
     const a = assessService(
-      stats({ requests: 10, errors: 9 }),
+      stats({ requests: 200, errors: 60 }),
+      stats({ requests: 40, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toEqual(['high_error_rate', 'error_rate_up']);
+  });
+
+  it('does not infer a baseline from four prior requests', () => {
+    const a = assessService(
+      stats({ requests: 5, errors: 5 }),
+      stats({ requests: 4, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toEqual(['low_volume']);
+  });
+
+  it('does not flag noisy rates under minRequests in both windows', () => {
+    const a = assessService(
+      stats({ requests: 10, errors: 3, p95Ms: 900 }),
       stats({ requests: 10, errors: 0 }),
       50,
     );
     expect(a.flags).toEqual(['low_volume']);
     expect(a.score).toBe(0);
     expect(crossedThreshold(a.flags)).toBe(false);
+  });
+
+  it('flags an error jump beyond chance even under minRequests', () => {
+    // observability-mcp-bench i1-release-check: payment 0/44 -> 9/34.
+    const a = assessService(
+      stats({ requests: 34, errors: 9 }),
+      stats({ requests: 44, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toEqual(
+      expect.arrayContaining([
+        'low_volume',
+        'error_rate_up',
+        'high_error_rate',
+      ]),
+    );
+    expect(crossedThreshold(a.flags)).toBe(true);
+    expect(a.score).toBeGreaterThan(0);
+  });
+
+  it('flags a significant error jump when only the current window is small', () => {
+    const a = assessService(
+      stats({ requests: 40, errors: 12 }),
+      stats({ requests: 400, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toContain('error_rate_up');
+  });
+
+  it('does not flag a small error jump that chance explains', () => {
+    // 5/34 vs 0/44 is z ~2.6, under the bar.
+    const a = assessService(
+      stats({ requests: 34, errors: 5 }),
+      stats({ requests: 44, errors: 0 }),
+      50,
+    );
+    expect(a.flags).toEqual(['low_volume']);
+    expect(a.score).toBe(0);
   });
 
   it('applies absolute rules only when comparisons are off', () => {
@@ -407,6 +463,83 @@ describe('buildReport', () => {
     });
     expect(report.summary.servicesFlagged).toBe(1);
     expect(report.summary).not.toHaveProperty('statusCounts');
+  });
+
+  it('surfaces a significant new error group on a low-volume service', () => {
+    const window = {
+      start: new Date('2026-11-22T01:16:00Z'),
+      end: new Date('2026-11-22T01:26:50Z'),
+    };
+    const charge = {
+      service: 'payment',
+      group: {
+        SpanName: 'grpc.oteldemo.PaymentService/Charge',
+        StatusMessage: 'card issuer declined the authorization (code 05)',
+      },
+      count: 9,
+      firstSeenMs: Date.parse('2026-11-22T01:21:25Z'),
+      lastSeenMs: Date.parse('2026-11-22T01:26:34Z'),
+    };
+    const report = buildReport({
+      ranked: rankServices(
+        new Map([
+          ['payment', stats({ requests: 34, errors: 9, p95Ms: 5.82 })],
+          ['ad', stats({ requests: 66, errors: 0, p95Ms: 27.36 })],
+        ]),
+        new Map([
+          ['payment', stats({ requests: 44, errors: 0, p95Ms: 5.99 })],
+          ['ad', stats({ requests: 67, errors: 0, p95Ms: 6.15 })],
+        ]),
+        50,
+      ),
+      current: window,
+      comparison: {
+        start: new Date('2026-11-22T01:05:10Z'),
+        end: window.start,
+      },
+      comparisonMode: 'previous_period',
+      spanKind: 'server',
+      topN: 5,
+      errorGroupBy: ['SpanName', 'StatusMessage'],
+      currentErrors: new Map([['payment', [charge]]]),
+      comparisonErrorCounts: new Map(),
+      newOperations: new Map(),
+      spanNameKey: 'SpanName',
+    });
+    expect(report.summary.servicesFlagged).toBe(1);
+    const [payment] = report.services;
+    expect(payment.service).toBe('payment');
+    expect(payment.flags).toEqual(
+      expect.arrayContaining(['error_rate_up', 'low_volume', 'new_errors']),
+    );
+    expect(payment.summary).toMatch(
+      /^Crossed thresholds: error rate 26\.47% vs 0\.00%\./,
+    );
+    expect(payment.summary).toMatch(/New or growing errors/);
+    expect(payment.summary).not.toMatch(/Too few requests to judge/);
+    expect(payment.topErrors[0].status).toBe('new');
+  });
+
+  it('says thresholds were not applied to a low-volume service', () => {
+    const svc = reportFor(
+      stats({ requests: 34, errors: 3 }),
+      stats({ requests: 44, errors: 0 }),
+    );
+    expect(svc.flags).toEqual(['low_volume']);
+    expect(svc.summary).toMatch(
+      /^Too few requests to apply thresholds vs previous_period: errors 3\/34 \(8\.82%\) vs 0\/44 \(0\.00%\)/,
+    );
+    expect(svc.summary).not.toMatch(/No metric crossed a threshold/);
+  });
+
+  it('keeps error novelty as current traffic grows past minRequests', () => {
+    const svc = reportFor(
+      stats({ requests: 60, errors: 20 }),
+      stats({ requests: 44, errors: 0 }),
+    );
+    expect(svc.flags).toContain('new_errors');
+    expect(svc.flags).not.toContain('new_service');
+    expect(svc.topErrors[0].status).toBe('new');
   });
 
   it('does not call errors new when the service has no baseline', () => {
