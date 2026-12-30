@@ -30,6 +30,12 @@ test.describe('Search row multi-select', { tag: '@search' }, () => {
       await expect(searchPage.table.getRowCheckbox(0)).toBeHidden();
       await expect(searchPage.selectionCount).toBeHidden();
 
+      await searchPage.toggleRowCheckboxes();
+      await expect(searchPage.table.getRowCheckbox(0)).toBeVisible();
+      await expect(searchPage.selectionCount).toBeHidden();
+      expect(await searchPage.table.getSelectedRowCount()).toBe(0);
+
+      await searchPage.toggleRowCheckboxes();
       await page.reload();
       await searchPage.table.waitForRowsToPopulate();
       await expect(searchPage.table.getRowCheckbox(0)).toBeHidden();

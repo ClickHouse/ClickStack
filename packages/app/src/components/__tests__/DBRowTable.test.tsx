@@ -138,7 +138,7 @@ describe('RawLogTable', () => {
     });
 
     it('hides the leading column when Show row checkboxes is toggled off', async () => {
-      window.localStorage.removeItem('row-select-toggle-show-row-selection');
+      window.localStorage.removeItem('show-row-selection');
       const { container } = renderWithMantine(
         <RawLogTable
           {...baseProps}
@@ -158,6 +158,26 @@ describe('RawLogTable', () => {
 
       await userEvent.click(toggle);
       expect(container.querySelectorAll('th')).toHaveLength(3);
+    });
+
+    it('does not carry the hidden checkboxes over to another table', async () => {
+      window.localStorage.removeItem('show-row-selection');
+      const renderTable = (tableId: string) => (
+        <RawLogTable {...baseProps} tableId={tableId} enableRowSelection />
+      );
+      const { container, rerender } = renderWithMantine(
+        renderTable('source-a'),
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      await userEvent.click(await screen.findByTestId('row-selection-toggle'));
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+
+      rerender(<TestProviders>{renderTable('source-b')}</TestProviders>);
+      expect(container.querySelectorAll('th')).toHaveLength(3);
+
+      rerender(<TestProviders>{renderTable('source-a')}</TestProviders>);
+      expect(container.querySelectorAll('th')).toHaveLength(2);
     });
 
     it('omits the Show row checkboxes toggle when selection is disabled', async () => {

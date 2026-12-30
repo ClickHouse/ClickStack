@@ -627,8 +627,16 @@ export const RawLogTable = memo(
       csvColumns,
     );
 
-    const [showRowSelectionPref, setShowRowSelectionPref] =
-      useLocalStorage<boolean>(`${tableId}-show-row-selection`, true);
+    // One map under a fixed key: `useLocalStorage` keeps the previous value when
+    // its key changes to one with no entry, so a per-table key would carry one
+    // source's setting over to the next.
+    const [rowSelectionPrefs, setRowSelectionPrefs] = useLocalStorage<Record<
+      string,
+      boolean
+    > | null>('show-row-selection', {});
+    const rowSelectionPrefKey = tableId ?? 'default';
+    const showRowSelectionPref =
+      rowSelectionPrefs?.[rowSelectionPrefKey] ?? true;
     const showRowSelection = enableRowSelection && showRowSelectionPref;
 
     const rowSelection = useRowSelection(dedupedRows, {
@@ -1166,12 +1174,11 @@ export const RawLogTable = memo(
             enableRowSelection
               ? {
                   checked: showRowSelectionPref,
-                  onChange: checked => {
-                    setShowRowSelectionPref(checked);
-                    if (!checked) {
-                      rowSelection.clearSelection();
-                    }
-                  },
+                  onChange: checked =>
+                    setRowSelectionPrefs(prev => ({
+                      ...prev,
+                      [rowSelectionPrefKey]: checked,
+                    })),
                 }
               : undefined
           }

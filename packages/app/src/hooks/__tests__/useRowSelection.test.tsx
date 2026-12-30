@@ -225,4 +225,23 @@ describe('useRowSelection', () => {
     act(() => result.current.toggleRow('id-1'));
     expect(result.current.selectedCount).toBe(0);
   });
+
+  it('does not restore the selection when re-enabled', () => {
+    const rows = makeRows(3);
+    const onSelectionChange = jest.fn();
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useRowSelection(rows, { enabled, onSelectionChange }),
+      { initialProps: { enabled: true } },
+    );
+
+    act(() => result.current.toggleRow('id-0'));
+    onSelectionChange.mockClear();
+
+    rerender({ enabled: false });
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange).toHaveBeenCalledWith(false);
+
+    rerender({ enabled: true });
+    expect(result.current.selectedCount).toBe(0);
+  });
 });

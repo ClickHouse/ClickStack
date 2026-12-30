@@ -292,8 +292,12 @@ export class SearchPage {
 
   /** Flips "Show row checkboxes" in the table's Options menu. */
   async toggleRowCheckboxes() {
-    await this.page.getByTestId('table-options-button').click();
+    const optionsButton = this.page.getByTestId('table-options-button');
+    await optionsButton.click();
     await this.page.getByTestId('row-selection-toggle').click();
+    // The menu stays open after a toggle.
+    await optionsButton.click();
+    await expect(this.page.getByTestId('table-options-menu')).toBeHidden();
   }
 
   /** Only rendered while live tail is stopped. */
