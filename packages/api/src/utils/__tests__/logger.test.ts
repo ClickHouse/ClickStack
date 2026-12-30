@@ -7,9 +7,9 @@ import { Writable } from 'stream';
 import {
   REDACTED_PATHS,
   scrubbedRequestSerializer,
-  scrubUrlTokens,
   selectRequestSerializers,
 } from '@/utils/logger';
+import { scrubUrlTokens } from '@/utils/urlCredentials';
 
 /**
  * A wrong redact path fails silently — pino censors nothing and throws

@@ -1,0 +1,47 @@
+// The list and rows bleed 4px past the content edge, and the padding brings the
+// handles back in line with the header and hint text. The hover background
+// keeps its breathing room, and the scroll area's padding keeps it from clipping.
+.list {
+  max-height: min(280px, 40vh);
+  overflow: hidden auto;
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+
+.row {
+  margin-inline: -4px;
+  padding-inline: 4px;
+  border-radius: var(--mantine-radius-sm);
+
+  &:hover,
+  &:focus-within {
+    background: var(--color-bg-option-active);
+  }
+}
+
+.handle {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+// Hidden with opacity, not display, so the buttons stay in the tab order.
+// Touch screens have no hover, so there they always show.
+.action {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+
+  &:hover {
+    color: var(--color-text);
+  }
+
+  @media (hover: hover) {
+    opacity: 0;
+
+    .row:hover &,
+    .row:focus-within & {
+      opacity: 1;
+    }
+  }
+}

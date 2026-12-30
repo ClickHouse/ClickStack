@@ -5,6 +5,7 @@ import { parameterizedQueryToSql } from '@/clickhouse';
 import { ClickhouseClient as HdxClickhouseClient } from '@/clickhouse/node';
 import { Metadata, MetadataCache } from '@/core/metadata';
 import { renderChartConfig } from '@/core/renderChartConfig';
+import { sampleWeightSql, weightedSumSql } from '@/core/sampleWeight';
 import {
   ChartConfigWithOptDateRange,
   DisplayType,
@@ -460,6 +461,17 @@ describe('sample-weighted aggregations (integration)', () => {
       const value = Number(result['wavg']);
       expect(value).toBeGreaterThan(49);
       expect(value).toBeLessThan(51);
+    });
+
+    it('weighted sum of a UInt64 value does not wrap', async () => {
+      const value = 'toUInt64(1e18)';
+      const weight = sampleWeightSql('100');
+      const result = await client.query({
+        query: `SELECT ${weightedSumSql(value, weight)} AS wsum`,
+        format: 'JSONEachRow',
+      });
+      const [row] = (await result.json()) as { wsum: number }[];
+      expect(row!.wsum).toBe(1e20);
     });
   });
 });

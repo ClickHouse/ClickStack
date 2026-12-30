@@ -46,6 +46,33 @@ describe('eventDeltas', () => {
       expect(kindValues.get('A')).toBe(6);
       expect(kindValues.get('B')).toBe(4);
     });
+
+    it('sums row weights into value counts and percentages', () => {
+      // 6 rows of A at weight 1, 4 rows of B at weight 9: B is 36 of 42 events.
+      const data = Array.from({ length: 10 }, (_, i) => ({
+        kind: i < 6 ? 'A' : 'B',
+      }));
+      const weights = data.map(row => (row.kind === 'A' ? 1 : 9));
+      const stats = getPropertyStatistics(data, weights);
+      expect(stats.valueOccurences.get('kind')!.get('B')).toBe(36);
+      expect(stats.propertyWeights.get('kind')).toBe(42);
+      expect(stats.percentageOccurences.get('kind')!.get('B')).toBeCloseTo(
+        (36 / 42) * 100,
+      );
+      // Sample-support checks still count rows.
+      expect(stats.propertyOccurences.get('kind')).toBe(10);
+    });
+
+    it('keeps the MIN_PROPERTY_OCCURENCES floor on rows, not weight', () => {
+      const data = Array.from({ length: 10 }, (_, i) =>
+        i < 4 ? { always: 'yes', sometimes: 'present' } : { always: 'yes' },
+      );
+      const stats = getPropertyStatistics(
+        data,
+        data.map(() => 100),
+      );
+      expect(stats.valueOccurences.has('sometimes')).toBe(false);
+    });
   });
 
   describe('computeComparisonScore', () => {
@@ -162,6 +189,32 @@ describe('eventDeltas', () => {
   });
 
   describe('rankProperties', () => {
+    it('ranks on weighted shares when row weights are given', () => {
+      // Baseline rows are half "eu", but each "us" row stands for 99 events,
+      // so "eu" is 1% of baseline events, not 50%.
+      const targetRows = Array.from({ length: 20 }, () => ({ Region: 'eu' }));
+      const baselineRows = Array.from({ length: 20 }, (_, i) => ({
+        Region: i % 2 === 0 ? 'eu' : 'us',
+      }));
+      const columnMeta = [{ name: 'Region', type: 'String' }];
+      const unweighted = rankProperties({
+        targetRows,
+        baselineRows,
+        columnMeta,
+      });
+      const weighted = rankProperties({
+        targetRows,
+        baselineRows,
+        targetWeights: targetRows.map(() => 1),
+        baselineWeights: baselineRows.map(r => (r.Region === 'us' ? 99 : 1)),
+        columnMeta,
+      });
+      const score = (r: typeof weighted, key: string) =>
+        r.ranked.find(p => p.key === key)!.baseScore;
+      expect(score(unweighted, 'Region')).toBeCloseTo(50);
+      expect(score(weighted, 'Region')).toBeCloseTo(99);
+    });
+
     it('ranks the most differentiating property first', () => {
       // Target: 100% ERROR. Baseline: 100% INFO. Severity should rank above
       // a uniformly-distributed Region property.

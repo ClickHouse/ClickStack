@@ -49,5 +49,7 @@ export function getBrowserInitOptions({
     console: 'debug',
     maskAllText: true,
     maskAllInputs: true,
+    // The invite page's URL carries the invite token
+    sanitizeUrl: url => url.replace(/([?&]token=)[^&#]*/gi, '$1[REDACTED]'),
   };
 }
