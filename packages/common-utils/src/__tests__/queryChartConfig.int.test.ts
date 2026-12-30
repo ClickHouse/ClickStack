@@ -178,6 +178,73 @@ describe('queryChartConfig Integration Tests', () => {
     expect(metaNames.indexOf('__hdx_time_bucket')).toBeGreaterThanOrEqual(3);
   });
 
+  // The sort key stores rows newest-first, so a read-order pick (anyLast)
+  // returns the older point; the bucket value must follow TimeUnix instead.
+  it('uses the latest point by time as a gauge bucket value, not the last one read', async () => {
+    const REVERSED_TABLE = 'otel_metrics_gauge_reversed_int_test';
+    await client.command({
+      query: `CREATE OR REPLACE TABLE ${DATABASE}.${REVERSED_TABLE}
+        AS ${DATABASE}.${TABLE_NAME}
+        ENGINE = MergeTree
+        ORDER BY (MetricName, -toUnixTimestamp(TimeUnix))`,
+    });
+    try {
+      await client.insert({
+        table: `${DATABASE}.${REVERSED_TABLE}`,
+        values: [
+          { TimeUnix: '2025-04-15 14:32:10', Value: 1 },
+          { TimeUnix: '2025-04-15 14:32:50', Value: 100 },
+        ].map(r => ({
+          ServiceName: 'svc-a',
+          MetricName: 'metric.reversed',
+          StartTimeUnix: r.TimeUnix,
+          ...r,
+        })),
+        format: 'JSONEachRow',
+      });
+
+      const result = await hdxClient.queryChartConfig({
+        config: {
+          displayType: DisplayType.Line,
+          connection: 'test-connection',
+          metricTables: {
+            gauge: REVERSED_TABLE,
+            histogram: 'unused',
+            sum: 'unused',
+            summary: 'unused',
+            'exponential histogram': 'unused',
+          },
+          from: { databaseName: DATABASE, tableName: '' },
+          select: [
+            {
+              aggFn: 'last_value',
+              aggCondition: '',
+              aggConditionLanguage: 'sql',
+              valueExpression: 'Value',
+              metricName: 'metric.reversed',
+              metricType: MetricsDataType.Gauge,
+            },
+          ],
+          where: '',
+          whereLanguage: 'sql',
+          timestampValueExpression: 'TimeUnix',
+          dateRange: [new Date('2025-04-14'), new Date('2025-04-16')],
+          granularity: '1 minute',
+          limit: { limit: 100 },
+        },
+        metadata,
+        querySettings: undefined,
+      });
+
+      expect(result.data).toHaveLength(1);
+      expect(Number(result.data[0]['last_value(metric.reversed)'])).toBe(100);
+    } finally {
+      await client.command({
+        query: `DROP TABLE IF EXISTS ${DATABASE}.${REVERSED_TABLE}`,
+      });
+    }
+  });
+
   // End-to-end: the cap CTE is valid SQL and restricts a high-cardinality
   // group-by to the top N by max value in any bucket.
   it('caps high-cardinality group-by series to the top N via seriesLimit', async () => {

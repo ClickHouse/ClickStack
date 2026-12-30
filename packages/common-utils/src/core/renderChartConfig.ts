@@ -2274,9 +2274,17 @@ async function translateMetricChartConfig(
       metadata,
     );
 
+    // argMax, not last_value: in a GROUP BY last_value is anyLast, which
+    // depends on read order across unmerged parts rather than on time.
+    const gaugeTimeExpr =
+      chartConfig.bucketTimestampValueExpression ??
+      getFirstTimestampValueExpression(
+        chartConfig.timestampValueExpression ||
+          DEFAULT_METRIC_TABLE_TIME_COLUMN,
+      );
     const bucketValueExpr = _select.isDelta
       ? renderDeltaExpression(chartConfig, 'Value')
-      : `last_value(Value)`;
+      : `argMax(Value, ${gaugeTimeExpr})`;
     const computedColumns = await getComputedMetricColumns(metadata, {
       databaseName: from.databaseName,
       tableName: metricTables[MetricsDataType.Gauge],
