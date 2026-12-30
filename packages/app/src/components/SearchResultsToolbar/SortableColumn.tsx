@@ -153,6 +153,7 @@ export function SortableColumn({
               size="xs"
               onClick={onRemove}
               aria-label={`Remove ${label}`}
+              data-remove-column
               className={styles.action}
             >
               <IconTrash size={14} />

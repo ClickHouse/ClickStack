@@ -152,6 +152,15 @@ describe('ColumnsPopover', () => {
     );
   });
 
+  it('keeps focus in the list when a column is removed', async () => {
+    renderPopover({ value: 'Timestamp, ServiceName, Body' });
+    openPopover();
+    fireEvent.click(await screen.findByLabelText('Remove ServiceName'));
+    expect(screen.getByLabelText('Remove Body')).toHaveFocus();
+    fireEvent.click(screen.getByLabelText('Remove Body'));
+    expect(screen.getByLabelText('Remove Timestamp')).toHaveFocus();
+  });
+
   it('restores the default columns after clearing', async () => {
     renderPopover();
     openPopover();

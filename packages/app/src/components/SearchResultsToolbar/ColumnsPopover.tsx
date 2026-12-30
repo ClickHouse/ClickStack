@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   type DragEndEvent,
@@ -78,6 +78,8 @@ export function ColumnsPopover({
   // onOptionSubmit. Ignore that write so the field clears.
   const ignoreNextChangeRef = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusRowAfterRemoveRef = useRef<number | null>(null);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const keepSuggestionsClosedRef = useRef(false);
 
@@ -121,10 +123,21 @@ export function ColumnsPopover({
   const removeColumn = (index: number) => {
     const next = items.filter((_, i) => i !== index);
     setDraft(next.join(', '));
-    // The button that had focus is about to unmount, so the focus would
-    // otherwise fall to the page.
     if (next.length === 0) focusSearchWithoutSuggestions();
+    else focusRowAfterRemoveRef.current = Math.min(index, next.length - 1);
   };
+
+  // Row keys include the index, so removing a row unmounts the button that had
+  // focus, and focus would fall to the page. Once the list has rendered, move it
+  // to the row that took the removed one's place.
+  useLayoutEffect(() => {
+    const row = focusRowAfterRemoveRef.current;
+    if (row == null) return;
+    focusRowAfterRemoveRef.current = null;
+    listRef.current
+      ?.querySelectorAll<HTMLElement>('[data-remove-column]')
+      [row]?.focus();
+  }, [draft]);
 
   const clearColumns = () => {
     setEdit(null);
@@ -268,7 +281,7 @@ export function ColumnsPopover({
                   Clear all
                 </Button>
               </Group>
-              <Box className={styles.list}>
+              <Box ref={listRef} className={styles.list}>
                 <DndContext sensors={sensors} onDragEnd={reorderColumns}>
                   <SortableContext
                     items={columnIds}
