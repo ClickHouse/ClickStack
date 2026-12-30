@@ -92,7 +92,7 @@
   padding: 0.5rem 0.75rem;
 
   &.selected {
-    background-color: var(--color-bg-muted);
+    background-color: var(--color-bg-highlighted);
   }
 }
 
@@ -149,7 +149,7 @@
   }
 
   &.selected {
-    background-color: var(--color-bg-muted);
+    background-color: var(--color-bg-highlighted);
   }
 }
 

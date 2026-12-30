@@ -3,16 +3,20 @@ import { enableMapSet } from 'immer';
 import { JSDataType } from '@hyperdx/common-utils/dist/clickhouse';
 import { Field } from '@hyperdx/common-utils/dist/core/metadata';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { fromAny, fromPartial } from '@total-typescript/shoehorn';
 
+import { fieldAtCursor } from '@/components/SearchInput/luceneTerm';
 import { LuceneLanguageFormatter } from '@/components/SearchInput/SearchInputV2';
 import {
   deriveMapColumnsFromFields,
-  tokenizeAtCursor,
   useAutoCompleteOptions,
 } from '@/hooks/useAutoCompleteOptions';
-import { useAllFields, useGetKeyValues } from '@/hooks/useMetadata';
+import {
+  useAllFields,
+  useGetKeyValues,
+  useMetadataWithSettings,
+} from '@/hooks/useMetadata';
 
 enableMapSet();
 
@@ -75,6 +79,9 @@ function makeWrapper() {
 
 const luceneFormatter = new LuceneLanguageFormatter();
 
+/** The field the input reports for `value` with the cursor at its end. */
+const fieldOf = (value: string) => fieldAtCursor(value, value.length);
+
 const mockFields: Field[] = [
   {
     path: ['ResourceAttributes'],
@@ -126,7 +133,8 @@ describe('useAutoCompleteOptions', () => {
   it('should return field options with correct lucene formatting', () => {
     const { result } = renderHook(
       () =>
-        useAutoCompleteOptions(luceneFormatter, 'ResourceAttributes', {
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf('ResourceAttributes'),
           tableConnection: mockTableConnection,
         }),
       { wrapper },
@@ -163,13 +171,10 @@ describe('useAutoCompleteOptions', () => {
 
     const { result } = renderHook(
       () =>
-        useAutoCompleteOptions(
-          luceneFormatter,
-          'ResourceAttributes.service.name',
-          {
-            tableConnection: mockTableConnection,
-          },
-        ),
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf('ResourceAttributes.service.name'),
+          tableConnection: mockTableConnection,
+        }),
       { wrapper },
     );
 
@@ -219,7 +224,8 @@ describe('useAutoCompleteOptions', () => {
 
     const { result } = renderHook(
       () =>
-        useAutoCompleteOptions(luceneFormatter, 'ResourceAttributes', {
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf('ResourceAttributes'),
           tableConnection: mockTableConnection,
         }),
       { wrapper },
@@ -252,7 +258,8 @@ describe('useAutoCompleteOptions', () => {
   it('should handle additional suggestions', () => {
     const { result } = renderHook(
       () =>
-        useAutoCompleteOptions(luceneFormatter, 'ResourceAttributes', {
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf('ResourceAttributes'),
           tableConnection: mockTableConnection,
           additionalSuggestions: ['custom.field'],
         }),
@@ -287,7 +294,8 @@ describe('useAutoCompleteOptions', () => {
   it('discovers fields from the tableConnection when no sourceId is given', () => {
     renderHook(
       () =>
-        useAutoCompleteOptions(luceneFormatter, 'ResourceAttributes', {
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf('ResourceAttributes'),
           tableConnection: mockTableConnection,
         }),
       { wrapper },
@@ -301,7 +309,8 @@ describe('useAutoCompleteOptions', () => {
   it('uses the first table connection when given an array', () => {
     renderHook(
       () =>
-        useAutoCompleteOptions(luceneFormatter, 'ResourceAttributes', {
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf('ResourceAttributes'),
           tableConnection: [
             mockTableConnection,
             {
@@ -320,165 +329,257 @@ describe('useAutoCompleteOptions', () => {
   });
 });
 
-describe('tokenizeAtCursor', () => {
-  // Each case is tokenized with the cursor at the end of the input, so
-  // `expectedToken` is the token the user is currently typing into.
-  const cases: {
-    name: string;
-    input: string;
-    expectedToken: string;
-    expectedTokens: string[];
-  }[] = [
-    // Basic whitespace splitting
-    {
-      name: 'splits a bare whitespace-separated string into tokens',
-      input: 'foo bar baz',
-      expectedToken: 'baz',
-      expectedTokens: ['foo', 'bar', 'baz'],
-    },
-    {
-      name: 'returns a single token for input with no whitespace',
-      input: 'FieldName',
-      expectedToken: 'FieldName',
-      expectedTokens: ['FieldName'],
-    },
-    {
-      name: 'returns a single empty token for empty input',
-      input: '',
-      expectedToken: '',
-      expectedTokens: [''],
-    },
-    {
-      name: 'produces empty tokens for consecutive spaces (split-like semantics)',
-      input: 'foo  bar',
-      expectedToken: 'bar',
-      expectedTokens: ['foo', '', 'bar'],
-    },
-    {
-      name: 'produces a trailing empty token when input ends in a space',
-      input: 'foo ',
-      expectedToken: '',
-      expectedTokens: ['foo', ''],
-    },
+// Which field's values the hook asks ClickHouse for, given what is typed.
+describe('useAutoCompleteOptions value fetch', () => {
+  const getAllKeyValues = () =>
+    jest.mocked(jest.mocked(useMetadataWithSettings)().getAllKeyValues);
 
-    // Balanced quoted regions
-    {
-      name: 'keeps whitespace inside paired quotes as part of one token',
-      input: 'Service:"hello world"',
-      expectedToken: 'Service:"hello world"',
-      expectedTokens: ['Service:"hello world"'],
-    },
-    {
-      name: 'splits two paired-quote fields on the space between them',
-      input: 'ServiceName:"clickhouse" SeverityText:"debug"',
-      expectedToken: 'SeverityText:"debug"',
-      expectedTokens: ['ServiceName:"clickhouse"', 'SeverityText:"debug"'],
-    },
-    {
-      name: 'preserves escaped quotes inside a quoted region',
-      input: 'Service:"he said \\"hi\\"" other',
-      expectedToken: 'other',
-      expectedTokens: ['Service:"he said \\"hi\\""', 'other'],
-    },
-    {
-      name: 'treats a colon inside a quoted value as literal text',
-      input: 'URL:"http://example.com/x" x',
-      expectedToken: 'x',
-      expectedTokens: ['URL:"http://example.com/x"', 'x'],
-    },
-
-    // Unclosed quotes — reproduces the bug where `Field:" Other:"v"` (three
-    // quotes with the first unclosed) previously collapsed into one token.
-    {
-      name: 'breaks at whitespace when a quote is followed by a new field pattern',
-      input: 'ServiceName:" SeverityText:"debug"',
-      expectedToken: 'SeverityText:"debug"',
-      expectedTokens: ['ServiceName:"', 'SeverityText:"debug"'],
-    },
-    {
-      name: 'treats a single unclosed quote at end of input as a literal',
-      input: 'Service:"hel',
-      expectedToken: 'Service:"hel',
-      expectedTokens: ['Service:"hel'],
-    },
-    {
-      // No `ident:` after the space, so the quote can still legitimately
-      // extend — but there's no closing quote anywhere, so it's unclosed.
-      name: 'handles an unclosed quote followed by whitespace then bare text',
-      input: 'Service:"hello world',
-      expectedToken: 'world',
-      expectedTokens: ['Service:"hello', 'world'],
-    },
-    {
-      name: 'handles multiple unclosed quotes across fields',
-      input: 'A:" B:" C:"done"',
-      expectedToken: 'C:"done"',
-      expectedTokens: ['A:"', 'B:"', 'C:"done"'],
-    },
-
-    // Identifier-like characters after whitespace
-    {
-      // The space inside the quoted value is followed by `!`, not `ident:`,
-      // so the quote should still be able to close.
-      name: 'does not bail out on whitespace followed by a non-identifier',
-      input: 'Service:"hello !world"',
-      expectedToken: 'Service:"hello !world"',
-      expectedTokens: ['Service:"hello !world"'],
-    },
-    {
-      name: 'does not treat whitespace + ident without colon as a new field',
-      input: 'Service:"hello world done"',
-      expectedToken: 'Service:"hello world done"',
-      expectedTokens: ['Service:"hello world done"'],
-    },
-    {
-      name: 'handles dotted identifiers in the new-field pattern',
-      input: 'Foo:" ResourceAttributes.service.name:"x"',
-      expectedToken: 'ResourceAttributes.service.name:"x"',
-      expectedTokens: ['Foo:"', 'ResourceAttributes.service.name:"x"'],
-    },
-  ];
-
-  it.each(cases)('$name', ({ input, expectedToken, expectedTokens }) => {
-    const { token, tokens } = tokenizeAtCursor(input, input.length);
-    expect(tokens).toEqual(expectedTokens);
-    expect(token).toBe(expectedToken);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest
+      .mocked(useAllFields)
+      .mockReturnValue(
+        fromPartial({ data: mockFields, isLoading: false, error: null }),
+      );
+    jest
+      .mocked(useGetKeyValues)
+      .mockReturnValue(fromPartial({ data: undefined, isFetching: false }));
+    getAllKeyValues().mockResolvedValue([]);
   });
 
-  // Cursor-positioning is orthogonal to tokenization — keep these separate
-  // because each case exercises a different cursor offset for the same input.
-  describe('cursor positioning', () => {
-    it('returns the first token when the cursor is at position 0', () => {
-      const { token, index } = tokenizeAtCursor('foo bar baz', 0);
-      expect(token).toBe('foo');
-      expect(index).toBe(0);
-    });
+  const render = (value: string) =>
+    renderHook(
+      () =>
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf(value),
+          tableConnection: mockTableConnection,
+        }),
+      { wrapper: makeWrapper() },
+    );
+  const fetchedKeys = () =>
+    getAllKeyValues().mock.calls.flatMap(([arg]) => arg.keyExpressions);
 
-    it('returns the middle token when the cursor is inside it', () => {
-      //               0123456789012
-      // 'foo bar baz' — cursor at 5 is inside 'bar'
-      const { token, index } = tokenizeAtCursor('foo bar baz', 5);
-      expect(token).toBe('bar');
-      expect(index).toBe(1);
-    });
+  it('fetches again for the same field when the time range changes', async () => {
+    const field = fieldOf('ResourceAttributes.service.name:');
+    const { rerender } = renderHook(
+      ({ dateRange }: { dateRange: [Date, Date] }) =>
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: field,
+          tableConnection: mockTableConnection,
+          dateRange,
+        }),
+      {
+        wrapper: makeWrapper(),
+        initialProps: { dateRange: [new Date(0), new Date(1000)] },
+      },
+    );
+    await waitFor(() => expect(getAllKeyValues()).toHaveBeenCalledTimes(1));
+    rerender({ dateRange: [new Date(0), new Date(2000)] });
+    await waitFor(() => expect(getAllKeyValues()).toHaveBeenCalledTimes(2));
+  });
 
-    it('returns the token whose range contains the cursor in a quoted field', () => {
-      const input = 'Service:"hello world" other';
-      // cursor inside the quoted token
-      const { token, index } = tokenizeAtCursor(input, 15);
-      expect(token).toBe('Service:"hello world"');
-      expect(index).toBe(0);
-    });
+  it.each([
+    // A `.` boundary beats the `_` of a materialized mirror column.
+    ['k8s.pod.name:', "ResourceAttributes['k8s.pod.name']"],
+    // Fewer segments before the match win.
+    ['url.full:', "LogAttributes['url.full']"],
+  ])('resolves %j to one field to fetch', async (value, key) => {
+    jest.mocked(useAllFields).mockReturnValue(
+      fromPartial({
+        data: [
+          { path: ['ResourceAttributes'], jsType: JSDataType.Map, type: 'map' },
+          { path: ['LogAttributes'], jsType: JSDataType.Map, type: 'map' },
+          ...[
+            ['ResourceAttributes', 'k8s.pod.name'],
+            ['__hdx_materialized_k8s.pod.name'],
+            ['LogAttributes', 'url.full'],
+            ['LogAttributes', 'browser.document.url.full'],
+          ].map(path => ({ path, jsType: JSDataType.String, type: 'String' })),
+        ],
+        isLoading: false,
+        error: null,
+      }),
+    );
+    render(value);
+    await waitFor(() =>
+      expect(fetchedKeys()).toEqual([expect.stringContaining(key)]),
+    );
+  });
 
-    it('returns the unclosed-quote token when the cursor is inside it', () => {
-      // User is typing a value — the first quote is unclosed because the
-      // next field pattern `SeverityText:` appears after whitespace. Cursor
-      // sits just after `l`, inside the in-progress `ServiceName:"cl` token.
-      const input = 'ServiceName:"cl SeverityText:"info"';
-      const { token, index } = tokenizeAtCursor(input, 15);
-      expect(token).toBe('ServiceName:"cl');
-      expect(index).toBe(0);
+  it('keeps the last values while a new time range refetches them', async () => {
+    getAllKeyValues().mockResolvedValue([
+      { key: "ResourceAttributes['service.name']", value: ['frontend'] },
+    ]);
+    const field = fieldOf('ResourceAttributes.service.name:');
+    const pair = {
+      value: 'ResourceAttributes.service.name:"frontend"',
+      label: 'ResourceAttributes.service.name:"frontend"',
+    };
+    const { result, rerender } = renderHook(
+      ({ dateRange }: { dateRange: [Date, Date] }) =>
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: field,
+          tableConnection: mockTableConnection,
+          dateRange,
+        }),
+      {
+        wrapper: makeWrapper(),
+        initialProps: { dateRange: [new Date(0), new Date(1000)] },
+      },
+    );
+    await waitFor(() => expect(result.current.options).toContainEqual(pair));
+    // Live Tail moves the range; the values are cleared and fetched again.
+    rerender({ dateRange: [new Date(0), new Date(2000)] });
+    expect(result.current.options).toContainEqual(pair);
+    await waitFor(() => expect(getAllKeyValues()).toHaveBeenCalledTimes(2));
+    expect(result.current.options).toContainEqual(pair);
+  });
+
+  it('returns the values of the field at the cursor, stable across refetches', async () => {
+    getAllKeyValues().mockResolvedValue([
+      { key: "ResourceAttributes['service.name']", value: ['frontend'] },
+    ]);
+    const field = {
+      name: 'ResourceAttributes.service.name',
+      typedColon: false,
+    };
+    const { result, rerender } = renderHook(
+      ({ dateRange }: { dateRange: [Date, Date] }) =>
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: field,
+          tableConnection: mockTableConnection,
+          dateRange,
+        }),
+      {
+        wrapper: makeWrapper(),
+        initialProps: { dateRange: [new Date(0), new Date(1000)] },
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.fieldValues).toEqual({
+        name: 'ResourceAttributes.service.name',
+        values: ['frontend'],
+      }),
+    );
+    const first = result.current.fieldValues;
+    rerender({ dateRange: [new Date(0), new Date(2000)] });
+    await waitFor(() => expect(getAllKeyValues()).toHaveBeenCalledTimes(2));
+    expect(result.current.fieldValues).toBe(first);
+  });
+
+  it('keeps values looked up earlier for bare-word suggestions, per table', async () => {
+    getAllKeyValues().mockResolvedValue([
+      { key: "ResourceAttributes['service.name']", value: ['frontend'] },
+    ]);
+    const pair = {
+      value: 'ResourceAttributes.service.name:"frontend"',
+      label: 'ResourceAttributes.service.name:"frontend"',
+    };
+    const { result, rerender } = renderHook(
+      ({
+        field,
+        dateRange,
+        table,
+      }: {
+        field: string;
+        dateRange: [Date, Date];
+        table: string;
+      }) =>
+        useAutoCompleteOptions(luceneFormatter, {
+          fieldAtCursor: fieldOf(field),
+          tableConnection: { ...mockTableConnection, tableName: table },
+          dateRange,
+        }),
+      {
+        wrapper: makeWrapper(),
+        initialProps: {
+          field: 'ResourceAttributes.service.name:',
+          dateRange: [new Date(0), new Date(1000)],
+          table: 'traces',
+        },
+      },
+    );
+    await waitFor(() => expect(result.current.options).toContainEqual(pair));
+    // The cursor moves to a bare word and Live Tail moves the range: the
+    // looked-up values are dropped upstream but still suggested here.
+    rerender({
+      field: 'front',
+      dateRange: [new Date(0), new Date(2000)],
+      table: 'traces',
     });
+    await new Promise(r => setTimeout(r, 50));
+    expect(result.current.options).toContainEqual(pair);
+    // Another table starts afresh.
+    rerender({
+      field: 'front',
+      dateRange: [new Date(0), new Date(2000)],
+      table: 'logs',
+    });
+    await waitFor(() =>
+      expect(result.current.options).not.toContainEqual(pair),
+    );
+  });
+
+  it('keeps the fields while a new time range reloads them', async () => {
+    const { result, rerender } = renderHook(
+      ({ dateRange }: { dateRange: [Date, Date] }) =>
+        useAutoCompleteOptions(luceneFormatter, {
+          tableConnection: mockTableConnection,
+          dateRange,
+        }),
+      {
+        wrapper: makeWrapper(),
+        initialProps: { dateRange: [new Date(0), new Date(1000)] },
+      },
+    );
+    const field = {
+      value: 'ResourceAttributes.service.name',
+      label: 'ResourceAttributes.service.name (string)',
+    };
+    await waitFor(() => expect(result.current.options).toContainEqual(field));
+    jest
+      .mocked(useAllFields)
+      .mockReturnValue(
+        fromPartial({ data: undefined, isLoading: true, error: null }),
+      );
+    rerender({ dateRange: [new Date(0), new Date(2000)] });
+    expect(result.current.options).toContainEqual(field);
+  });
+
+  it('does not retry a failed fetch in a loop', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    getAllKeyValues().mockRejectedValue(new Error('ClickHouse is down'));
+    render('ResourceAttributes.service.name:');
+    await waitFor(() => expect(getAllKeyValues()).toHaveBeenCalled());
+    // Long enough for a loop to show: each attempt fails within a tick.
+    await new Promise(r => setTimeout(r, 100));
+    expect(getAllKeyValues()).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the exact field', 'ResourceAttributes.service.name:'],
+    [
+      'the exact field behind an operator',
+      '-(ResourceAttributes.service.name:',
+    ],
+    ['the only field ending in the typed segments', 'service.name:fro'],
+    ['the field typed in another case', 'resourceattributes.service.name:'],
+    ['the only field ending in the typed text', 'ice.name:fro'],
+  ])('fetches values for %s', async (_, value) => {
+    render(value);
+    await waitFor(() =>
+      expect(fetchedKeys()).toEqual([expect.stringContaining('service.name')]),
+    );
+  });
+
+  it.each([
+    ['a field ending no field has', 'xyz.name:fro'],
+    ['segments without a colon yet', 'service.name'],
+  ])('fetches nothing for %s', async (_, value) => {
+    render(value);
+    // Give a fetch the chance to start before asserting it didn't.
+    await new Promise(r => setTimeout(r, 50));
+    expect(getAllKeyValues()).not.toHaveBeenCalled();
   });
 });
 

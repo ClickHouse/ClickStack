@@ -241,6 +241,7 @@ export default function SearchWhereInput({
               sourceId={sourceId}
               parentRef={parentRef}
               enableVariables={enableVariables}
+              enableValueCompletion
             />
           ) : (
             <SearchInputV2
