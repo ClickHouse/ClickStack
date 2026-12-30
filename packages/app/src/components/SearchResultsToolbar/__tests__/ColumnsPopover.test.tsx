@@ -81,7 +81,7 @@ describe('ColumnsPopover', () => {
     });
     openPopover();
     fireEvent.click(await screen.findByLabelText('Remove Timestamp'));
-    expect(screen.getByText('No columns selected.')).toBeInTheDocument();
+    expect(screen.getByText(/No columns selected/)).toBeInTheDocument();
     expect(
       screen.queryByLabelText('Remove ServiceName'),
     ).not.toBeInTheDocument();
@@ -96,6 +96,80 @@ describe('ColumnsPopover', () => {
     expect(
       screen.queryByLabelText('Remove ServiceName'),
     ).not.toBeInTheDocument();
+  });
+
+  it('clears every column, then applies only the ones picked after', async () => {
+    const { onApply } = renderPopover();
+    openPopover();
+    expect(await screen.findByTestId('search-columns-count')).toHaveTextContent(
+      '2 selected',
+    );
+    fireEvent.click(screen.getByTestId('search-columns-clear-all'));
+
+    expect(screen.getByText(/No columns selected/)).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('search-columns-clear-all'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('search-columns-button-apply')).toBeDisabled();
+    expect(onApply).not.toHaveBeenCalled();
+
+    const input = screen.getByPlaceholderText('Search columns');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'Severity' } });
+    fireEvent.click(await screen.findByText('SeverityText'));
+    fireEvent.click(screen.getByTestId('search-columns-button-apply'));
+    expect(onApply).toHaveBeenCalledWith('SeverityText');
+  });
+
+  it('opens the suggestions on focus, except when Clear all moves it', async () => {
+    renderPopover();
+    openPopover();
+    const input = await screen.findByPlaceholderText('Search columns');
+    // Read the state from the input: a listbox query misses the open list in
+    // jsdom, so asserting that it is absent would always pass.
+    const isOpen = () => input.hasAttribute('data-expanded');
+
+    fireEvent.focus(input);
+    expect(isOpen()).toBe(true);
+    fireEvent.blur(input);
+    expect(isOpen()).toBe(false);
+
+    fireEvent.click(screen.getByTestId('search-columns-clear-all'));
+    expect(input).toHaveFocus();
+    expect(isOpen()).toBe(false);
+
+    fireEvent.click(input);
+    expect(isOpen()).toBe(true);
+  });
+
+  it('moves focus to the search field when the last column is removed', async () => {
+    renderPopover({ value: 'Body', defaultValue: 'Timestamp' });
+    openPopover();
+    fireEvent.click(await screen.findByLabelText('Remove Body'));
+    expect(screen.getByPlaceholderText('Search columns')).toHaveFocus();
+    expect(screen.getByPlaceholderText('Search columns')).not.toHaveAttribute(
+      'data-expanded',
+    );
+  });
+
+  it('keeps focus in the list when a column is removed', async () => {
+    renderPopover({ value: 'Timestamp, ServiceName, Body' });
+    openPopover();
+    fireEvent.click(await screen.findByLabelText('Remove ServiceName'));
+    expect(screen.getByLabelText('Remove Body')).toHaveFocus();
+    fireEvent.click(screen.getByLabelText('Remove Body'));
+    expect(screen.getByLabelText('Remove Timestamp')).toHaveFocus();
+  });
+
+  it('restores the default columns after clearing', async () => {
+    renderPopover();
+    openPopover();
+    fireEvent.click(await screen.findByTestId('search-columns-clear-all'));
+    fireEvent.click(screen.getByTestId('search-columns-button-reset'));
+    expect(screen.getByLabelText('Remove ServiceName')).toBeInTheDocument();
+    expect(screen.getByTestId('search-columns-count')).toHaveTextContent(
+      '3 selected',
+    );
   });
 
   it('keeps a backtick-quoted name when another column is removed', async () => {
@@ -229,6 +303,7 @@ describe('ColumnsPopover', () => {
     it('renames an alias on Enter', async () => {
       const { onApply, input } = await openWithTz();
       expect(input).toHaveValue(tz);
+      expect(screen.queryByLabelText(`Remove ${tz}`)).not.toBeInTheDocument();
       fireEvent.change(input, {
         target: { value: `LogAttributes['tz'] AS "timezone"` },
       });
