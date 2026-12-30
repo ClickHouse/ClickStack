@@ -136,6 +136,7 @@ export function TableOptionsMenu({
       position="bottom-end"
       width={280}
       trapFocus
+      returnFocus
       withinPortal
       shadow="md"
     >
