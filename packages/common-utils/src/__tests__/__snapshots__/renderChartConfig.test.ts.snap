@@ -770,7 +770,7 @@ exports[`renderChartConfig k8s semantic convention migrations should generate SQ
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -803,7 +803,7 @@ exports[`renderChartConfig k8s semantic convention migrations should handle metr
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -836,7 +836,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) composes 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -865,7 +865,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) composes 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -898,7 +898,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) formulas 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -927,7 +927,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) formulas 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -960,7 +960,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) formulas 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -993,7 +993,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1022,7 +1022,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1231,7 +1231,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1260,7 +1260,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1293,7 +1293,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1322,7 +1322,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1355,7 +1355,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) pads grou
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1476,7 +1476,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) renders a
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1505,7 +1505,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) renders a
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1572,7 +1572,7 @@ exports[`renderChartConfig should generate sql for a single gauge metric 1`] = `
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
