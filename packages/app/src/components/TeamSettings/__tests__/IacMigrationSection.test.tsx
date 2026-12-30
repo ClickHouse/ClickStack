@@ -77,13 +77,13 @@ function renderSection() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MantineProvider>
-        <IacMigrationSection />
-      </MantineProvider>
-    </QueryClientProvider>,
-  );
+  return render(<IacMigrationSection />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        <MantineProvider>{children}</MantineProvider>
+      </QueryClientProvider>
+    ),
+  });
 }
 
 // The checkbox list and the truncation labels both read RESOURCE_TYPE_ORDER,
@@ -122,6 +122,33 @@ describe('IacMigrationSection', () => {
     expect(screen.getByText('Dashboards (2)')).toBeInTheDocument();
     expect(screen.getByText('Alerts (3)')).toBeInTheDocument();
     expect(screen.getByText(/1 alert will be skipped/)).toBeInTheDocument();
+  });
+
+  it('clears only empty selections when resource counts arrive', () => {
+    useIacImportManifest.mockReturnValue({ isLoading: true, refetch });
+    const { rerender } = renderSection();
+
+    for (const label of [/Dashboards/, /Alerts/, /Saved searches/]) {
+      const checkbox = screen.getByLabelText(label);
+      expect(checkbox).toBeChecked();
+      expect(checkbox).toBeEnabled();
+    }
+    expect(screen.getByTestId('iac-download-button')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+
+    useIacImportManifest.mockReturnValue({
+      data: { ...MANIFEST, dashboards: [] },
+      isLoading: false,
+      refetch,
+    });
+    rerender(<IacMigrationSection />);
+
+    const dashboards = screen.getByLabelText('Dashboards (0)');
+    expect(dashboards).not.toBeChecked();
+    expect(dashboards).toBeDisabled();
+    expect(screen.getByLabelText('Alerts (3)')).toBeChecked();
+    expect(screen.getByLabelText('Saved searches (1)')).not.toBeChecked();
+    expect(screen.getByTestId('iac-download-button')).toBeEnabled();
   });
 
   it('downloads a .tf import file for the selected types', async () => {
@@ -196,7 +223,11 @@ describe('IacMigrationSection', () => {
   it('rebuilds the file from a refetch rather than the cached manifest', async () => {
     refetch.mockResolvedValue({
       isSuccess: true,
-      data: { ...MANIFEST, dashboards: [{ id: '9'.repeat(24), name: 'D9' }] },
+      data: {
+        ...MANIFEST,
+        dashboards: [{ id: '9'.repeat(24), name: 'D9' }],
+        alerts: [],
+      },
     });
     renderSection();
 
@@ -207,6 +238,60 @@ describe('IacMigrationSection', () => {
     const [content] = downloadTextFile.mock.calls[0];
     expect(content).toContain('9'.repeat(24));
     expect(content).not.toContain('1'.repeat(24));
+    expect(content).not.toContain('clickhouse_clickstack_alert.');
+  });
+
+  it('keeps new dashboards out of repeat downloads until explicitly selected', async () => {
+    useIacImportManifest.mockReturnValue({
+      data: {
+        ...MANIFEST,
+        dashboards: [],
+        connections: [{ id: '8'.repeat(24), name: 'Old connection' }],
+      },
+      refetch,
+    });
+    refetch.mockImplementation(async () => {
+      const data = { ...MANIFEST, truncatedTypes: ['dashboards'] };
+      useIacImportManifest.mockReturnValue({ data, refetch });
+      return { data, isSuccess: true };
+    });
+
+    renderSection();
+    const download = screen.getByTestId('iac-download-button');
+    const dashboards = screen.getByLabelText(/Dashboards/);
+    expect(dashboards).toBeDisabled();
+    expect(dashboards).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Alerts/));
+    fireEvent.click(screen.getByLabelText(/Saved searches/));
+    fireEvent.click(screen.getByLabelText(/Connections/));
+    fireEvent.click(download);
+
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(1));
+    const [content] = downloadTextFile.mock.calls[0];
+    expect(content).toContain(
+      `connection_${'6'.repeat(24)}_id = "${'6'.repeat(24)}"`,
+    );
+    expect(content).not.toContain('8'.repeat(24));
+    expect(content).not.toMatch(/^import \{/m);
+    expect(content).not.toContain('PARTIAL EXPORT');
+
+    const refreshedDashboards = screen.getByLabelText('Dashboards (2)');
+    expect(refreshedDashboards).toBeEnabled();
+    expect(refreshedDashboards).not.toBeChecked();
+    expect(screen.getByLabelText(/Alerts/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Saved searches/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Connections/)).toBeChecked();
+
+    fireEvent.click(download);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(2));
+    expect(downloadTextFile.mock.calls[1][0]).toBe(content);
+
+    fireEvent.click(refreshedDashboards);
+    fireEvent.click(download);
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(3));
+    const [withDashboards] = downloadTextFile.mock.calls[2];
+    expect(withDashboards).toContain('clickhouse_clickstack_dashboard.');
+    expect(withDashboards).toContain('PARTIAL EXPORT');
   });
 
   // TanStack keeps the last successful payload in `data` when a refetch
@@ -293,8 +378,11 @@ describe('IacMigrationSection', () => {
       expect(screen.getByText("Couldn't build the file")).toBeInTheDocument(),
     );
     expect(downloadTextFile).not.toHaveBeenCalled();
-    for (const checkbox of screen.getAllByRole('checkbox')) {
-      expect(checkbox).toBeEnabled();
+    for (const { label, key } of Object.values(RESOURCE_TYPE_OPTIONS)) {
+      const count = MANIFEST[key].length;
+      const checkbox = screen.getByLabelText(`${label} (${count})`);
+      if (count === 0) expect(checkbox).toBeDisabled();
+      else expect(checkbox).toBeEnabled();
     }
     expect(download).toBeEnabled();
 
@@ -347,7 +435,7 @@ describe('IacMigrationSection', () => {
   // their download is complete.
   it('stays silent when only an unselected type was truncated', () => {
     useIacImportManifest.mockReturnValue({
-      data: { ...MANIFEST, truncatedTypes: ['webhooks'] },
+      data: { ...MANIFEST, truncatedTypes: ['connections'] },
       isLoading: false,
       isError: false,
       isRefetching: false,
