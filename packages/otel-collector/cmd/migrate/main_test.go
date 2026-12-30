@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -1292,5 +1293,57 @@ SETTINGS ttl_only_drop_parts = 1;`
 
 	if string(got) != expected {
 		t.Errorf("processSchemaDir output mismatch\ngot:\n%s\nwant:\n%s", string(got), expected)
+	}
+}
+
+func TestSeedSchemasMapColumnCodecs(t *testing.T) {
+	seedDir := filepath.Join("..", "..", "..", "..", "docker", "otel-collector", "schema", "seed")
+	entries, err := os.ReadDir(seedDir)
+	if err != nil {
+		t.Fatalf("failed to read seed schema dir %s: %v", seedDir, err)
+	}
+
+	colRe := regexp.MustCompile("^\\s*`([^`]+)`\\s+(.*)$")
+	mapTypeRe := regexp.MustCompile(`^(?:Array\()?\s*Map\(`)
+	zstdRe := regexp.MustCompile(`ZSTD\(\d+\)`)
+
+	mapColumnsChecked := 0
+	nonMapZstdColumnsChecked := 0
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		path := filepath.Join(seedDir, entry.Name())
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", path, err)
+		}
+
+		for lineNum, line := range strings.Split(string(content), "\n") {
+			m := colRe.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			colName, rest := m[1], m[2]
+			if mapTypeRe.MatchString(rest) {
+				mapColumnsChecked++
+				if !strings.Contains(rest, "CODEC(ZSTD(6))") {
+					t.Errorf("%s:%d: Map column %q must use CODEC(ZSTD(6)), got: %s", entry.Name(), lineNum+1, colName, strings.TrimSpace(line))
+				}
+			} else if zstdCodec := zstdRe.FindString(rest); zstdCodec != "" {
+				nonMapZstdColumnsChecked++
+				if zstdCodec != "ZSTD(3)" {
+					t.Errorf("%s:%d: non-Map column %q should keep ZSTD(3), got %s: %s", entry.Name(), lineNum+1, colName, zstdCodec, strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+
+	if mapColumnsChecked == 0 {
+		t.Fatal("expected to check Map columns in seed schemas, found none")
+	}
+	if nonMapZstdColumnsChecked == 0 {
+		t.Fatal("expected to check non-Map ZSTD columns in seed schemas, found none")
 	}
 }
