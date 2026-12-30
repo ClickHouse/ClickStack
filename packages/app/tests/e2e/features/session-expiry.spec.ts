@@ -19,6 +19,10 @@ test.describe('Session expiry', { tag: ['@full-stack'] }, () => {
     const firstCheck = loginTeamCheck();
 
     await context.clearCookies();
+    // Rerunning the same search is served from the cache, so change it to
+    // send a new query through the proxy.
+    await searchPage.whereInput.typeLucene('ServiceName:api-server');
+    await page.keyboard.press('Escape');
     await searchPage.submitButton.click();
 
     await expect(page).toHaveURL(/\/login/);
