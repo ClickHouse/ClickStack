@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 
 import styles from './PageHeader.module.scss';
@@ -84,22 +83,6 @@ export function PageHeader({
   const hasBreadcrumbs = breadcrumbs != null;
   const hasStickyRow = stickyRow != null;
 
-  // Detect when the sticky row reaches `top: 0` of the scroll container.
-  // `IntersectionObserver` with `rootMargin: -1px` at the top fires the
-  // moment the row's top edge is clipped by the viewport (i.e. it has
-  // become stuck). Exposed as `data-stuck` on the row.
-  const stickyRowRef = useRef<HTMLDivElement>(null);
-  const [isStuck, setIsStuck] = useState(false);
-  useEffect(() => {
-    const node = stickyRowRef.current;
-    if (!node || !hasStickyRow) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsStuck(entry.intersectionRatio < 1),
-      { threshold: [1], rootMargin: '-1px 0px 0px 0px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasStickyRow]);
   // When a `stickyRow` is provided, the chrome above it scrolls with the
   // page. The chrome and the sticky row render as siblings (Fragment) so
   // the sticky row's containing block is the page layout root rather
@@ -160,12 +143,7 @@ export function PageHeader({
   return (
     <>
       {chrome}
-      <div
-        ref={stickyRowRef}
-        className={styles.stickyRow}
-        data-stuck={isStuck ? 'true' : undefined}
-        data-testid="page-header-sticky-row"
-      >
+      <div className={styles.stickyRow} data-testid="page-header-sticky-row">
         {stickyRow}
       </div>
     </>
