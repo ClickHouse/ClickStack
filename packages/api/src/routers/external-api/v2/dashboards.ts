@@ -2567,6 +2567,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           default: 1
  *           description: Must be 1 if provided. The variable is always single-select.
  *           example: 1
+ *         autoSelectOnlyOption:
+ *           type: boolean
+ *           default: false
+ *           description: |
+ *             Selects the only option automatically whenever the dropdown offers
+ *             exactly one, replacing a selection it no longer offers.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]
@@ -2682,6 +2689,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           default: 1
  *           description: Must be 1 if provided. The variable is always single-select.
  *           example: 1
+ *         autoSelectOnlyOption:
+ *           type: boolean
+ *           default: false
+ *           description: |
+ *             Selects the only option automatically whenever the dropdown offers
+ *             exactly one, replacing a selection it no longer offers.
+ *           example: true
  *         isBroadcastEnabled:
  *           type: boolean
  *           enum: [false]
@@ -2812,6 +2826,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             the filter single-select. Omit the field for the default multi-select
  *             behavior.
  *           example: 1
+ *         autoSelectOnlyOption:
+ *           type: boolean
+ *           default: false
+ *           description: |
+ *             Selects the only option automatically whenever the dropdown offers
+ *             exactly one, replacing a selection it no longer offers.
+ *           example: true
  *
  *     StaticListFilterInput:
  *       type: object
@@ -2914,6 +2935,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             the filter single-select. Omit the field for the default multi-select
  *             behavior.
  *           example: 1
+ *         autoSelectOnlyOption:
+ *           type: boolean
+ *           default: false
+ *           description: |
+ *             Selects the only option automatically whenever the dropdown offers
+ *             exactly one, replacing a selection it no longer offers.
+ *           example: true
  *
  *     PrometheusLabelFilterInput:
  *       type: object
@@ -3011,6 +3039,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *             the filter single-select. Omit the field for the default multi-select
  *             behavior.
  *           example: 1
+ *         autoSelectOnlyOption:
+ *           type: boolean
+ *           default: false
+ *           description: |
+ *             Selects the only option automatically whenever the dropdown offers
+ *             exactly one, replacing a selection it no longer offers.
+ *           example: true
  *
  *     SqlQueryFilterInput:
  *       type: object
@@ -3110,6 +3145,13 @@ const EXTERNAL_DASHBOARD_PROJECTION = {
  *           enum: [1]
  *           description: Set to 1 to make the filter single-select.
  *           example: 1
+ *         autoSelectOnlyOption:
+ *           type: boolean
+ *           default: false
+ *           description: |
+ *             Selects the only option automatically whenever the dropdown offers
+ *             exactly one, replacing a selection it no longer offers.
+ *           example: true
  *
  *     AdhocFilterInput:
  *       type: object

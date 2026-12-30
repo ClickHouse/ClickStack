@@ -1105,6 +1105,13 @@ export function isFilterGlobalRequirement(
   return 'isGlobalRequirement' in filter && !!filter.isGlobalRequirement;
 }
 
+/** Whether the dashboard selects the filter's only option by itself. */
+export function isFilterAutoSelectEnabled(
+  filter: DashboardFilter | { autoSelectOnlyOption?: boolean },
+): boolean {
+  return 'autoSelectOnlyOption' in filter && !!filter.autoSelectOnlyOption;
+}
+
 /** The discriminant every dashboard-filter shape carries. */
 export type DashboardFilterKind = DashboardFilter['type'];
 

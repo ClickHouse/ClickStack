@@ -412,12 +412,15 @@ export function useQueriedDashboardFilterValues({
   // Failed filter IDs are tracked separately so callers can surface a warning
   // while keeping the control interactive.
   const { data: flattenedData, erroredFilterIds } = useMemo(() => {
-    const map = new Map<string, { values: string[]; isLoading: boolean }>();
+    const map = new Map<
+      string,
+      { values: string[]; isLoading: boolean; isPlaceholder?: boolean }
+    >();
     const errored = new Set<string>();
     results.forEach((result, resultIndex) => {
       const call = calls[resultIndex];
       if (!call) return;
-      const { isLoading, isError, data = [] } = result;
+      const { isLoading, isError, isPlaceholderData, data = [] } = result;
       const valuesByExpression = new Map<string, string[]>(
         data.map(({ key, value }) => [key, value.map(v => v.toString())]),
       );
@@ -425,7 +428,11 @@ export function useQueriedDashboardFilterValues({
         const filterIds = call.filterIds?.[keyIndex] ?? [];
         const values = valuesByExpression.get(expression) ?? [];
         for (const filterId of filterIds) {
-          map.set(filterId, { values, isLoading });
+          map.set(filterId, {
+            values,
+            isLoading,
+            ...(isPlaceholderData ? { isPlaceholder: true } : {}),
+          });
           if (isError) {
             errored.add(filterId);
           }

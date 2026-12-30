@@ -2526,6 +2526,11 @@ const dashboardFilterBaseSchema = z.object({
    * Ignored unless `minSelections` marks the filter required.
    */
   isGlobalRequirement: z.boolean().optional(),
+  /**
+   * Whether the dashboard selects the dropdown's only option by itself, for as
+   * long as it offers exactly one. Undefined / missing means it doesn't.
+   */
+  autoSelectOnlyOption: z.boolean().optional(),
 });
 
 /**
@@ -2630,7 +2635,12 @@ export const SqlQueryDashboardFilterSchema = dashboardFilterBaseSchema.extend({
  * without stripping, so an omitted key would otherwise still be stored.
  */
 export const AdhocDashboardFilterSchema = dashboardFilterBaseSchema
-  .omit({ minSelections: true, maxSelections: true, isGlobalRequirement: true })
+  .omit({
+    minSelections: true,
+    maxSelections: true,
+    isGlobalRequirement: true,
+    autoSelectOnlyOption: true,
+  })
   .extend({
     type: z.literal(DashboardFilterType.enum.ADHOC),
     sourceType: AdhocFilterSourceTypeSchema,

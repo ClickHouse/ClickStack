@@ -594,6 +594,11 @@ describe('DashboardFilterSchema static-list variant', () => {
     expect(DashboardFilterSchema.parse(withAll)).toEqual(withAll);
   });
 
+  it('keeps autoSelectOnlyOption', () => {
+    const withAutoSelect = { ...staticFilter, autoSelectOnlyOption: true };
+    expect(DashboardFilterSchema.parse(withAutoSelect)).toEqual(withAutoSelect);
+  });
+
   it('rejects an unknown filter type at the discriminator', () => {
     const result = DashboardFilterSchema.safeParse({
       ...staticFilter,

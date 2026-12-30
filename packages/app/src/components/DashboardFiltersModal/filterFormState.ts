@@ -1,6 +1,7 @@
 import { Control } from 'react-hook-form';
 import {
   getFilterVariableName,
+  isFilterAutoSelectEnabled,
   isFilterBroadcastEnabled,
   isFilterGlobalRequirement,
   isFilterRequired,
@@ -87,6 +88,7 @@ export const toFormValues = (
     isRequired: filter ? isFilterRequired(filter) : false,
     isGlobalRequirement: filter ? isFilterGlobalRequirement(filter) : false,
     isSingleSelect: filter ? isFilterSingleSelect(filter) : false,
+    autoSelectOnlyOption: filter ? isFilterAutoSelectEnabled(filter) : false,
 
     // QUERY_EXPRESSION fields
     expression: queried?.expression ?? '',
@@ -137,9 +139,18 @@ export const toFormValues = (
 /** Normalizes the form values into the filter that gets stored. */
 export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
   // Pulled out of the spread below so no key is stored unless it's relevant
-  const { isRequired, isGlobalRequirement, isSingleSelect, allowAll, ...rest } =
-    values;
+  const {
+    isRequired,
+    isGlobalRequirement,
+    isSingleSelect,
+    allowAll,
+    autoSelectOnlyOption,
+    ...rest
+  } = values;
+  // False isn't stored
+  const autoSelect = autoSelectOnlyOption ? { autoSelectOnlyOption: true } : {};
   const selectionLimits = {
+    ...autoSelect,
     ...(isRequired
       ? {
           minSelections: 1,
@@ -209,6 +220,7 @@ export const toSavedFilter = (values: FilterFormValues): DashboardFilter => {
       minSelections: 1,
       maxSelections: 1,
       ...(isGlobalRequirement ? { isGlobalRequirement: true } : {}),
+      ...autoSelect,
       isBroadcastEnabled: false,
       isVariableEnabled: true,
       variableName: getFilterVariableName(values),
