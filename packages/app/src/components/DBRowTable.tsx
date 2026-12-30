@@ -627,8 +627,12 @@ export const RawLogTable = memo(
       csvColumns,
     );
 
+    const [showRowSelectionPref, setShowRowSelectionPref] =
+      useLocalStorage<boolean>(`${tableId}-show-row-selection`, true);
+    const showRowSelection = enableRowSelection && showRowSelectionPref;
+
     const rowSelection = useRowSelection(dedupedRows, {
-      enabled: enableRowSelection,
+      enabled: showRowSelection,
       resetKey: selectionResetKey,
       onSelectionChange: onSelectedRowsChange,
     });
@@ -675,7 +679,7 @@ export const RawLogTable = memo(
 
     const leadingColumnsWidth =
       (showExpandButton ? EXPAND_COLUMN_SIZE : 0) +
-      (enableRowSelection ? ROW_SELECTION_COLUMN_WIDTH : 0);
+      (showRowSelection ? ROW_SELECTION_COLUMN_WIDTH : 0);
 
     const lastColumnWidth = useMemo(() => {
       if (tableColumns.length === 0) return MIN_LAST_COLUMN_WIDTH;
@@ -1133,8 +1137,9 @@ export const RawLogTable = memo(
     // In the bar above the scroll area when there is one, so a wide table
     // can't scroll these out of view.
     const controlsAboveTable = toolbarLeading != null;
-    const rowSelectionMenu = enableRowSelection ? (
+    const rowSelectionMenu = showRowSelection ? (
       <RowSelectionMenu
+        compact={!controlsAboveTable}
         selectedCount={rowSelection.selectedCount}
         getSelectedRows={rowSelection.getSelectedRows}
         columns={csvColumns}
@@ -1154,6 +1159,19 @@ export const RawLogTable = memo(
                     setUserPreference({
                       severityDisplay: checked ? 'bar' : 'text',
                     }),
+                }
+              : undefined
+          }
+          rowSelection={
+            enableRowSelection
+              ? {
+                  checked: showRowSelectionPref,
+                  onChange: checked => {
+                    setShowRowSelectionPref(checked);
+                    if (!checked) {
+                      rowSelection.clearSelection();
+                    }
+                  },
                 }
               : undefined
           }
@@ -1240,9 +1258,7 @@ export const RawLogTable = memo(
               />
             )}
             <table
-              className={cx(styles.table, {
-                [styles.selectionActive]: rowSelection.selectedCount > 0,
-              })}
+              className={styles.table}
               style={{ minWidth: tableMinWidth }}
               id={tableId}
               ref={tableRef}
@@ -1251,7 +1267,7 @@ export const RawLogTable = memo(
                 {displayedColumns.length > 0 &&
                   table.getHeaderGroups().map(headerGroup => (
                     <tr key={headerGroup.id}>
-                      {enableRowSelection && <RowSelectionHeaderCell />}
+                      {showRowSelection && <RowSelectionHeaderCell />}
                       {headerGroup.headers.map((header, headerIndex) => {
                         const isLast =
                           headerIndex === headerGroup.headers.length - 1;
@@ -1302,7 +1318,7 @@ export const RawLogTable = memo(
                 const rowId = getRowId(row.original);
                 const isExpanded = expandedRows[rowId] ?? false;
                 const isRowSelected =
-                  enableRowSelection && rowSelection.isSelected(rowId);
+                  showRowSelection && rowSelection.isSelected(rowId);
 
                 return (
                   // A row and its inline expansion are two `tr`s but one
@@ -1324,7 +1340,7 @@ export const RawLogTable = memo(
                         [styles.tableRow__multiSelected]: isRowSelected,
                       })}
                     >
-                      {enableRowSelection && (
+                      {showRowSelection && (
                         <RowSelectionCell
                           rowId={rowId}
                           isSelected={isRowSelected}
@@ -1471,7 +1487,7 @@ export const RawLogTable = memo(
                     {showExpandButton && isExpanded && (
                       <ExpandedLogRow
                         columnsLength={
-                          columns.length + (enableRowSelection ? 1 : 0)
+                          columns.length + (showRowSelection ? 1 : 0)
                         }
                         virtualKey={virtualRow.key.toString()}
                         source={source}
