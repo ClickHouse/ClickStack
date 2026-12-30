@@ -89,6 +89,17 @@ export function ColumnsPopover({
     [fieldOptions, items],
   );
 
+  const sqlPlaceholder = useMemo(() => {
+    const defaultCols = splitAndTrimWithBracket(defaultValue);
+    const sample = (defaultCols.length > 0 ? defaultCols : fieldOptions).slice(
+      0,
+      3,
+    );
+    return sample.length > 0
+      ? sample.join(', ')
+      : 'Timestamp, ServiceName, Body';
+  }, [defaultValue, fieldOptions]);
+
   const addColumn = (column: string) => {
     const trimmed = column.trim();
     if (trimmed && !isColumnInSelect(items, trimmed)) {
@@ -290,7 +301,7 @@ export function ColumnsPopover({
             tableConnection={tableConnection}
             value={draft}
             onChange={setDraft}
-            placeholder="Timestamp, ServiceName, Body"
+            placeholder={sqlPlaceholder}
             onSubmit={apply}
             label="SELECT"
             size="xs"

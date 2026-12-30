@@ -97,6 +97,10 @@ export function SortPopover({
     setSearch('');
   };
 
+  const sqlPlaceholder =
+    defaultValue.trim() ||
+    (fieldOptions[0] ? `${fieldOptions[0]} DESC` : 'Timestamp DESC');
+
   return (
     <ClausePopover
       name="Sort"
@@ -215,7 +219,7 @@ export function SortPopover({
               setDraft(sql);
               setKeys(toRows(parseSortKeys(sql)));
             }}
-            placeholder="Timestamp DESC"
+            placeholder={sqlPlaceholder}
             onSubmit={apply}
             label="ORDER BY"
             size="xs"
