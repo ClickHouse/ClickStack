@@ -25,18 +25,16 @@ test.describe('Search row multi-select', { tag: '@search' }, () => {
       await searchPage.table.selectRows([0]);
       await expect(searchPage.selectionCount).toBeVisible();
 
-      await page.getByTestId('table-options-button').click();
-      await page.getByTestId('row-selection-toggle').click();
+      await searchPage.toggleRowCheckboxes();
 
       await expect(searchPage.table.getRowCheckbox(0)).toBeHidden();
       await expect(searchPage.selectionCount).toBeHidden();
 
       await page.reload();
-      await searchPage.table.waitForRowsToLoad();
+      await searchPage.table.waitForRowsToPopulate();
       await expect(searchPage.table.getRowCheckbox(0)).toBeHidden();
 
-      await page.getByTestId('table-options-button').click();
-      await page.getByTestId('row-selection-toggle').click();
+      await searchPage.toggleRowCheckboxes();
       await expect(searchPage.table.getRowCheckbox(0)).toBeVisible();
     },
   );

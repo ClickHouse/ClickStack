@@ -290,6 +290,12 @@ export class SearchPage {
     return this.page.getByTestId('row-selection-count');
   }
 
+  /** Flips "Show row checkboxes" in the table's Options menu. */
+  async toggleRowCheckboxes() {
+    await this.page.getByTestId('table-options-button').click();
+    await this.page.getByTestId('row-selection-toggle').click();
+  }
+
   /** Only rendered while live tail is stopped. */
   get resumeLiveTailButton() {
     return this.page.getByRole('button', { name: 'Resume live tail' });
