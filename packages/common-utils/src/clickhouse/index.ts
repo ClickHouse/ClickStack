@@ -1,13 +1,13 @@
-import type { ClickHouseClient as NodeClickHouseClient } from '@clickhouse/client';
 import type {
   BaseResultSet,
+  ClickHouseClient as NodeClickHouseClient,
   ClickHouseSettings,
   DataFormat,
   Logger,
   ResponseHeaders,
   ResponseJSON,
   Row,
-} from '@clickhouse/client-common';
+} from '@clickhouse/client';
 import type { ClickHouseClient as WebClickHouseClient } from '@clickhouse/client-web';
 import * as SQLParser from 'node-sql-parser';
 
@@ -43,7 +43,6 @@ import {
   QueryAttribution,
 } from './attribution';
 
-// export @clickhouse/client-common types
 export type {
   BaseResultSet,
   ClickHouseSettings,
@@ -996,11 +995,7 @@ function selectColumnsToAliasMap(
 
   // Replace the JSON replacement tokens with the original JSON expressions
   for (const [alias, aliasExpression] of Object.entries(aliasMap)) {
-    for (const [replacement, original] of jsonReplacements) {
-      if (aliasExpression.includes(replacement)) {
-        aliasMap[alias] = aliasExpression.replaceAll(replacement, original);
-      }
-    }
+    aliasMap[alias] = restoreReplacements(aliasExpression, jsonReplacements);
   }
 
   // Replace the backticked identifier replacements with the original quoted identifiers

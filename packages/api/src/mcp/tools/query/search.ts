@@ -233,6 +233,9 @@ export function registerSearch({ context, registerTool }: ToolRegistrar) {
                   // (already subject to maxResults and trim limits).
                   returnedRowCountBeforeDenoise: rows.length,
                   filteredRowCount: denoised.rows.length,
+                  ...(denoised.sampleRateCorrected
+                    ? { sampleRateCorrected: true }
+                    : {}),
                   ...(denoised.skipped ? { skipped: denoised.skipped } : {}),
                 },
                 ...partialFields,

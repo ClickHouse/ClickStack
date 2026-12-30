@@ -257,6 +257,16 @@ describe('chSqlToAliasMap - alias unit test', () => {
     };
     expect(res).toEqual(aliasMap);
   });
+
+  it('restores both JSON paths in one alias expression', () => {
+    const res = chSqlToAliasMap({
+      sql: 'SELECT concat(LogAttributes.a, LogAttributes.b) AS both FROM otel_logs',
+      params: {},
+    });
+    expect(res).toEqual({
+      both: 'concat(LogAttributes.a, LogAttributes.b)',
+    });
+  });
 });
 
 describe('chSqlToAliasMap - resilient parsing of ClickHouse-specific SQL', () => {
