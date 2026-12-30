@@ -165,11 +165,13 @@ Detail-page headers (`DBDashboardPage.tsx`, `SavedSearchHeader.tsx`) share one v
   - **Single-purpose utilities & toggles** (Info `(i)`, Favorite, Sharing, Copy link, Versions, Code, Terraform, Download, Overflow): `ActionIcon variant="secondary" size="input-xs"` with `14px` icon, `Tooltip`, and `aria-label`. Do not mix `variant="subtle"` (borderless) icons into Row 1; keep `variant="subtle"` for dense list rows/cards.
 - **Overflow menu icon:** always `IconDotsVertical` (`⋮`) in `ActionIcon variant="secondary" size="input-xs"`.
 - **Left-to-right order:** `[transient save status]` → `Info (i)` → `Favorite` → `Tags` → `utilities (Sharing, Link, Versions, Code, Terraform)` → `Overflow (⋮)` → `[Primary CTA]`.
-- **Row separation:** never mix data/query controls (time picker, refresh, search, filters, granularity, Run) into Row 1 `actions` — put them in `stickyRow`.
+- **Row separation:** keep query/filter inputs (search, filters, granularity, Run) in `stickyRow`. When Row 1 has room, a few global controls (e.g., `TimePicker` + refresh) may stay in Row 1 `actions` (compact sizing: `TimePicker size="xs"`, `ActionIcon size="input-xs"`) and move to `stickyRow` (`size="sm"` / `input-sm`) once the viewport is too narrow for them (e.g., `<= 1360px`).
+  - **Keep the controls pinned at every width.** Above the breakpoint, pass no `stickyRow`: Row 1 is then one sticky bar with the controls. At or below it, pass `stickyRow` with the controls: Row 2 is the sticky bar and Row 1 scrolls away. Do not keep the controls in Row 1 while the page also has a `stickyRow`, because Row 1 scrolls away and takes them with it.
+  - **Only use this when the page has no other `stickyRow` controls above the breakpoint.** If it does, those controls need Row 2 at wide widths too, so the moved controls must stay in Row 2.
 
 ## Row 2 controls (`stickyRow`)
 
-Query controls use input height (36px), not the Row 1 compact height. Text inputs such as search need the room to type in, and matching the taller height keeps the second row visually separate from Row 1.
+Query controls in `stickyRow` use input height (36px), not the Row 1 compact height. Text inputs such as search need the room to type in, and matching the taller height keeps the second row visually separate from Row 1. Controls that move from Row 1 into `stickyRow` switch to `sm` / `input-sm` so they line up with the other Row 2 controls. The height change happens only when the viewport crosses the breakpoint.
 
 - **Buttons (Run, Live):** `size="sm"`.
 - **Selects (granularity):** `size="sm"`. Search and time picker use the 36px input height.
