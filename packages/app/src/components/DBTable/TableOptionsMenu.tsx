@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
+import { Separator } from '@clickhouse/click-ui';
 import {
   Button,
-  Divider,
   Group,
   Popover,
   Switch,
@@ -169,7 +169,7 @@ export function TableOptionsMenu({
           toggle={wrapLines}
           testId="wrap-lines-toggle"
         />
-        <Divider my={4} />
+        <Separator size="sm" />
         <SectionLabel>Actions</SectionLabel>
         {onShowSql && (
           <ActionRow
