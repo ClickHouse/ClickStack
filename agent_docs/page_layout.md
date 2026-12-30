@@ -38,7 +38,7 @@ Both live next to `withAppNav` in `packages/app/src/layout.tsx`, which wraps pag
 | `stickyRow` | Optional second row pinned below the chrome for query/data controls (e.g. Dashboard query toolbar, time picker + refresh). Pass via `PageLayout`'s `header={<PageHeader ... stickyRow={...} />}` prop (not directly on `PageLayout`). `.stickyRow` is a block container, so wrap multiple controls in `<Group gap="xs" wrap="nowrap">` (add `justify="flex-end"` when the row only has right-aligned controls like a time picker and refresh). |
 | `growing` | Opt in to block padding that only shows once the toolbar outgrows `min-height`. Sessions uses this for its multi-line search; title-only pages omit it. |
 
-Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border, horizontal padding `var(--mantine-spacing-sm)` (same as Search `px="sm"`). Single-row headers keep `min-height: 60px`; stacked header (breadcrumbs + toolbar) grows with content. Pass `growing` when the toolbar can outgrow that min-height (Sessions' multi-line search) so block padding appears only once the row is taller than the bar.
+Header styling is defined in `PageHeader.module.scss`: sticky top, bottom border, horizontal padding `var(--mantine-spacing-sm)` (same as Search `px="sm"`). Every header has `min-height: 48px`, set once on `.header`; do not override it per page. A stacked header (breadcrumbs + toolbar) grows with content. Pass `growing` when the toolbar can outgrow that min-height (Sessions' multi-line search) so block padding appears only once the row is taller than the bar.
 
 ## PageLayout API
 
@@ -165,11 +165,13 @@ Detail-page headers (`DBDashboardPage.tsx`, `SavedSearchHeader.tsx`) share one v
   - **Single-purpose utilities & toggles** (Info `(i)`, Favorite, Sharing, Copy link, Versions, Code, Terraform, Download, Overflow): `ActionIcon variant="secondary" size="input-xs"` with `14px` icon, `Tooltip`, and `aria-label`. Do not mix `variant="subtle"` (borderless) icons into Row 1; keep `variant="subtle"` for dense list rows/cards.
 - **Overflow menu icon:** always `IconDotsVertical` (`⋮`) in `ActionIcon variant="secondary" size="input-xs"`.
 - **Left-to-right order:** `[transient save status]` → `Info (i)` → `Favorite` → `Tags` → `utilities (Sharing, Link, Versions, Code, Terraform)` → `Overflow (⋮)` → `[Primary CTA]`.
-- **Row separation:** never mix data/query controls (time picker, refresh, search, filters, granularity, Run) into Row 1 `actions` — put them in `stickyRow`.
+- **Row separation:** keep query/filter inputs (search, filters, granularity, Run) in `stickyRow`. When Row 1 has room, a few global controls (e.g., `TimePicker` + refresh) may stay in Row 1 `actions` (compact sizing: `TimePicker size="xs"`, `ActionIcon size="input-xs"`) and move to `stickyRow` (`size="sm"` / `input-sm`) once the viewport is too narrow for them (e.g., `<= 1360px`).
+  - **Keep the controls pinned at every width.** Above the breakpoint, pass no `stickyRow`: Row 1 is then one sticky bar with the controls. At or below it, pass `stickyRow` with the controls: Row 2 is the sticky bar and Row 1 scrolls away. Do not keep the controls in Row 1 while the page also has a `stickyRow`, because Row 1 scrolls away and takes them with it.
+  - **Only use this when the page has no other `stickyRow` controls above the breakpoint.** If it does, those controls need Row 2 at wide widths too, so the moved controls must stay in Row 2.
 
 ## Row 2 controls (`stickyRow`)
 
-Query controls use input height (36px), not the Row 1 compact height. Text inputs such as search need the room to type in, and matching the taller height keeps the second row visually separate from Row 1.
+Query controls in `stickyRow` use input height (36px), not the Row 1 compact height. Text inputs such as search need the room to type in, and matching the taller height keeps the second row visually separate from Row 1. Controls that move from Row 1 into `stickyRow` switch to `sm` / `input-sm` so they line up with the other Row 2 controls. The height change happens only when the viewport crosses the breakpoint.
 
 - **Buttons (Run, Live):** `size="sm"`.
 - **Selects (granularity):** `size="sm"`. Search and time picker use the 36px input height.
@@ -190,10 +192,9 @@ Target patterns (being rolled out across existing pages):
 
 - **List pages** (Alerts, Dashboards, Saved Searches) — `PageHeader` with `title` (and Beta badge in `leading` when beta).
 - **Editable detail pages** (`DBDashboardPage.tsx`) — `PageLayout` with `header={<PageHeader leading={breadcrumb} actions={headerActions} stickyRow={queryToolbar} />}`: `Parent / <InlineNameInput size="sm" />` breadcrumb in `leading`, resource actions in `actions`, no Beta badge, and data/query controls (time picker, refresh, search, granularity, Run) in `stickyRow`. Provenance metadata (`Created by`, `Updated … ago`) belongs behind an `(i)` info popover rather than inline header prose. Auto-saving headers only show transient save status while saving (`Saving…`) or on error (`Error saving … Retry?`), and stay silent when idle.
-- **Template dashboards** (Services, Kubernetes, LLM) — `PageLayout` with `header={<PageHeader leading={breadcrumb} stickyRow={queryToolbar} />}`: `Dashboards / <Page>` trail in `leading` (no `title`; LLM keeps its Beta badge beside the trail and its info button in `actions`, see `beta_features.md`). Services and LLM split `stickyRow` into two rows: pickers in the first (Services adds Edit filters on the right), then the SQL/search input on the left of the second with time, refresh, and Run (LLM uses Search) on the right. Kubernetes keeps a single `stickyRow`.
+- **Template dashboards** (Services, Kubernetes, ClickHouse, LLM) — `PageLayout` with `header={<PageHeader leading={breadcrumb} stickyRow={queryToolbar} />}`: `Dashboards / <Page>` trail in `leading` (no `title`; LLM keeps its Beta badge beside the trail and its info button in `actions`, see `beta_features.md`). Services and LLM split `stickyRow` into two rows: pickers in the first (Services adds Edit filters on the right), then the SQL/search input on the left of the second with time, refresh, and Run (LLM uses Search) on the right. Kubernetes and ClickHouse each keep a single `stickyRow`.
 - **Team** — custom `PageHeader` `children` (editable name).
 - **Service Map** — `PageLayout` with `fillViewport`, `breadcrumbs` (page name + Beta badge), `leading` / `actions` (no `title`; top-level tool).
-- **Clickhouse Dashboard** — `PageLayout` with `breadcrumbs`, `leading`, `actions`, `padded` (no `title`).
 - **Client Sessions** — `PageLayout` with custom `PageHeader` containing the full single-row query toolbar.
 
 ## Compact viewports
