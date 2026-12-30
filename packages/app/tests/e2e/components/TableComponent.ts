@@ -390,4 +390,20 @@ export class TableComponent {
       .first()
       .evaluate(label => label.scrollWidth > label.clientWidth);
   }
+
+  /**
+   * Width the columns leave empty on the right of the table
+   */
+  getEmptyWidthRightOfColumns() {
+    return this.tableContainer.evaluate(container => {
+      const headerRights = Array.from(
+        container.querySelectorAll('thead th'),
+      ).map(header => header.getBoundingClientRect().right);
+      return (
+        container.getBoundingClientRect().left +
+        container.clientWidth -
+        Math.max(...headerRights)
+      );
+    });
+  }
 }
