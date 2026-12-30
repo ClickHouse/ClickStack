@@ -12,8 +12,7 @@ import styles from './PageLayout.module.scss';
  *    `breadcrumbs` directly to `PageLayout`. These forward into an
  *    internal `<PageHeader>`. Preferred for the standard
  *    title-or-breadcrumb + horizontal-toolbar layout. Examples:
- *    `KubernetesDashboardPage` (breadcrumbs + leading + actions),
- *    `DBServiceMapPage` (leading + actions),
+ *    `DBServiceMapPage` (breadcrumbs + leading + actions),
  *    `AlertsPage` / `DashboardsListPage` (title-only).
  *
  * 2. **Custom `header`** — pass a fully-formed `<PageHeader>{...}`
