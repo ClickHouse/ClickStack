@@ -98,11 +98,14 @@ const RowSelectionMenuItems = ({
 
 /** Renders nothing until rows are selected; lives in the table header. */
 export const RowSelectionMenu = ({
+  compact = false,
   selectedCount,
   getSelectedRows,
   columns,
   onClear,
 }: {
+  /** For the last header cell, where a full-size button doesn't fit. */
+  compact?: boolean;
   selectedCount: number;
   getSelectedRows: () => Record<string, unknown>[];
   columns: CsvColumn[];
@@ -116,7 +119,7 @@ export const RowSelectionMenu = ({
     <Menu position="bottom-end" width={200}>
       <Menu.Target>
         <Button
-          size="compact-xs"
+          size={compact ? 'compact-xs' : 'xs'}
           variant="secondary"
           rightSection={<IconChevronDown size={14} />}
           data-testid="row-selection-count"

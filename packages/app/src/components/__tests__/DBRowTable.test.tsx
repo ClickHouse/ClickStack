@@ -136,6 +136,77 @@ describe('RawLogTable', () => {
         screen.queryByTestId('row-selection-count'),
       ).not.toBeInTheDocument();
     });
+
+    it('starts with the checkboxes hidden when that was saved', () => {
+      window.localStorage.setItem(
+        'row-select-saved-show-row-selection',
+        'false',
+      );
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="row-select-saved"
+          enableRowSelection
+        />,
+      );
+
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+    });
+
+    it('hides the leading column when Show row checkboxes is toggled off', async () => {
+      window.localStorage.removeItem('row-select-toggle-show-row-selection');
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="row-select-toggle"
+          enableRowSelection
+        />,
+      );
+
+      expect(container.querySelectorAll('th')).toHaveLength(3);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      const toggle = await screen.findByTestId('row-selection-toggle');
+      expect(toggle).toBeChecked();
+
+      await userEvent.click(toggle);
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+
+      await userEvent.click(toggle);
+      expect(container.querySelectorAll('th')).toHaveLength(3);
+    });
+
+    it('does not carry the hidden checkboxes over to another table', async () => {
+      window.localStorage.removeItem('source-a-show-row-selection');
+      window.localStorage.removeItem('source-b-show-row-selection');
+      const renderTable = (tableId: string) => (
+        <RawLogTable {...baseProps} tableId={tableId} enableRowSelection />
+      );
+      const { container, rerender } = renderWithMantine(
+        renderTable('source-a'),
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      await userEvent.click(await screen.findByTestId('row-selection-toggle'));
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+
+      rerender(<TestProviders>{renderTable('source-b')}</TestProviders>);
+      expect(container.querySelectorAll('th')).toHaveLength(3);
+
+      rerender(<TestProviders>{renderTable('source-a')}</TestProviders>);
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+    });
+
+    it('omits the Show row checkboxes toggle when selection is disabled', async () => {
+      renderWithMantine(<RawLogTable {...baseProps} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Options' }));
+      await screen.findByTestId('table-options-menu');
+
+      expect(
+        screen.queryByTestId('row-selection-toggle'),
+      ).not.toBeInTheDocument();
+    });
   });
 
   describe('Toolbar', () => {

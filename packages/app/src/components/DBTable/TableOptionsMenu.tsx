@@ -10,6 +10,7 @@ import {
 } from '@mantine/core';
 import {
   IconAdjustmentsHorizontal,
+  IconCheckbox,
   IconChevronDown,
   IconCode,
   IconDownload,
@@ -103,6 +104,7 @@ const ActionRow = ({
 export function TableOptionsMenu({
   compact = false,
   severityBar,
+  rowSelection,
   wrapLines,
   onShowSql,
   csv,
@@ -113,6 +115,8 @@ export function TableOptionsMenu({
   compact?: boolean;
   /** Only for tables that can show severity as a color bar. */
   severityBar?: Toggle;
+  /** Only for tables that support row selection. */
+  rowSelection?: Toggle;
   wrapLines: Toggle;
   onShowSql?: () => void;
   csv: { maxRows: number; isLimited: boolean; onDownload?: () => void };
@@ -170,6 +174,14 @@ export function TableOptionsMenu({
           toggle={wrapLines}
           testId="wrap-lines-toggle"
         />
+        {rowSelection && (
+          <ToggleRow
+            label="Show row checkboxes"
+            icon={<IconCheckbox size={14} />}
+            toggle={rowSelection}
+            testId="row-selection-toggle"
+          />
+        )}
         <Separator size="sm" />
         <SectionLabel>Actions</SectionLabel>
         {onShowSql && (

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { getRowId } from '@/hooks/useRowWhere';
 
@@ -52,7 +52,10 @@ export function useRowSelection(
   }));
 
   const isCurrent = selection.resetKey === resetKey;
-  if (!isCurrent) {
+  // `enabled` can change from outside this table (another tab, another table
+  // sharing the setting). Drop the rows, or re-enabling would bring them back.
+  const isDisabledWithRows = !enabled && selection.rows.size > 0;
+  if (!isCurrent || isDisabledWithRows) {
     setSelection({ resetKey, anchorId: null, rows: new Map() });
   }
   const selected = enabled && isCurrent ? selection.rows : EMPTY_SELECTION;
@@ -61,6 +64,12 @@ export function useRowSelection(
     setSelection({ resetKey, anchorId: null, rows: new Map() });
     onSelectionChange?.(false);
   }, [onSelectionChange, resetKey]);
+
+  useEffect(() => {
+    if (!enabled) {
+      onSelectionChange?.(false);
+    }
+  }, [enabled, onSelectionChange]);
 
   const toggleRow = useCallback(
     (

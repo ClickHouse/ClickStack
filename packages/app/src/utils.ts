@@ -166,6 +166,14 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
     () => getLocalStorageValue<T>(key) ?? initialValue,
   );
 
+  // Reset during render, so a new key with no entry gets `initialValue` rather
+  // than the previous key's value.
+  const [storedKey, setStoredKey] = useState(key);
+  if (storedKey !== key) {
+    setStoredKey(key);
+    setStoredValue(getLocalStorageValue<T>(key) ?? initialValue);
+  }
+
   // Create a unique ID for this hook instance
   const [instanceId] = useState(() =>
     Math.random().toString(36).substring(2, 9),
