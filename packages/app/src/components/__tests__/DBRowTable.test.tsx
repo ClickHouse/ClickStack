@@ -137,8 +137,24 @@ describe('RawLogTable', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('starts with the checkboxes hidden when that was saved', () => {
+      window.localStorage.setItem(
+        'row-select-saved-show-row-selection',
+        'false',
+      );
+      const { container } = renderWithMantine(
+        <RawLogTable
+          {...baseProps}
+          tableId="row-select-saved"
+          enableRowSelection
+        />,
+      );
+
+      expect(container.querySelectorAll('th')).toHaveLength(2);
+    });
+
     it('hides the leading column when Show row checkboxes is toggled off', async () => {
-      window.localStorage.removeItem('show-row-selection');
+      window.localStorage.removeItem('row-select-toggle-show-row-selection');
       const { container } = renderWithMantine(
         <RawLogTable
           {...baseProps}
@@ -161,7 +177,8 @@ describe('RawLogTable', () => {
     });
 
     it('does not carry the hidden checkboxes over to another table', async () => {
-      window.localStorage.removeItem('show-row-selection');
+      window.localStorage.removeItem('source-a-show-row-selection');
+      window.localStorage.removeItem('source-b-show-row-selection');
       const renderTable = (tableId: string) => (
         <RawLogTable {...baseProps} tableId={tableId} enableRowSelection />
       );

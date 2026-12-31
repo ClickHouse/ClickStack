@@ -428,6 +428,23 @@ describe('useLocalStorage', () => {
     jest.restoreAllMocks();
   });
 
+  test('should not carry a value over when the key changes', () => {
+    localStorageMock.getItem.mockImplementation(key =>
+      key === 'a' ? '"stored-a"' : null,
+    );
+    const { result, rerender } = renderHook(
+      ({ key }) => utils.useLocalStorage(key, 'default'),
+      { initialProps: { key: 'a' } },
+    );
+    expect(result.current[0]).toBe('stored-a');
+
+    rerender({ key: 'b' });
+    expect(result.current[0]).toBe('default');
+
+    rerender({ key: 'a' });
+    expect(result.current[0]).toBe('stored-a');
+  });
+
   test('should initialize with initial value when localStorage is empty', () => {
     // Mock localStorage.getItem to return null (empty)
     localStorageMock.getItem.mockReturnValueOnce(null);
