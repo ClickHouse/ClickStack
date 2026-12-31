@@ -1,5 +1,5 @@
 import type { ClickHouseSettings } from '@clickhouse/client';
-import * as SQLParser from 'node-sql-parser';
+import { Parser } from 'node-sql-parser/build/postgresql';
 
 import { escapeSqlString, replaceJsonExpressions } from '@/core/utils';
 import {
@@ -694,7 +694,7 @@ const isParseableSql = (condition: string): boolean => {
       MAP_OR_ARRAY_ACCESS_REGEX,
       "''",
     );
-    new SQLParser.Parser().astify(`SELECT 1 FROM t WHERE ${sanitized}`, {
+    new Parser().astify(`SELECT 1 FROM t WHERE ${sanitized}`, {
       database: 'Postgresql',
     });
     return true;
