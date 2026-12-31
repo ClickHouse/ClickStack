@@ -15,7 +15,12 @@ import { isPromqlEnabled } from '@/mcp/utils/promql';
 import { getMcpSource } from '@/mcp/utils/sources';
 import { isDuplicateKeyError } from '@/utils/errors';
 
-import { buildMcpSaveSourceSchema, buildSourceInput } from './schemas';
+import {
+  buildMcpSaveSourceSchema,
+  buildSourceInput,
+  findRemovedSourceFields,
+  type RemovedSourceFields,
+} from './schemas';
 
 export function registerSaveSource({
   context,
@@ -34,6 +39,9 @@ export function registerSaveSource({
         '(provide id) so shipped telemetry becomes queryable. Update is a ' +
         'full replace of the source definition: start from the `config` ' +
         'returned by clickstack_describe_source and change only what you need. ' +
+        'Omit a field to clear it; the response lists removedFields. ' +
+        'tableFilterExpression can only be kept or cleared, so drop it when ' +
+        'cloning. ' +
         'Required for all kinds: kind, ' +
         'name, connection, databaseName, tableName, timestampValueExpression. ' +
         'Kind-specific requirements: log & trace need ' +
@@ -85,12 +93,34 @@ export function registerSaveSource({
 
       try {
         if (sourceId != null) {
+          const existing = await getMcpSource(context, sourceId);
+          if (!existing) {
+            return mcpUserError('Source not found');
+          }
+          const filterError = checkTableFilterExpression(
+            parsed.data,
+            existing.get('tableFilterExpression'),
+          );
+          if (filterError) return mcpUserError(filterError);
+
+          const removed = findRemovedSourceFields(
+            existing.toObject(),
+            assembled,
+            parsed.data,
+          );
+
           const updated = await updateSource(teamId, sourceId, sourceData);
           if (!updated) {
             return mcpUserError('Source not found');
           }
-          return sourceResult(updated, frontendUrl);
+          return sourceResult(updated, frontendUrl, {
+            ...removed,
+            kind: parsed.data.kind,
+          });
         }
+
+        const filterError = checkTableFilterExpression(parsed.data, undefined);
+        if (filterError) return mcpUserError(filterError);
 
         const created = await createSource(teamId, sourceData);
         return sourceResult(created, frontendUrl);
@@ -142,9 +172,82 @@ async function validateCorrelatedSourceIds(
   return null;
 }
 
+/**
+ * tableFilterExpression is deprecated, so a save may keep the stored value or
+ * clear it, but never introduce or change one. Returns a user-facing error
+ * string, or null when the value is allowed.
+ */
+function checkTableFilterExpression(
+  parsed: object,
+  stored: unknown,
+): string | null {
+  const next =
+    'tableFilterExpression' in parsed ? parsed.tableFilterExpression : null;
+  if (typeof next !== 'string' || next.length === 0 || next === stored) {
+    return null;
+  }
+  const rowPolicy =
+    'Use a ClickHouse row policy to restrict the data a source returns.';
+  if (stored == null || stored === '') {
+    return (
+      'tableFilterExpression is deprecated and cannot be added to a source ' +
+      'that does not already have one. Remove it from the input, including ' +
+      `when cloning a source from clickstack_describe_source config. ${rowPolicy}`
+    );
+  }
+  return (
+    'tableFilterExpression is deprecated and cannot be changed: keep the ' +
+    `existing value or omit it to clear it. ${rowPolicy}`
+  );
+}
+
+/**
+ * removedFields lists everything the update lost; droppedByKind repeats the
+ * subset the source's kind doesn't accept, since resending those won't help.
+ */
+function removedFieldsResult({
+  omitted,
+  droppedByKind,
+  kind,
+}: RemovedSourceFields & { kind: string }) {
+  const removedFields = [...omitted, ...droppedByKind];
+  if (removedFields.length === 0) return {};
+  // Clearing the deprecated filter is the intended way out of it, so it gets
+  // no "save again" advice.
+  const restorable = omitted.filter(f => f !== 'tableFilterExpression');
+  const warnings = [
+    ...(restorable.length > 0
+      ? [
+          `This update cleared ${restorable.join(', ')} because the input ` +
+            'omitted them. If that was unintended, save again including ' +
+            'their previous values.',
+        ]
+      : []),
+    ...(omitted.includes('tableFilterExpression')
+      ? [
+          'This update cleared the deprecated tableFilterExpression, so the ' +
+            'source no longer filters its rows. Use a ClickHouse row policy ' +
+            'if they still need restricting.',
+        ]
+      : []),
+    ...(droppedByKind.length > 0
+      ? [
+          `${kind} sources don't support ${droppedByKind.join(', ')}, so ` +
+            'this update dropped them. Resending them will not keep them.',
+        ]
+      : []),
+  ];
+  return {
+    removedFields,
+    ...(droppedByKind.length > 0 && { droppedByKind }),
+    warnings,
+  };
+}
+
 function sourceResult(
   source: { toJSON(opts: { getters: boolean }): unknown } | null | undefined,
   frontendUrl: string | undefined,
+  removed?: RemovedSourceFields & { kind: string },
 ) {
   return {
     content: [
@@ -154,6 +257,7 @@ function sourceResult(
           {
             ...(source?.toJSON({ getters: true }) as Record<string, unknown>),
             ...(frontendUrl ? { url: `${frontendUrl}/team#sources` } : {}),
+            ...(removed && removedFieldsResult(removed)),
           },
           null,
           2,
