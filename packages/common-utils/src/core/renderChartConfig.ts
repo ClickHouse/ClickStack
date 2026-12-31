@@ -1,5 +1,6 @@
 import isPlainObject from 'lodash/isPlainObject';
-import * as SQLParser from 'node-sql-parser';
+import type * as SQLParser from 'node-sql-parser';
+import { Parser } from 'node-sql-parser/build/postgresql';
 import SqlString from 'sqlstring';
 
 import {
@@ -289,7 +290,7 @@ const fastifySQL = ({
     // Remove the SETTINGS clause because `SQLParser` doesn't understand it.
     const [rawSqlWithoutSettingsClause] = extractSettingsClauseFromEnd(rawSQL);
 
-    const parser = new SQLParser.Parser();
+    const parser = new Parser();
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- astify returns union type, we expect Select
     const ast = parser.astify(rawSqlWithoutSettingsClause, {
       database: 'Postgresql',
@@ -404,7 +405,8 @@ const fastifySQL = ({
 
     traverse(ast.where);
 
-    return parser.sqlify(ast);
+    // Preserve the all-dialect parser's default quoting when serializing.
+    return parser.sqlify(ast, { database: 'MySQL' });
   } catch {
     return rawSQL;
   }
@@ -446,7 +448,7 @@ export const rewriteSqlFilterWithKvItems = (
 ): string => {
   if (textIndexInfoLookup.size === 0) return condition;
   try {
-    const parser = new SQLParser.Parser();
+    const parser = new Parser();
     const prefix = 'SELECT 1 FROM `t` WHERE ';
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
     const ast = parser.astify(`${prefix}${condition}`, {
@@ -482,7 +484,7 @@ export const rewriteSqlFilterWithKvItems = (
       ) {
         return;
       }
-      const keySql = parser.exprToSQL(idxNode);
+      const keySql = parser.exprToSQL(idxNode, { database: 'MySQL' });
       const info = textIndexInfoLookup.get(mapColumn)?.kv;
       if (!info) return;
 
@@ -516,7 +518,9 @@ export const rewriteSqlFilterWithKvItems = (
       if (valueNodes.length === 0 || valueNodes.some(v => v.value === '')) {
         return;
       }
-      const valueSqls = valueNodes.map(v => parser.exprToSQL(v));
+      const valueSqls = valueNodes.map(v =>
+        parser.exprToSQL(v, { database: 'MySQL' }),
+      );
 
       const columnSql = SqlString.format('??', [info.columnName]);
       const concatSql = (valueSql: string) =>
@@ -568,7 +572,7 @@ export const rewriteSqlFilterWithKvItems = (
     };
     traverse(ast.where);
 
-    return parser.sqlify(ast).slice(prefix.length);
+    return parser.sqlify(ast, { database: 'MySQL' }).slice(prefix.length);
   } catch {
     return condition;
   }

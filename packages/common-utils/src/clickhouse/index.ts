@@ -9,7 +9,9 @@ import type {
   Row,
 } from '@clickhouse/client';
 import type { ClickHouseClient as WebClickHouseClient } from '@clickhouse/client-web';
-import * as SQLParser from 'node-sql-parser';
+import type * as SQLParser from 'node-sql-parser';
+import { Parser as MySqlParser } from 'node-sql-parser/build/mysql';
+import { Parser as PostgresParser } from 'node-sql-parser/build/postgresql';
 
 import { stripTypeWrappers } from '@/core/eventDeltas';
 import {
@@ -415,7 +417,8 @@ export function isAccessDeniedError(error: unknown): boolean {
  * E.g. "id, toStartOfInterval(timestamp, toIntervalDay(3)), user_id, json.a.b".
  */
 export const extractColumnReferencesFromKey = (expr: string): string[] => {
-  const parser = new SQLParser.Parser();
+  // PostgreSQL columnList also reports function names as column references.
+  const parser = new MySqlParser();
 
   const exprs = splitAndTrimWithBracket(expr);
   if (!exprs?.length) {
@@ -960,7 +963,7 @@ function selectColumnsToAliasMap(
   identifierReplacements: QuotedIdentifierReplacements,
 ): Record<string, string> {
   const aliasMap: Record<string, string> = {};
-  const parser = new SQLParser.Parser();
+  const parser = new PostgresParser();
 
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- astify returns union type
   const ast = parser.astify(parsedSql, {
@@ -1216,7 +1219,7 @@ export function chSqlToSelectColumns(
   try {
     const { sql, restore, identifierReplacements } =
       prepareChSqlForParser(chSql);
-    const parser = new SQLParser.Parser();
+    const parser = new PostgresParser();
     const options = {
       database: 'Postgresql',
       parseOptions: { includeLocations: true },
