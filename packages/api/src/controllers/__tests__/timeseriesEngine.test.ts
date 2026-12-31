@@ -1,4 +1,4 @@
-import { ClickHouseError } from '@clickhouse/client-common';
+import { ClickHouseError } from '@clickhouse/client';
 import { ClickHouseQueryError } from '@hyperdx/common-utils/dist/clickhouse';
 import { fromAny } from '@total-typescript/shoehorn';
 

@@ -770,7 +770,7 @@ exports[`renderChartConfig k8s semantic convention migrations should generate SQ
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -803,7 +803,7 @@ exports[`renderChartConfig k8s semantic convention migrations should handle metr
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -836,7 +836,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) composes 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -865,7 +865,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) composes 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -898,7 +898,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) formulas 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -927,7 +927,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) formulas 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -960,7 +960,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) formulas 
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -993,7 +993,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1022,7 +1022,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1231,7 +1231,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1260,7 +1260,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1293,7 +1293,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1322,7 +1322,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) outer HAV
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 hour) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1355,7 +1355,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) pads grou
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1476,7 +1476,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) renders a
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1505,7 +1505,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) renders a
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
@@ -1530,7 +1530,7 @@ exports[`renderChartConfig multi-series metric charts (composed query) renders a
 exports[`renderChartConfig sample-weighted aggregations should handle complex sampleWeightExpression like SpanAttributes map access 1`] = `"SELECT sum(greatest(toUInt64OrZero(toString(SpanAttributes['SampleRate'])), 1)) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
 exports[`renderChartConfig sample-weighted aggregations should handle mixed weighted and passthrough aggregations 1`] = `
-"SELECT sum(greatest(toUInt64OrZero(toString(SampleRate)), 1)) AS "weighted_count",sumIf(toFloat64OrDefault(toString(Duration)) * greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL) / nullIf(sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL), 0) AS "weighted_avg",min(
+"SELECT sum(greatest(toUInt64OrZero(toString(SampleRate)), 1)) AS "weighted_count",sumIf(toFloat64(toFloat64OrDefault(toString(Duration))) * greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL) / nullIf(sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL), 0) AS "weighted_avg",min(
           toFloat64OrDefault(toString(Duration))
         ) AS "min_duration",count(DISTINCT TraceId) AS "unique_traces" FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"
 `;
@@ -1545,9 +1545,9 @@ exports[`renderChartConfig sample-weighted aggregations should leave min/max unc
         ) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"
 `;
 
-exports[`renderChartConfig sample-weighted aggregations should rewrite avg to weighted average 1`] = `"SELECT sumIf(toFloat64OrDefault(toString(Duration)) * greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL) / nullIf(sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL), 0) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
+exports[`renderChartConfig sample-weighted aggregations should rewrite avg to weighted average 1`] = `"SELECT sumIf(toFloat64(toFloat64OrDefault(toString(Duration))) * greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL) / nullIf(sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), toFloat64OrDefault(toString(Duration)) IS NOT NULL), 0) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
-exports[`renderChartConfig sample-weighted aggregations should rewrite avg with where condition 1`] = `"SELECT sumIf(toFloat64OrDefault(toString(Duration)) * greatest(toUInt64OrZero(toString(SampleRate)), 1), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL) / nullIf(sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL), 0) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) AND (ServiceName = 'api') SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
+exports[`renderChartConfig sample-weighted aggregations should rewrite avg with where condition 1`] = `"SELECT sumIf(toFloat64(toFloat64OrDefault(toString(Duration))) * greatest(toUInt64OrZero(toString(SampleRate)), 1), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL) / nullIf(sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL), 0) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) AND (ServiceName = 'api') SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
 exports[`renderChartConfig sample-weighted aggregations should rewrite count() to sum(greatest(...)) 1`] = `"SELECT sum(greatest(toUInt64OrZero(toString(SampleRate)), 1)) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
@@ -1557,9 +1557,9 @@ exports[`renderChartConfig sample-weighted aggregations should rewrite quantile 
 
 exports[`renderChartConfig sample-weighted aggregations should rewrite quantile with where condition 1`] = `"SELECT quantileTDigestWeightedIf(0.95)(toFloat64OrDefault(toString(Duration)), toUInt32(greatest(toUInt64OrZero(toString(SampleRate)), 1)), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) AND (ServiceName = 'api') SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
-exports[`renderChartConfig sample-weighted aggregations should rewrite sum to weighted sum 1`] = `"SELECT sum(toFloat64OrDefault(toString(Duration)) * greatest(toUInt64OrZero(toString(SampleRate)), 1)) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
+exports[`renderChartConfig sample-weighted aggregations should rewrite sum to weighted sum 1`] = `"SELECT sum(toFloat64(toFloat64OrDefault(toString(Duration))) * greatest(toUInt64OrZero(toString(SampleRate)), 1)) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
-exports[`renderChartConfig sample-weighted aggregations should rewrite sum with where condition 1`] = `"SELECT sumIf(toFloat64OrDefault(toString(Duration)) * greatest(toUInt64OrZero(toString(SampleRate)), 1), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) AND (ServiceName = 'api') SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
+exports[`renderChartConfig sample-weighted aggregations should rewrite sum with where condition 1`] = `"SELECT sumIf(toFloat64(toFloat64OrDefault(toString(Duration))) * greatest(toUInt64OrZero(toString(SampleRate)), 1), ServiceName = 'api' AND toFloat64OrDefault(toString(Duration)) IS NOT NULL) FROM \`default\`.\`otel_traces\` WHERE (Timestamp >= fromUnixTimestamp64Milli(1739318400000) AND Timestamp <= fromUnixTimestamp64Milli(1739491200000)) AND (ServiceName = 'api') SETTINGS optimize_read_in_order = 0, cast_keep_nullable = 1, additional_result_filter = 'x != 2', count_distinct_implementation = 'uniqCombined64', async_insert_busy_timeout_min_ms = 20000"`;
 
 exports[`renderChartConfig should generate sql for a single gauge metric 1`] = `
 "WITH Source AS (
@@ -1572,7 +1572,7 @@ exports[`renderChartConfig should generate sql for a single gauge metric 1`] = `
             SELECT
               toStartOfInterval(toDateTime(TimeUnix), INTERVAL 1 minute) AS \`__hdx_time_bucket2\`,
               AttributesHash,
-              last_value(Value) AS LastValue,
+              argMax(Value, TimeUnix) AS LastValue,
               any(ScopeAttributes) AS ScopeAttributes,
               any(ResourceAttributes) AS ResourceAttributes,
               any(Attributes) AS Attributes,
