@@ -1,6 +1,13 @@
-import { SourceKind, TSource } from '@hyperdx/common-utils/dist/types';
+import {
+  AggregateFunction,
+  BuilderSavedChartConfig,
+  SourceKind,
+  TSource,
+} from '@hyperdx/common-utils/dist/types';
 
+import { DEFAULT_CHART_CONFIG } from '@/ChartUtils';
 import { SearchConfig } from '@/types';
+import { encodeJsonUrlParamValue } from '@/utils/urlParamEncoding';
 
 export const ALLOWED_SOURCE_KINDS = [SourceKind.Log, SourceKind.Trace];
 
@@ -132,4 +139,107 @@ export function buildSearchUrl({
   }
 
   return `/search?${qParams.toString()}`;
+}
+
+function joinConditions(conditions: string[]) {
+  return conditions.length > 1
+    ? conditions.map(c => `(${c})`).join(' AND ')
+    : (conditions[0] ?? '');
+}
+
+/**
+ * A chart explorer URL for `aggFn(valueExpression)` grouped by `groupBy` over
+ * the searched time range, as the row side panel's chart actions use.
+ *
+ * Returned without `router.basePath` — `router.push` prepends it.
+ */
+export function buildChartUrl({
+  aggFn,
+  valueExpression,
+  groupBy,
+  source,
+  condition,
+  searchedConfig,
+  searchedSourceId,
+  searchedTimeRange,
+}: {
+  aggFn: AggregateFunction;
+  valueExpression: string;
+  groupBy: string[];
+  /** The source to chart. Defaults to the searched one. */
+  source?: Pick<TSource, 'id'>;
+  /** A SQL condition the charted rows must also match, on any source. */
+  condition?: string;
+  searchedConfig: Pick<SearchConfig, 'where' | 'whereLanguage' | 'filters'>;
+  searchedSourceId: string | undefined;
+  searchedTimeRange: [Date, Date];
+}) {
+  // As in buildSearchUrl, the where clause and filters only carry over to a
+  // chart on the searched source. They go on the series condition, which the
+  // editor shows for a series chart; it hides the chart-level `where`, and the
+  // chart explorer doesn't apply `filters` at all. One condition can't mix
+  // Lucene and SQL, so conditions in the other language than the where clause
+  // fall back to the chart-level `where`.
+  const conditions: Record<'lucene' | 'sql', string[]> = {
+    lucene: [],
+    sql: [],
+  };
+  const isSearchedSource = source == null || source.id === searchedSourceId;
+  const whereLanguage =
+    isSearchedSource && searchedConfig.whereLanguage === 'sql'
+      ? 'sql'
+      : 'lucene';
+  if (isSearchedSource) {
+    if (searchedConfig.where) {
+      conditions[whereLanguage].push(searchedConfig.where);
+    }
+    for (const filter of searchedConfig.filters ?? []) {
+      if (filter.type === 'sql_ast') {
+        conditions.sql.push(
+          `${filter.left} ${filter.operator} ${filter.right}`,
+        );
+      } else if (filter.condition.trim()) {
+        conditions[filter.type].push(filter.condition);
+      }
+    }
+  }
+  if (condition) {
+    conditions.sql.push(condition);
+  }
+  const otherLanguage = whereLanguage === 'sql' ? 'lucene' : 'sql';
+  const seriesLanguage =
+    conditions[whereLanguage].length === 0 &&
+    conditions[otherLanguage].length > 0
+      ? otherLanguage
+      : whereLanguage;
+  const chartLanguage = seriesLanguage === 'sql' ? 'lucene' : 'sql';
+
+  const config: BuilderSavedChartConfig = {
+    ...DEFAULT_CHART_CONFIG,
+    source: source?.id ?? searchedSourceId ?? '',
+    select: [
+      {
+        aggFn,
+        aggCondition: joinConditions(conditions[seriesLanguage]),
+        aggConditionLanguage: seriesLanguage,
+        valueExpression,
+      },
+    ],
+    groupBy: groupBy.join(', '),
+  };
+  if (conditions[chartLanguage].length > 0) {
+    config.where = joinConditions(conditions[chartLanguage]);
+    config.whereLanguage = chartLanguage;
+  }
+
+  // `config` carries its parser's own encoding layer under the query
+  // string's, matching what the chart explorer writes back (see
+  // parseAsJsonEncoded).
+  const qParams = new URLSearchParams({
+    config: encodeJsonUrlParamValue(config),
+    from: searchedTimeRange[0].getTime().toString(),
+    to: searchedTimeRange[1].getTime().toString(),
+  });
+
+  return `/chart?${qParams.toString()}`;
 }

@@ -84,7 +84,7 @@ export class SidePanelComponent {
    * In the parsed JSON view, expand a field whose value is a JSON string, then
    * click the "Add to Filters" line action on a nested key. Each row in the JSON
    * viewer carries `data-testid="json-viewer-line"`, and the action is a
-   * `<button title="Add to Filters">` rendered only while the row is hovered.
+   * `<button aria-label="Add to Filters">` rendered only while the row is hovered.
    */
   async addParsedJsonFieldToFilter(parentField: string, nestedKey: string) {
     await this.clickTab('parsed');
@@ -112,12 +112,12 @@ export class SidePanelComponent {
     }
 
     await leafLine.first().waitFor({ state: 'visible', timeout: 10_000 });
-    // Hover the line to mount its action menu, then click the titled button
+    // Hover the line to mount its action menu, then click the labelled button
     // scoped to that line so the parent's menu is never the target.
     await leafLine.first().hover();
     await leafLine
       .first()
-      .getByTitle(/add to filters/i)
+      .getByRole('button', { name: /add to filters/i })
       .click({ timeout: 10_000 });
   }
 
@@ -129,7 +129,7 @@ export class SidePanelComponent {
       .filter({ has: this.page.getByText(field, { exact: true }) })
       .first();
     await line.hover();
-    await line.getByTitle(/add to filters/i).click();
+    await line.getByRole('button', { name: /add to filters/i }).click();
   }
 
   /**

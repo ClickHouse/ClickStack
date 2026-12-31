@@ -145,6 +145,7 @@ jest.mock('../hooks/useMetadata', () => ({
     data: undefined,
     isLoading: false,
   }),
+  useMetadataWithSettings: () => ({}),
 }));
 
 jest.mock('../hooks/useSqlSuggestions', () => ({

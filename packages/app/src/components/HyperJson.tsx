@@ -10,6 +10,7 @@ import {
   isPlainObject,
   isString,
 } from 'lodash';
+import { Tooltip } from '@mantine/core';
 import { useHover } from '@mantine/hooks';
 import {
   IconCaretDownFilled,
@@ -155,17 +156,27 @@ const LineMenu = React.memo(
     return (
       <div className={styles.lineMenu}>
         {lineActions.map(action => (
-          <button
+          // The buttons are icon-only, and a native title tooltip waits about
+          // a second before it shows.
+          <Tooltip
             key={action.key}
-            title={action.title}
-            className={styles.lineMenuBtn}
-            onClick={e => {
-              action.onClick();
-              e.stopPropagation();
-            }}
+            label={action.title}
+            disabled={!action.title}
+            openDelay={100}
+            fz="xs"
+            withArrow
           >
-            {action.label}
-          </button>
+            <button
+              aria-label={action.title}
+              className={styles.lineMenuBtn}
+              onClick={e => {
+                action.onClick();
+                e.stopPropagation();
+              }}
+            >
+              {action.label}
+            </button>
+          </Tooltip>
         ))}
       </div>
     );
