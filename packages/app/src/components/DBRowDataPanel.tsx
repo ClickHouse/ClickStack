@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { flatten } from 'flat';
+import SqlString from 'sqlstring';
 import type { ResponseJSON } from '@hyperdx/common-utils/dist/clickhouse';
 import { tcFromSource } from '@hyperdx/common-utils/dist/core/metadata';
 import {
+  Filter,
   isLogSource,
   isTraceSource,
   QuerySettings,
@@ -19,7 +21,7 @@ import {
   useSelectAllColumnsQuerySettings,
 } from '@/hooks/useMaterializedAliasColumnsOption';
 import { useColumns } from '@/hooks/useMetadata';
-import { WithClause } from '@/hooks/useRowWhere';
+import { getRowBlockNumber, WithClause } from '@/hooks/useRowWhere';
 import {
   getDisplayedTimestampValueExpression,
   getDurationMsExpression,
@@ -67,6 +69,17 @@ const ROW_LOOKUP_QUERY_SETTINGS: QuerySettings = [
 function rowLookupStaleTime(query: Query<ChartQueryResult>) {
   return query.state.data?.data.length ? Infinity : 0;
 }
+
+// A row with a given `_block_number` can only be in a part whose block range
+// holds it. Reading those parts in the same statement as the row, rather than
+// in a query of its own, leaves no gap for a merge to rename them in.
+const BLOCK_PARTS_CONDITION =
+  '_part IN (SELECT name FROM system.parts WHERE database = ? AND table = ? AND active AND min_block_number <= ? AND max_block_number >= ?)';
+
+// The subquery can fail where the plain lookup would not (no grant on
+// system.parts, a table that has no `_part`), and the plain lookup is the
+// retry. A grant missing now is missing on the next mount too.
+const BLOCK_PARTS_QUERY_OPTIONS = { retry: false, retryOnMount: false };
 
 export function useRowData({
   source,
@@ -158,6 +171,24 @@ export function useRowData({
   const selectedEventNameExpr =
     eventNameColumn == null || selectsEventNameColumn
       ? eventNameExpr
+      : undefined;
+
+  // Narrows the lookup to the parts that can hold the row. Without it the
+  // lookup reads every part its key range overlaps, which on a busy table is
+  // most of them.
+  const blockNumber = getRowBlockNumber(rowId);
+  const { databaseName, tableName } = source.from;
+  const partsFilter: Filter | undefined =
+    blockNumber != null && databaseName && tableName
+      ? {
+          type: 'sql',
+          condition: SqlString.format(BLOCK_PARTS_CONDITION, [
+            databaseName,
+            tableName,
+            blockNumber,
+            blockNumber,
+          ]),
+        }
       : undefined;
 
   const baseConfig = {
@@ -302,6 +333,7 @@ export function useRowData({
   // Both halves of the filter are needed for `renderChartConfig` to emit one, so
   // a source with no usable timestamp expression can't be bounded at all.
   const hasWindow = dateRange != null && timestampValueExpr != null;
+  const isBounded = hasWindow || partsFilter != null;
 
   const boundedResult = useQueriedChartConfig(
     {
@@ -309,25 +341,35 @@ export function useRowData({
       ...(hasWindow
         ? { dateRange, timestampValueExpression: timestampValueExpr }
         : {}),
+      ...(partsFilter ? { filters: [partsFilter] } : {}),
     },
     {
-      queryKey: [...baseQueryKey, dateRange],
-      enabled: rowId != null && hasWindow && !isEventNameColumnPending,
+      // Without a window this key would be the unbounded lookup's, and the
+      // restricted result would stand in for it.
+      queryKey: [...baseQueryKey, dateRange, ...(partsFilter ? ['parts'] : [])],
+      enabled: rowId != null && isBounded && !isEventNameColumnPending,
       additionalQuerySettings,
       staleTime: rowLookupStaleTime,
+      ...(partsFilter ? BLOCK_PARTS_QUERY_OPTIONS : {}),
     },
   );
 
   // The window may be derived from a *different* row than the one we're
   // looking for (eg. looking up a span based on a log's timestamp). If the
-  // window excludes the row, the bounded query returns zero rows.
+  // window excludes the row, the bounded query returns zero rows. So does the
+  // parts subquery when it names no part of this table, as it does on a Merge
+  // table.
   const isBoundedEmpty =
-    hasWindow &&
+    isBounded &&
     boundedResult.isSuccess &&
     boundedResult.data?.isComplete !== false && // Defensive check against chunked queries
     boundedResult.data?.data?.length === 0;
 
-  const isFallbackActive = !hasWindow || isBoundedEmpty;
+  // Only the subquery's own failure is retried. An error from a lookup that
+  // has just a window isn't evidence the row is outside it.
+  const isPartsFailed = partsFilter != null && boundedResult.isError;
+
+  const isFallbackActive = !isBounded || isBoundedEmpty || isPartsFailed;
 
   // Key is identical to the unbounded config so this shares cache entries
   // with the call sites that never pass a `dateRange`, letting the retry
@@ -347,7 +389,7 @@ export function useRowData({
   const isLoading =
     isEventNameColumnPending ||
     queryResult.isLoading ||
-    (isBoundedEmpty && queryResult.isPending);
+    ((isBoundedEmpty || isPartsFailed) && queryResult.isPending);
 
   // Normalize resource, event and span-event exception attributes to always use flat keys for both JSON and Map columns
   const normalizedData = useMemo(() => {

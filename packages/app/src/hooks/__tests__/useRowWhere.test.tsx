@@ -10,7 +10,10 @@ import {
 import { renderHook } from '@testing-library/react';
 import { fromAny } from '@total-typescript/shoehorn';
 
-import useRowWhere, { processRowToWhereClause } from '@/hooks/useRowWhere';
+import useRowWhere, {
+  getRowBlockNumber,
+  processRowToWhereClause,
+} from '@/hooks/useRowWhere';
 
 type Sha256WhereKind = 'json' | 'leftUtf8';
 
@@ -907,5 +910,67 @@ describe('useRowWhere', () => {
     expect(rowWhereResult.where).toContain('ServiceName');
     expect(rowWhereResult.where).toContain('_block_number');
     expect(rowWhereResult.where).toContain('_block_offset');
+  });
+});
+
+describe('getRowBlockNumber', () => {
+  const meta: ColumnMetaType[] = [
+    { name: 'ServiceName', type: 'String' },
+    { name: 'Body', type: 'String' },
+    { name: '_block_number', type: 'UInt64' },
+    { name: '_block_offset', type: 'UInt64' },
+  ];
+
+  it.each([
+    ['a string', '2668'],
+    ['a number', 2668],
+  ])('reads the block number the row where clause pins as %s', (_, value) => {
+    const { result } = renderHook(() => useRowWhere({ meta }));
+
+    const { where } = result.current({
+      ServiceName: 'api',
+      _block_number: value,
+      _block_offset: '4',
+    });
+
+    expect(getRowBlockNumber(where)).toBe(2668);
+  });
+
+  it('reads it when the block number is the only conjunct', () => {
+    expect(getRowBlockNumber("_block_number='7'")).toBe(7);
+  });
+
+  // The text of a value must not stand in for the real conjunct, quotes in the
+  // value included.
+  it.each(['x AND _block_number=5 AND y', "it's AND _block_number=5 AND y"])(
+    'reads the real block number past a value of %j',
+    body => {
+      const { result } = renderHook(() => useRowWhere({ meta }));
+
+      const { where } = result.current({
+        Body: body,
+        _block_number: '3',
+        _block_offset: '4',
+      });
+
+      expect(getRowBlockNumber(where)).toBe(3);
+    },
+  );
+
+  it.each([
+    ['no block number', "ServiceName='api' AND _block_offset='4'"],
+    ['a null block number', "ServiceName='api' AND isNull(_block_number)"],
+    ['an empty block number', "_block_number=''"],
+    ['a column that only ends in the name', "x_block_number='5'"],
+    ['a block number inside a string value', "Body='see _block_number=5 here'"],
+    [
+      'a whole conjunct inside a string value',
+      "Body='x AND _block_number=5 AND y'",
+    ],
+    ['a block number inside parentheses', 'f(_block_number=5)'],
+    ['a block number too large to hold', `_block_number='${'9'.repeat(20)}'`],
+    ['no where clause', undefined],
+  ])('finds none in %s', (_, where) => {
+    expect(getRowBlockNumber(where)).toBeUndefined();
   });
 });
