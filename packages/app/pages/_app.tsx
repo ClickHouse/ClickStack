@@ -25,6 +25,7 @@ import {
   useResolvedColorScheme,
   useUserPreferences,
 } from '@/useUserPreferences';
+import { recheckSessionOnUnauthorized } from '@/utils/sessionExpiry';
 
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
@@ -43,9 +44,12 @@ if (typeof crypto !== 'undefined' && !crypto.randomUUID) {
 
 enableMapSet();
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: console.error,
+    onError: (error, query) => {
+      console.error(error, query);
+      recheckSessionOnUnauthorized(queryClient, error);
+    },
   }),
   mutationCache: new MutationCache({
     onError: console.error,

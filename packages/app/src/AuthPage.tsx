@@ -28,10 +28,14 @@ type FormData = {
 
 export default function AuthPage({ action }: { action: 'register' | 'login' }) {
   const brandName = useBrandDisplayName();
-  const { data: team, isLoading: teamIsLoading } = api.useTeam();
+  // A failed refetch keeps the cached team, so after the session expires it
+  // would still look logged in and send the user back to /search, which sends
+  // them here again. Trust only a team fetched after this page opened (needs
+  // useTeam to have no staleTime, so it refetches on mount).
+  const { data: team, isSuccess, isFetchedAfterMount } = api.useTeam();
   const router = useRouter();
 
-  const isLoggedIn = Boolean(!teamIsLoading && team);
+  const isLoggedIn = isSuccess && isFetchedAfterMount && team != null;
 
   useEffect(() => {
     if (isLoggedIn) {
