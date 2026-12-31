@@ -33,6 +33,7 @@ import {
   getFirstTimestampValueExpression,
   hasPositiveSeriesLimit,
   joinQuerySettings,
+  normalizeBucketOffsetSeconds,
   optimizeTimestampValueExpression,
   parseToStartOfFunction,
   pickBucketTimestampColumn,
@@ -965,6 +966,7 @@ function timeBucketExpr({
   alias = FIXED_TIME_BUCKET_EXPR_ALIAS,
   isRenderingRawSqlTemplate,
   minGranularitySeconds,
+  bucketOffsetSeconds,
 }: {
   interval: SQLInterval | 'auto';
   timestampValueExpression: string;
@@ -980,6 +982,8 @@ function timeBucketExpr({
   isRenderingRawSqlTemplate?: boolean;
   /** See `DateRange.minGranularitySeconds`. Only affects `interval === 'auto'`. */
   minGranularitySeconds?: number;
+  /** See `DateRange.bucketOffsetSeconds`. */
+  bucketOffsetSeconds?: number;
 }) {
   const unsafeTimestampValueExpression = {
     UNSAFE_RAW_SQL:
@@ -993,16 +997,33 @@ function timeBucketExpr({
     }}\``;
   }
 
+  const resolvedInterval: SQLInterval | 'auto' =
+    interval === 'auto' && Array.isArray(dateRange)
+      ? convertDateRangeToGranularityString(
+          dateRange,
+          undefined,
+          minGranularitySeconds,
+        )
+      : interval;
+
   const unsafeInterval = {
-    UNSAFE_RAW_SQL:
-      interval === 'auto' && Array.isArray(dateRange)
-        ? convertDateRangeToGranularityString(
-            dateRange,
-            undefined,
-            minGranularitySeconds,
-          )
-        : interval,
+    UNSAFE_RAW_SQL: resolvedInterval,
   };
+
+  const normalizedOffset =
+    resolvedInterval !== 'auto'
+      ? normalizeBucketOffsetSeconds(
+          bucketOffsetSeconds,
+          convertGranularityToSeconds(resolvedInterval),
+        )
+      : 0;
+
+  if (normalizedOffset > 0) {
+    const unsafeOffset = { UNSAFE_RAW_SQL: String(normalizedOffset) };
+    return chSql`toStartOfInterval(toDateTime(${unsafeTimestampValueExpression}) - INTERVAL ${unsafeOffset} second, INTERVAL ${unsafeInterval}) + INTERVAL ${unsafeOffset} second AS \`${{
+      UNSAFE_RAW_SQL: alias,
+    }}\``;
+  }
 
   return chSql`toStartOfInterval(toDateTime(${unsafeTimestampValueExpression}), INTERVAL ${unsafeInterval}) AS \`${{
     UNSAFE_RAW_SQL: alias,
@@ -1346,6 +1367,7 @@ async function renderSelect(
           dateRange: chartConfig.dateRange,
           isRenderingRawSqlTemplate: chartConfig.isRenderingRawSqlTemplate,
           minGranularitySeconds: chartConfig.minGranularitySeconds,
+          bucketOffsetSeconds: chartConfig.bucketOffsetSeconds,
         })
       : [],
   );
@@ -1661,6 +1683,7 @@ async function renderGroupBy(
           dateRange: chartConfig.dateRange,
           isRenderingRawSqlTemplate: chartConfig.isRenderingRawSqlTemplate,
           minGranularitySeconds: chartConfig.minGranularitySeconds,
+          bucketOffsetSeconds: chartConfig.bucketOffsetSeconds,
         })
       : [],
   );
@@ -1832,6 +1855,7 @@ function renderOrderBy(
           dateRange: chartConfig.dateRange,
           isRenderingRawSqlTemplate: chartConfig.isRenderingRawSqlTemplate,
           minGranularitySeconds: chartConfig.minGranularitySeconds,
+          bucketOffsetSeconds: chartConfig.bucketOffsetSeconds,
         })
       : [],
     chartConfig.orderBy != null
@@ -2254,6 +2278,7 @@ async function translateMetricChartConfig(
       alias: timeBucketCol,
       isRenderingRawSqlTemplate: chartConfig.isRenderingRawSqlTemplate,
       minGranularitySeconds: chartConfig.minGranularitySeconds,
+      bucketOffsetSeconds: chartConfig.bucketOffsetSeconds,
     });
 
     const where = await renderMetricWhere(
@@ -2364,6 +2389,7 @@ async function translateMetricChartConfig(
       alias: timeBucketCol,
       isRenderingRawSqlTemplate: chartConfig.isRenderingRawSqlTemplate,
       minGranularitySeconds: chartConfig.minGranularitySeconds,
+      bucketOffsetSeconds: chartConfig.bucketOffsetSeconds,
     });
 
     // Render the where clause to limit data selection on the source CTE but also search forward/back one
@@ -2668,6 +2694,7 @@ async function translateMetricChartConfig(
           dateRange: cteChartConfig.dateRange,
           isRenderingRawSqlTemplate: chartConfig.isRenderingRawSqlTemplate,
           minGranularitySeconds: cteChartConfig.minGranularitySeconds,
+          bucketOffsetSeconds: cteChartConfig.bucketOffsetSeconds,
         })
       : undefined;
     const where = await renderMetricWhere(cteChartConfig, metadata);
@@ -4042,6 +4069,7 @@ export async function renderMetricExemplarsChartConfig(
     timestampValueExpression: 'ex_TimeUnix',
     dateRange: chartConfig.dateRange,
     alias: 'bucket',
+    bucketOffsetSeconds: chartConfig.bucketOffsetSeconds,
   });
 
   // Exemplars.TimeUnix is Array(DateTime) in the seed schema and the OTel

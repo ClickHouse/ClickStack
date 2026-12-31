@@ -186,6 +186,25 @@ describe('replaceMacros', () => {
     );
   });
 
+  it('should shift $__timeInterval and $__timeInterval_ms when bucketOffsetSeconds is set', () => {
+    expect(
+      replaceMacros({
+        sqlTemplate: 'SELECT $__timeInterval(ts)',
+        bucketOffsetSeconds: 120,
+      }),
+    ).toBe(
+      'SELECT toStartOfInterval(toDateTime(ts) - INTERVAL 120 second, INTERVAL {intervalSeconds:Int64} second) + INTERVAL 120 second',
+    );
+    expect(
+      replaceMacros({
+        sqlTemplate: 'SELECT $__timeInterval_ms(ts)',
+        bucketOffsetSeconds: 120,
+      }),
+    ).toBe(
+      'SELECT toStartOfInterval(toDateTime64(ts, 3) - INTERVAL 120000 millisecond, INTERVAL {intervalMilliseconds:Int64} millisecond) + INTERVAL 120000 millisecond',
+    );
+  });
+
   it('should replace $__interval_s with interval seconds param', () => {
     expect(
       replaceMacros({ sqlTemplate: 'INTERVAL $__interval_s second' }),

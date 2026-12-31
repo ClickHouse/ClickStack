@@ -36,6 +36,8 @@ import {
   resolvePercentileAggFn,
   splitAndTrimCSV,
   splitAndTrimWithBracket,
+  timeBucketByGranularity,
+  toStartOfInterval,
   toWallClock,
   UTC_TIME_ZONE,
 } from '@/core/utils';
@@ -3963,6 +3965,61 @@ describe('utils', () => {
       ],
     ])('uses %s', (_, input, expected) => {
       expect(getTextIndexDictionaryBlockSize(input)).toBe(expected);
+    });
+  });
+
+  describe('toStartOfInterval and timeBucketByGranularity', () => {
+    it('aligns multi-hour minute granularities to epoch boundaries', () => {
+      expect(
+        toStartOfInterval(
+          new Date('2024-01-01T09:30:00.000Z'),
+          '1440 minute',
+        ).toISOString(),
+      ).toBe('2024-01-01T00:00:00.000Z');
+      expect(
+        toStartOfInterval(
+          new Date('2024-01-01T09:30:00.000Z'),
+          '360 minute',
+        ).toISOString(),
+      ).toBe('2024-01-01T06:00:00.000Z');
+    });
+
+    it('aligns buckets to offsetSeconds when provided', () => {
+      expect(
+        timeBucketByGranularity(
+          new Date('2024-01-01T09:02:00.000Z'),
+          new Date('2024-01-01T09:07:00.000Z'),
+          '5 minute',
+          120,
+        ).map(d => d.toISOString()),
+      ).toEqual(['2024-01-01T09:02:00.000Z']);
+
+      expect(
+        timeBucketByGranularity(
+          new Date('2024-01-01T09:02:00.000Z'),
+          new Date('2024-01-01T09:12:00.000Z'),
+          '5 minute',
+          120,
+        ).map(d => d.toISOString()),
+      ).toEqual(['2024-01-01T09:02:00.000Z', '2024-01-01T09:07:00.000Z']);
+
+      expect(
+        timeBucketByGranularity(
+          new Date('2024-01-01T09:30:00.000Z'),
+          new Date('2024-01-02T09:30:00.000Z'),
+          '1440 minute',
+          9 * 3600 + 30 * 60,
+        ).map(d => d.toISOString()),
+      ).toEqual(['2024-01-01T09:30:00.000Z']);
+
+      expect(
+        timeBucketByGranularity(
+          new Date('2023-11-16T22:13:30.000Z'),
+          new Date('2023-11-16T22:18:30.000Z'),
+          '5 minute',
+          210,
+        ).map(d => d.toISOString()),
+      ).toEqual(['2023-11-16T22:13:30.000Z']);
     });
   });
 });

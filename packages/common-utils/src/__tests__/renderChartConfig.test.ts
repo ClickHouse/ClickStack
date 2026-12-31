@@ -7256,4 +7256,26 @@ describe('renderMetricExemplarsChartConfig', () => {
       await renderMetricExemplarsChartConfig(logConfig, mockMetadata),
     ).toBeNull();
   });
+
+  it('shifts time buckets when bucketOffsetSeconds is set', async () => {
+    const config: ChartConfigWithOptDateRange = {
+      displayType: DisplayType.Line,
+      connection: 'test-connection',
+      from: { databaseName: 'default', tableName: 'otel_logs' },
+      select: [{ aggFn: 'count', valueExpression: '' }],
+      where: '',
+      timestampValueExpression: 'TimestampTime',
+      dateRange: [
+        new Date('2025-02-12T09:02:00.000Z'),
+        new Date('2025-02-12T09:07:00.000Z'),
+      ],
+      granularity: '5 minute',
+      bucketOffsetSeconds: 120,
+    };
+    const generated = await renderChartConfig(config, mockMetadata, undefined);
+    const sql = parameterizedQueryToSql(generated);
+    expect(sql).toContain(
+      'toStartOfInterval(toDateTime(TimestampTime) - INTERVAL 120 second, INTERVAL 5 minute) + INTERVAL 120 second AS `__hdx_time_bucket`',
+    );
+  });
 });

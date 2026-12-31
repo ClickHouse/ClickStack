@@ -92,6 +92,7 @@ export type SearchChartConfigInput = {
   dateRangeStartInclusive?: boolean;
   dateRangeEndInclusive?: boolean;
   granularity?: SQLInterval;
+  bucketOffsetSeconds?: number;
 };
 
 /**
@@ -190,6 +191,9 @@ export function buildSearchChartConfig(
       ? { dateRangeEndInclusive: input.dateRangeEndInclusive }
       : {}),
     ...(input.granularity != null ? { granularity: input.granularity } : {}),
+    ...(input.bucketOffsetSeconds != null
+      ? { bucketOffsetSeconds: input.bucketOffsetSeconds }
+      : {}),
   };
 
   return config;

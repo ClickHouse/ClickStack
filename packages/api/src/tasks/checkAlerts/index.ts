@@ -27,8 +27,9 @@ import {
   displayTypeSupportsBuilderAlerts,
   displayTypeSupportsRawSqlAlerts,
   isTimeSeriesDisplayType,
+  normalizeBucketOffsetSeconds,
+  timeBucketByGranularity,
 } from '@hyperdx/common-utils/dist/core/utils';
-import { timeBucketByGranularity } from '@hyperdx/common-utils/dist/core/utils';
 import {
   isBuilderChartConfig,
   isPromqlSavedChartConfig,
@@ -759,6 +760,7 @@ const buildAlertChartConfigFromSavedConfig = ({
   connection,
   dateRange,
   windowSizeInMins,
+  bucketOffsetSeconds,
   variables,
 }: {
   alertId: string;
@@ -769,6 +771,7 @@ const buildAlertChartConfigFromSavedConfig = ({
   connection: string;
   dateRange: [Date, Date];
   windowSizeInMins: number;
+  bucketOffsetSeconds?: number;
   variables: NonNullable<BuilderChartConfigWithOptDateRange['variables']>;
 }): ChartConfigWithOptDateRange | undefined => {
   // Raw SQL configs: build a RawSqlChartConfig
@@ -787,6 +790,7 @@ const buildAlertChartConfigFromSavedConfig = ({
         // Only time-series charts use interval bucketing
         ...(isTimeSeriesDisplayType(savedConfig.displayType) && {
           granularity: `${windowSizeInMins} minute`,
+          ...(bucketOffsetSeconds ? { bucketOffsetSeconds } : {}),
         }),
         // Include source metadata for macro expansion ($__sourceTable)
         ...(source && {
@@ -832,6 +836,7 @@ const buildAlertChartConfigFromSavedConfig = ({
       displayType: savedConfig.displayType,
       from: source.from,
       granularity: `${windowSizeInMins} minute`,
+      ...(bucketOffsetSeconds ? { bucketOffsetSeconds } : {}),
       groupBy: savedConfig.groupBy,
       implicitColumnExpression,
       useTextIndexForImplicitColumn,
@@ -865,6 +870,7 @@ const getChartConfigFromAlert = (
   connection: string,
   dateRange: [Date, Date],
   windowSizeInMins: number,
+  bucketOffsetSeconds?: number,
 ): ChartConfigWithOptDateRange | undefined => {
   const { alert } = details;
   if (details.taskType === AlertTaskType.SAVED_SEARCH) {
@@ -886,6 +892,7 @@ const getChartConfigFromAlert = (
       dateRangeStartInclusive: true,
       dateRangeEndInclusive: false,
       granularity: `${windowSizeInMins} minute`,
+      ...(bucketOffsetSeconds ? { bucketOffsetSeconds } : {}),
     });
   } else if (details.taskType === AlertTaskType.TILE) {
     // Substitute empty selections for each variable the dashboard defines
@@ -898,6 +905,7 @@ const getChartConfigFromAlert = (
       connection,
       dateRange,
       windowSizeInMins,
+      bucketOffsetSeconds,
       variables,
     });
     if (config != null) {
@@ -912,6 +920,7 @@ const getChartConfigFromAlert = (
       connection,
       dateRange,
       windowSizeInMins,
+      bucketOffsetSeconds,
       variables: [],
     });
     if (config != null) {
@@ -1201,11 +1210,17 @@ export const processAlert = async (
       return;
     }
 
+    const bucketOffsetSeconds = normalizeBucketOffsetSeconds(
+      Math.floor(nowInMinsRoundDown.getTime() / 1000),
+      windowSizeInMins * 60,
+    );
+
     const chartConfig = getChartConfigFromAlert(
       details,
       connectionId,
       dateRange,
       windowSizeInMins,
+      bucketOffsetSeconds,
     );
 
     if (chartConfig == null) {
@@ -1717,6 +1732,7 @@ export const processAlert = async (
       dateRange[0],
       dateRange[1],
       `${windowSizeInMins} minute`,
+      bucketOffsetSeconds,
     );
     // Buckets beyond the current window were backfilled in this run —
     // earlier evaluation ticks were missed (job delay, failed evaluations).

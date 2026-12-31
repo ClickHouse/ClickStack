@@ -24,6 +24,7 @@ import {
   convertDateRangeToGranularityString,
   convertGranularityToSeconds,
   getAlignedDateRange,
+  normalizeBucketOffsetSeconds,
   splitAndTrimWithBracket,
 } from './utils';
 
@@ -335,12 +336,17 @@ function mvConfigSupportsGranularity(
     mvConfig.minGranularity,
   );
 
-  // The chart granularity must be a multiple of the MV granularity,
-  // to avoid unequal distribution of data across chart time buckets
-  // which don't align with the MV time buckets.
+  // The chart granularity (and any bucket offset) must be a multiple of the
+  // MV granularity, to avoid unequal distribution of data across chart time
+  // buckets which don't align with the MV time buckets.
+  const bucketOffsetSeconds = normalizeBucketOffsetSeconds(
+    chartConfig.bucketOffsetSeconds,
+    chartGranularitySeconds,
+  );
   return (
     chartGranularitySeconds >= mvGranularitySeconds &&
-    chartGranularitySeconds % mvGranularitySeconds === 0
+    chartGranularitySeconds % mvGranularitySeconds === 0 &&
+    bucketOffsetSeconds % mvGranularitySeconds === 0
   );
 }
 

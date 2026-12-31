@@ -2233,6 +2233,11 @@ export type DateRange = {
   // `convertDateRangeToGranularityString`. PromQL also reads it as the
   // source's scrape interval for `$__rate_interval`. Never persisted.
   minGranularitySeconds?: number;
+  // Runtime-only: shifts time-bucket boundaries by this many seconds relative
+  // to the Unix epoch (e.g. for alerts with `scheduleOffsetMinutes` or
+  // `scheduleStartAt`) so ClickHouse buckets match the scheduled evaluation
+  // windows instead of splitting them across clock boundaries. Never persisted.
+  bucketOffsetSeconds?: number;
 };
 
 export type ChartConfigWithDateRange = ChartConfig & DateRange;

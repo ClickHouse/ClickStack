@@ -624,3 +624,215 @@ describe('CheckAlertTask', () => {
     });
   });
 });
+
+describe('processAlert scheduled bucket offset alignment', () => {
+  beforeAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  const buildSavedSearchDetails = (
+    alertOverrides: Partial<IAlert>,
+  ): AlertDetails => {
+    const teamId = new mongoose.Types.ObjectId();
+    const alertId = new mongoose.Types.ObjectId().toString();
+    return fromPartial({
+      alert: {
+        id: alertId,
+        team: { _id: teamId },
+        source: AlertSource.SAVED_SEARCH,
+        threshold: 10,
+        thresholdType: AlertThresholdType.ABOVE,
+        interval: '5m',
+        state: AlertState.OK,
+        channel: { type: null },
+        ...alertOverrides,
+      },
+      savedSearch: {
+        id: 'search-1',
+        name: 'Error logs',
+        where: 'SeverityText:ERROR',
+        whereLanguage: 'lucene',
+        filters: [],
+      },
+      source: {
+        id: 'source-1',
+        from: { databaseName: 'default', tableName: 'otel_logs' },
+        timestampValueExpression: 'TimestampTime',
+      },
+      taskType: AlertTaskType.SAVED_SEARCH,
+      previousMap: new Map(),
+    });
+  };
+
+  const buildProviderMock = () =>
+    fromPartial<AlertProvider>({
+      updateAlertState: jest.fn().mockResolvedValue(undefined),
+      recordAlertErrors: jest.fn().mockResolvedValue(undefined),
+    });
+
+  it('aligns query and expected buckets for scheduleOffsetMinutes alerts', async () => {
+    const details = buildSavedSearchDetails({
+      interval: '5m',
+      scheduleOffsetMinutes: 2,
+    });
+    const provider = buildProviderMock();
+    const queryChartConfig = jest.fn().mockResolvedValue({
+      data: [
+        {
+          __hdx_time_bucket: '2026-01-01T09:02:00.000Z',
+          'count()': 15,
+        },
+      ],
+      meta: [
+        { name: '__hdx_time_bucket', type: 'DateTime' },
+        { name: 'count()', type: 'UInt64' },
+      ],
+    });
+    const clickhouseClient = fromPartial<ClickhouseClient>({
+      queryChartConfig,
+    });
+
+    await checkAlerts.processAlert(
+      new Date('2026-01-01T09:07:30.000Z'),
+      details,
+      clickhouseClient,
+      'conn-1',
+      provider,
+      new Map(),
+    );
+
+    expect(queryChartConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          granularity: '5 minute',
+          bucketOffsetSeconds: 120,
+          dateRange: [
+            new Date('2026-01-01T09:02:00.000Z'),
+            new Date('2026-01-01T09:07:00.000Z'),
+          ],
+        }),
+      }),
+    );
+    expect(provider.recordAlertErrors).not.toHaveBeenCalled();
+    expect(provider.updateAlertState).toHaveBeenCalledWith(
+      details.alert.id,
+      [
+        expect.objectContaining({
+          counts: 1,
+          state: AlertState.ALERT,
+          lastValues: [
+            {
+              count: 15,
+              startTime: new Date('2026-01-01T09:02:00.000Z'),
+            },
+          ],
+        }),
+      ],
+      expect.any(Array),
+      [
+        new Date('2026-01-01T09:02:00.000Z'),
+        new Date('2026-01-01T09:07:00.000Z'),
+      ],
+    );
+  });
+
+  it('aligns query and expected buckets for anchored daily scheduleStartAt alerts', async () => {
+    const details = buildSavedSearchDetails({
+      interval: '1d',
+      scheduleStartAt: new Date('2026-01-01T09:30:00.000Z'),
+    });
+    const provider = buildProviderMock();
+    const queryChartConfig = jest.fn().mockResolvedValue({
+      data: [
+        {
+          __hdx_time_bucket: '2026-01-01T09:30:00.000Z',
+          'count()': 12,
+        },
+      ],
+      meta: [
+        { name: '__hdx_time_bucket', type: 'DateTime' },
+        { name: 'count()', type: 'UInt64' },
+      ],
+    });
+    const clickhouseClient = fromPartial<ClickhouseClient>({
+      queryChartConfig,
+    });
+
+    await checkAlerts.processAlert(
+      new Date('2026-01-02T09:30:15.000Z'),
+      details,
+      clickhouseClient,
+      'conn-1',
+      provider,
+      new Map(),
+    );
+
+    expect(queryChartConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          granularity: '1440 minute',
+          bucketOffsetSeconds: 9 * 3600 + 30 * 60,
+          dateRange: [
+            new Date('2026-01-01T09:30:00.000Z'),
+            new Date('2026-01-02T09:30:00.000Z'),
+          ],
+        }),
+      }),
+    );
+    expect(provider.recordAlertErrors).not.toHaveBeenCalled();
+    expect(provider.updateAlertState).toHaveBeenCalledWith(
+      details.alert.id,
+      [
+        expect.objectContaining({
+          counts: 1,
+          state: AlertState.ALERT,
+          lastValues: [
+            {
+              count: 12,
+              startTime: new Date('2026-01-01T09:30:00.000Z'),
+            },
+          ],
+        }),
+      ],
+      expect.any(Array),
+      [
+        new Date('2026-01-01T09:30:00.000Z'),
+        new Date('2026-01-02T09:30:00.000Z'),
+      ],
+    );
+  });
+
+  it('omits bucketOffsetSeconds for epoch-aligned schedules', async () => {
+    const details = buildSavedSearchDetails({
+      interval: '5m',
+    });
+    const provider = buildProviderMock();
+    const queryChartConfig = jest.fn().mockResolvedValue({
+      data: [
+        {
+          __hdx_time_bucket: '2026-01-01T09:00:00.000Z',
+          'count()': 1,
+        },
+      ],
+      meta: [
+        { name: '__hdx_time_bucket', type: 'DateTime' },
+        { name: 'count()', type: 'UInt64' },
+      ],
+    });
+    const clickhouseClient = fromPartial<ClickhouseClient>({
+      queryChartConfig,
+    });
+
+    await checkAlerts.processAlert(
+      new Date('2026-01-01T09:05:10.000Z'),
+      details,
+      clickhouseClient,
+      'conn-1',
+      provider,
+      new Map(),
+    );
+
+    const passedConfig = queryChartConfig.mock.calls[0][0].config;
+    expect(passedConfig.bucketOffsetSeconds).toBeUndefined();
+  });
+});

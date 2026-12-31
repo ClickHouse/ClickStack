@@ -417,13 +417,46 @@ export function replaceMacros(
   chartConfig: Pick<
     RawSqlChartConfig,
     'sqlTemplate' | 'from' | 'metricTables' | 'variables'
-  >,
+  > & { bucketOffsetSeconds?: number },
   filtersSQL?: string,
 ): string {
-  const { from, metricTables, variables } = chartConfig;
+  const { from, metricTables, variables, bucketOffsetSeconds } = chartConfig;
+  const normalizedBucketOffset =
+    bucketOffsetSeconds != null && Number.isFinite(bucketOffsetSeconds)
+      ? Math.max(0, Math.trunc(bucketOffsetSeconds))
+      : 0;
 
   const allMacros: Macro[] = [
     ...MACROS,
+    ...(normalizedBucketOffset > 0
+      ? [
+          {
+            name: 'timeInterval',
+            minArgs: 1,
+            maxArgs: 1,
+            description:
+              'Buckets the provided DateTime column to the chart granularity, for the time axis of a time-series chart.',
+            replace: (args: string[]) => {
+              expectArgs('timeInterval', args, 1, 1);
+              const [col] = args;
+              return `toStartOfInterval(toDateTime(${col}) - INTERVAL ${normalizedBucketOffset} second, INTERVAL ${intervalS()} second) + INTERVAL ${normalizedBucketOffset} second`;
+            },
+          },
+          {
+            name: 'timeInterval_ms',
+            minArgs: 1,
+            maxArgs: 1,
+            description:
+              'Buckets the provided millisecond-precision column to the chart granularity.',
+            replace: (args: string[]) => {
+              expectArgs('timeInterval_ms', args, 1, 1);
+              const [col] = args;
+              const offsetMs = normalizedBucketOffset * 1000;
+              return `toStartOfInterval(toDateTime64(${col}, 3) - INTERVAL ${offsetMs} millisecond, INTERVAL ${intervalMs()} millisecond) + INTERVAL ${offsetMs} millisecond`;
+            },
+          },
+        ]
+      : []),
     {
       name: 'filters',
       minArgs: 0,

@@ -763,67 +763,56 @@ export function convertGranularityToSeconds(granularity: SQLInterval): number {
       return 0;
   }
 }
+export function normalizeBucketOffsetSeconds(
+  offsetSeconds: number | undefined,
+  granularitySeconds: number,
+): number {
+  if (
+    offsetSeconds == null ||
+    !Number.isFinite(offsetSeconds) ||
+    granularitySeconds <= 0
+  ) {
+    return 0;
+  }
+  const truncated = Math.trunc(offsetSeconds);
+  return (
+    ((truncated % granularitySeconds) + granularitySeconds) % granularitySeconds
+  );
+}
+
 // Note: roundToNearestMinutes is broken in date-fns currently
 // additionally it doesn't support seconds or > 30min
 // so we need to write our own :(
 // see: https://github.com/date-fns/date-fns/pull/3267/files
-export function toStartOfInterval(date: Date, granularity: SQLInterval): Date {
-  const [num, unit] = granularity.split(' ');
-  const numInt = Number.parseInt(num);
-  const roundFn = Math.floor;
-
-  switch (unit) {
-    case 'second':
-      return new Date(
-        Date.UTC(
-          date.getUTCFullYear(),
-          date.getUTCMonth(),
-          date.getUTCDate(),
-          date.getUTCHours(),
-          date.getUTCMinutes(),
-          roundFn(date.getUTCSeconds() / numInt) * numInt,
-        ),
-      );
-    case 'minute':
-      return new Date(
-        Date.UTC(
-          date.getUTCFullYear(),
-          date.getUTCMonth(),
-          date.getUTCDate(),
-          date.getUTCHours(),
-          roundFn(date.getUTCMinutes() / numInt) * numInt,
-        ),
-      );
-    case 'hour':
-      return new Date(
-        Date.UTC(
-          date.getUTCFullYear(),
-          date.getUTCMonth(),
-          date.getUTCDate(),
-          roundFn(date.getUTCHours() / numInt) * numInt,
-        ),
-      );
-    case 'day': {
-      // Clickhouse uses the # of days since unix epoch to round dates
-      // see: https://github.com/ClickHouse/ClickHouse/blob/master/src/Common/DateLUTImpl.h#L1059
-      const daysSinceEpoch = date.getTime() / 1000 / 60 / 60 / 24;
-      const daysSinceEpochRounded = roundFn(daysSinceEpoch / numInt) * numInt;
-
-      return new Date(daysSinceEpochRounded * 1000 * 60 * 60 * 24);
-    }
-    default:
-      return date;
+export function toStartOfInterval(
+  date: Date,
+  granularity: SQLInterval,
+  offsetSeconds = 0,
+): Date {
+  const granularitySeconds = convertGranularityToSeconds(granularity);
+  if (granularitySeconds <= 0) {
+    return date;
   }
+
+  const granularityMs = granularitySeconds * 1000;
+  const offsetMs =
+    normalizeBucketOffsetSeconds(offsetSeconds, granularitySeconds) * 1000;
+
+  return new Date(
+    Math.floor((date.getTime() - offsetMs) / granularityMs) * granularityMs +
+      offsetMs,
+  );
 }
 
 export function timeBucketByGranularity(
   start: Date,
   end: Date,
   granularity: SQLInterval,
+  offsetSeconds = 0,
 ): Date[] {
   const buckets: Date[] = [];
 
-  let current = toStartOfInterval(start, granularity);
+  let current = toStartOfInterval(start, granularity, offsetSeconds);
   const granularitySeconds = convertGranularityToSeconds(granularity);
   while (current < end) {
     buckets.push(current);
