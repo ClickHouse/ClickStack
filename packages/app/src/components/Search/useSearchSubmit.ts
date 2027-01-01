@@ -55,8 +55,8 @@ export function useSearchSubmit({
         onSearch(displayedTimeInputValue);
       }
       handleSubmit(
-        ({ select, where, whereLanguage, source, filters, orderBy }) => {
-          setSearchedConfig({
+        async ({ select, where, whereLanguage, source, filters, orderBy }) => {
+          await setSearchedConfig({
             select,
             where,
             whereLanguage,

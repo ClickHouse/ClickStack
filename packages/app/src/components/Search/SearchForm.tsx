@@ -1,5 +1,5 @@
 import { FormEventHandler, ReactNode } from 'react';
-import { Control } from 'react-hook-form';
+import { Control, useFormState } from 'react-hook-form';
 import { TableConnection } from '@hyperdx/common-utils/dist/core/metadata';
 import { TSource } from '@hyperdx/common-utils/dist/types';
 import { Box, Button, Flex, Group, Select, Tooltip } from '@mantine/core';
@@ -89,6 +89,7 @@ export function SearchForm({
   setRefreshFrequency,
   children,
 }: SearchFormProps) {
+  const { isSubmitting, isSubmitSuccessful } = useFormState({ control });
   const onFormSubmit: FormEventHandler<HTMLFormElement> = e => {
     e.preventDefault();
     onSubmit();
@@ -98,6 +99,8 @@ export function SearchForm({
   return (
     <form
       data-testid="search-form"
+      aria-busy={isSubmitting}
+      data-submit-success={isSubmitSuccessful}
       onSubmit={onFormSubmit}
       className={searchPageStyles.searchForm}
     >

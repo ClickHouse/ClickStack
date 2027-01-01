@@ -395,25 +395,19 @@ export class SearchPage {
    * Submit search without query (empty search)
    */
   async submitEmptySearch() {
-    // Store reference to current first row (if exists) to detect when results refresh
-    const hadExistingRows = (await this.table.getRows().count()) > 0;
-    const oldFirstRowTestId = hadExistingRows
-      ? await this.table.firstRow.getAttribute('data-testid')
-      : null;
-
     await this.searchButton.click();
-
-    if (oldFirstRowTestId) {
-      // Wait for old first row to disappear (indicates results are refreshing)
-      await this.page
-        .locator(`[data-testid="${oldFirstRowTestId}"]`)
-        .waitFor({ state: 'hidden', timeout: this.defaultTimeout })
-        .catch(() => {
-          // Old row might already be gone, that's fine
-        });
-    }
-
-    // Wait for new results to populate
+    await expect(this.searchForm).toHaveAttribute('aria-busy', 'false');
+    await expect(this.searchForm).toHaveAttribute(
+      'data-submit-success',
+      'true',
+    );
+    const readyResults = this.page.locator(
+      '[data-testid="search-results-table"][data-results-ready="true"]',
+    );
+    await expect(readyResults.or(this.getTableError()).first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(this.getTableError()).toHaveCount(0);
     await this.table.waitForRowsToPopulate();
   }
 
@@ -476,12 +470,11 @@ export class SearchPage {
   }
 
   /**
-   * Locator for the results table's error state (rendered by ChartErrorState
-   * when the underlying ClickHouse query fails). Assert `toHaveCount(0)` to
+   * Results-table or page-level query errors. Assert `toHaveCount(0)` to
    * confirm the results loaded without error.
    */
   getTableError() {
-    return this.page.getByText(/Error loading/i);
+    return this.page.getByText(/Error loading|Error encountered for query/i);
   }
 
   /** Move focus into the WHERE input, whichever language it is rendering. */
