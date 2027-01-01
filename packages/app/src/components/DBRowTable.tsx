@@ -366,6 +366,7 @@ export const RawLogTable = memo(
     highlightedLineId,
     isLive,
     isLoading,
+    isResultsReady,
     rows,
     generateRowId,
     onRowDetailsClick,
@@ -404,6 +405,7 @@ export const RawLogTable = memo(
     onSettingsClick?: () => void;
     rows: Record<string, any>[];
     isLoading?: boolean;
+    isResultsReady?: boolean;
     fetchNextPage?: (options?: FetchNextPageOptions | undefined) => any;
     onRowDetailsClick?: (row: Record<string, any>) => void;
     generateRowId: (row: Record<string, any>) => RowWhereResult;
@@ -1217,6 +1219,7 @@ export const RawLogTable = memo(
           />
           <div
             data-testid="search-results-table"
+            data-results-ready={isResultsReady}
             className={cx(styles.tableWrapper, {
               [styles.muted]: variant === 'muted',
             })}
@@ -1962,14 +1965,21 @@ function DBSqlRowTableComponent({
     getRowKeyExpression(source),
   );
 
-  const { data, fetchNextPage, hasNextPage, isFetching, isError, error } =
-    useOffsetPaginatedQuery(mergedConfig ?? config, {
-      enabled:
-        enabled && mergedConfig != null && getSelectLength(config.select) > 0,
-      isLive,
-      queryKeyPrefix,
-      enableSmallFirstWindow,
-    });
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
+    isError,
+    error,
+    isPlaceholderData,
+  } = useOffsetPaginatedQuery(mergedConfig ?? config, {
+    enabled:
+      enabled && mergedConfig != null && getSelectLength(config.select) > 0,
+    isLive,
+    queryKeyPrefix,
+    enableSmallFirstWindow,
+  });
 
   // The first N columns are the select columns from the user
   // We can't use names as CH may rewrite the names
@@ -2116,6 +2126,14 @@ function DBSqlRowTableComponent({
         rows={denoised.rows}
         renderRowDetails={renderRowDetails}
         isLoading={isLoading}
+        isResultsReady={
+          enabled &&
+          mergedConfig != null &&
+          data != null &&
+          !isLoading &&
+          !isError &&
+          !isPlaceholderData
+        }
         fetchNextPage={fetchNextPage}
         // onPropertySearchClick={onPropertySearchClick}
         hasNextPage={hasNextPage}

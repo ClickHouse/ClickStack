@@ -44,12 +44,13 @@ function renderSubmit(
     clearQueryErrors: jest.fn(),
   };
   const hook = renderHook(() => {
-    const { handleSubmit, setValue, getValues } =
+    const { handleSubmit, setValue, getValues, formState } =
       useForm<SearchConfigFromSchema>({
         defaultValues: { ...formValues, ...values },
       });
     return {
       getValues,
+      isSubmitting: formState.isSubmitting,
       ...useSearchSubmit({
         handleSubmit,
         setValue,
@@ -91,13 +92,30 @@ describe('useSearchSubmit', () => {
     expect(onSearch).not.toHaveBeenCalled();
   });
 
-  it('applies the drafted pattern column, or clears it', () => {
+  it('keeps submission pending until the searched URL state is applied', async () => {
+    const { result, setSearchedConfig } = renderSubmit();
+    let applyConfig!: () => void;
+    setSearchedConfig.mockReturnValue(
+      new Promise<void>(resolve => {
+        applyConfig = resolve;
+      }),
+    );
+
+    act(() => result.current.onSubmit());
+    await waitFor(() => expect(setSearchedConfig).toHaveBeenCalled());
+    expect(result.current.isSubmitting).toBe(true);
+
+    await act(async () => applyConfig());
+    await waitFor(() => expect(result.current.isSubmitting).toBe(false));
+  });
+
+  it('applies the drafted pattern column, or clears it', async () => {
     const drafted = renderSubmit({}, 'Body');
-    act(() => drafted.result.current.onSubmit());
+    await act(async () => drafted.result.current.onSubmit());
     expect(drafted.setPatternColumn).toHaveBeenCalledWith('Body');
 
     const empty = renderSubmit({}, '');
-    act(() => empty.result.current.onSubmit());
+    await act(async () => empty.result.current.onSubmit());
     expect(empty.setPatternColumn).toHaveBeenCalledWith(null);
   });
 
