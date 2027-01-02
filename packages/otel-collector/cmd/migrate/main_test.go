@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -1293,4 +1294,91 @@ SETTINGS ttl_only_drop_parts = 1;`
 	if string(got) != expected {
 		t.Errorf("processSchemaDir output mismatch\ngot:\n%s\nwant:\n%s", string(got), expected)
 	}
+}
+
+func TestSeedSchemasMapColumnCodecs(t *testing.T) {
+	seedDir := filepath.Join("..", "..", "..", "..", "docker", "otel-collector", "schema", "seed")
+	entries, err := os.ReadDir(seedDir)
+	if err != nil {
+		t.Fatalf("failed to read seed schema dir %s: %v", seedDir, err)
+	}
+
+	mapColumnsChecked := 0
+	nonMapZstdColumnsChecked := 0
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		path := filepath.Join(seedDir, entry.Name())
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", path, err)
+		}
+		mapCols, nonMapCols := checkMapColumnCodecs(t, entry.Name(), string(content), true)
+		mapColumnsChecked += mapCols
+		nonMapZstdColumnsChecked += nonMapCols
+	}
+
+	if mapColumnsChecked == 0 {
+		t.Fatal("expected to check Map columns in seed schemas, found none")
+	}
+	if nonMapZstdColumnsChecked == 0 {
+		t.Fatal("expected to check non-Map ZSTD columns in seed schemas, found none")
+	}
+
+	// The E2E init script keeps its own copy of the seed tables, so check it
+	// too. Its DDL sits in a shell heredoc with escaped backticks, and some of
+	// its fixture tables have Map columns without any codec, which is fine:
+	// only a Map column that declares a ZSTD codec has to use ZSTD(6).
+	e2ePath := filepath.Join("..", "..", "..", "..", "docker", "clickhouse", "local", "init-db-e2e.sh")
+	e2eContent, err := os.ReadFile(e2ePath)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", e2ePath, err)
+	}
+	e2eSQL := strings.ReplaceAll(string(e2eContent), "\\`", "`")
+	e2eMapCols, e2eNonMapCols := checkMapColumnCodecs(t, "init-db-e2e.sh", e2eSQL, false)
+	if e2eMapCols == 0 || e2eNonMapCols == 0 {
+		t.Fatalf("expected to check Map and non-Map ZSTD columns in init-db-e2e.sh, found %d and %d", e2eMapCols, e2eNonMapCols)
+	}
+}
+
+// checkMapColumnCodecs checks that Map and Array(Map) columns in the DDL use
+// ZSTD(6) and that other ZSTD columns keep ZSTD(3). With requireCodec false, a
+// Map column without a ZSTD codec is not reported. It returns the number of
+// Map and non-Map ZSTD columns it checked.
+func checkMapColumnCodecs(t *testing.T, name, content string, requireCodec bool) (int, int) {
+	t.Helper()
+
+	colRe := regexp.MustCompile("^\\s*`([^`]+)`\\s+(.*)$")
+	mapTypeRe := regexp.MustCompile(`^(?:Array\()?\s*Map\(`)
+	zstdRe := regexp.MustCompile(`ZSTD\(\d+\)`)
+
+	mapColumnsChecked := 0
+	nonMapZstdColumnsChecked := 0
+
+	for lineNum, line := range strings.Split(content, "\n") {
+		m := colRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		colName, rest := m[1], m[2]
+		zstdCodec := zstdRe.FindString(rest)
+		if mapTypeRe.MatchString(rest) {
+			if zstdCodec == "" && !requireCodec {
+				continue
+			}
+			mapColumnsChecked++
+			if zstdCodec != "ZSTD(6)" {
+				t.Errorf("%s:%d: Map column %q must use ZSTD(6), got: %s", name, lineNum+1, colName, strings.TrimSpace(line))
+			}
+		} else if zstdCodec != "" {
+			nonMapZstdColumnsChecked++
+			if zstdCodec != "ZSTD(3)" {
+				t.Errorf("%s:%d: non-Map column %q should keep ZSTD(3), got %s: %s", name, lineNum+1, colName, zstdCodec, strings.TrimSpace(line))
+			}
+		}
+	}
+
+	return mapColumnsChecked, nonMapZstdColumnsChecked
 }
